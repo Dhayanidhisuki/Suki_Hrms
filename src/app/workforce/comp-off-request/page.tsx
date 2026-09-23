@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast, type FieldDef } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface CompOffRequest {
   id: number;
@@ -148,6 +149,7 @@ export default function CompOffRequestPage() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Time Office"
         title="Comp-off Requests"

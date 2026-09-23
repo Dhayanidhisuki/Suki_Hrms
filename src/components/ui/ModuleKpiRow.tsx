@@ -40,13 +40,14 @@ export function ModuleKpiRow({
   /** simple = label + number only, equal 4-col grid (History Card) */
   variant?: "default" | "simple";
   /** Grid columns — use 2 for chart-beside KPI panels */
-  columns?: 2 | 4;
+  columns?: 2 | 4 | 5;
   className?: string;
 }) {
   if (variant === "simple") {
+    const lgCols = columns === 4 ? "lg:grid-cols-4" : columns === 5 ? "lg:grid-cols-5" : "";
     return (
       <div
-        className={`grid grid-cols-2 ${columns === 4 ? "lg:grid-cols-4" : ""} gap-3 mb-6 ${className}`}
+        className={`grid grid-cols-2 ${lgCols} gap-3 mb-6 ${className}`}
       >
         {items.map((item) => (
           <div

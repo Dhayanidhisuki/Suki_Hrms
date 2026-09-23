@@ -13,8 +13,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { DataTable, ConfirmDialog, FormModal, Button, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -25,6 +26,13 @@ interface PermissionRow {
   hours: number;
   reason: string | null;
   employee: { employeeCode: string; firstName: string; lastName: string };
+}
+
+interface FilteredEmployee {
+  id: number;
+  employeeCode: string;
+  firstName: string;
+  lastName: string;
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
@@ -38,40 +46,60 @@ function formatWallClockTime(iso: string): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
-function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned') {
+function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned', employeeId: number | null) {
   const [records, setRecords] = useState<PermissionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
+  const [filteredEmployee, setFilteredEmployee] = useState<FilteredEmployee | null>(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/workforce/permission?scope=${scope}`);
+      const url = employeeId
+        ? `/api/workforce/permission?scope=${scope}&employeeId=${employeeId}`
+        : `/api/workforce/permission?scope=${scope}`;
+      const res = await fetch(url);
       if (res.status === 403) {
         setVisible(false);
         return;
       }
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
-      const json: { data: PermissionRow[] } = await res.json();
+      const json: { data: PermissionRow[]; filteredEmployee?: FilteredEmployee | null } = await res.json();
       setRecords(json.data);
+      setFilteredEmployee(employeeId ? (json.filteredEmployee ?? null) : null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [scope, toast]);
+  }, [scope, employeeId, toast]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  return { records, loading, visible, refetch: fetchData };
+  return { records, loading, visible, filteredEmployee, refetch: fetchData };
 }
 
-function PermissionQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
-  const { records, loading, visible, refetch } = usePermissionQueue(scope);
+function PermissionQueueSection({
+  title, scope, description, employeeId, onResolvedEmployee,
+}: {
+  title: string;
+  scope: 'manager' | 'hr';
+  description: string;
+  employeeId: number | null;
+  onResolvedEmployee?: (e: FilteredEmployee | null) => void;
+}) {
+  const { records, loading, visible, filteredEmployee, refetch } = usePermissionQueue(scope, employeeId);
   const toast = useToast();
+
+  useEffect(() => {
+    onResolvedEmployee?.(filteredEmployee);
+    // onResolvedEmployee is a fresh closure each render — depending only on
+    // the value it reports avoids re-firing this on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredEmployee]);
   const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   // Rows this approver has just actioned, and the status each moved to.
@@ -205,7 +233,7 @@ const HIST_LABEL: Record<string, string> = {
  * record of it — only the employee sees the outcome, on their own page.
  */
 function PermissionHistorySection() {
-  const { records, loading, visible } = usePermissionQueue('actioned');
+  const { records, loading, visible } = usePermissionQueue('actioned', null);
   if (!visible) return null;
 
   const columns: Column<PermissionRow>[] = [
@@ -235,26 +263,64 @@ function PermissionHistorySection() {
   );
 }
 
-export default function PermissionApprovalPage() {
+function PermissionApprovalInner() {
+  const searchParams = useSearchParams();
+  const employeeIdParam = Number(searchParams.get('employeeId')) || null;
+  const [viewingEmployeeId, setViewingEmployeeId] = useState<number | null>(employeeIdParam);
+  // Whichever queue actually has (or would have) this employee's row reports
+  // its name up — the two queues are independent scopes, so only one is
+  // expected to resolve a given request at a time.
+  const [managerResolved, setManagerResolved] = useState<FilteredEmployee | null>(null);
+  const [hrResolved, setHrResolved] = useState<FilteredEmployee | null>(null);
+  const resolvedEmployee = managerResolved ?? hrResolved;
+
   return (
     <div className="space-y-8">
       <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
         Permission Approval
       </h1>
 
+      {viewingEmployeeId && (
+        <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--info)', backgroundColor: 'var(--info-soft)' }}>
+          {resolvedEmployee ? (
+            <span style={{ color: 'var(--foreground)' }}>
+              Viewing: <strong>{resolvedEmployee.employeeCode} — {resolvedEmployee.firstName} {resolvedEmployee.lastName}</strong>
+            </span>
+          ) : (
+            <span style={{ color: 'var(--foreground-muted)' }}>
+              Not authorized to filter to that employee, or nothing of theirs is pending — showing the normal queues below.
+            </span>
+          )}
+          <Button variant="ghost" size="xs" onClick={() => setViewingEmployeeId(null)}>Clear filter</Button>
+        </div>
+      )}
+
       <PermissionQueueSection
         title="Pending My Approval (Reporting Manager)"
         scope="manager"
         description="Requests from your direct reports awaiting your review."
+        employeeId={viewingEmployeeId}
+        onResolvedEmployee={setManagerResolved}
       />
 
       <PermissionQueueSection
         title="Pending HR Approval"
         scope="hr"
         description="Manager-approved requests awaiting final HR sign-off."
+        employeeId={viewingEmployeeId}
+        onResolvedEmployee={setHrResolved}
       />
 
       <PermissionHistorySection />
     </div>
+  );
+}
+
+export default function PermissionApprovalPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <PermissionApprovalInner />
+    </Suspense>
   );
 }

@@ -6,7 +6,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SectionCard, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
+
+const num = (v: string) => Number(v);
 
 interface EmployeeOption {
   id: number;
@@ -76,63 +78,64 @@ export default function LeaveHistoryPage() {
 
   const balanceColumns: Column<BalanceRow>[] = [
     { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
-    { key: 'openingBalance', label: 'Opening' },
-    { key: 'accrued', label: 'Accrued' },
-    { key: 'availed', label: 'Availed' },
-    { key: 'adjusted', label: 'Adjusted' },
-    { key: 'closingBalance', label: 'Closing' },
+    { key: 'openingBalance', label: 'Opening', numeric: true, numericValue: (r) => num(r.openingBalance), render: (r) => r.openingBalance },
+    { key: 'accrued', label: 'Accrued', numeric: true, numericValue: (r) => num(r.accrued), render: (r) => r.accrued },
+    { key: 'availed', label: 'Availed', numeric: true, numericValue: (r) => num(r.availed), render: (r) => r.availed },
+    { key: 'adjusted', label: 'Adjusted', numeric: true, numericValue: (r) => num(r.adjusted), render: (r) => r.adjusted },
+    {
+      key: 'closingBalance', label: 'Closing', numeric: true, numericValue: (r) => num(r.closingBalance),
+      render: (r) => <span className="font-semibold">{r.closingBalance}</span>,
+    },
   ];
 
   const applicationColumns: Column<ApplicationRow>[] = [
     { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString() },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString() },
-    { key: 'numberOfDays', label: 'Days' },
-    { key: 'status', label: 'Status' },
+    { key: 'numberOfDays', label: 'Days', numeric: true, numericValue: (r) => num(r.numberOfDays) },
+    {
+      key: 'status', label: 'Status',
+      render: (r) => <StatusBadge tone={leaveStatusTone(r.status)} dot>{r.status}</StatusBadge>,
+    },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Leave History
-        </h1>
-        <div className="flex items-center gap-2">
-          <select
-            value={employeeId ?? ''}
-            onChange={(e) => setEmployeeId(Number(e.target.value))}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.employeeCode} — {e.firstName} {e.lastName}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Leave"
+        title="Leave History"
+        actions={
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+            <select
+              value={employeeId ?? ''}
+              onChange={(e) => setEmployeeId(Number(e.target.value))}
+              className="rounded-lg border px-3 py-1.5 text-sm"
+              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            >
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.employeeCode} — {e.firstName} {e.lastName}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="w-20 rounded-lg border px-3 py-1.5 text-sm"
+              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            />
+          </div>
+        }
+      />
 
-      <div>
-        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          Balances
-        </h2>
-        <DataTable columns={balanceColumns} data={balances} loading={loading} emptyMessage="No balance records for this year." />
-      </div>
+      <SectionCard title="Balances" flush>
+        <DataTable columns={balanceColumns} data={balances} loading={loading} zebra emptyMessage="No balance records for this year." />
+      </SectionCard>
 
-      <div>
-        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          Applications
-        </h2>
-        <DataTable columns={applicationColumns} data={applications} loading={loading} emptyMessage="No leave applications for this year." />
-      </div>
+      <SectionCard title="Applications" count={loading ? undefined : applications.length} flush>
+        <DataTable columns={applicationColumns} data={applications} loading={loading} zebra emptyMessage="No leave applications for this year." />
+      </SectionCard>
     </div>
   );
 }

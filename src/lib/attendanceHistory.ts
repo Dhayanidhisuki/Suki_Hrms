@@ -111,7 +111,20 @@ export async function upsertDailyAttendanceWithHistory(
   employeeId: number,
   date: Date,
   values: DailyAttendanceValues,
-  actor: { userId: number | null; changedBySource: string }
+  actor: {
+    userId: number | null;
+    changedBySource: string;
+    /**
+     * Only the manual Mark/Correct Attendance routes should ever pass this.
+     * `changedBySource: 'manual'` alone isn't a safe signal for "HR reviewed
+     * this day" — OT/mispunch/on-duty/WFH approvals and leave cancel/finalize
+     * all pass 'manual' too (a human clicked something), but none of them
+     * are HR looking at this specific day's attendance the way the Daily
+     * Attendance page is. Every caller that omits this leaves verification
+     * exactly as it was, whether that's null or already set.
+     */
+    markVerified?: boolean;
+  }
 ): Promise<UpsertResult> {
   // Auto-queue OT for approval the moment a write gives a day real OT
   // minutes — the OT Approval workflow (src/app/api/workforce/attendance/ot)
@@ -170,41 +183,54 @@ export async function upsertDailyAttendanceWithHistory(
         remarks: resolvedValues.remarks ?? null,
         shiftMasterId: resolvedValues.shiftMasterId ?? null,
         createdByUserId: actor.userId,
+        verifiedAt: actor.markVerified ? new Date() : null,
+        verifiedByUserId: actor.markVerified ? actor.userId : null,
       },
     });
     return { outcome: 'created' };
   }
 
-  if (isUnchanged(existing, resolvedValues)) return { outcome: 'unchanged' };
+  // A manual re-save that changes no data still needs to land the
+  // verification — that's the "HR looked at this and confirmed it's
+  // correct" case, not just "HR changed something." Every other caller with
+  // nothing to change keeps the exact no-op it had before this field existed.
+  const dataUnchanged = isUnchanged(existing, resolvedValues);
+  if (dataUnchanged && !actor.markVerified) return { outcome: 'unchanged' };
 
-  // Snapshot first, then overwrite — so the prior values survive even if the
-  // update below is what someone later needs to undo.
-  await db.dailyAttendanceHistory.create({
-    data: {
-      employeeId,
-      date,
-      status: existing.status,
-      inTime: existing.inTime,
-      outTime: existing.outTime,
-      workingMinutes: existing.workingMinutes,
-      lateMinutes: existing.lateMinutes,
-      earlyOutMinutes: existing.earlyOutMinutes,
-      otMinutesCalculated: existing.otMinutesCalculated,
-      otMinutesApproved: existing.otMinutesApproved,
-      otApprovalStatus: existing.otApprovalStatus,
-      isWeeklyOffWorked: existing.isWeeklyOffWorked,
-      isHolidayWorked: existing.isHolidayWorked,
-      source: existing.source,
-      remarks: existing.remarks,
-      changedByUserId: actor.userId,
-      changedBySource: actor.changedBySource,
-    },
-  });
+  if (!dataUnchanged) {
+    // Snapshot first, then overwrite — so the prior values survive even if the
+    // update below is what someone later needs to undo.
+    await db.dailyAttendanceHistory.create({
+      data: {
+        employeeId,
+        date,
+        status: existing.status,
+        inTime: existing.inTime,
+        outTime: existing.outTime,
+        workingMinutes: existing.workingMinutes,
+        lateMinutes: existing.lateMinutes,
+        earlyOutMinutes: existing.earlyOutMinutes,
+        otMinutesCalculated: existing.otMinutesCalculated,
+        otMinutesApproved: existing.otMinutesApproved,
+        otApprovalStatus: existing.otApprovalStatus,
+        isWeeklyOffWorked: existing.isWeeklyOffWorked,
+        isHolidayWorked: existing.isHolidayWorked,
+        source: existing.source,
+        remarks: existing.remarks,
+        changedByUserId: actor.userId,
+        changedBySource: actor.changedBySource,
+      },
+    });
+  }
 
   await db.dailyAttendance.update({
     where: { employeeId_date: { employeeId, date } },
-    data: { ...resolvedValues, updatedByUserId: actor.userId },
+    data: {
+      ...resolvedValues,
+      updatedByUserId: actor.userId,
+      ...(actor.markVerified ? { verifiedAt: new Date(), verifiedByUserId: actor.userId } : {}),
+    },
   });
 
-  return { outcome: 'updated' };
+  return { outcome: dataUnchanged ? 'unchanged' : 'updated' };
 }

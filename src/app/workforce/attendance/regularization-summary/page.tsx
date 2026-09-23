@@ -8,7 +8,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useToast } from '@/components/ui';
+import { Clock, Fingerprint, Timer, ListChecks } from 'lucide-react';
+import { PageHeader, SectionCard, KPICard, KPIGrid, SummaryList, useToast } from '@/components/ui';
 
 interface SummaryData {
   period: { year: number; month: number };
@@ -57,134 +58,116 @@ export default function RegularizationSummaryPage() {
     : 0;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Regularization Summary</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          All attendance regularization requests for the month — track what needs action before payroll.
-        </p>
-      </div>
-
-      {/* Period selector */}
-      <div className="flex gap-3 items-end">
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Year</label>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(parseInt(e.target.value))}
-            className="mt-1 w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Month</label>
-          <select
-            value={month}
-            onChange={(e) => setMonth(parseInt(e.target.value))}
-            className="mt-1 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
-          </select>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Attendance"
+        title="Regularization Summary"
+        description="All attendance regularization requests for the month — track what needs action before payroll."
+        actions={
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+            <select
+              value={month}
+              onChange={(e) => setMonth(parseInt(e.target.value))}
+              className="rounded-lg border px-3 py-1.5 text-sm"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
+            >
+              {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+            </select>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(parseInt(e.target.value))}
+              className="w-20 rounded-lg border px-3 py-1.5 text-sm"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
+            />
+          </div>
+        }
+      />
 
       {loading && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}
 
       {data && !loading && (
-        <div className="space-y-6">
-          {/* Summary cards */}
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Total Pending</p>
-              <p className="text-2xl font-semibold mt-1" style={{ color: totalPending > 0 ? 'var(--warning)' : 'var(--success)' }}>{totalPending}</p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Mispunch</p>
-              <p className="text-2xl font-semibold mt-1">{data.counts.mispunch.pending_manager + data.counts.mispunch.pending_hr} pending</p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Permission</p>
-              <p className="text-2xl font-semibold mt-1">{data.counts.permission.pending_manager + data.counts.permission.pending_hr} pending</p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>OT Approvals</p>
-              <p className="text-2xl font-semibold mt-1">{data.counts.ot.pending_manager + data.counts.ot.pending_hr} pending</p>
-            </div>
-          </div>
+        <div className="space-y-4">
+          <KPIGrid columns={4}>
+            <KPICard label="Total Pending" value={totalPending} tone={totalPending > 0 ? 'warning' : 'success'} icon={<ListChecks />} />
+            <KPICard label="Mispunch" value={data.counts.mispunch.pending_manager + data.counts.mispunch.pending_hr} subtitle="pending" tone="info" icon={<Fingerprint />} />
+            <KPICard label="Permission" value={data.counts.permission.pending_manager + data.counts.permission.pending_hr} subtitle="pending" tone="info" icon={<Clock />} />
+            <KPICard label="OT Approvals" value={data.counts.ot.pending_manager + data.counts.ot.pending_hr} subtitle="pending" tone="info" icon={<Timer />} />
+          </KPIGrid>
 
           {/* Counts by type */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {/* Mispunch */}
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <h3 className="text-sm font-semibold mb-3">Mispunch</h3>
-              <div className="space-y-1 text-sm">
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Pending (Manager)</span><span>{data.counts.mispunch.pending_manager}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Pending (HR)</span><span>{data.counts.mispunch.pending_hr}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Approved</span><span style={{ color: 'var(--success)' }}>{data.counts.mispunch.approved}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Rejected</span><span style={{ color: 'var(--danger)' }}>{data.counts.mispunch.rejected}</span></div>
-              </div>
-              <Link href="/workforce/mispunch" className="mt-3 inline-block text-xs underline" style={{ color: 'var(--primary)' }}>Go to Mispunch →</Link>
+            <div className="space-y-2">
+              <SummaryList
+                title="Mispunch"
+                rows={[
+                  ['Pending (Manager)', data.counts.mispunch.pending_manager],
+                  ['Pending (HR)', data.counts.mispunch.pending_hr],
+                  { label: 'Approved', value: data.counts.mispunch.approved, tone: 'success' },
+                  { label: 'Rejected', value: data.counts.mispunch.rejected, tone: 'danger' },
+                ]}
+              />
+              <Link href="/workforce/mispunch" className="inline-block text-xs underline" style={{ color: 'var(--primary)' }}>Go to Mispunch →</Link>
             </div>
 
-            {/* Permission */}
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <h3 className="text-sm font-semibold mb-3">Permission</h3>
-              <div className="space-y-1 text-sm">
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Pending (Manager)</span><span>{data.counts.permission.pending_manager}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Pending (HR)</span><span>{data.counts.permission.pending_hr}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Approved</span><span style={{ color: 'var(--success)' }}>{data.counts.permission.approved}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Rejected</span><span style={{ color: 'var(--danger)' }}>{data.counts.permission.rejected}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Excess → LOP</span><span style={{ color: 'var(--warning)' }}>{data.counts.permission.excess}</span></div>
-              </div>
-              <Link href="/workforce/permission" className="mt-3 inline-block text-xs underline" style={{ color: 'var(--primary)' }}>Go to Permission →</Link>
+            <div className="space-y-2">
+              <SummaryList
+                title="Permission"
+                rows={[
+                  ['Pending (Manager)', data.counts.permission.pending_manager],
+                  ['Pending (HR)', data.counts.permission.pending_hr],
+                  { label: 'Approved', value: data.counts.permission.approved, tone: 'success' },
+                  { label: 'Rejected', value: data.counts.permission.rejected, tone: 'danger' },
+                  { label: 'Excess → LOP', value: data.counts.permission.excess, tone: 'warning' },
+                ]}
+              />
+              <Link href="/workforce/permission" className="inline-block text-xs underline" style={{ color: 'var(--primary)' }}>Go to Permission →</Link>
             </div>
 
-            {/* OT */}
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <h3 className="text-sm font-semibold mb-3">Overtime</h3>
-              <div className="space-y-1 text-sm">
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Pending (Manager)</span><span>{data.counts.ot.pending_manager}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Pending (HR)</span><span>{data.counts.ot.pending_hr}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Approved (OT)</span><span style={{ color: 'var(--success)' }}>{data.counts.ot.approved - data.counts.ot.comp_off}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Approved (Comp-Off)</span><span style={{ color: 'var(--success)' }}>{data.counts.ot.comp_off}</span></div>
-                <div className="flex justify-between"><span style={{ color: 'var(--foreground-muted)' }}>Rejected</span><span style={{ color: 'var(--danger)' }}>{data.counts.ot.rejected}</span></div>
-              </div>
-            </div>
+            <SummaryList
+              title="Overtime"
+              rows={[
+                ['Pending (Manager)', data.counts.ot.pending_manager],
+                ['Pending (HR)', data.counts.ot.pending_hr],
+                { label: 'Approved (OT)', value: data.counts.ot.approved - data.counts.ot.comp_off, tone: 'success' },
+                { label: 'Approved (Comp-Off)', value: data.counts.ot.comp_off, tone: 'success' },
+                { label: 'Rejected', value: data.counts.ot.rejected, tone: 'danger' },
+              ]}
+            />
           </div>
 
           {/* Per-employee breakdown */}
           {data.employees.length > 0 && (
-            <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <h2 className="text-sm font-semibold mb-4" style={{ color: 'var(--foreground)' }}>Per-Employee Breakdown</h2>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <th className="text-left py-2">Code</th>
-                    <th className="text-left py-2">Name</th>
-                    <th className="text-center py-2">Mispunch (P/A/R)</th>
-                    <th className="text-center py-2">Permission (P/A/R)</th>
-                    <th className="text-center py-2">Perm Excess (hrs)</th>
-                    <th className="text-center py-2">OT (P/A/R)</th>
-                    <th className="text-center py-2">OT Minutes</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.employees.map((e) => (
-                    <tr key={e.employeeId} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{e.employeeCode}</td>
-                      <td className="py-2">{e.name}</td>
-                      <td className="text-center py-2">{e.mispunch.pending}/{e.mispunch.approved}/{e.mispunch.rejected}</td>
-                      <td className="text-center py-2">{e.permission.pending}/{e.permission.approved}/{e.permission.rejected}</td>
-                      <td className="text-center py-2" style={{ color: e.permission.excessHours > 0 ? 'var(--warning)' : 'inherit' }}>{e.permission.excessHours}</td>
-                      <td className="text-center py-2">{e.ot.pending}/{e.ot.approved}/{e.ot.rejected}</td>
-                      <td className="text-center py-2">{e.ot.otMinutes}</td>
+            <SectionCard title="Per-Employee Breakdown" count={data.employees.length} flush>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Code</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Name</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Mispunch (P/A/R)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Permission (P/A/R)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Perm Excess (hrs)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>OT (P/A/R)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>OT Minutes</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {data.employees.map((e, i) => (
+                      <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border)', backgroundColor: i % 2 === 1 ? 'var(--surface-muted)' : 'transparent' }}>
+                        <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{e.employeeCode}</td>
+                        <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{e.name}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{e.mispunch.pending}/{e.mispunch.approved}/{e.mispunch.rejected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{e.permission.pending}/{e.permission.approved}/{e.permission.rejected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.permission.excessHours > 0 ? 'var(--warning)' : 'var(--foreground-muted)' }}>{e.permission.excessHours}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{e.ot.pending}/{e.ot.approved}/{e.ot.rejected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.ot.otMinutes > 0 ? 'var(--foreground)' : 'var(--foreground-muted)' }}>{e.ot.otMinutes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
           )}
         </div>
       )}

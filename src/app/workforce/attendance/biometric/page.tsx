@@ -26,6 +26,7 @@
 
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 /* ── Icons (inline; no icon library in this project) ──────────────────── */
 const Icon = {
@@ -65,6 +66,22 @@ const Icon = {
       <path d="M18 6 6 18" /><path d="m6 6 12 12" />
     </svg>
   ),
+  Clock: () => (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />
+    </svg>
+  ),
+  User: () => (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="7" r="4" />
+    </svg>
+  ),
+};
+
+/** Distinguishes the automated 8-hourly job from a person clicking "Sync Now" — same icon language as the rest of the page, no new visual system. */
+const TRIGGER_ICON: Record<string, ReactNode> = {
+  scheduled: <Icon.Clock />,
+  manual: <Icon.User />,
 };
 
 /** Small rounded pill — used for status/result/count badges throughout this page. */
@@ -565,6 +582,7 @@ export default function BiometricAttendancePage() {
 
   return (
     <div className="space-y-5">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       {/* ── Page header ─────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -718,7 +736,12 @@ export default function BiometricAttendancePage() {
                       <tr key={r.id} style={{ borderTop: '1px solid var(--border)', color: 'var(--foreground)' }} title={r.error ?? undefined}>
                         <td className={td}>{i + 1}</td>
                         <td className={`${td} whitespace-nowrap`}>{new Date(r.startedAt).toLocaleString()}</td>
-                        <td className={`${td} capitalize`}>{r.trigger}</td>
+                        <td className={`${td} capitalize`}>
+                          <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                            {TRIGGER_ICON[r.trigger] ?? null}
+                            <span style={{ color: 'var(--foreground)' }}>{r.trigger}</span>
+                          </span>
+                        </td>
                         <td className={`${td} whitespace-nowrap`}>
                           {dmy(r.rangeStart)} → {dmy(r.rangeEnd)}
                         </td>

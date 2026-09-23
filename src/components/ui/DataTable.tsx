@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useMemo, type CSSProperties } from 'react';
 
 export interface Column<T> {
   key: string;
@@ -8,6 +8,18 @@ export interface Column<T> {
   render?: (row: T) => ReactNode;
   sortable?: boolean;
   className?: string;
+  /** Right-align, tabular-nums, and mute the cell when its value is exactly 0. */
+  numeric?: boolean;
+  /**
+   * Raw number backing a `render`-formatted numeric cell, used only to decide
+   * whether to mute it as a zero — e.g. a column that renders "2.00h" still
+   * needs the plain 2 to compare against 0.
+   */
+  numericValue?: (row: T) => number;
+  /** Pin this column while the rest of the table scrolls horizontally. Pass a pixel width so header and body cells line up; only leading columns (in array order) should be pinned. */
+  stickyWidth?: number;
+  /** Highlight this cell as a genuine exception (subtle warning background) when true. */
+  warn?: (row: T) => boolean;
 }
 
 export interface Pagination {
@@ -47,6 +59,45 @@ interface DataTableProps<T> {
    * numbered centred pagination), opted into by redesigned pages only.
    */
   variant?: 'default' | 'card';
+  /** Alternate row backgrounds for easier scanning on wide/dense tables. Opt-in so existing tables don't shift unannounced. */
+  zebra?: boolean;
+  /** `text` (default) keeps the existing "Edit"/"Delete" links every consumer already expects. `icon` swaps them for pencil/trash icon buttons — opt in per page. */
+  actionStyle?: 'text' | 'icon';
+  /**
+   * Leading checkbox column for multi-row selection (e.g. a bulk-action
+   * toolbar). Fully opt-in — omit all three and the table renders exactly as
+   * before. `selectedKeys` should use the same identity as `rowKey`/`row.id`.
+   */
+  selectedKeys?: Set<string | number>;
+  onToggleRow?: (row: T) => void;
+  onToggleAll?: (checked: boolean) => void;
+}
+
+/** Same pencil glyph as the section-header Edit button (src/components/employees/SectionCard.tsx), kept visually consistent app-wide. */
+const PencilIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+    <path d="m15 5 4 4" />
+  </svg>
+);
+
+const TrashIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M10 11v6" /><path d="M14 11v6" />
+  </svg>
+);
+
+/** Cumulative left offsets for columns carrying `stickyWidth`, keyed by column key. Only leading columns should be pinned — a sticky column after a non-sticky one would overlap it while scrolling. */
+function stickyOffsets<T>(columns: Column<T>[]): Map<string, { left: number; width: number; isLast: boolean }> {
+  const map = new Map<string, { left: number; width: number; isLast: boolean }>();
+  let left = 0;
+  const stickyCols = columns.filter((c) => c.stickyWidth != null);
+  stickyCols.forEach((c, i) => {
+    map.set(c.key, { left, width: c.stickyWidth!, isLast: i === stickyCols.length - 1 });
+    left += c.stickyWidth!;
+  });
+  return map;
 }
 
 /** Builds the page-number strip: 1 2 3 4 5 … (with ellipsis) around the current page. */
@@ -103,20 +154,53 @@ export default function DataTable<T extends { id: number }>({
   renderRowActions,
   emptyMessage = 'No records found.',
   variant = 'default',
+  zebra = false,
+  actionStyle = 'text',
+  selectedKeys,
+  onToggleRow,
+  onToggleAll,
 }: DataTableProps<T>) {
   const card = variant === 'card';
   const hasActions = Boolean(onEdit || onDelete || renderRowActions);
-  const colSpan = columns.length + (hasActions ? 1 : 0);
+  const selectable = Boolean(selectedKeys && onToggleRow);
+  const colSpan = columns.length + (hasActions ? 1 : 0) + (selectable ? 1 : 0);
+  const sticky = useMemo(() => stickyOffsets(columns), [columns]);
+  const allSelected = selectable && data.length > 0 && data.every((row) => selectedKeys!.has(rowKey ? rowKey(row) : row.id));
+
+  /** Shared by header and body so a pinned column's edge lines up exactly. */
+  function stickyCellStyle(col: Column<T>, rowBg: string): CSSProperties {
+    const s = sticky.get(col.key);
+    if (!s) return {};
+    return {
+      position: 'sticky',
+      left: s.left,
+      minWidth: s.width,
+      maxWidth: s.width,
+      backgroundColor: rowBg,
+      boxShadow: s.isLast ? '1px 0 0 var(--border-main)' : undefined,
+    };
+  }
 
   const table = (
     <table className="min-w-full text-sm">
       <thead>
         <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+          {selectable && (
+            <th className="w-10 px-4 py-3">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={(e) => onToggleAll?.(e.target.checked)}
+                aria-label={allSelected ? 'Deselect all rows' : 'Select all rows'}
+                className="h-4 w-4 cursor-pointer rounded"
+              />
+            </th>
+          )}
           {columns.map((col) => (
             <th
               key={col.key}
-              className={`px-4 py-3 text-left text-xs font-semibold ${col.className ?? ''}`}
-              style={{ color: 'var(--text-secondary)' }}
+              className={`px-4 py-3 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${col.className ?? ''}`}
+              style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, ...stickyCellStyle(col, 'var(--bg-subtle)') }}
             >
               {col.label}
             </th>
@@ -142,19 +226,48 @@ export default function DataTable<T extends { id: number }>({
             </td>
           </tr>
         ) : (
-          data.map((row) => (
+          data.map((row, idx) => {
+            const zebraBg = zebra && idx % 2 === 1 ? 'var(--surface-muted)' : 'transparent';
+            return (
             <tr
               key={rowKey ? rowKey(row) : row.id}
               className="transition-colors hover:bg-[var(--bg-hover)]"
-              style={{ borderTop: '1px solid var(--border-main)' }}
+              style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
             >
-              {columns.map((col) => (
-                <td key={col.key} className={`px-4 py-3 text-[13px] ${col.className ?? ''}`} style={{ color: 'var(--text-primary)' }}>
-                  {col.render ? col.render(row) : String((row as Record<string, unknown>)[col.key] ?? '—')}
+              {selectable && (
+                <td className="px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedKeys!.has(rowKey ? rowKey(row) : row.id)}
+                    onChange={() => onToggleRow?.(row)}
+                    aria-label="Select row"
+                    className="h-4 w-4 cursor-pointer rounded"
+                  />
                 </td>
-              ))}
+              )}
+              {columns.map((col) => {
+                const raw = (row as Record<string, unknown>)[col.key];
+                const numericVal = col.numericValue ? col.numericValue(row) : typeof raw === 'number' ? raw : undefined;
+                const isZero = col.numeric && numericVal === 0;
+                const isWarn = col.warn?.(row) ?? false;
+                const cellBg = isWarn ? 'var(--warning-soft)' : sticky.has(col.key) ? (zebra && idx % 2 === 1 ? 'var(--surface-muted)' : 'var(--bg-card)') : undefined;
+                return (
+                  <td
+                    key={col.key}
+                    className={`px-4 py-3 text-[13px] ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
+                    style={{
+                      color: isZero ? 'var(--foreground-muted)' : 'var(--text-primary)',
+                      opacity: isZero ? 0.55 : 1,
+                      ...stickyCellStyle(col, cellBg ?? 'transparent'),
+                      ...(isWarn && !sticky.has(col.key) ? { backgroundColor: 'var(--warning-soft)' } : undefined),
+                    }}
+                  >
+                    {col.render ? col.render(row) : String(raw ?? '—')}
+                  </td>
+                );
+              })}
               {hasActions && (
                 <td className="px-4 py-3 text-right whitespace-nowrap">
                   {renderRowActions && (
@@ -163,26 +276,50 @@ export default function DataTable<T extends { id: number }>({
                     </span>
                   )}
                   {onEdit && (
-                    <button
-                      onClick={() => onEdit(row)}
-                      className="text-xs font-medium mr-3 hover:underline"
-                      style={{ color: 'var(--accent)' }}
-                    >
-                      Edit
-                    </button>
+                    actionStyle === 'icon' ? (
+                      <button
+                        onClick={() => onEdit(row)}
+                        title="Edit"
+                        aria-label="Edit"
+                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)]"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        <PencilIcon />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onEdit(row)}
+                        className="text-xs font-medium mr-3 hover:underline"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        Edit
+                      </button>
+                    )
                   )}
                   {onDelete && (
-                    <button
-                      onClick={() => onDelete(row)}
-                      className="text-xs font-medium hover:underline text-red-500"
-                    >
-                      Delete
-                    </button>
+                    actionStyle === 'icon' ? (
+                      <button
+                        onClick={() => onDelete(row)}
+                        title="Delete"
+                        aria-label="Delete"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-red-500 transition-colors hover:bg-[var(--surface-hover)]"
+                      >
+                        <TrashIcon />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onDelete(row)}
+                        className="text-xs font-medium hover:underline text-red-500"
+                      >
+                        Delete
+                      </button>
+                    )
                   )}
                 </td>
               )}
             </tr>
-          ))
+            );
+          })
         )}
       </tbody>
     </table>

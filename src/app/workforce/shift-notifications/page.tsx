@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { PageHeader, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface ShiftChangeNotification {
   id: number;
@@ -53,9 +54,9 @@ export default function ShiftChangeNotificationsPage() {
     setLoading(true);
     try {
       const res = await fetch('/api/workforce/shift-change-notifications');
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json = await res.json();
-      setNotifications(json.data ?? []);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch notifications');
+      setNotifications(json?.data ?? []);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -108,6 +109,7 @@ export default function ShiftChangeNotificationsPage() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Time Office"
         title="Shift Change Notifications"

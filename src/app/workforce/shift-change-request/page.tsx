@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface ShiftChangeRequestRow {
   id: number;
@@ -212,6 +213,7 @@ export default function ShiftChangeRequestPage() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Time Office"
         title="Shift Change Requests"

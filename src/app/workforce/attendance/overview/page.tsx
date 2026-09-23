@@ -15,7 +15,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { SearchableSelect, useToast } from '@/components/ui';
+import { SearchableSelect, useToast, StatusBadge, EmptyState, SummaryList, MiniBarChart, Tabs, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface EmployeeOption {
   id: number;
@@ -106,6 +107,9 @@ interface OverviewResponse {
   summary: Summary;
 }
 
+// Matches the `weekday` string the API sends per day (new Date().getUTCDay() indexed), used to align the calendar grid's leading blanks.
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
 // Punches are stored as neutral wall-clock values via setUTCHours — read
 // back with the UTC getters, never the local ones (same rule as the other
 // attendance pages).
@@ -127,19 +131,18 @@ function minutesCell(minutes: number) {
   return minutes > 0 ? hm(minutes) : <span style={{ color: 'var(--foreground-muted)' }}>0</span>;
 }
 
-const STATUS_STYLE: Record<string, { label: string; bg: string; fg: string }> = {
-  Present: { label: 'Present', bg: '#dcfce7', fg: '#166534' },
-  OnDuty: { label: 'On Duty', bg: '#dcfce7', fg: '#166534' },
-  HalfDay: { label: 'Half Day', bg: '#fef9c3', fg: '#854d0e' },
-  Permission: { label: 'Permission', bg: '#fef3c7', fg: '#92400e' },
-  WeeklyOff: { label: 'Weekly Off', bg: '#dbeafe', fg: '#1e40af' },
-  Holiday: { label: 'Holiday', bg: '#dbeafe', fg: '#1e40af' },
-  Leave: { label: 'Leave', bg: '#ede9fe', fg: '#5b21b6' },
-  Absent: { label: 'Absent', bg: '#fee2e2', fg: '#991b1b' },
-  LOP: { label: 'LOP', bg: '#fee2e2', fg: '#991b1b' },
-  MissingPunch: { label: 'Missing Punch', bg: '#ffedd5', fg: '#9a3412' },
-  NoRecord: { label: 'No Record', bg: 'transparent', fg: '#9ca3af' },
-  Upcoming: { label: '', bg: 'transparent', fg: '#9ca3af' },
+/** Display label only — colour comes from the shared attendanceStatusTone() system, same as Daily/Monthly Attendance. */
+const STATUS_LABEL: Record<string, string> = {
+  Present: 'Present',
+  OnDuty: 'On Duty',
+  HalfDay: 'Half Day',
+  Permission: 'Permission',
+  WeeklyOff: 'Weekly Off',
+  Holiday: 'Holiday',
+  Leave: 'Leave',
+  Absent: 'Absent',
+  LOP: 'LOP',
+  MissingPunch: 'Missing Punch',
 };
 
 /**
@@ -164,20 +167,26 @@ function PermissionCell({ row }: { row: DayRow }) {
 }
 
 function StatusPill({ row }: { row: DayRow }) {
-  const s = STATUS_STYLE[row.status] ?? { label: row.status, bg: '#e5e7eb', fg: '#374151' };
-  if (!s.label) return null;
+  if (row.status === 'Upcoming') return null;
   const title = row.inferredWeeklyOff
     ? `Shown as Weekly Off: Sunday with no punches (stored as ${row.storedStatus ?? 'no record'})`
     : row.remarks ?? undefined;
+  if (row.status === 'NoRecord') {
+    return (
+      <span
+        title={title}
+        className="inline-block whitespace-nowrap rounded-full border border-dashed px-2 py-0.5 text-[11px] font-medium"
+        style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
+      >
+        No Record
+      </span>
+    );
+  }
   return (
-    <span
-      title={title}
-      className="inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
-      style={{ backgroundColor: s.bg, color: s.fg, border: s.bg === 'transparent' ? '1px dashed #d1d5db' : undefined }}
-    >
-      {s.label}
+    <StatusBadge tone={attendanceStatusTone(row.status)} title={title}>
+      {STATUS_LABEL[row.status] ?? row.status}
       {row.inferredWeeklyOff ? ' *' : ''}
-    </span>
+    </StatusBadge>
   );
 }
 
@@ -187,6 +196,117 @@ function rowTint(status: string): string | undefined {
   if (status === 'Absent' || status === 'LOP') return 'rgba(239,68,68,0.06)';
   if (status === 'MissingPunch') return 'rgba(249,115,22,0.06)';
   return undefined;
+}
+
+/**
+ * Same colour language as Monthly Attendance's day-grid: a plain Present day
+ * is 'success', but one carrying OT or an early-out gets its own tone
+ * (mirroring Monthly's dayStatus() precedence — OT checked before early-out,
+ * same otMinutesApproved-then-otMinutesCalculated fallback) so a single
+ * employee's calendar reads the same way the company-wide grid does.
+ */
+function calendarDayTone(day: DayRow): BadgeTone {
+  if (day.status === 'Present' || day.status === 'OnDuty') {
+    if ((day.otMinutesApproved ?? day.otMinutesCalculated) > 0) return 'accent';
+    if (day.earlyOutMinutes > 0) return 'warning';
+  }
+  return attendanceStatusTone(day.status);
+}
+
+function calendarShort(day: DayRow): string {
+  switch (day.status) {
+    case 'Present': return (day.otMinutesApproved ?? day.otMinutesCalculated) > 0 ? 'OT' : 'P';
+    case 'OnDuty': return 'OD';
+    case 'HalfDay': return 'HD';
+    case 'Permission': return 'PM';
+    case 'WeeklyOff': return 'WO';
+    case 'Holiday': return 'HO';
+    case 'Leave': return 'L';
+    case 'Absent': return 'A';
+    case 'LOP': return 'LOP';
+    case 'MissingPunch': return 'MP';
+    default: return '';
+  }
+}
+
+function dayTooltip(day: DayRow): string {
+  return [
+    `${day.weekday} ${day.date.split('-').reverse().join('-')}`,
+    `Status: ${STATUS_LABEL[day.status] ?? day.status}`,
+    day.inTime || day.outTime ? `In: ${wallClock(day.inTime)}  Out: ${wallClock(day.outTime)}` : '',
+    day.lateMinutes > 0 ? `Late: ${day.lateMinutes}m` : '',
+    day.earlyOutMinutes > 0 ? `Early: ${day.earlyOutMinutes}m` : '',
+    (day.otMinutesApproved ?? day.otMinutesCalculated) > 0 ? `OT: ${day.otMinutesCalculated}m` : '',
+    day.permissionHours > 0 ? `Permission: ${day.permissionHours.toFixed(2)}h` : '',
+    day.remarks ? `Remarks: ${day.remarks}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * A day worth surfacing a direct link for — missing punch or an invalid
+ * punch pair go to Mispunch Correction; a pending permission request goes to
+ * the Permission Approval queue (not the Policy & Usage summary — that page
+ * has no per-request records to open), both scoped to this employee instead
+ * of dropping the user on Regularization Summary's company-wide view.
+ */
+function dayFlagLink(day: DayRow): { reason: string; href: string } | null {
+  if (day.status === 'MissingPunch') return { reason: 'Missing punch', href: '/workforce/mispunch' };
+  if (day.punchPairInvalid) return { reason: 'Out-punch before in-punch', href: '/workforce/mispunch' };
+  if (day.permissionPendingHours > 0) return { reason: 'Permission pending approval', href: '/approvals/workforce/permission' };
+  return null;
+}
+
+/** One employee's month as a calendar grid — same status colours as the table, but shaped so clustering (e.g. LOP bunched at month-start) reads at a glance. */
+function CalendarView({ days, employeeId }: { days: DayRow[]; employeeId: number }) {
+  if (days.length === 0) return null;
+  const firstWeekday = WEEKDAY.indexOf(days[0].weekday);
+  const leadingBlanks = Array.from({ length: firstWeekday }, (_, i) => `blank-${i}`);
+
+  return (
+    <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d}>{d}</div>)}
+      </div>
+      <div className="mt-1.5 grid grid-cols-7 gap-1.5">
+        {leadingBlanks.map((k) => <div key={k} />)}
+        {days.map((d) => {
+          const upcoming = d.status === 'Upcoming';
+          const tone = upcoming || d.status === 'NoRecord' ? null : calendarDayTone(d);
+          const { bg, fg } = tone ? toneColors(tone) : { bg: 'transparent', fg: 'var(--foreground-muted)' };
+          const flag = dayFlagLink(d);
+          const cell = (
+            <div
+              title={dayTooltip(d)}
+              className={`flex h-14 flex-col items-center justify-center rounded-lg text-xs transition ${flag ? 'cursor-pointer hover:brightness-95' : ''}`}
+              style={{
+                backgroundColor: bg,
+                color: fg,
+                opacity: upcoming ? 0.4 : 1,
+                boxShadow: flag ? `inset 0 0 0 2px ${flag.href === '/workforce/mispunch' ? 'var(--danger)' : 'var(--warning)'}` : undefined,
+              }}
+            >
+              <span className="font-semibold tabular-nums">{d.day}</span>
+              <span className="text-[10px]">{calendarShort(d)}</span>
+            </div>
+          );
+          return (
+            <div key={d.date}>
+              {flag ? (
+                <Link
+                  href={`${flag.href}?employeeId=${employeeId}`}
+                  aria-label={`${flag.reason} on ${d.date} — open ${flag.href === '/workforce/mispunch' ? 'Mispunch Correction' : 'Permission Approval'}`}
+                >
+                  {cell}
+                </Link>
+              ) : (
+                cell
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function Stat({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
@@ -207,24 +327,28 @@ function Stat({ label, value, sub }: { label: string; value: string | number; su
   );
 }
 
-function SummaryList({ title, rows }: { title: string; rows: [string, string | number][] }) {
-  return (
-    <div className="rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-      <div className="border-b px-3 py-2 text-xs font-semibold uppercase tracking-wide" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-        {title}
-      </div>
-      <dl className="divide-y text-sm" style={{ borderColor: 'var(--border)' }}>
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex items-center justify-between px-3 py-1.5" style={{ borderColor: 'var(--border)' }}>
-            <dt style={{ color: 'var(--foreground-muted)' }}>{k}</dt>
-            <dd className="font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>
-              {v}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
+interface TrendPoint {
+  year: number;
+  month: number;
+  label: string;
+  presentDays: number;
+  lopDays: number;
+  otHours: number;
+}
+
+interface ExceptionFlag {
+  key: string;
+  label: string;
+  tone: BadgeTone;
+  href?: string;
+}
+
+/** The `count` calendar months ending at (and including) year/month, oldest first. */
+function trailingMonths(year: number, month: number, count: number): { year: number; month: number }[] {
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(year, month - 1 - (count - 1 - i), 1);
+    return { year: d.getFullYear(), month: d.getMonth() + 1 };
+  });
 }
 
 const now = new Date();
@@ -293,6 +417,91 @@ function OverviewInner() {
     fetchData();
   }, [fetchData]);
 
+  const s = data?.summary;
+
+  // Trend strip — trailing 6 months ending at the month currently on screen,
+  // fetched from the same single-month endpoint `fetchData` already uses
+  // (six parallel calls rather than a new/extended endpoint, since this is
+  // an occasional lookup, not a high-frequency dashboard). The currently
+  // selected month is already in `data` once it loads, so that one point is
+  // reused instead of fetched twice.
+  const [trend, setTrend] = useState<TrendPoint[] | null>(null);
+  const [trendLoading, setTrendLoading] = useState(false);
+
+  const fetchTrend = useCallback(async () => {
+    if (!employeeId) {
+      setTrend(null);
+      return;
+    }
+    setTrendLoading(true);
+    try {
+      const months = trailingMonths(year, month, 6);
+      const points = await Promise.all(
+        months.map(async (m): Promise<TrendPoint | null> => {
+          const label = new Date(m.year, m.month - 1, 1).toLocaleString('default', { month: 'short' });
+          const current = m.year === year && m.month === month ? data : null;
+          try {
+            const json = current ?? (await (async () => {
+              const res = await fetch(`/api/workforce/attendance/overview?employeeId=${employeeId}&year=${m.year}&month=${m.month}`);
+              if (!res.ok) return null;
+              return (await res.json()) as OverviewResponse;
+            })());
+            if (!json) return null;
+            return {
+              year: m.year,
+              month: m.month,
+              label,
+              presentDays: json.summary.presentDays,
+              lopDays: json.summary.lopDays,
+              otHours: Math.round((json.summary.otCalculatedMinutes / 60) * 10) / 10,
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      setTrend(points.filter((p): p is TrendPoint => p !== null));
+    } finally {
+      setTrendLoading(false);
+    }
+    // `data` is deliberately excluded — it would refire this on every
+    // fetchData resolution; the current month's point just misses the reuse
+    // optimization on the very first load and fetches itself instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employeeId, year, month]);
+
+  useEffect(() => {
+    fetchTrend();
+  }, [fetchTrend]);
+
+  // Exception flags — pure derivation from the current month's summary,
+  // already loaded for the stat row above; no extra fetch.
+  const exceptionFlags = useMemo<ExceptionFlag[]>(() => {
+    if (!s) return [];
+    const flags: ExceptionFlag[] = [];
+    if (s.missingPunchDays > 0) {
+      flags.push({ key: 'missing-punch', label: `${s.missingPunchDays} missing punch day${s.missingPunchDays === 1 ? '' : 's'}`, tone: 'danger', href: '/workforce/mispunch' });
+    }
+    if (s.invalidPunchPairDays > 0) {
+      flags.push({ key: 'invalid-punch', label: `${s.invalidPunchPairDays} day${s.invalidPunchPairDays === 1 ? '' : 's'} with out-before-in punch`, tone: 'danger' });
+    }
+    if (s.lopDays > 0) {
+      flags.push({ key: 'lop', label: `${s.lopDays} LOP day${s.lopDays === 1 ? '' : 's'}`, tone: 'danger' });
+    }
+    if (s.permissionExcessHours > 0) {
+      flags.push({ key: 'perm-excess', label: `${s.permissionExcessHours.toFixed(2)}h over permission allowance`, tone: 'warning', href: '/workforce/permission' });
+    }
+    if (s.permissionPendingHours > 0) {
+      flags.push({ key: 'perm-pending', label: `${s.permissionPendingHours.toFixed(2)}h permission pending approval`, tone: 'warning', href: '/approvals/workforce/permission' });
+    }
+    if (s.otPendingCount > 0) {
+      flags.push({ key: 'ot-pending', label: `${s.otPendingCount} day${s.otPendingCount === 1 ? '' : 's'} OT pending approval`, tone: 'warning' });
+    }
+    return flags;
+  }, [s]);
+
+  const [dayView, setDayView] = useState<'table' | 'calendar'>('table');
+
   const employeeOptions = useMemo(
     () => employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`.trim(), value: e.id })),
     [employees]
@@ -304,11 +513,11 @@ function OverviewInner() {
   };
 
   const monthLabel = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long', year: 'numeric' });
-  const s = data?.summary;
   const anyInferred = data?.days.some((d) => d.inferredWeeklyOff) ?? false;
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
@@ -321,72 +530,89 @@ function OverviewInner() {
             </Link>
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-72">
-            <SearchableSelect
-              value={employeeId}
-              options={employeeOptions}
-              onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
-              placeholder="Select employee…"
-            />
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+            <div className="w-64">
+              <SearchableSelect
+                value={employeeId}
+                options={employeeOptions}
+                onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
+                placeholder="Select employee…"
+              />
+            </div>
+            <div className="h-6 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => shiftMonth(-1)}
+                className="rounded-lg px-2 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
+                style={{ color: 'var(--foreground)' }}
+                aria-label="Previous month"
+              >
+                ‹
+              </button>
+              <select
+                value={month}
+                onChange={(e) => setMonth(Number(e.target.value))}
+                className="rounded-lg border px-3 py-1.5 text-sm"
+                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              >
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                  <option key={m} value={m}>
+                    {new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                className="w-20 rounded-lg border px-3 py-1.5 text-sm"
+                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              />
+              <button
+                onClick={() => shiftMonth(1)}
+                className="rounded-lg px-2 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
+                style={{ color: 'var(--foreground)' }}
+                aria-label="Next month"
+              >
+                ›
+              </button>
+            </div>
           </div>
-          <button
-            onClick={() => shiftMonth(-1)}
-            className="rounded-lg border px-2 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--surface)' }}
-            aria-label="Previous month"
-          >
-            ‹
-          </button>
-          <select
-            value={month}
-            onChange={(e) => setMonth(Number(e.target.value))}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-              <option key={m} value={m}>
-                {new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <button
-            onClick={() => shiftMonth(1)}
-            className="rounded-lg border px-2 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--surface)' }}
-            aria-label="Next month"
-          >
-            ›
-          </button>
           {data && (
-            <span
-              className="rounded-full px-3 py-1 text-xs font-medium"
-              style={{
-                backgroundColor: data.monthStatus === 'FROZEN' ? '#fee2e2' : data.monthStatus === 'FINALIZED' ? '#fef9c3' : '#dcfce7',
-                color: data.monthStatus === 'FROZEN' ? '#991b1b' : data.monthStatus === 'FINALIZED' ? '#854d0e' : '#166534',
-              }}
-            >
+            <StatusBadge tone={periodStatusTone(data.monthStatus)} size="sm">
               {data.monthStatus === 'FROZEN' ? '🔒 Frozen' : data.monthStatus}
-            </span>
+            </StatusBadge>
           )}
         </div>
       </div>
 
       {!employeeId && !loading && (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)', backgroundColor: 'var(--surface)' }}>
-          Pick an employee to see their {monthLabel} attendance.
-        </div>
+        <EmptyState
+          title="Pick an employee"
+          description={`Select an employee above to see their ${monthLabel} attendance, day by day.`}
+        />
       )}
 
       {data && s && (
         <>
+          {/* Exception flags — scannable, at the top: what needs a look before scrolling to the day-by-day detail. */}
+          {exceptionFlags.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {exceptionFlags.map((f) =>
+                f.href ? (
+                  <Link key={f.key} href={`${f.href}?employeeId=${data.employee.id}`}>
+                    <StatusBadge tone={f.tone} dot>{f.label}</StatusBadge>
+                  </Link>
+                ) : (
+                  <StatusBadge key={f.key} tone={f.tone} dot>{f.label}</StatusBadge>
+                )
+              )}
+            </div>
+          ) : (
+            <StatusBadge tone="success" dot>No exceptions this month</StatusBadge>
+          )}
+
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
             <div>
               <span className="font-semibold" style={{ color: 'var(--foreground)' }}>
@@ -404,6 +630,43 @@ function OverviewInner() {
             <div className="ml-auto font-medium" style={{ color: 'var(--foreground)' }}>
               {monthLabel}
             </div>
+          </div>
+
+          {/* Trend — this employee's last 6 months, so the current month reads as normal or as an outlier. */}
+          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
+              6-Month Trend
+            </div>
+            {trendLoading && !trend ? (
+              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <p className="mb-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Present days</p>
+                  <MiniBarChart
+                    height={64}
+                    data={(trend ?? []).map((t) => ({ label: t.label, values: [t.presentDays] }))}
+                    series={[{ name: 'Present', color: 'var(--success)' }]}
+                  />
+                </div>
+                <div>
+                  <p className="mb-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>LOP days</p>
+                  <MiniBarChart
+                    height={64}
+                    data={(trend ?? []).map((t) => ({ label: t.label, values: [t.lopDays] }))}
+                    series={[{ name: 'LOP', color: 'var(--danger)' }]}
+                  />
+                </div>
+                <div>
+                  <p className="mb-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>OT hours (system)</p>
+                  <MiniBarChart
+                    height={64}
+                    data={(trend ?? []).map((t) => ({ label: t.label, values: [t.otHours] }))}
+                    series={[{ name: 'OT hrs', color: 'var(--info)' }]}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -424,6 +687,18 @@ function OverviewInner() {
             />
           </div>
 
+          <div className="flex items-center justify-between">
+            <Tabs
+              variant="segmented"
+              tabs={[{ key: 'table', label: 'Table' }, { key: 'calendar', label: 'Calendar' }]}
+              active={dayView}
+              onChange={setDayView}
+            />
+          </div>
+
+          {dayView === 'calendar' ? (
+            <CalendarView days={data.days} employeeId={data.employee.id} />
+          ) : (
           <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
             <table className="w-full text-xs">
               <thead>
@@ -448,10 +723,15 @@ function OverviewInner() {
                 ) : (
                   data.days.map((d) => {
                     const upcoming = d.status === 'Upcoming';
+                    const baseBg = rowTint(d.status) ?? 'transparent';
+                    const flag = dayFlagLink(d);
                     return (
                       <tr
                         key={d.date}
-                        style={{ borderTop: '1px solid var(--border)', backgroundColor: rowTint(d.status), color: 'var(--foreground)', opacity: upcoming ? 0.45 : 1 }}
+                        className="transition-colors"
+                        style={{ borderTop: '1px solid var(--border)', backgroundColor: baseBg, color: 'var(--foreground)', opacity: upcoming ? 0.45 : 1 }}
+                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = baseBg)}
                       >
                         <td className="px-2 py-1.5 tabular-nums" style={{ color: 'var(--foreground-muted)' }}>
                           {d.day}
@@ -496,7 +776,17 @@ function OverviewInner() {
                         <td className="whitespace-nowrap px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>
                           {d.shiftName ?? '—'}
                         </td>
-                        <td className="px-2 py-1.5 text-right">
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                          {flag && (
+                            <Link
+                              href={`${flag.href}?employeeId=${data.employee.id}`}
+                              title={`${flag.reason} — open ${flag.href === '/workforce/mispunch' ? 'Mispunch Correction' : 'Permission Approval'}`}
+                              className="mr-2 text-sm"
+                              style={{ color: flag.href === '/workforce/mispunch' ? 'var(--danger)' : 'var(--warning)' }}
+                            >
+                              ⚑
+                            </Link>
+                          )}
                           {!upcoming && (
                             <Link
                               href={`/workforce/attendance/daily?date=${d.date}`}
@@ -515,6 +805,7 @@ function OverviewInner() {
               </tbody>
             </table>
           </div>
+          )}
 
           {anyInferred && (
             <p className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>

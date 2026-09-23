@@ -2260,6 +2260,21 @@ model DailyAttendance {
   createdByUserId Int?
   updatedByUserId Int?
 
+  // HR review layer, independent of `status` — null means nobody has
+  // confirmed this row yet, regardless of what status it holds. Set by the
+  // manual Mark/Correct Attendance flow (upsertDailyAttendanceWithHistory's
+  // `markVerified`) and by the bulk-verify endpoint; every other writer
+  // (biometric sync, OT/mispunch/on-duty/WFH approvals, leave cancel/finalize,
+  // Monthly Finalize's LOP/Absent backfill) leaves it untouched.
+  // Added directly via ALTER TABLE, not `prisma migrate` — the migrations
+  // chain has one unresolved, destructive pending migration
+  // (20260916192131_add-recruitment-module, see its DO_NOT_APPLY.md) that
+  // `migrate dev`/`db push` would try to reconcile as a side effect of any
+  // schema change. Live DB and this schema now agree; the migration history
+  // does not, until that pending migration is resolved.
+  verifiedAt       DateTime?
+  verifiedByUserId Int?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

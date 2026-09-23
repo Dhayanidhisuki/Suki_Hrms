@@ -5,8 +5,16 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, Tabs, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+
+interface FilteredEmployee {
+  id: number;
+  employeeCode: string;
+  firstName: string;
+  lastName: string;
+}
 
 interface MispunchRequest {
   id: number;
@@ -21,12 +29,19 @@ interface MispunchRequest {
   [key: string]: unknown;
 }
 
+const statusColumn: Column<MispunchRequest> = {
+  key: 'status',
+  label: 'Status',
+  sortable: true,
+  render: (r) => <StatusBadge tone={statusTone(r.status)} dot>{r.status}</StatusBadge>,
+};
+
 const columns: Column<MispunchRequest>[] = [
-  { key: 'date', label: 'Date', sortable: true },
+  { key: 'date', label: 'Date', sortable: true, render: (r) => new Date(r.date).toLocaleDateString() },
   { key: 'requestedInTime', label: 'In Time' },
   { key: 'requestedOutTime', label: 'Out Time' },
   { key: 'reason', label: 'Reason' },
-  { key: 'status', label: 'Status', sortable: true },
+  statusColumn,
 ];
 
 const fields: FieldDef[] = [
@@ -36,19 +51,34 @@ const fields: FieldDef[] = [
   { name: 'reason', label: 'Reason', type: 'textarea', required: true, placeholder: 'Why is this correction needed?' },
 ];
 
-export default function MispunchPage() {
+const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+function MispunchInner() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const employeeIdParam = Number(searchParams.get('employeeId')) || null;
+
   const [records, setRecords] = useState<MispunchRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scope, setScope] = useState<'mine' | 'manager' | 'hr'>('mine');
+  // Arriving with ?employeeId= (e.g. from Attendance Overview) means someone
+  // else's record is the point of the visit — 'mine' would just 403 for an
+  // HR/admin login with no employee record of their own, so start on 'hr',
+  // the scope most likely to actually resolve the target.
+  const [scope, setScope] = useState<'mine' | 'manager' | 'hr'>(employeeIdParam ? 'hr' : 'mine');
+  const [viewingEmployeeId, setViewingEmployeeId] = useState<number | null>(employeeIdParam);
+  const [filteredEmployee, setFilteredEmployee] = useState<FilteredEmployee | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [rejectId, setRejectId] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/workforce/mispunch?scope=${scope}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json = await res.json();
+      const url = viewingEmployeeId
+        ? `/api/workforce/mispunch?scope=${scope}&employeeId=${viewingEmployeeId}`
+        : `/api/workforce/mispunch?scope=${scope}`;
+      const res = await fetch(url);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch mispunch requests');
       const mapped = (json.data ?? []).map((r: Record<string, unknown>) => ({
         ...r,
         date: r.date as string,
@@ -58,12 +88,13 @@ export default function MispunchPage() {
         employeeName: r.employee ? `${(r.employee as Record<string, unknown>).firstName} ${(r.employee as Record<string, unknown>).lastName}`.trim() : '',
       })) as MispunchRequest[];
       setRecords(mapped);
+      setFilteredEmployee(viewingEmployeeId ? (json.filteredEmployee ?? null) : null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [scope, toast]);
+  }, [scope, viewingEmployeeId, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -88,82 +119,80 @@ export default function MispunchPage() {
     else toast.error('Failed to approve');
   };
 
-  const handleReject = async (id: number) => {
-    const reason = prompt('Rejection reason:');
-    if (!reason) return;
-    const res = await fetch(`/api/workforce/mispunch/${id}/reject`, {
+  const handleReject = async (values: Record<string, string | number | boolean>) => {
+    if (!rejectId) return;
+    const res = await fetch(`/api/workforce/mispunch/${rejectId}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rejectionReason: reason }),
+      body: JSON.stringify({ rejectionReason: values.rejectionReason }),
     });
-    if (res.ok) fetchData();
-    else toast.error('Failed to reject');
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json.error ?? 'Failed to reject');
+    }
+    setRejectId(null);
+    fetchData();
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Mispunch Correction</h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Apply for punch-time corrections. Managers approve their reports; HR gives final approval.
-          </p>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Requests"
+        title="Mispunch Correction"
+        description="Apply for punch-time corrections. Managers approve their reports; HR gives final approval."
+        actions={scope === 'mine' ? <Button variant="primary" onClick={() => setModalOpen(true)}>New Correction</Button> : undefined}
+      />
+
+      <Tabs
+        variant="segmented"
+        tabs={[
+          { key: 'mine', label: 'My Requests' },
+          { key: 'manager', label: 'Pending (Manager)' },
+          { key: 'hr', label: 'Pending (HR)' },
+        ]}
+        active={scope}
+        onChange={setScope}
+      />
+
+      {viewingEmployeeId && (
+        <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--info)', backgroundColor: 'var(--info-soft)' }}>
+          {filteredEmployee ? (
+            <span style={{ color: 'var(--foreground)' }}>
+              Viewing: <strong>{filteredEmployee.employeeCode} — {filteredEmployee.firstName} {filteredEmployee.lastName}</strong>
+            </span>
+          ) : (
+            <span style={{ color: 'var(--foreground-muted)' }}>
+              Not authorized to filter to that employee under the {scope} scope — showing the normal {scope} list instead.
+            </span>
+          )}
+          <Button variant="ghost" size="xs" onClick={() => setViewingEmployeeId(null)}>Clear filter</Button>
         </div>
-        {scope === 'mine' && (
-          <button
-            onClick={() => setModalOpen(true)}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
-            style={{ backgroundColor: 'var(--primary)' }}
-          >
-            New Correction
-          </button>
-        )}
-      </div>
+      )}
 
-      {/* Scope tabs */}
-      <div className="flex gap-2">
-        {(['mine', 'manager', 'hr'] as const).map((s) => (
-          <button
-            key={s}
-            onClick={() => setScope(s)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${scope === s ? 'text-white' : ''}`}
-            style={scope === s ? { backgroundColor: 'var(--primary)' } : { borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          >
-            {s === 'mine' ? 'My Requests' : s === 'manager' ? 'Pending (Manager)' : 'Pending (HR)'}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : (
+      <SectionCard title="Requests" count={loading ? undefined : records.length} flush>
         <DataTable
           data={records}
+          loading={loading}
+          zebra
           columns={scope === 'mine' ? columns : [
             { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium' },
             { key: 'employeeName', label: 'Name', sortable: true },
             ...columns.slice(0, -1),
-            { key: 'status', label: 'Status', sortable: true },
+            statusColumn,
           ]}
           emptyMessage="No mispunch requests"
           renderRowActions={(row) => (
             <div className="flex gap-2">
-              {(row.status === 'pending_manager' && scope === 'manager') && (
+              {((row.status === 'pending_manager' && scope === 'manager') || (row.status === 'pending_hr' && scope === 'hr')) && (
                 <>
-                  <button onClick={() => handleApprove(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--success)' }}>Approve</button>
-                  <button onClick={() => handleReject(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--danger)' }}>Reject</button>
-                </>
-              )}
-              {(row.status === 'pending_hr' && scope === 'hr') && (
-                <>
-                  <button onClick={() => handleApprove(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--success)' }}>Approve</button>
-                  <button onClick={() => handleReject(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--danger)' }}>Reject</button>
+                  <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
+                  <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
                 </>
               )}
             </div>
           )}
         />
-      )}
+      </SectionCard>
 
       <FormModal
         isOpen={modalOpen}
@@ -172,6 +201,25 @@ export default function MispunchPage() {
         fields={fields}
         onSubmit={handleSubmit}
       />
+
+      <FormModal
+        title="Reject Mispunch Request"
+        fields={rejectFields}
+        initialValues={{}}
+        isOpen={rejectId !== null}
+        onClose={() => setRejectId(null)}
+        onSubmit={handleReject}
+        submitLabel="Reject"
+      />
     </div>
+  );
+}
+
+export default function MispunchPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <MispunchInner />
+    </Suspense>
   );
 }

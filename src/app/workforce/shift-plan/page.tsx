@@ -13,6 +13,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface ShiftPlanRow {
   employeeId: number;
@@ -87,8 +88,19 @@ export default function ShiftPlanPage() {
   const [overrideReason, setOverrideReason] = useState('');
   const [search, setSearch] = useState('');
 
-  const startDate = view === 'week' ? weekStart : monthDate;
-  const endDate = view === 'week' ? addDays(weekStart, 6) : addDays(addDays(monthDate, 0), new Date(monthDate.getUTCFullYear(), monthDate.getUTCMonth() + 1, 0).getUTCDate() - 1);
+  // Memoized so these stay the same object across renders when the
+  // underlying week/month hasn't changed — `addDays` returns a new Date
+  // every call, and an inline computation here made `fetchPlan` below
+  // recreate itself (and its effect re-fire) on every single render,
+  // fetching the plan in an infinite loop.
+  const startDate = useMemo(() => (view === 'week' ? weekStart : monthDate), [view, weekStart, monthDate]);
+  const endDate = useMemo(
+    () =>
+      view === 'week'
+        ? addDays(weekStart, 6)
+        : addDays(monthDate, new Date(monthDate.getUTCFullYear(), monthDate.getUTCMonth() + 1, 0).getUTCDate() - 1),
+    [view, weekStart, monthDate]
+  );
 
   const fetchPlan = useCallback(async () => {
     setLoading(true);
@@ -213,13 +225,14 @@ export default function ShiftPlanPage() {
 
   const periodLabel =
     view === 'week'
-      ? `${weekStart.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – ${addDays(weekStart, 6).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
-      : monthDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      ? `${weekStart.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${addDays(weekStart, 6).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
+      : monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
   const navBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-md border text-sm transition hover:brightness-95';
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Time Office"
         title="Shift Plan"
@@ -308,7 +321,7 @@ export default function ShiftPlanPage() {
                           minWidth: view === 'week' ? 110 : 72,
                         }}
                       >
-                        <div className="text-[10px] uppercase tracking-wide opacity-80">{d.toLocaleDateString(undefined, { weekday: 'short' })}</div>
+                        <div className="text-[10px] uppercase tracking-wide opacity-80">{d.toLocaleDateString('en-GB', { weekday: 'short' })}</div>
                         <div className="text-sm tabular-nums">{d.getUTCDate()}</div>
                       </th>
                     );
@@ -400,7 +413,7 @@ export default function ShiftPlanPage() {
             <div>
               <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Change Shift</h2>
               <p className="mt-0.5 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-                {editingCell.employeeName} · {new Date(editingCell.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                {editingCell.employeeName} · {new Date(editingCell.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
               </p>
             </div>
 

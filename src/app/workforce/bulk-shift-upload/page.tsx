@@ -10,7 +10,8 @@
 
 import { useState, useRef, useMemo } from 'react';
 import Link from 'next/link';
-import { PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Stepper, KPICard, KPIGrid, useToast } from '@/components/ui';
+import { PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Stepper, KPICard, KPIGrid, EmptyState, useToast } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface UploadResult {
   row: number;
@@ -111,6 +112,7 @@ export default function BulkShiftUploadPage() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Time Office"
         title="Bulk Shift Upload"
@@ -237,7 +239,7 @@ export default function BulkShiftUploadPage() {
             }
           >
             {visibleResults.length === 0 ? (
-              <div className="px-4 py-8 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>No rows to show.</div>
+              <EmptyState title="No rows to show" description={resultFilter === 'errors' ? 'No rows failed — switch to "All rows" to review every row.' : undefined} compact />
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-xs">
@@ -249,16 +251,25 @@ export default function BulkShiftUploadPage() {
                     </tr>
                   </thead>
                   <tbody style={{ color: 'var(--foreground)' }}>
-                    {visibleResults.map((r, i) => (
-                      <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
-                        <td className="px-4 py-2 tabular-nums" style={{ color: 'var(--foreground-muted)' }}>#{r.row}</td>
-                        <td className="px-4 py-2 font-medium">{r.employeeCode || <span style={{ color: 'var(--foreground-muted)' }}>—</span>}</td>
-                        <td className="px-4 py-2 font-mono tabular-nums">{r.date}</td>
-                        <td className="px-4 py-2">{r.shiftCode ? <StatusBadge tone="neutral">{r.shiftCode}</StatusBadge> : '—'}</td>
-                        <td className="px-4 py-2"><StatusBadge tone={r.status === 'ok' ? 'success' : 'danger'} dot>{r.status === 'ok' ? 'Applied' : 'Failed'}</StatusBadge></td>
-                        <td className="px-4 py-2" style={{ color: r.status === 'ok' ? 'var(--foreground-muted)' : 'var(--danger)' }}>{r.message ?? (r.status === 'ok' ? 'Override created, employee notified' : '')}</td>
-                      </tr>
-                    ))}
+                    {visibleResults.map((r, i) => {
+                      const rowBg = i % 2 === 1 ? 'var(--surface-muted)' : 'transparent';
+                      return (
+                        <tr
+                          key={i}
+                          style={{ borderTop: '1px solid var(--border)', backgroundColor: rowBg }}
+                          className="transition-colors"
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = rowBg)}
+                        >
+                          <td className="px-4 py-2 tabular-nums" style={{ color: 'var(--foreground-muted)' }}>#{r.row}</td>
+                          <td className="px-4 py-2 font-medium">{r.employeeCode || <span style={{ color: 'var(--foreground-muted)' }}>—</span>}</td>
+                          <td className="px-4 py-2 font-mono tabular-nums">{r.date}</td>
+                          <td className="px-4 py-2">{r.shiftCode ? <StatusBadge tone="neutral">{r.shiftCode}</StatusBadge> : '—'}</td>
+                          <td className="px-4 py-2"><StatusBadge tone={r.status === 'ok' ? 'success' : 'danger'} dot>{r.status === 'ok' ? 'Applied' : 'Failed'}</StatusBadge></td>
+                          <td className="px-4 py-2" style={{ color: r.status === 'ok' ? 'var(--foreground-muted)' : 'var(--danger)' }}>{r.message ?? (r.status === 'ok' ? 'Override created, employee notified' : '')}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

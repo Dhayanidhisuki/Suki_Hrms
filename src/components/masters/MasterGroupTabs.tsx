@@ -5,16 +5,20 @@ import { usePathname } from 'next/navigation';
 import { navigation } from '@/components/layout/navigation';
 
 /**
- * Horizontal tab strip mirroring one Masters sidebar group — lets you jump
- * between the group's pages without going back to the sidebar, while the
- * sidebar's own active-route highlighting stays in sync automatically
- * (Sidebar.tsx already highlights by pathname). Tabs are read straight from
- * navigation.ts so this can never drift out of sync with the sidebar itself.
+ * Horizontal tab strip mirroring one sidebar group — lets you jump between
+ * the group's pages without going back to the sidebar, while the sidebar's
+ * own active-route highlighting stays in sync automatically (Sidebar.tsx
+ * already highlights by pathname). Tabs are read straight from navigation.ts
+ * so this can never drift out of sync with the sidebar itself.
+ *
+ * Despite the file's name/location this isn't Masters-specific — `moduleLabel`
+ * defaults to 'Masters' only so the six existing Organization call sites
+ * didn't need to change when this was generalized for Workforce → Attendance.
  */
-export default function MasterGroupTabs({ groupLabel }: { groupLabel: string }) {
+export default function MasterGroupTabs({ moduleLabel = 'Masters', groupLabel }: { moduleLabel?: string; groupLabel: string }) {
   const pathname = usePathname();
-  const mastersModule = navigation.find((m) => m.label === 'Masters');
-  const group = mastersModule?.groups.find((g) => g.label === groupLabel);
+  const mod = navigation.find((m) => m.label === moduleLabel);
+  const group = mod?.groups.find((g) => g.label === groupLabel);
   if (!group) return null;
 
   return (
@@ -32,7 +36,10 @@ export default function MasterGroupTabs({ groupLabel }: { groupLabel: string }) 
               marginBottom: '-1px',
             }}
           >
-            {item.label}
+            {/* Compact name (e.g. "Overview" for "Attendance Overview") — the
+                Masters Organization group has no `short` set on any item, so
+                this falls back to the same full label it always rendered. */}
+            {item.short ?? item.label}
           </Link>
         );
       })}
