@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTriangle } from 'lucide-react';
 import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { dayStatus } from '@/lib/attendanceDayStatus';
 
 interface DayRecord {
   id: number;
@@ -69,25 +70,6 @@ function formatTime(iso: string | null): string {
   const period = hour >= 12 ? 'PM' : 'AM';
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
-}
-
-function dayStatus(day: DayRecord | undefined): 'none' | 'present' | 'absent' | 'lop' | 'leave' | 'overtime' | 'early-out' | 'weekly-off' | 'holiday' | 'permission' | 'half-day' | 'missing-punch' {
-  if (!day) return 'none';
-  if (day.status === 'WeeklyOff') return 'weekly-off';
-  if (day.status === 'Holiday') return 'holiday';
-  if (day.status === 'Leave') return 'leave';
-  if (day.status === 'Permission') return 'permission';
-  // LOP and Half Day both come back from the API as their own distinct
-  // status strings — checked ahead of the Absent/workingMinutes===0
-  // catch-all below, which would otherwise silently swallow every LOP day
-  // (workingMinutes is always 0 on an LOP day) into plain "Absent".
-  if (day.status === 'LOP') return 'lop';
-  if (day.status === 'HalfDay') return 'half-day';
-  if (day.status === 'Absent' || day.workingMinutes === 0) return 'absent';
-  if (day.status === 'MissingPunch') return 'missing-punch';
-  if ((day.otMinutesApproved ?? day.otMinutesCalculated) > 0) return 'overtime';
-  if (day.earlyOutMinutes > 0) return 'early-out';
-  return 'present';
 }
 
 /**

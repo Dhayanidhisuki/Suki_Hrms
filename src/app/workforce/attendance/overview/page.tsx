@@ -15,8 +15,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { SearchableSelect, useToast, StatusBadge, EmptyState, SummaryList, MiniBarChart, Tabs, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tabs, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import CompanyOverviewDashboard from './CompanyOverviewDashboard';
 
 interface EmployeeOption {
   id: number;
@@ -587,12 +588,7 @@ function OverviewInner() {
         </div>
       </div>
 
-      {!employeeId && !loading && (
-        <EmptyState
-          title="Pick an employee"
-          description={`Select an employee above to see their ${monthLabel} attendance, day by day.`}
-        />
-      )}
+      {!employeeId && !loading && <CompanyOverviewDashboard year={year} month={month} />}
 
       {data && s && (
         <>
