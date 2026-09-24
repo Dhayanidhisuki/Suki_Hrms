@@ -157,7 +157,7 @@ export default function SalaryComponentsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [codeSortDir, setCodeSortDir] = useState<'asc' | 'desc'>('asc');
 
-  const { stats } = useModuleStats('salary-components');
+  const { stats, refetch: refetchStats } = useModuleStats('salary-components');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -213,6 +213,7 @@ export default function SalaryComponentsPage() {
       throw new Error(err?.error ?? 'Save failed');
     }
     fetchData();
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -223,6 +224,7 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const setGrossTier = async (row: SalaryComponentRow, tier: 'FIXED' | 'ADDITIONAL' | 'NON_PAYROLL' | 'PAYROLL_HIDDEN') => {
@@ -250,6 +252,7 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const setPercentOfGross = async (row: SalaryComponentRow, percent: string) => {
@@ -275,6 +278,7 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const toggleActive = async (row: SalaryComponentRow) => {
@@ -299,6 +303,7 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const columns: Column<SalaryComponentRow>[] = [

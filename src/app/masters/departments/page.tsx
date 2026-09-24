@@ -48,7 +48,7 @@ export default function DepartmentPage() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
-  const { stats } = useModuleStats('departments');
+  const { stats, refetch: refetchStats } = useModuleStats('departments');
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -120,6 +120,7 @@ export default function DepartmentPage() {
     }
 
     fetchData();
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -130,6 +131,7 @@ export default function DepartmentPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const columns: Column<Department>[] = [

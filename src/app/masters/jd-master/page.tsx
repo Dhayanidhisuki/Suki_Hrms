@@ -118,7 +118,7 @@ const inputStyle = {
 
 export default function JdMasterPage() {
   const toast = useToast();
-  const { stats } = useModuleStats('jd-master');
+  const { stats, refetch: refetchStats } = useModuleStats('jd-master');
   const [records, setRecords] = useState<JobDescriptionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -251,6 +251,7 @@ export default function JdMasterPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const columns: Column<JobDescriptionRow>[] = [
@@ -391,6 +392,7 @@ export default function JdMasterPage() {
             setFormOpen(false);
             toast.success(msg);
             fetchData();
+            refetchStats();
           }}
         />
       )}
@@ -418,6 +420,7 @@ export default function JdMasterPage() {
           onDone={() => {
             setBulkOpen(false);
             fetchData();
+            refetchStats();
           }}
         />
       )}

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, KPICard, KPIGrid } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow, KPICard, KPIGrid } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 
 interface SlabRecord {
@@ -61,10 +61,10 @@ export default function SlabPage<T extends SlabRecord>({
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
-  const { stats } = useModuleStats(statsModule || '');
+  const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
+  const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const resolveFields = (isEditing: boolean) => (typeof fieldsProp === 'function' ? fieldsProp(isEditing, records) : fieldsProp);
@@ -86,9 +86,21 @@ export default function SlabPage<T extends SlabRecord>({
   const handleAdd = () => { setEditingId(null); setInitialValues({ isActive: true }); setModalOpen(true); };
   const handleEdit = (row: T) => {
     setEditingId(row.id);
-    const vals: Record<string, string | number | boolean | undefined> = {};
+    const vals: Record<string, FieldValue | undefined> = {};
     for (const f of resolveFields(true)) {
-      let v = row[f.name] !== undefined && row[f.name] !== null ? (row[f.name] as string | number | boolean) : (f.defaultValue ?? '');
+      const raw = row[f.name];
+      if (f.type === 'repeater') {
+        // The API returns child rows with their own id/FK/relation objects —
+        // keep only the columns the repeater edits so nothing extra is resent.
+        const names = (f.repeaterConfig?.columns ?? []).map((c) => c.name);
+        vals[f.name] = Array.isArray(raw)
+          ? (raw as Record<string, unknown>[]).map(
+              (r) => Object.fromEntries(names.filter((n) => r[n] !== undefined && r[n] !== null).map((n) => [n, r[n]])) as RepeaterRow,
+            )
+          : [];
+        continue;
+      }
+      let v = raw !== undefined && raw !== null ? (raw as string | number | boolean) : (f.defaultValue ?? '');
       // <input type="date"> only accepts a bare YYYY-MM-DD — the API returns
       // a full ISO datetime, which the browser silently rejects (renders blank).
       if (f.type === 'date' && typeof v === 'string' && v) v = v.slice(0, 10);
@@ -102,6 +114,14 @@ export default function SlabPage<T extends SlabRecord>({
     const payload: Record<string, unknown> = { ...values };
     // Convert empty strings to null for optional fields
     for (const f of resolveFields(editingId !== null)) {
+      if (f.type === 'repeater') {
+        // A "+ Add row" the user never filled in shouldn't fail validation
+        // server-side — drop rows where every visible column is still empty.
+        const visible = (f.repeaterConfig?.columns ?? []).filter((c) => !c.hidden).map((c) => c.name);
+        const rows = Array.isArray(payload[f.name]) ? (payload[f.name] as RepeaterRow[]) : [];
+        payload[f.name] = rows.filter((r) => visible.some((n) => r[n] !== undefined && r[n] !== null && r[n] !== ''));
+        continue;
+      }
       if (!f.required && payload[f.name] === '') payload[f.name] = null;
     }
     const url = editingId ? `${apiPath}/${editingId}` : apiPath;
@@ -109,12 +129,14 @@ export default function SlabPage<T extends SlabRecord>({
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
     fetchData();
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Deactivate failed'); return; }
     fetchData();
+    refetchStats();
   };
 
   // Add standard columns: effectiveFrom, effectiveTo, status
@@ -137,7 +159,7 @@ export default function SlabPage<T extends SlabRecord>({
       label: 'Status',
       render: (row: T) => (
         <span className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{ backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2', color: row.isActive ? '#166534' : '#991b1b' }}>
+          style={{ backgroundColor: row.isActive ? 'var(--color-success-bg)' : 'var(--color-danger-bg)', color: row.isActive ? 'var(--color-success-text)' : 'var(--color-danger-text)' }}>
           {row.isActive ? 'Active' : 'Inactive'}
         </span>
       ),

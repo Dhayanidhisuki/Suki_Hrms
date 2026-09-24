@@ -57,7 +57,7 @@ export default function CompetencyPage() {
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
 
-  const { stats } = useModuleStats('competencies');
+  const { stats, refetch: refetchStats } = useModuleStats('competencies');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -157,6 +157,7 @@ export default function CompetencyPage() {
     }
 
     setRefresh((n) => n + 1);
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -167,6 +168,7 @@ export default function CompetencyPage() {
       return;
     }
     setRefresh((n) => n + 1);
+    refetchStats();
   };
 
   const reqFields: FieldDef[] = [

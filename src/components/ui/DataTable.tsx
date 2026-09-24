@@ -1,6 +1,8 @@
 'use client';
 
 import { ReactNode, useMemo, type CSSProperties } from 'react';
+import Icon from '@/components/layout/NavIcons';
+import EmptyState from './EmptyState';
 
 export interface Column<T> {
   key: string;
@@ -73,21 +75,6 @@ interface DataTableProps<T> {
   onToggleAll?: (checked: boolean) => void;
 }
 
-/** Same pencil glyph as the section-header Edit button (src/components/employees/SectionCard.tsx), kept visually consistent app-wide. */
-const PencilIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
-    <path d="m15 5 4 4" />
-  </svg>
-);
-
-const TrashIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M10 11v6" /><path d="M14 11v6" />
-  </svg>
-);
-
 /** Cumulative left offsets for columns carrying `stickyWidth`, keyed by column key. Only leading columns should be pinned — a sticky column after a non-sticky one would overlap it while scrolling. */
 function stickyOffsets<T>(columns: Column<T>[]): Map<string, { left: number; width: number; isLast: boolean }> {
   const map = new Map<string, { left: number; width: number; isLast: boolean }>();
@@ -118,24 +105,16 @@ function pageItems(current: number, total: number): Array<number | '…'> {
   return items;
 }
 
-const SearchIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="11" cy="11" r="8" />
-    <path d="m21 21-4.3-4.3" />
-  </svg>
-);
+const SearchIcon = () => <Icon name="search" size={16} strokeWidth={2} />;
 
+/** NavIcons only draws the right-pointing glyph; 'left' is the same path mirrored via CSS. */
 const Chevron = ({ dir, double }: { dir: 'left' | 'right'; double?: boolean }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    {double ? (
-      <>
-        <path d={dir === 'left' ? 'm11 17-5-5 5-5' : 'm13 17 5-5-5-5'} />
-        <path d={dir === 'left' ? 'm18 17-5-5 5-5' : 'm6 17 5-5-5-5'} />
-      </>
-    ) : (
-      <path d={dir === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} />
-    )}
-  </svg>
+  <Icon
+    name={double ? 'chevron-double' : 'chevron'}
+    size={16}
+    strokeWidth={2}
+    style={dir === 'left' ? { transform: 'rotate(180deg)' } : undefined}
+  />
 );
 
 export default function DataTable<T extends { id: number }>({
@@ -206,7 +185,10 @@ export default function DataTable<T extends { id: number }>({
             </th>
           ))}
           {hasActions && (
-            <th className="px-4 py-3 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            <th
+              className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap"
+              style={{ color: 'var(--text-secondary)', position: 'sticky', right: 0, zIndex: 2, backgroundColor: 'var(--bg-subtle)', boxShadow: '-1px 0 0 var(--border-main)' }}
+            >
               Actions
             </th>
           )}
@@ -221,8 +203,8 @@ export default function DataTable<T extends { id: number }>({
           </tr>
         ) : data.length === 0 ? (
           <tr>
-            <td colSpan={colSpan} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-              {emptyMessage}
+            <td colSpan={colSpan}>
+              <EmptyState title={emptyMessage} compact />
             </td>
           </tr>
         ) : (
@@ -269,7 +251,10 @@ export default function DataTable<T extends { id: number }>({
                 );
               })}
               {hasActions && (
-                <td className="px-4 py-3 text-right whitespace-nowrap">
+                <td
+                  className="px-4 py-3 text-right whitespace-nowrap"
+                  style={{ position: 'sticky', right: 0, backgroundColor: zebraBg === 'transparent' ? 'var(--bg-card)' : zebraBg, boxShadow: '-1px 0 0 var(--border-main)' }}
+                >
                   {renderRowActions && (
                     <span className={`inline-flex items-center ${onEdit || onDelete ? 'mr-3' : ''}`}>
                       {renderRowActions(row)}
@@ -284,7 +269,7 @@ export default function DataTable<T extends { id: number }>({
                         className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)]"
                         style={{ color: 'var(--accent)' }}
                       >
-                        <PencilIcon />
+                        <Icon name="edit" size={15} strokeWidth={2} />
                       </button>
                     ) : (
                       <button
@@ -302,14 +287,16 @@ export default function DataTable<T extends { id: number }>({
                         onClick={() => onDelete(row)}
                         title="Delete"
                         aria-label="Delete"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-red-500 transition-colors hover:bg-[var(--surface-hover)]"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)]"
+                        style={{ color: 'var(--danger)' }}
                       >
-                        <TrashIcon />
+                        <Icon name="delete" size={15} strokeWidth={2} />
                       </button>
                     ) : (
                       <button
                         onClick={() => onDelete(row)}
-                        className="text-xs font-medium hover:underline text-red-500"
+                        className="text-xs font-medium hover:underline"
+                        style={{ color: 'var(--danger)' }}
                       >
                         Delete
                       </button>

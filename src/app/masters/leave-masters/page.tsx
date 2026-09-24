@@ -73,7 +73,7 @@ export default function LeaveMastersPage() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
-  const { stats } = useModuleStats('leave-masters');
+  const { stats, refetch: refetchStats } = useModuleStats('leave-masters');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -168,6 +168,7 @@ export default function LeaveMastersPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const handleSave = async () => {
@@ -196,6 +197,7 @@ export default function LeaveMastersPage() {
       }
       setModalOpen(false);
       fetchData();
+      refetchStats();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {

@@ -1,21 +1,20 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, useToast } from '@/components/ui';
-import { useModuleStats } from '@/hooks/useModuleStats';
+import { useEffect, useState } from 'react';
+import SlabPage from '@/components/SlabPage';
+import type { Column, FieldDef, FieldOption } from '@/components/ui';
 
-interface SalaryComponentOption {
+interface SalaryComponentRef {
   id: number;
   code: string;
   name: string;
 }
 
 interface RateComponent {
-  id?: number;
   salaryComponentId: number;
   calculationType: 'percentage' | 'inr';
   value: number;
-  salaryComponent?: SalaryComponentOption;
+  salaryComponent?: SalaryComponentRef;
 }
 
 interface PfRateRecord {
@@ -29,11 +28,7 @@ interface PfRateRecord {
   effectiveTo: string | null;
   isActive: boolean;
   components?: RateComponent[];
-}
-
-interface ApiResponse {
-  data: PfRateRecord[];
-  pagination: { page: number; limit: number; total: number; totalPages: number };
+  [key: string]: unknown;
 }
 
 // Code is auto-generated (PF-<n>), not typed — mirrors Salary Components'
@@ -46,21 +41,40 @@ function generatePfRateCode(existing: PfRateRecord[]): string {
   return `PF-${(nums.length ? Math.max(...nums) : 0) + 1}`;
 }
 
-function buildFields(existing: PfRateRecord[], isEditing: boolean): FieldDef[] {
+function buildFields(isEditing: boolean, existing: PfRateRecord[], componentOptions: FieldOption[]): FieldDef[] {
   return [
     isEditing
       ? { name: 'code', label: 'Code', type: 'text', required: true }
       : { name: 'code', label: 'Code', type: 'text', required: true, hidden: true, compute: () => generatePfRateCode(existing) },
-    { name: 'employeeContributionRate', label: 'Employee Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100 },
-    { name: 'employerContributionRate', label: 'Employer Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100 },
+    { name: 'employeeContributionRate', label: 'Employee Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100, span: 'half' },
+    { name: 'employerContributionRate', label: 'Employer Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100, span: 'half' },
     { name: 'pensionContributionRate', label: 'Pension Rate %', type: 'number', step: '0.01', min: 0, max: 100, helpText: 'EPS share, e.g. 8.33' },
     // PF no longer applies a wage ceiling (calculated as Actual Gross × the
     // rate above, on whichever Salary Components are attached below) — the
     // DB column stays NOT NULL for now, so a harmless large default is sent
     // silently rather than asking for a value nothing reads anymore.
     { name: 'wageCeilingMonthly', label: 'Wage Ceiling (Monthly)', type: 'number', required: true, step: '0.01', min: 0, defaultValue: 999999999, hidden: true },
-    { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },
-    { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active' },
+    { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true, span: 'half' },
+    { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active', span: 'half' },
+    {
+      name: 'components',
+      label: 'Salary Components',
+      type: 'repeater',
+      helpText: "PF Wage Base = sum of this employee's full amount for every component added here.",
+      repeaterConfig: {
+        addLabel: 'Add Component',
+        columns: [
+          { name: 'salaryComponentId', label: 'Salary Component', type: 'select', required: true, options: componentOptions },
+          // PF's wage base is just "sum of these components' full amounts", so
+          // picking a component is the only input; calculationType/value still
+          // satisfy the DB's NOT NULL columns, fixed at 'percentage'/100 (i.e.
+          // 100% of the component's amount) since nothing reads them as a
+          // per-component weight anymore.
+          { name: 'calculationType', label: 'Calculation', type: 'text', hidden: true, defaultValue: 'percentage' },
+          { name: 'value', label: 'Value', type: 'number', hidden: true, defaultValue: 100 },
+        ],
+      },
+    },
     { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
   ];
 }
@@ -71,255 +85,57 @@ const columns: Column<PfRateRecord>[] = [
   { key: 'employerContributionRate', label: 'Empr Rate %', render: (row) => `${row.employerContributionRate}%` },
   { key: 'pensionContributionRate', label: 'Pension %', render: (row) => (row.pensionContributionRate ? `${row.pensionContributionRate}%` : '—') },
   { key: 'wageCeilingMonthly', label: 'Wage Ceiling' },
+  {
+    key: 'components',
+    label: 'Components',
+    render: (row) =>
+      row.components && row.components.length > 0
+        ? row.components.map((c, i) => (
+            <span
+              key={i}
+              className="mr-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              {c.salaryComponent?.code ?? '?'}
+            </span>
+          ))
+        : '—',
+  },
 ];
 
 export default function PfRatesPage() {
-  const toast = useToast();
-  const [records, setRecords] = useState<PfRateRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [componentOptions, setComponentOptions] = useState<FieldOption[]>([]);
 
-  const { stats } = useModuleStats('pf-rates');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
-  const [deleteId, setDeleteId] = useState<number | null>(null);
-
-  // Components state — PF's wage base is just "sum of these components'
-  // full amounts", so picking a component is the only input; calculationType/
-  // value are still sent to satisfy the DB's NOT NULL columns, fixed at
-  // 'percentage'/100 (i.e. 100% of the component's amount) since nothing
-  // reads them as a per-component weight anymore.
-  const [salaryComponents, setSalaryComponents] = useState<SalaryComponentOption[]>([]);
-  const [rateComponents, setRateComponents] = useState<RateComponent[]>([]);
-  const [componentModalOpen, setComponentModalOpen] = useState(false);
-  const [newComponentId, setNewComponentId] = useState('');
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
-      const res = await fetch(`/api/masters/pf-rates?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json: ApiResponse = await res.json();
-      setRecords(json.data); setPagination(json.pagination);
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'Unknown error'); }
-    finally { setLoading(false); }
-  }, [page, search, toast]);
-
-  const fetchSalaryComponents = useCallback(async () => {
-    try {
-      const res = await fetch('/api/masters/salary-components?limit=500');
-      if (!res.ok) return;
-      const json = await res.json();
-      const items: SalaryComponentOption[] = (json.data ?? json.items ?? json ?? []).map((x: { id: number; code: string; name: string }) => ({ id: x.id, code: x.code, name: x.name }));
-      setSalaryComponents(items);
-    } catch {
-      // optional
-    }
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/masters/salary-components?limit=500')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!alive || !json) return;
+        const items: SalaryComponentRef[] = json.data ?? json.items ?? json ?? [];
+        setComponentOptions(items.map((sc) => ({ label: `${sc.code} — ${sc.name}`, value: sc.id })));
+      })
+      .catch(() => {
+        // Optional lookup — the form still works, the picker is just empty.
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  useEffect(() => { fetchData(); fetchSalaryComponents(); }, [fetchData, fetchSalaryComponents]);
-
-  const handleAdd = () => {
-    setEditingId(null);
-    setInitialValues({ isActive: true });
-    setRateComponents([]);
-    setModalOpen(true);
-  };
-
-  const handleEdit = (row: PfRateRecord) => {
-    setEditingId(row.id);
-    const vals: Record<string, string | number | boolean | undefined> = {};
-    for (const f of buildFields(records, true)) {
-      let v = row[f.name as keyof PfRateRecord] as string | number | boolean | undefined;
-      if (v === undefined || v === null) v = f.defaultValue ?? '';
-      if (f.type === 'date' && typeof v === 'string' && v) v = v.slice(0, 10);
-      vals[f.name] = v;
-    }
-    setInitialValues(vals);
-    setRateComponents(row.components ?? []);
-    setModalOpen(true);
-  };
-
-  const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    const payload: Record<string, unknown> = { ...values, components: rateComponents };
-    for (const f of buildFields(records, editingId !== null)) {
-      if (!f.required && payload[f.name] === '') payload[f.name] = null;
-    }
-    const url = editingId ? `/api/masters/pf-rates/${editingId}` : '/api/masters/pf-rates';
-    const method = editingId ? 'PUT' : 'POST';
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
-    fetchData();
-  };
-
-  const handleDelete = async (id: number) => {
-    const res = await fetch(`/api/masters/pf-rates/${id}`, { method: 'DELETE' });
-    if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Deactivate failed'); return; }
-    fetchData();
-  };
-
-  const addComponent = () => {
-    if (!newComponentId) return;
-    const sc = salaryComponents.find((s) => s.id === Number(newComponentId));
-    if (!sc) return;
-    setRateComponents((prev) => [
-      ...prev,
-      { salaryComponentId: sc.id, calculationType: 'percentage', value: 100, salaryComponent: sc },
-    ]);
-    setNewComponentId('');
-    setComponentModalOpen(false);
-  };
-
-  const removeComponent = (idx: number) => {
-    setRateComponents((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const allColumns: Column<PfRateRecord>[] = [
-    ...columns,
-    {
-      key: 'components',
-      label: 'Components',
-      render: (row) =>
-        row.components && row.components.length > 0
-          ? row.components.map((c, i) => (
-              <span key={i} className="mr-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: '#e0e7ff', color: '#3730a3' }}>
-                {c.salaryComponent?.code ?? '?'}
-              </span>
-            ))
-          : '—',
-    },
-    {
-      key: 'effectiveFrom',
-      label: 'Effective From',
-      render: (row) => new Date(row.effectiveFrom).toLocaleDateString(),
-      className: 'whitespace-nowrap',
-    },
-    {
-      key: 'effectiveTo',
-      label: 'Effective To',
-      render: (row) => (row.effectiveTo ? new Date(row.effectiveTo).toLocaleDateString() : 'Current'),
-      className: 'whitespace-nowrap',
-    },
-    {
-      key: 'isActive',
-      label: 'Status',
-      render: (row) => (
-        <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2', color: row.isActive ? '#166534' : '#991b1b' }}>
-          {row.isActive ? 'Active' : 'Inactive'}
-        </span>
-      ),
-    },
-  ];
-
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>PF Rates</h1>
-        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add PF Rate
-        </button>
-      </div>
-
-      <KPIGrid columns={2}>
-        <KPICard label="Total PF Rates" value={stats.total} tone="info" />
-        <KPICard label="Active" value={stats.active ?? 0} tone="success" />
-      </KPIGrid>
-
-      <DataTable
-        columns={allColumns}
-        data={records}
-        pagination={pagination}
-        loading={loading}
-        searchValue={search}
-        onSearchChange={(v) => { setSearch(v); setPage(1); }}
-        onPageChange={setPage}
-        onEdit={handleEdit}
-        onDelete={(row) => setDeleteId(row.id)}
-      />
-
-      <FormModal
-        title={editingId ? 'Edit PF Rate' : 'Add PF Rate'}
-        fields={buildFields(records, editingId !== null)}
-        initialValues={initialValues}
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSubmit={handleSubmit}
-        submitLabel={editingId ? 'Update' : 'Create'}
-      >
-        {/* Add Components section inside the modal */}
-        <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Salary Components</span>
-            <button
-              type="button"
-              onClick={() => setComponentModalOpen(true)}
-              className="rounded-lg border px-2 py-1 text-xs font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-            >
-              + Add Component
-            </button>
-          </div>
-          {rateComponents.length === 0 ? (
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No components added yet.</p>
-          ) : (
-            <div className="space-y-1">
-              {rateComponents.map((c, i) => (
-                <div key={i} className="flex items-center justify-between rounded border px-2 py-1 text-xs" style={{ borderColor: 'var(--border)' }}>
-                  <span style={{ color: 'var(--foreground)' }}>
-                    <strong>{c.salaryComponent?.code ?? '?'}</strong> — {c.salaryComponent?.name ?? ''}
-                  </span>
-                  <button type="button" onClick={() => removeComponent(i)} className="text-red-600 hover:underline">Remove</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </FormModal>
-
-      {/* Add Component Dialog */}
-      {componentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setComponentModalOpen(false)}>
-          <div className="w-full max-w-md rounded-lg border p-4 shadow-lg" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }} onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Add Salary Component</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Salary Component</label>
-                <select
-                  value={newComponentId}
-                  onChange={(e) => setNewComponentId(e.target.value)}
-                  className="w-full rounded-lg border px-3 py-2 text-sm"
-                  style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                >
-                  <option value="">Select component…</option>
-                  {salaryComponents.map((sc) => (
-                    <option key={sc.id} value={sc.id}>{sc.code} — {sc.name}</option>
-                  ))}
-                </select>
-                <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  PF Wage Base = sum of this employee&apos;s full amount for every component added here.
-                </p>
-              </div>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setComponentModalOpen(false)} className="rounded-lg border px-3 py-1.5 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Cancel</button>
-              <button onClick={addComponent} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>Add</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <ConfirmDialog
-        title="Deactivate PF Rate"
-        message="Are you sure you want to deactivate this PF rate? This will set it as inactive."
-        confirmLabel="Deactivate"
-        isOpen={deleteId !== null}
-        onConfirm={() => deleteId && handleDelete(deleteId)}
-        onClose={() => setDeleteId(null)}
-      />
-    </div>
+    <SlabPage<PfRateRecord>
+      statsModule="pf-rates"
+      title="PF Rates"
+      apiPath="/api/masters/pf-rates"
+      itemLabel="PF Rate"
+      fields={(isEditing, records) => buildFields(isEditing, records, componentOptions)}
+      columns={columns}
+      deleteDialog={{
+        title: 'Deactivate PF Rate',
+        message: 'Are you sure you want to deactivate this PF rate? This will set it as inactive.',
+        confirmLabel: 'Deactivate',
+      }}
+    />
   );
 }

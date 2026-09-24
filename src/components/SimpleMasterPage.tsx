@@ -83,7 +83,7 @@ export default function SimpleMasterPage({
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
   const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: 'e.g. Manager' };
 
-  const { stats } = useModuleStats(statsModule || '');
+  const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -138,6 +138,7 @@ export default function SimpleMasterPage({
       throw new Error(err.error ?? 'Save failed');
     }
     fetchData();
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -148,6 +149,7 @@ export default function SimpleMasterPage({
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const columns: Column<SimpleMaster>[] = [
@@ -162,8 +164,8 @@ export default function SimpleMasterPage({
         <span
           className="px-2 py-0.5 text-xs font-medium rounded-full"
           style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
+            backgroundColor: row.isActive ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
+            color: row.isActive ? 'var(--color-success-text)' : 'var(--color-danger-text)',
           }}
         >
           {row.isActive ? 'Active' : 'Inactive'}

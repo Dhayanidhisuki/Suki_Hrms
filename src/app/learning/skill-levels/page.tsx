@@ -37,7 +37,7 @@ export default function SkillLevelsPage() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
-  const { stats } = useModuleStats('skill-levels');
+  const { stats, refetch: refetchStats } = useModuleStats('skill-levels');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -106,6 +106,7 @@ export default function SkillLevelsPage() {
     }
 
     fetchData();
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -116,6 +117,7 @@ export default function SkillLevelsPage() {
       return;
     }
     fetchData();
+    refetchStats();
   };
 
   const columns: Column<SkillLevel>[] = [

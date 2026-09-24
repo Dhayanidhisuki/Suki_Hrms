@@ -1,18 +1,39 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import Field, { FieldDef } from './Field';
+import Field, { FieldDef, FieldValue } from './Field';
 
 interface FormModalProps {
   title: string;
   fields: FieldDef[];
-  initialValues?: Record<string, string | number | boolean | undefined>;
+  initialValues?: Record<string, FieldValue | undefined>;
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Kept at the original narrow type so every existing handler across the
+   * app still type-checks unchanged. A page whose fields include a
+   * 'repeater' gets the real RepeaterRow[] values at runtime regardless —
+   * this annotation is just conservative for everyone who doesn't use one.
+   * Write `onSubmit: (values: Record<string, FieldValue>) => ...` locally
+   * (import FieldValue from '@/components/ui') to get that field typed.
+   */
   onSubmit: (values: Record<string, string | number | boolean>) => Promise<void>;
   submitLabel?: string;
   children?: React.ReactNode;
+  /** 'md' (default, current centered ~512px modal) · 'lg' (centered, wider — for forms with many fields, e.g. Full & Final Config) · 'drawer' (full-height panel sliding in from the right, for the largest forms). */
+  size?: 'md' | 'lg' | 'drawer';
 }
+
+const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
+  md: 'max-h-[90vh] w-full max-w-lg rounded-2xl',
+  lg: 'max-h-[90vh] w-full max-w-2xl rounded-2xl',
+  drawer: 'h-full w-full max-w-xl',
+};
+
+/** compute/showIf/requiredIf stay narrow-typed (see FieldDef) since no field's
+ * predicate is meant to branch on a repeater's row array — this narrows the
+ * form's internal wide `values` back down for those calls. */
+const narrow = (v: Record<string, FieldValue | undefined>) => v as Record<string, string | number | boolean | undefined>;
 
 export default function FormModal({
   title,
@@ -23,18 +44,19 @@ export default function FormModal({
   onSubmit,
   submitLabel = 'Save',
   children,
+  size = 'md',
 }: FormModalProps) {
-  const [values, setValues] = useState<Record<string, string | number | boolean | undefined>>({});
+  const [values, setValues] = useState<Record<string, FieldValue | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const applyComputedFields = useCallback(
-    (v: Record<string, string | number | boolean | undefined>) => {
+    (v: Record<string, FieldValue | undefined>) => {
       let next = v;
       for (const f of fields) {
         if (!f.compute) continue;
-        const computed = f.compute(next);
+        const computed = f.compute(narrow(next));
         if (next[f.name] !== computed) next = { ...next, [f.name]: computed };
       }
       return next;
@@ -62,7 +84,7 @@ export default function FormModal({
   }, [isOpen, initialValues]);
 
   const handleChange = useCallback(
-    (name: string, value: string | number | boolean) => {
+    (name: string, value: FieldValue) => {
       setValues((prev) => applyComputedFields({ ...prev, [name]: value }));
       setErrors((prev) => ({ ...prev, [name]: '' }));
     },
@@ -77,8 +99,8 @@ export default function FormModal({
     // Basic required-field validation (Zod validation happens in the API)
     const newErrors: Record<string, string> = {};
     for (const f of fields) {
-      if (f.showIf && !f.showIf(values)) continue;
-      const isRequired = f.required || Boolean(f.requiredIf?.(values));
+      if (f.showIf && !f.showIf(narrow(values))) continue;
+      const isRequired = f.required || Boolean(f.requiredIf?.(narrow(values)));
       if (isRequired) {
         const v = values[f.name];
         if (v === undefined || v === '' || v === null) {
@@ -106,11 +128,11 @@ export default function FormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${size === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl shadow-2xl"
+        className={`overflow-y-auto shadow-2xl ${SIZE_CLASS[size]}`}
         style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -133,17 +155,20 @@ export default function FormModal({
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
-          {fields
-            .filter((f) => !f.hidden && (!f.showIf || f.showIf(values)))
-            .map((f) => (
-              <Field
-                key={f.name}
-                def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(values) } : f}
-                value={values[f.name]}
-                error={errors[f.name]}
-                onChange={(v) => handleChange(f.name, v)}
-              />
-            ))}
+          <div className="grid grid-cols-2 gap-4">
+            {fields
+              .filter((f) => !f.hidden && (!f.showIf || f.showIf(narrow(values))))
+              .map((f) => (
+                <div key={f.name} className={f.span === 'half' ? '' : 'col-span-2'}>
+                  <Field
+                    def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(narrow(values)) } : f}
+                    value={values[f.name]}
+                    error={errors[f.name]}
+                    onChange={(v) => handleChange(f.name, v)}
+                  />
+                </div>
+              ))}
+          </div>
 
           {children}
 

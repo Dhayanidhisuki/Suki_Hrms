@@ -36,7 +36,10 @@ export type IconName =
   | "admin"
   | "close"
   | "services"
-  | "profile";
+  | "profile"
+  | "edit"
+  | "delete"
+  | "chevron-double";
 
 const paths: Record<IconName, React.ReactNode> = {
   home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" /><path d="M9.5 21v-6h5v6" /></>,
@@ -77,6 +80,9 @@ const paths: Record<IconName, React.ReactNode> = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   services: <><rect x="3" y="3" width="8" height="8" rx="1.8" /><rect x="13" y="3" width="8" height="8" rx="1.8" /><rect x="3" y="13" width="8" height="8" rx="1.8" /><path d="M17 13.5v7M13.5 17h7" /></>,
   profile: <><circle cx="12" cy="8.2" r="3.7" /><path d="M4.8 20c1-4 3.7-6.2 7.2-6.2s6.2 2.2 7.2 6.2" /></>,
+  edit: <><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></>,
+  delete: <><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M10 11v6" /><path d="M14 11v6" /></>,
+  "chevron-double": <><path d="m13 17 5-5-5-5" /><path d="m6 17 5-5-5-5" /></>,
 };
 
 export default function Icon({
