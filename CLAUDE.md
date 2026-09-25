@@ -1,12 +1,28 @@
 @AGENTS.md
 
-## Current scope: UI redesign, Masters module (set 2026-09-25)
+## Current scope: UI redesign (set 2026-09-25, updated 2026-09-25)
 
-The active goal is a UI redesign of the HR Admin pages, starting with Masters.
+The active goal is a UI redesign of the HR Admin pages. Masters (72 pages)
+is complete — see [docs/UI_REDESIGN_MASTERS.md](docs/UI_REDESIGN_MASTERS.md)
+for what the shared components gained and the rules for a new page. The
+module now in progress is **Employees**, followed by Workforce, then
+Payroll.
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
-- Don't work on modules outside Masters unless the user asks.
+- **One narrow exception**, for the module currently being redesigned only:
+  a `GET` list endpoint may gain `sortBy` / `sortDir` and filter query
+  parameters, so a large table (Employees, Attendance, Payroll — too many
+  rows to load in one fetch and sort client-side, unlike Masters) can get
+  real server-side sort/filter instead of staying search-only.
+  - Sort fields must come from a fixed per-endpoint allowlist — never pass
+    a client-supplied field straight into `orderBy`/`ORDER BY`.
+  - No schema changes, no changes to write endpoints (`POST`/`PATCH`/`DELETE`).
+  - Default behavior is unchanged when the new parameters are absent —
+    existing callers of the endpoint are unaffected.
+  - Still ask before touching anything else in the route (auth, other
+    query params, response shape).
+- Don't work on modules outside the current one unless the user asks.
 - If you find a non-UI problem while working, write it in one line under "Noted, not fixed" at the end of your reply, and keep going with the UI work — don't fix it, don't investigate further, don't file it as a background task unless asked.
 - Ask before doing anything outside this scope.
 - Never disable the sandbox for a command without asking first, even if a previous command in this scope was pre-approved.
