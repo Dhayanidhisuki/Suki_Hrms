@@ -1,8 +1,11 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 interface ConfirmDialogProps {
   title: string;
-  message: string;
+  /** Plain text, or a node for a multi-line summary (e.g. what a workflow action will do). */
+  message: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   isOpen: boolean;
