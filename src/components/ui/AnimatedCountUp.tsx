@@ -26,13 +26,24 @@ export function AnimatedCountUp({
       return;
     }
 
+    // requestAnimationFrame is throttled or fully paused by the browser while
+    // the tab/document is hidden, so a tween that starts (or is mid-flight)
+    // while backgrounded can freeze at whatever partial value it last reached
+    // and never reach `targetNum` — even long after the tab is foregrounded
+    // again, since nothing ever forces a final frame. Skip straight to the
+    // target instead of animating whenever the document isn't visible.
+    if (typeof document !== "undefined" && document.hidden) {
+      setDisplayValue(targetNum);
+      return;
+    }
+
     startValRef.current = typeof displayValue === "number" ? displayValue : 0;
     startTimeRef.current = null;
 
     const step = (timestamp: number) => {
       if (!startTimeRef.current) startTimeRef.current = timestamp;
       const progress = Math.min((timestamp - startTimeRef.current) / duration, 1);
-      
+
       // Smooth easeOutCubic curve for elegant number acceleration and deceleration
       const easeOut = 1 - Math.pow(1 - progress, 3);
       const current = Math.round(startValRef.current + (targetNum - startValRef.current) * easeOut);
@@ -46,8 +57,19 @@ export function AnimatedCountUp({
 
     animationFrameRef.current = requestAnimationFrame(step);
 
+    // If the tab is backgrounded mid-tween, jump straight to the target
+    // rather than leaving the animation frozen indefinitely.
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+        setDisplayValue(targetNum);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [targetNum, isNumeric, duration]);
 
