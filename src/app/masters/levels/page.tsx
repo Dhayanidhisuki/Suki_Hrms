@@ -34,6 +34,7 @@ export default function LevelsPage() {
         statsModule="levels"
         title="Levels"
         apiPath="/api/masters/levels"
+        mastersGroup="org"
         codeLabel="Level Code"
         nameLabel="Level Name"
         extraFields={[{ name: 'gradeId', label: 'Grade', type: 'select', required: true, options: gradeOptions }]}

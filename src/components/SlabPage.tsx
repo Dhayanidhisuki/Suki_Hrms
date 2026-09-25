@@ -9,6 +9,8 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow, KPICard, KPIGrid } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
+import { useMastersPermissions } from '@/hooks/useMastersPermissions';
+import type { MasterGroup } from '@/lib/rbac-masters';
 
 interface SlabRecord {
   id: number;
@@ -27,6 +29,8 @@ interface ApiResponse<T extends SlabRecord> {
 interface SlabPageProps<T extends SlabRecord> {
   title: string;
   apiPath: string;
+  /** Which masters permission group this table belongs to (org/statutory/shift/dropdown/definition — see src/lib/rbac-masters.ts's PATH_TO_GROUP, keyed by apiPath). Gates Add/Edit/Delete/renderRowActions: an HR Viewer role (view-only in this group) never sees them. */
+  mastersGroup: MasterGroup;
   /** Either a static field list, or a function of (isEditing, records) — for
    * a field that should only auto-generate on Add and stay stable/editable
    * on Edit (e.g. an auto-generated Code that shouldn't silently rename an
@@ -47,6 +51,7 @@ interface SlabPageProps<T extends SlabRecord> {
 export default function SlabPage<T extends SlabRecord>({
   title,
   apiPath,
+  mastersGroup,
   fields: fieldsProp,
   columns,
   itemLabel,
@@ -62,6 +67,8 @@ export default function SlabPage<T extends SlabRecord>({
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
   const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
+  const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
+  const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
@@ -111,6 +118,10 @@ export default function SlabPage<T extends SlabRecord>({
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
+    // Defense in depth — the server rejects via checkMasterPermission
+    // regardless; this just avoids a confusing error toast if a stale UI
+    // state somehow lets a read-only user reach submit.
+    if (!canEdit) throw new Error('You do not have permission to edit this.');
     const payload: Record<string, unknown> = { ...values };
     // Convert empty strings to null for optional fields
     for (const f of resolveFields(editingId !== null)) {
@@ -133,6 +144,7 @@ export default function SlabPage<T extends SlabRecord>({
   };
 
   const handleDelete = async (id: number) => {
+    if (!canEdit) return;
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Deactivate failed'); return; }
     fetchData();
@@ -170,8 +182,10 @@ export default function SlabPage<T extends SlabRecord>({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h1>
-        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}>+ Add {itemLabel}</button>
+        {canEdit && (
+          <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+            style={{ backgroundColor: 'var(--accent)' }}>+ Add {itemLabel}</button>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -184,8 +198,8 @@ export default function SlabPage<T extends SlabRecord>({
 
       <DataTable columns={allColumns} data={records} pagination={pagination} loading={loading}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}
-        onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)}
-        renderRowActions={renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined} />
+        onEdit={canEdit ? handleEdit : undefined} onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
+        renderRowActions={canEdit && renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined} />
       <FormModal title={editingId ? `Edit ${itemLabel}` : `Add ${itemLabel}`} fields={resolveFields(editingId !== null)}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />

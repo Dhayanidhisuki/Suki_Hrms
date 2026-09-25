@@ -128,6 +128,7 @@ export default function PfRatesPage() {
       statsModule="pf-rates"
       title="PF Rates"
       apiPath="/api/masters/pf-rates"
+      mastersGroup="statutory"
       itemLabel="PF Rate"
       fields={(isEditing, records) => buildFields(isEditing, records, componentOptions)}
       columns={columns}

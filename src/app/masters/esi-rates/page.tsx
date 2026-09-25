@@ -52,6 +52,7 @@ export default function EsiRatesPage() {
       statsModule="esi-rates"
       title="ESI Rates"
       apiPath="/api/masters/esi-rates"
+      mastersGroup="statutory"
       itemLabel="ESI Rate"
       fields={buildFields}
       columns={columns}

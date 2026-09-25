@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Offer Letter Templates"
       apiPath="/api/masters/offer-templates"
+      mastersGroup="definition"
       codeLabel="Template Code"
       nameLabel="Template Name"
     />

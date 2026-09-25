@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Interview Types"
       apiPath="/api/masters/interview-types"
+      mastersGroup="definition"
       codeLabel="Type Code"
       nameLabel="Type Name"
     />

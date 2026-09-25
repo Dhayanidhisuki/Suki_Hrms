@@ -44,6 +44,7 @@ export default function GratuityPoliciesPage() {
       statsModule="gratuity-policies"
       title="Gratuity Policies"
       apiPath="/api/masters/gratuity-policies"
+      mastersGroup="statutory"
       fields={fields}
       columns={columns}
       itemLabel="Gratuity Policy"

@@ -51,6 +51,7 @@ export default function BankFileTemplatesPage() {
       statsModule="bank-file-templates"
       title="Bank File Templates"
       apiPath="/api/masters/bank-file-templates"
+      mastersGroup="statutory"
       fields={fields}
       columns={columns}
       itemLabel="Bank File Template"

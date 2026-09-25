@@ -52,6 +52,7 @@ export default function LwfRatesPage() {
       statsModule="lwf-rates"
       title="LWF Rates"
       apiPath="/api/masters/lwf-rates"
+      mastersGroup="statutory"
       fields={fields}
       columns={columns}
       itemLabel="LWF Rate"

@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Interview Panel"
       apiPath="/api/masters/interview-panels"
+      mastersGroup="definition"
       codeLabel="Panel Code"
       nameLabel="Panel"
     />

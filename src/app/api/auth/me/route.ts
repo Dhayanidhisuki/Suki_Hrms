@@ -6,12 +6,17 @@
  * whether to show the Administration / Superadmin nav sections. This is a
  * coarse check, not full permission data: hasAdminAccess just means "holds
  * any admin.* permission", not which ones.
+ *
+ * `masters` is more precise — one edit boolean per masters group (org /
+ * statutory / shift / dropdown / definition), for the read-only-vs-editable
+ * UI on SimpleMasterPage/SlabPage. See src/hooks/useMastersPermissions.ts.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { hasAnyPermission, hasAnyPermissionInModule } from '@/lib/rbac';
+import { hasAnyPermission, hasAnyPermissionInModule, hasPermission } from '@/lib/rbac';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { MASTER_GROUPS, type MasterGroup } from '@/lib/rbac-masters';
 
 export async function GET(request: NextRequest) {
   const userId = request.headers.get('x-user-id');
@@ -24,7 +29,7 @@ export async function GET(request: NextRequest) {
   const roleCode = request.headers.get('x-role-code');
   const companyId = request.headers.get('x-company-id');
 
-  const [hasAdminAccess, hasHrAccess, user, employee] = await Promise.all([
+  const [hasAdminAccess, hasHrAccess, mastersEdit, user, employee] = await Promise.all([
     isSuperAdmin
       ? Promise.resolve(false) // superadmin doesn't use the company-scoped Administration section
       : roleId
@@ -38,6 +43,14 @@ export async function GET(request: NextRequest) {
       : roleId
         ? hasAnyPermission(Number(roleId))
         : Promise.resolve(false),
+    // Per masters group: can this role create/edit/delete there, or only view?
+    // Same short-circuit as the two booleans above — superadmin doesn't use
+    // the company-scoped Masters pages either — and the same hasPermission
+    // call the API routes themselves use (checkMasterPermission), so this
+    // client-facing signal can't drift from the real server-side decision.
+    isSuperAdmin || !roleId
+      ? Promise.resolve(MASTER_GROUPS.map(() => false))
+      : Promise.all(MASTER_GROUPS.map((g: MasterGroup) => hasPermission(Number(roleId), { module: 'masters', submodule: g, action: 'edit' }))),
     prisma.user.findUnique({
       where: { id: Number(userId) },
       select: { email: true, company: { select: { name: true } } },
@@ -49,6 +62,7 @@ export async function GET(request: NextRequest) {
         })
       : Promise.resolve(null),
   ]);
+  const masters = Object.fromEntries(MASTER_GROUPS.map((g, i) => [g, mastersEdit[i]])) as Record<MasterGroup, boolean>;
   const employeeId = employee?.id ?? (await resolveOwnEmployeeId(Number(userId)));
 
   // Whether this login manages anyone. The manager approval stage is gated
@@ -71,6 +85,7 @@ export async function GET(request: NextRequest) {
     companyName: user?.company?.name ?? null,
     hasAdminAccess,
     hasHrAccess,
+    masters,
     hasEmployeeAccess: !!employeeId,
     isManager,
     employeeId,

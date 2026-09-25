@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Document Types"
       apiPath="/api/masters/document-types"
+      mastersGroup="definition"
       codeLabel="Doc Code"
       nameLabel="Doc Name"
     />

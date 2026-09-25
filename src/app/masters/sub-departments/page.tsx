@@ -61,6 +61,7 @@ function SubDepartmentsPageInner() {
       <SimpleMasterPage
         title="Sub Departments"
         apiPath="/api/masters/sub-departments"
+        mastersGroup="org"
         codeLabel="Sub-Code"
         nameLabel="Sub Name"
         codePlaceholder="e.g. IT-SUPP"

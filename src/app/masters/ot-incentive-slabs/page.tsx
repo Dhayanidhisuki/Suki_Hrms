@@ -47,6 +47,7 @@ export default function OTIncentiveSlabsPage() {
         statsModule="ot-incentive-slabs"
         title="OT Incentive Slabs"
         apiPath="/api/masters/ot-incentive-slabs"
+        mastersGroup="definition"
         fields={fields}
         columns={columns}
         itemLabel="OT Incentive Slab"

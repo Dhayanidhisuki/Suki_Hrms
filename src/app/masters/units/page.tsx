@@ -47,6 +47,7 @@ export default function UnitsPage() {
       <SimpleMasterPage
         title="Units"
         apiPath="/api/masters/units"
+        mastersGroup="org"
         autoCode
         namePlaceholder="e.g. Chennai Plant"
         detailFields={detailFields}

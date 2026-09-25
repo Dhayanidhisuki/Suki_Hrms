@@ -29,6 +29,7 @@ export default function GradesPage() {
       <SimpleMasterPage
         title="Grades"
         apiPath="/api/masters/grades"
+        mastersGroup="org"
         statsModule="grades"
         extraFields={[{ name: 'designationId', label: 'Designation', type: 'select', required: true, options: designationOptions }]}
         extraColumns={[

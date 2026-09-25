@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="BGV Steps"
       apiPath="/api/masters/bgv-steps"
+      mastersGroup="definition"
       codeLabel="Step Code"
       nameLabel="Step Name"
     />

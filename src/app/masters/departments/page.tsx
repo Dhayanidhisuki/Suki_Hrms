@@ -47,6 +47,7 @@ export default function DepartmentPage() {
       <SimpleMasterPage
         title="Departments"
         apiPath="/api/masters/departments"
+        mastersGroup="org"
         statsModule="departments"
         codeLabel="Dept Code"
         nameLabel="Dept Name"

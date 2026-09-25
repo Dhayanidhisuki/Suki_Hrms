@@ -13,6 +13,7 @@ export default function LoanTypesPage() {
       statsModule="loan-types"
       title="Loan Types"
       apiPath="/api/masters/loan-types"
+      mastersGroup="definition"
       extraFields={[
         { name: 'minAmount', label: 'Minimum Slab', type: 'number', min: 0, placeholder: 'e.g. 5000' },
         { name: 'maxAmount', label: 'Maximum Slab', type: 'number', min: 0, placeholder: 'e.g. 100000' },

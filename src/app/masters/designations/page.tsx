@@ -10,6 +10,7 @@ export default function DesignationsPage() {
       <SimpleMasterPage
       title="Designations"
       apiPath="/api/masters/designations"
+      mastersGroup="org"
       statsModule="designations"
       autoCode
       extraFields={[

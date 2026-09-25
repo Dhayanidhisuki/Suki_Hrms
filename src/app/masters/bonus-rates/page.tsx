@@ -111,6 +111,7 @@ export default function BonusRatesPage() {
       statsModule="bonus-rates"
       title="Bonus Rates"
       apiPath="/api/masters/bonus-rates"
+      mastersGroup="statutory"
       fields={buildFields}
       columns={columns}
       itemLabel="Bonus Rate"

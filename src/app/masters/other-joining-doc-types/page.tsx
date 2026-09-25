@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Other Joining Document Types"
       apiPath="/api/masters/other-joining-doc-types"
+      mastersGroup="definition"
       codeLabel="Doc Code"
       nameLabel="Document Name"
     />

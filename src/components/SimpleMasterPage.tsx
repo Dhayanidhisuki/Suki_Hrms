@@ -9,6 +9,8 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
+import { useMastersPermissions } from '@/hooks/useMastersPermissions';
+import type { MasterGroup } from '@/lib/rbac-masters';
 
 export interface SimpleMaster {
   id: number;
@@ -34,6 +36,8 @@ const activeField: FieldDef = { name: 'isActive', label: 'Active', type: 'checkb
 interface SimpleMasterPageProps {
   title: string;
   apiPath: string;
+  /** Which masters permission group this table belongs to (org/statutory/shift/dropdown/definition — see src/lib/rbac-masters.ts's PATH_TO_GROUP, keyed by apiPath). Gates Add/Edit/Delete: an HR Viewer role (view-only in this group) never sees them. */
+  mastersGroup: MasterGroup;
   addLabel?: string;
   /**
    * Render as a section inside a larger page (smaller heading) instead of a
@@ -81,6 +85,7 @@ interface SimpleMasterPageProps {
 export default function SimpleMasterPage({
   title,
   apiPath,
+  mastersGroup,
   addLabel,
   embedded = false,
   extraFields = [],
@@ -111,6 +116,8 @@ export default function SimpleMasterPage({
   const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 
   const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
+  const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
+  const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -163,6 +170,10 @@ export default function SimpleMasterPage({
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
+    // Defense in depth — the server rejects via checkMasterPermission
+    // regardless; this just avoids a confusing error toast if a stale UI
+    // state somehow lets a read-only user reach submit.
+    if (!canEdit) throw new Error('You do not have permission to edit this.');
     const base: Record<string, unknown> = { ...values, description: values.description || null };
     const payload = transformPayload ? transformPayload(base) : base;
     const url = editingId ? `${apiPath}/${editingId}` : apiPath;
@@ -177,6 +188,7 @@ export default function SimpleMasterPage({
   };
 
   const handleDelete = async (id: number) => {
+    if (!canEdit) return;
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) {
       const err = await res.json();
@@ -228,13 +240,15 @@ export default function SimpleMasterPage({
             </div>
           )}
         </div>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
-        </button>
+        {canEdit && (
+          <button
+            onClick={handleAdd}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+            style={{ backgroundColor: 'var(--accent)' }}
+          >
+            + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
+          </button>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -256,8 +270,8 @@ export default function SimpleMasterPage({
           setPage(1);
         }}
         onPageChange={setPage}
-        onEdit={handleEdit}
-        onDelete={(row) => setDeleteId(row.id)}
+        onEdit={canEdit ? handleEdit : undefined}
+        onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
       />
 
       <FormModal

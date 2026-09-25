@@ -34,6 +34,7 @@ export default function StatePtConfigsPage() {
       statsModule="state-pt-configs"
       title="State PT Configs"
       apiPath="/api/masters/state-pt-configs"
+      mastersGroup="statutory"
       fields={fields}
       columns={columns}
       itemLabel="State PT Config"

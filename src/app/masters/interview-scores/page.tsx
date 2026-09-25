@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Score & Weightage"
       apiPath="/api/masters/interview-score-configs"
+      mastersGroup="definition"
       codeLabel="Config Code"
       nameLabel="Config"
     />

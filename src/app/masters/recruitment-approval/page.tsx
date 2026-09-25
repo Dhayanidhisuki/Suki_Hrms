@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Recruitment Approval Matrix"
       apiPath="/api/masters/recruitment-approval-matrix"
+      mastersGroup="definition"
       codeLabel="Matrix Code"
       nameLabel="Process"
     />

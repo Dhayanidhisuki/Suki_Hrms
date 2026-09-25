@@ -116,6 +116,7 @@ export default function DeductionRatesPage() {
     <SlabPage
       title="Deduction Rates"
       apiPath="/api/masters/deduction-rates"
+      mastersGroup="statutory"
       fields={buildFields}
       columns={columns}
       itemLabel="Deduction Rate"
