@@ -18,8 +18,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
-import * as XLSX from 'xlsx';
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type CSSProperties } from 'react';
+import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -160,6 +160,37 @@ const REGISTER_COLUMNS: {
 
 /** Columns actually rendered in the on-screen table. */
 const VISIBLE_COLUMNS = REGISTER_COLUMNS.filter((c) => !c.uiHidden);
+
+/**
+ * The identity columns stay pinned while the rest scrolls.
+ *
+ * This table is ~2,500px wide against a typical 1,400px viewport, so reading a
+ * figure on the right meant scrolling until the employee it belonged to had
+ * gone off screen. Left offsets are cumulative and declared here once, because
+ * a mismatch between the header and the body shows up as a visible seam.
+ */
+const STICKY_COLS: Record<string, { left: number; width: number }> = {
+  slNo: { left: 0, width: 44 },
+  employeeCode: { left: 44, width: 72 },
+  employeeName: { left: 116, width: 170 },
+};
+const STICKY_TOTAL = 286;
+
+/** Shared by <th> and <td> so the pinned columns line up exactly. */
+function stickyStyle(key: string, isHeader: boolean): CSSProperties {
+  const s = STICKY_COLS[key];
+  if (!s) return {};
+  return {
+    position: 'sticky',
+    left: s.left,
+    minWidth: s.width,
+    maxWidth: s.width,
+    zIndex: isHeader ? 3 : 1,
+    // Opaque, or the scrolling columns show through the pinned ones.
+    backgroundColor: 'var(--surface)',
+    boxShadow: s.left + s.width === STICKY_TOTAL ? '1px 0 0 var(--border)' : undefined,
+  };
+}
 
 /** Which register column each OC source flag belongs to. */
 const SOURCE_KEYS: Partial<Record<keyof RegisterRow, keyof RegisterRow['sources']>> = {
@@ -311,23 +342,33 @@ export default function OtOtherIncentiveReportPage() {
   const [inspect, setInspect] = useState<{ row: RegisterRow; field: string | null } | null>(null);
   const [howOpen, setHowOpen] = useState(false);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       if (view === 'trend') {
         const res = await fetch(`/api/reports/payroll/ot-other-incentive?year=${year}&month=${month}&view=trend`);
-        if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to load');
-        setTrend(await res.json());
+        const json = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(json?.error ?? 'Failed to load');
+        if (seq !== fetchSeqRef.current) return;
+        setTrend(json);
       } else {
         const res = await fetch(`/api/reports/payroll/ot-other-incentive?year=${year}&month=${month}`);
-        if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to load');
-        setData(await res.json());
+        const json = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(json?.error ?? 'Failed to load');
+        if (seq !== fetchSeqRef.current) return;
+        setData(json);
       }
     } catch (e) {
+      if (seq !== fetchSeqRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to load');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, view]);
 
@@ -375,17 +416,14 @@ export default function OtOtherIncentiveReportPage() {
   const monthLabel = MONTH_OPTIONS[month - 1]?.label.toUpperCase() ?? '';
   const isFiltered = department !== '' || search.trim() !== '';
 
-  const downloadCsv = () => {
-    const qs = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
-    if (view === 'trend') qs.set('view', 'trend');
-    else if (view === 'department') qs.set('view', 'department');
-    if (department !== '') qs.set('department', department);
-    if (search.trim() !== '') qs.set('search', search.trim());
-    window.open(`/api/reports/payroll/ot-other-incentive?${qs.toString()}`, '_blank');
-  };
+  /** Money/hours columns in REGISTER_COLUMNS order, for number formatting. */
+  const registerNumericCols = REGISTER_COLUMNS
+    .map((c, i) => (c.numeric ? i : -1))
+    .filter((i) => i >= 0);
+  const registerDateCols = [REGISTER_COLUMNS.findIndex((c) => c.key === 'dateOfJoining')].filter((i) => i >= 0);
 
-  const downloadExcel = () => {
-    const wb = XLSX.utils.book_new();
+  /** One spec drives both the .xlsx and the .csv, so they cannot disagree. */
+  const buildExportSpec = () => {
     const titleRows = [
       ['KUN AEROSPACE PVT LTD'],
       ['NO.22&23, AMBATTUR INDUSTRIAL ESTATE,CHENNAI 58.'],
@@ -393,48 +431,131 @@ export default function OtOtherIncentiveReportPage() {
     ];
 
     if (view === 'trend' && trend) {
-      const aoa: (string | number | null)[][] = [
-        ...titleRows,
-        ['SL.NO', 'Overtime Comparison', ...trend.periods.map((p) => p.label)],
-        ...trend.rows.map((r, i) => [i + 1, r.category, ...r.values]),
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 7 }, { wch: 32 }, ...trend.periods.map(() => ({ wch: 14 }))];
-      XLSX.utils.book_append_sheet(wb, ws, 'Overtime Comparison');
-    } else if (view === 'department') {
-      const aoa: (string | number)[][] = [
-        ...titleRows,
-        DEPARTMENT_COLUMNS.map((c) => c.label),
-        ...filteredDepartments.map((d) => DEPARTMENT_COLUMNS.map((c) => d[c.key])),
-        ['Grand Total', filteredTotals.otHours, filteredTotals.otAmount, filteredTotals.otMonthlyIncentive,
-          filteredTotals.otWeeklyIncentive, filteredTotals.doubleMachineIncentive, filteredTotals.attendanceBonus,
-          filteredTotals.extraWork, filteredTotals.employeeReferral, filteredTotals.shiftIncentive,
-          filteredTotals.totOcEarnings],
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 20 }, ...DEPARTMENT_COLUMNS.slice(1).map(() => ({ wch: 15 }))];
-      XLSX.utils.book_append_sheet(wb, ws, 'Department Summary');
-    } else {
-      const aoa: (string | number | null)[][] = [
-        ...titleRows,
-        REGISTER_COLUMNS.map((c) => c.label),
-        ...filteredRows.map((r) => REGISTER_COLUMNS.map((c) => {
-          const v = r[c.key];
-          return typeof v === 'number' || typeof v === 'string' ? v : v === null ? '' : String(v);
-        })),
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = REGISTER_COLUMNS.map((c) => ({ wch: c.width }));
-      XLSX.utils.book_append_sheet(wb, ws, 'Salary Export');
+      return {
+        name: 'Overtime Comparison',
+        tag: 'trend',
+        titleRows,
+        header: ['SL.NO', 'Overtime Comparison', ...trend.periods.map((p) => p.label)],
+        rows: trend.rows.map((r, i) => [i + 1, r.category, ...r.values] as Cell[]),
+        widths: [7, 32, ...trend.periods.map(() => 14)],
+        numericColumns: trend.periods.map((_, i) => i + 2),
+        dateColumns: [],
+      };
     }
 
-    const tag = view === 'trend' ? 'trend' : view === 'department' ? 'department' : 'register';
-    XLSX.writeFile(wb, `overtime-salary-${tag}-${year}-${String(month).padStart(2, '0')}.xlsx`);
+    if (view === 'department') {
+      return {
+        name: 'Department Summary',
+        tag: 'department',
+        titleRows,
+        header: DEPARTMENT_COLUMNS.map((c) => c.label),
+        rows: filteredDepartments.map((d) => DEPARTMENT_COLUMNS.map((c) => d[c.key]) as Cell[]),
+        totalRow: [
+          'Grand Total', filteredTotals.otHours, filteredTotals.otAmount, filteredTotals.otMonthlyIncentive,
+          filteredTotals.otWeeklyIncentive, filteredTotals.doubleMachineIncentive, filteredTotals.attendanceBonus,
+          filteredTotals.extraWork, filteredTotals.employeeReferral, filteredTotals.shiftIncentive,
+          filteredTotals.totOcEarnings,
+        ] as Cell[],
+        widths: [20, ...DEPARTMENT_COLUMNS.slice(1).map(() => 15)],
+        numericColumns: DEPARTMENT_COLUMNS.map((_, i) => i).filter((i) => i > 0),
+        dateColumns: [],
+      };
+    }
+
+    return {
+      name: 'Salary Export',
+      tag: 'register',
+      titleRows,
+      header: REGISTER_COLUMNS.map((c) => c.label),
+      rows: filteredRows.map((r) => REGISTER_COLUMNS.map((c) => {
+        const v = r[c.key];
+        // A blank numeric stays null, never '' — one empty string turns the
+        // whole column into text and Excel stops summing it.
+        if (v === null || v === undefined || v === '') return c.numeric ? null : '';
+        if (c.key === 'dateOfJoining' && typeof v === 'string') return new Date(v);
+        return typeof v === 'number' || typeof v === 'string' ? v : String(v);
+      }) as Cell[]),
+      // The on-screen table has a Total row; the export never did.
+      totalRow: REGISTER_COLUMNS.map((c, i) => {
+        if (i === 0) return `Total — ${filteredRows.length} employee(s)`;
+        if (!c.total) return null;
+        return filteredTotals[c.total];
+      }) as Cell[],
+      widths: REGISTER_COLUMNS.map((c) => c.width),
+      numericColumns: registerNumericCols,
+      dateColumns: registerDateCols,
+      // Same three identity columns the on-screen table pins.
+      freezeColumns: 3,
+    };
+  };
+
+  const downloadExcel = async () => {
+    const spec = buildExportSpec();
+    try {
+      await downloadXlsx(
+        `overtime-salary-${spec.tag}-${year}-${String(month).padStart(2, '0')}.xlsx`,
+        spec
+      );
+    } catch {
+      setError('Could not build the Excel file. Try the CSV download instead.');
+    }
+  };
+
+  /**
+   * CSV is built from the same spec as the spreadsheet rather than going back
+   * to the server, so the two downloads always carry identical rows, the same
+   * totals row, and honour the filters currently applied on screen.
+   */
+  const downloadCsvFile = () => {
+    const spec = buildExportSpec();
+    downloadCsv(
+      `overtime-salary-${spec.tag}-${year}-${String(month).padStart(2, '0')}.csv`,
+      buildCsv(spec)
+    );
   };
 
   const inputStyle: CSSProperties = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
   const cardStyle: CSSProperties = { borderColor: 'var(--border)', backgroundColor: 'var(--surface)' };
   const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 4 + i);
+
+  const clearFilters = () => {
+    setDepartment('');
+    setSearch('');
+  };
+
+  /**
+   * Empty body for either table. Distinguishes "the filters excluded
+   * everything" from "this period genuinely has nothing" — without it the
+   * table rendered a bare header and a totals row of zeros, which reads like
+   * real data rather than an over-narrow filter.
+   */
+  const emptyBody = (colSpan: number, totalCount: number) => (
+    <tr>
+      <td colSpan={colSpan} className="px-2 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+        {isFiltered && totalCount > 0 ? (
+          <>
+            <p style={{ color: 'var(--foreground)' }}>No rows match the current filters.</p>
+            <p className="mt-1 text-xs">
+              {totalCount} employee{totalCount === 1 ? '' : 's'} on this payroll run —
+              {' '}{[
+                department ? `department "${department}"` : null,
+                search.trim() ? `search "${search.trim()}"` : null,
+              ].filter(Boolean).join(' and ')} excluded {totalCount === 1 ? 'it' : 'them'}.
+            </p>
+            <button
+              onClick={clearFilters}
+              className="mt-2 rounded-lg border px-3 py-1 text-xs font-medium"
+              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            >
+              Clear filters
+            </button>
+          </>
+        ) : (
+          'No employees on this payroll run.'
+        )}
+      </td>
+    </tr>
+  );
 
   const noRun = view !== 'trend' && !loading && !error && data !== null && data.run === null;
   const exportDisabled = loading || !!error || (view === 'trend' ? !trend : noRun || filteredRows.length === 0);
@@ -453,7 +574,7 @@ export default function OtOtherIncentiveReportPage() {
             Download Excel
           </button>
           <button
-            onClick={downloadCsv}
+            onClick={downloadCsvFile}
             disabled={exportDisabled}
             className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
             style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
@@ -519,11 +640,16 @@ export default function OtOtherIncentiveReportPage() {
           className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium"
           style={{ color: 'var(--foreground)' }}
         >
-          How this report works
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden>ⓘ</span> How this report works
+          </span>
           <span aria-hidden style={{ color: 'var(--foreground-muted)' }}>{howOpen ? '▾' : '▸'}</span>
         </button>
         {howOpen && (
-          <div className="space-y-3 border-t px-3 py-3 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+          <div
+            className="space-y-3 border-t px-4 py-4 text-xs leading-relaxed"
+            style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)', backgroundColor: 'var(--surface-hover)' }}
+          >
             <div>
               <p className="font-semibold" style={{ color: 'var(--foreground)' }}>Payroll-derived columns</p>
               <p>
@@ -622,40 +748,81 @@ export default function OtOtherIncentiveReportPage() {
 
       {/* ── Register ── */}
       {!loading && !error && view === 'register' && data?.run && (
-        <section className="rounded-xl border p-3 overflow-x-auto" style={cardStyle}>
-          <p className="mb-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-            {filteredRows.length} of {data.rows.length} employees{isFiltered ? ' (filtered)' : ''}
-            {data.esiRates && ` · OC ESI at ${data.esiRates.employee}% employee / ${data.esiRates.employer}% employer`}
-          </p>
+        <section className="rounded-xl border p-3" style={cardStyle}>
+          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <span>
+              {filteredRows.length} of {data.rows.length} employees{isFiltered ? ' (filtered)' : ''}
+              {data.esiRates && ` · OC ESI at ${data.esiRates.employee}% employee / ${data.esiRates.employer}% employer`}
+            </span>
+            {/* Key for the dot marker, at the top where it is read before the
+                numbers — it used to be a footnote below a 2,500px-wide table. */}
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
+              keyed in Benefits, not yet paid by payroll
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--foreground-muted)', opacity: 0.35 }} />
+              zero
+            </span>
+          </div>
+          {/* Only the table scrolls. The captions and footnotes used to sit
+              inside this box and were clipped at the container edge. */}
+          <div className="overflow-x-auto">
           <table className="text-sm" style={{ minWidth: '1900px' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
                 {VISIBLE_COLUMNS.map((c) => (
-                  <th key={String(c.key)} className={`px-2 py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : 'text-left'}`} style={{ color: 'var(--foreground)' }}>
-                    {c.label}
-                  </th>
+                  <Fragment key={String(c.key)}>
+                    <th
+                      className={`px-2 py-2 font-semibold whitespace-nowrap ${c.numeric ? 'text-right' : 'text-left'}`}
+                      style={{
+                        color: 'var(--foreground)',
+                        position: 'sticky', top: 0, zIndex: 2,
+                        backgroundColor: 'var(--surface)',
+                        ...stickyStyle(String(c.key), true),
+                      }}
+                    >
+                      {c.label}
+                    </th>
+                    {c.key === 'employeeName' && (
+                      <th
+                        className="px-2 py-2 text-left font-semibold whitespace-nowrap"
+                        style={{ color: 'var(--foreground)', position: 'sticky', top: 0, zIndex: 2, backgroundColor: 'var(--surface)' }}
+                      >
+                        Breakdown
+                      </th>
+                    )}
+                  </Fragment>
                 ))}
-                <th className="px-2 py-2 text-left font-semibold whitespace-nowrap" style={{ color: 'var(--foreground)' }}>
-                  Breakdown
-                </th>
               </tr>
             </thead>
             <tbody>
+              {filteredRows.length === 0 && emptyBody(VISIBLE_COLUMNS.length + 1, data.rows.length)}
               {filteredRows.map((r) => (
-                <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border)' }}>
+                <tr key={r.employeeId} className="group" style={{ borderTop: '1px solid var(--border)' }}>
                   {VISIBLE_COLUMNS.map((c) => {
                     const v = r[c.key];
                     const sourceKey = SOURCE_KEYS[c.key];
                     const source = sourceKey ? r.sources[sourceKey] : undefined;
+                    // 40% of this grid is 0.00. Muting the zeros lets the real
+                    // figures carry the eye instead of hiding among them.
+                    const isZero = c.numeric && typeof v === 'number' && v === 0;
                     // Payroll's own component is the expected source once a
                     // run exists, so the marker flags the exception: a figure
                     // keyed in the Benefits module that payroll has not paid.
                     const fellBack = source === 'manual';
                     return (
+                      <Fragment key={String(c.key)}>
                       <td
-                        key={String(c.key)}
                         className={`px-2 py-1.5 whitespace-nowrap ${c.numeric ? 'text-right tabular-nums' : 'text-left'}`}
-                        style={{ color: fellBack ? 'var(--accent)' : 'var(--foreground)' }}
+                        style={{
+                          // One mechanism, not two. Colour AND opacity together
+                          // produced two different greys depending on whether a
+                          // cell was also a fallback.
+                          color: isZero ? 'var(--foreground-muted)' : 'var(--foreground)',
+                          opacity: isZero ? 0.45 : 1,
+                          ...stickyStyle(String(c.key), false),
+                        }}
                         title={fellBack ? 'Keyed in Workforce > Benefits > Double Machine Incentive but not yet paid by payroll for this period' : undefined}
                       >
                         {v === null || v === undefined || v === ''
@@ -663,42 +830,60 @@ export default function OtOtherIncentiveReportPage() {
                           : c.numeric
                             ? (c.key === 'otHours' ? hours(v as number) : money(v as number))
                             : String(v)}
-                        {fellBack && <span aria-hidden className="ml-0.5">*</span>}
+                        {/* A dot set apart from the digits, not an asterisk
+                            glued to them where it read as a typo. */}
+                        {fellBack && !isZero && (
+                          <span
+                            aria-hidden
+                            className="ml-1.5 inline-block h-2 w-2 rounded-full align-middle"
+                            style={{ backgroundColor: 'var(--accent)' }}
+                          />
+                        )}
                         {r.explain?.[String(c.key)] && (
                           <button
                             onClick={() => setInspect({ row: r, field: String(c.key) })}
                             title={`Where does this ${c.label} come from?`}
                             aria-label={`Explain ${c.label} for ${r.employeeName}`}
-                            className="ml-1 rounded-full px-1 text-[10px] leading-none opacity-40 hover:opacity-100"
+                            className="ml-1 rounded-full px-1 text-[10px] leading-none opacity-0 transition-opacity group-hover:opacity-50 hover:!opacity-100 focus:opacity-100"
                             style={{ border: '1px solid var(--border)', color: 'var(--foreground-muted)' }}
                           >
                             i
                           </button>
                         )}
                       </td>
+                      {c.key === 'employeeName' && (
+                        <td className="px-2 py-1.5 whitespace-nowrap">
+                          <button
+                            onClick={() => setInspect({ row: r, field: null })}
+                            className="rounded-lg border px-2 py-0.5 text-xs font-medium"
+                            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                          >
+                            Show full breakdown
+                          </button>
+                        </td>
+                      )}
+                      </Fragment>
                     );
                   })}
-                  <td className="px-2 py-1.5 whitespace-nowrap">
-                    <button
-                      onClick={() => setInspect({ row: r, field: null })}
-                      className="rounded-lg border px-2 py-0.5 text-xs font-medium"
-                      style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                    >
-                      Show full breakdown
-                    </button>
-                  </td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr style={{ borderTop: '2px solid var(--border)', fontWeight: 600 }}>
-                {[...VISIBLE_COLUMNS, null].map((c, i) => c === null ? (
-                  <td key="__breakdown" className="px-2 py-2" />
+            <tfoot hidden={filteredRows.length === 0}>
+              <tr style={{ fontWeight: 600 }}>
+                {VISIBLE_COLUMNS.flatMap((c) => c.key === 'employeeName' ? [c, null] : [c]).map((c, i) => c === null ? (
+                  <td key="__breakdown" className="px-2 py-2" style={{ backgroundColor: 'var(--surface-hover)', borderTop: '2px solid var(--border)' }} />
                 ) : (
                   <td
                     key={String(c.key)}
                     className={`px-2 py-2 whitespace-nowrap ${c.numeric ? 'text-right tabular-nums' : 'text-left'}`}
-                    style={{ color: 'var(--foreground)' }}
+                    style={{
+                      color: 'var(--foreground)',
+                      ...stickyStyle(String(c.key), false),
+                      // Heavier ground + rule so the total does not read as
+                      // just another data row when it scrolls into view.
+                      backgroundColor: 'var(--surface-hover)',
+                      borderTop: '2px solid var(--border)',
+                    }}
                   >
                     {i === 0
                       ? `Total${isFiltered ? ' (filtered)' : ''}`
@@ -710,13 +895,14 @@ export default function OtOtherIncentiveReportPage() {
               </tr>
             </tfoot>
           </table>
-          <p className="mt-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          </div>
+          <p className="mt-2 max-w-4xl text-xs leading-relaxed" style={{ color: 'var(--foreground-muted)' }}>
             DM_INC, ATT_BONUS, Shift Incentive, OT Weekly Inc and Employee Referral originate in{' '}
             <strong>Workforce &rsaquo; Benefits &rsaquo; Double Machine Incentive</strong> and are paid by payroll once the row is
-            marked complete. * in accent colour marks a figure keyed there that payroll has <em>not</em> paid for this
+            marked complete. A dot beside a figure means it was keyed there but payroll has <em>not</em> paid it for this
             period — it will not appear on a payslip until the row is completed and the run recalculated.
           </p>
-          <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="mt-1 max-w-4xl text-xs leading-relaxed" style={{ color: 'var(--foreground-muted)' }}>
             Kept off screen for width, but always written to the CSV and Excel exports:{' '}
             {REGISTER_COLUMNS.filter((c) => c.uiHidden).map((c) => c.label).join(', ')}.
           </p>
@@ -742,6 +928,7 @@ export default function OtOtherIncentiveReportPage() {
               </tr>
             </thead>
             <tbody>
+              {filteredDepartments.length === 0 && emptyBody(DEPARTMENT_COLUMNS.length, data.departmentSummary.length)}
               {filteredDepartments.map((d) => (
                 <tr key={d.department} style={{ borderTop: '1px solid var(--border)' }}>
                   {DEPARTMENT_COLUMNS.map((c) => (
@@ -752,7 +939,7 @@ export default function OtOtherIncentiveReportPage() {
                 </tr>
               ))}
             </tbody>
-            <tfoot>
+            <tfoot hidden={filteredDepartments.length === 0}>
               <tr style={{ borderTop: '2px solid var(--border)', fontWeight: 600 }}>
                 <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>Grand Total</td>
                 <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{hours(filteredTotals.otHours)}</td>

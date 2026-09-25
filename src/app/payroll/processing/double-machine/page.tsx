@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
+import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
 import { useToast } from '@/components/ui';
 import {
   buildDoubleMachineTemplateWorkbook,
@@ -210,6 +211,7 @@ export default function DoubleMachineIncentivePage() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Add / Edit modal
@@ -234,8 +236,15 @@ export default function DoubleMachineIncentivePage() {
     return [y - 2, y - 1, y, y + 1];
   }, []);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
+
   const loadData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams({
         year: String(year),
@@ -246,8 +255,9 @@ export default function DoubleMachineIncentivePage() {
       });
       if (departmentId) qs.set('departmentId', departmentId);
       const res = await fetch(`/api/payroll/double-machine?${qs.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? 'Failed to load');
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
       setRows(json.data?.rows ?? []);
       setDepartments(json.data?.departments ?? []);
       setPeriodLocked(Boolean(json.data?.periodLocked));
@@ -257,10 +267,13 @@ export default function DoubleMachineIncentivePage() {
       if (json.data?.totals) setServerTotals(json.data.totals);
       setSelectedIds(new Set());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load';
+      setError(message);
+      toast.error(message);
       setRows([]);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, departmentId, statusFilter, search, page, toast]);
 
@@ -319,6 +332,19 @@ export default function DoubleMachineIncentivePage() {
   // row the current filters match, not just this page.
   const columnTotals = serverTotals;
   const grandTotal = AMOUNT_KEYS.reduce((sum, k) => sum + columnTotals[k], 0);
+
+  // Is the grid narrowed right now, and does the period hold anything at all?
+  // Without both, an over-narrow filter is indistinguishable from "no data",
+  // which is exactly how the old empty state misled.
+  const filtersActive = departmentId !== '' || statusFilter !== '' || search.trim() !== '';
+  const periodRecordCount =
+    (statusCounts.process ?? 0) + (statusCounts.hold ?? 0) + (statusCounts.complete ?? 0);
+  const clearFilters = () => {
+    setDepartmentId('');
+    setStatusFilter('');
+    setSearch('');
+    setSearchInput('');
+  };
 
   /**
    * One transactional request for the whole selection. This used to fire one
@@ -435,22 +461,66 @@ export default function DoubleMachineIncentivePage() {
     }
   };
 
-  const exportExcel = () => {
-    const wb = buildDoubleMachineTemplateWorkbook(
-      records.map((r) => ({
-        employeeCode: r.employeeCode,
-        employeeName: r.employeeName,
-        departmentName: r.department?.name ?? null,
-        designationName: r.designation?.name ?? null,
-        month: r.month,
-        doubleMachine: r.doubleMachine,
-        attendanceBonus: r.attendanceBonus,
-        shiftIncentive: r.shiftIncentive,
-        otWeeklyInc: r.otWeeklyInc,
-        employeeR: r.employeeR,
-      }))
+  /**
+   * The export used to reuse buildDoubleMachineTemplateWorkbook — the *upload
+   * template* builder — so it silently dropped status, the approver and the
+   * hold reason, which is most of what this screen is now about. The sample
+   * download below still uses the template, because that one is meant to be
+   * filled in and re-uploaded.
+   */
+  const buildExportSpec = () => {
+    const header = [
+      'S.No', 'Emp Code', 'Employee', 'Department', 'Designation', 'Month',
+      'Double Machine', 'Att. Bonus', 'Shift Incentive', 'OT Weekly Inc', 'Employee R',
+      'Total', 'Status', 'Payroll Impact', 'Approved By', 'Approved On', 'Hold / Return Reason',
+    ];
+    const rows: Cell[][] = records.map((r, i) => {
+      const total = AMOUNT_KEYS.reduce((sum, k) => sum + Number(r[k]), 0);
+      const im = payrollImpact(r);
+      return [
+        i + 1, r.employeeCode, r.employeeName, r.department?.name ?? '', r.designation?.name ?? '',
+        monthName(r.month),
+        r.doubleMachine, r.attendanceBonus, r.shiftIncentive, r.otWeeklyInc, r.employeeR,
+        total, r.status, im.headline,
+        r.approvedBy ?? '', r.approvedAt ? new Date(r.approvedAt) : null, r.rejectionReason ?? '',
+      ];
+    });
+    return {
+      titleRows: [
+        ['KUN AEROSPACE PVT LTD'],
+        [`DOUBLE MACHINE & OTHER INCENTIVES — ${monthName(month).toUpperCase()} ${year}`],
+        [`Draft ${statusCounts.draft ?? 0} · Process ${statusCounts.process ?? 0} · Hold ${statusCounts.hold ?? 0} · Complete ${statusCounts.complete ?? 0} — only complete rows are paid`],
+      ],
+      header,
+      rows,
+      totalRow: [
+        `Total — ${records.length} record(s)`, '', '', '', '', '',
+        columnTotals.doubleMachine, columnTotals.attendanceBonus, columnTotals.shiftIncentive,
+        columnTotals.otWeeklyInc, columnTotals.employeeR, grandTotal, '', '', '', null, '',
+      ] as Cell[],
+      widths: [6, 10, 22, 18, 20, 10, 15, 12, 14, 14, 13, 13, 10, 40, 24, 13, 40],
+      numericColumns: [6, 7, 8, 9, 10, 11],
+      dateColumns: [15],
+    };
+  };
+
+  const exportExcel = async () => {
+    try {
+      await downloadXlsx(
+        `double-machine-incentive-${year}-${String(month).padStart(2, '0')}.xlsx`,
+        { ...buildExportSpec(), name: 'Other Incentives', freezeColumns: 3 }
+      );
+    } catch {
+      toast.error('Could not build the Excel file. Try Export CSV instead.');
+    }
+  };
+
+  /** Same spec as the spreadsheet, so the two downloads cannot disagree. */
+  const exportCsv = () => {
+    downloadCsv(
+      `double-machine-incentive-${year}-${String(month).padStart(2, '0')}.csv`,
+      buildCsv(buildExportSpec())
     );
-    XLSX.writeFile(wb, `double-machine-incentive-${year}-${String(month).padStart(2, '0')}.xlsx`);
   };
 
   const downloadSample = () => {
@@ -543,6 +613,14 @@ export default function DoubleMachineIncentivePage() {
           Double Machine &amp; Other Incentives
         </h1>
         <button
+          onClick={exportCsv}
+          disabled={records.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
+          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+        >
+          Export CSV
+        </button>
+        <button
           onClick={exportExcel}
           disabled={records.length === 0}
           className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
@@ -604,7 +682,9 @@ export default function DoubleMachineIncentivePage() {
       {Object.keys(statusCounts).length > 0 && (
         <section className="flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <span style={{ color: 'var(--foreground-muted)' }}>This period:</span>
+          <span style={{ color: 'var(--foreground-muted)' }}>
+            This period{filtersActive ? ' (all rows — ignores the filters below)' : ''}:
+          </span>
           {(['draft', 'process', 'hold', 'complete'] as const).map((st) => (
             <span key={st} className="inline-flex items-center gap-1" style={{ color: 'var(--foreground)' }}>
               <strong>{statusCounts[st] ?? 0}</strong>
@@ -721,10 +801,41 @@ export default function DoubleMachineIncentivePage() {
                     Loading...
                   </td>
                 </tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={14} className="px-3 py-8">
+                    <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+                      {error}
+                    </div>
+                  </td>
+                </tr>
               ) : records.length === 0 ? (
                 <tr>
                   <td colSpan={14} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                    No records found. Use Add to create one.
+                    {filtersActive && periodRecordCount > 0 ? (
+                      <>
+                        <p style={{ color: 'var(--foreground)' }}>
+                          No records match the current filters.
+                        </p>
+                        <p className="mt-1 text-xs">
+                          {periodRecordCount} record{periodRecordCount === 1 ? '' : 's'} exist for this period —
+                          {' '}{[
+                            departmentId ? `department "${departments.find((d) => String(d.id) === departmentId)?.name ?? departmentId}"` : null,
+                            statusFilter ? `status "${statusFilter}"` : null,
+                            search.trim() ? `search "${search.trim()}"` : null,
+                          ].filter(Boolean).join(' and ')} {' '}excluded them.
+                        </p>
+                        <button
+                          onClick={clearFilters}
+                          className="mt-2 rounded-lg border px-3 py-1 text-xs font-medium"
+                          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        >
+                          Clear filters
+                        </button>
+                      </>
+                    ) : (
+                      'No records found. Use Add to create one.'
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -751,7 +862,7 @@ export default function DoubleMachineIncentivePage() {
                       <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.shiftIncentive)}</td>
                       <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.otWeeklyInc)}</td>
                       <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.employeeR)}</td>
-                      <td className="px-3 py-1.5">
+                      <td className="px-3 py-1.5 align-top whitespace-nowrap">
                         <span
                           className="rounded-full px-2 py-0.5 text-xs font-medium"
                           style={{ backgroundColor: sc.bg, color: sc.fg }}
@@ -785,19 +896,23 @@ export default function DoubleMachineIncentivePage() {
                           </button>
                         )}
                       </td>
-                      <td className="px-3 py-1.5" style={{ maxWidth: 280 }}>
+                      <td className="px-3 py-1.5 align-top">
                         {(() => {
                           const im = payrollImpact(row);
                           const tone = im.tone === 'paid' ? '#166534' : im.tone === 'blocked' ? '#b45309' : 'var(--foreground-muted)';
                           return (
-                            <>
+                            // Constrain an inner block, not the <td>: this table is
+                            // layout:auto, where max-width on a cell does not size the
+                            // column, so the text overflowed across the Actions buttons
+                            // instead of wrapping.
+                            <div className="w-[260px] whitespace-normal break-words">
                               <div className="text-xs font-medium" style={{ color: tone }}>{im.headline}</div>
                               <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{im.detail}</div>
-                            </>
+                            </div>
                           );
                         })()}
                       </td>
-                      <td className="px-3 py-1.5">
+                      <td className="px-3 py-1.5 align-top whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => openEdit(row)}
