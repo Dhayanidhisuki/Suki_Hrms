@@ -178,5 +178,30 @@ KPI card can never show a number the underlying list can't. This is an
 API/permissions change, not a UI one — logged here, not fixed now; pick
 it up with the permissions work.
 
+### (k) Bulk employee import is not transactional — a failure after Basic leaves a half-created employee
+
+**Context:** `/employees/bulk-upload` writes each employee through the
+same section APIs the profile page uses: `POST /api/employees` (Basic),
+then `PUT /job-profile`, `POST /ctc`, `POST /salary`, `PUT /kyc` in
+parallel, then the optional sheets — many independent requests per
+employee, from the browser, with no server-side transaction across them.
+If Basic succeeds and a later sheet fails (a validation error, a timeout,
+the user closing the tab), the Employee row already exists with missing
+child records; the page reports it as PARTIAL and the 2026-09-25 UI pass
+added a confirmation stating this, live progress, a leave-page guard while
+the batch runs, and a per-row result CSV naming the failed sheets. That
+surfaces the problem; it can't remove it. Two consequences the UI can't
+fix: a partially created employee is visible everywhere immediately (list,
+payroll eligibility, reports) before HR has fixed the missing sheets, and
+re-uploading the corrected row is an *update* path (Basic `PUT`), not a
+retry, so the fix depends on HR noticing the result and acting on it.
+
+**Ask:** Should bulk import be made transactional per employee on the
+server — one endpoint that takes an employee's full set of sheets and
+either commits all of them or none (Prisma `$transaction`), returning
+per-sheet errors — so a failed import never leaves a half-created record?
+Recommended. Until then, the go-live checklist should say that a PARTIAL
+result in the bulk-upload report must be fixed the same day.
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
