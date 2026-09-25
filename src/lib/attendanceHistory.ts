@@ -114,16 +114,6 @@ export async function upsertDailyAttendanceWithHistory(
   actor: {
     userId: number | null;
     changedBySource: string;
-    /**
-     * Only the manual Mark/Correct Attendance routes should ever pass this.
-     * `changedBySource: 'manual'` alone isn't a safe signal for "HR reviewed
-     * this day" — OT/mispunch/on-duty/WFH approvals and leave cancel/finalize
-     * all pass 'manual' too (a human clicked something), but none of them
-     * are HR looking at this specific day's attendance the way the Daily
-     * Attendance page is. Every caller that omits this leaves verification
-     * exactly as it was, whether that's null or already set.
-     */
-    markVerified?: boolean;
   }
 ): Promise<UpsertResult> {
   // Auto-queue OT for approval the moment a write gives a day real OT
@@ -183,19 +173,13 @@ export async function upsertDailyAttendanceWithHistory(
         remarks: resolvedValues.remarks ?? null,
         shiftMasterId: resolvedValues.shiftMasterId ?? null,
         createdByUserId: actor.userId,
-        verifiedAt: actor.markVerified ? new Date() : null,
-        verifiedByUserId: actor.markVerified ? actor.userId : null,
       },
     });
     return { outcome: 'created' };
   }
 
-  // A manual re-save that changes no data still needs to land the
-  // verification — that's the "HR looked at this and confirmed it's
-  // correct" case, not just "HR changed something." Every other caller with
-  // nothing to change keeps the exact no-op it had before this field existed.
   const dataUnchanged = isUnchanged(existing, resolvedValues);
-  if (dataUnchanged && !actor.markVerified) return { outcome: 'unchanged' };
+  if (dataUnchanged) return { outcome: 'unchanged' };
 
   if (!dataUnchanged) {
     // Snapshot first, then overwrite — so the prior values survive even if the
@@ -228,9 +212,8 @@ export async function upsertDailyAttendanceWithHistory(
     data: {
       ...resolvedValues,
       updatedByUserId: actor.userId,
-      ...(actor.markVerified ? { verifiedAt: new Date(), verifiedByUserId: actor.userId } : {}),
     },
   });
 
-  return { outcome: dataUnchanged ? 'unchanged' : 'updated' };
+  return { outcome: 'updated' };
 }

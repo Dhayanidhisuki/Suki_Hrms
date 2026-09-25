@@ -91,7 +91,7 @@ export async function PUT(
       remarks: parsed.data.remarks,
       source: 'manual',
     },
-    { userId, changedBySource: 'manual', markVerified: true }
+    { userId, changedBySource: 'manual' }
   );
 
   await refreshMonthlySummary(

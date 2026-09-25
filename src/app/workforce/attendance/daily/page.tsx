@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { CircleCheck, CircleHelp, ExternalLink } from 'lucide-react';
+import { CircleHelp, ExternalLink } from 'lucide-react';
 import { DataTable, FormModal, ModuleKpiRow, OverlayModal, StatusBadge, useToast, attendanceStatusTone, leaveStatusTone, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
@@ -45,8 +45,6 @@ interface AttendanceRow {
   lomMinutes: number;
   otPayableMinutes: number;
   remarks: string | null;
-  verifiedAt: string | null;
-  verifiedByUserId: number | null;
   employee: { id: number; employeeCode: string; firstName: string; lastName: string };
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
@@ -366,13 +364,6 @@ export default function DailyAttendancePage() {
       key: 'status', label: 'Status',
       render: (r) => <StatusBadge tone={attendanceStatusTone(r.status)}>{r.status}</StatusBadge>,
     },
-    {
-      key: 'verifiedAt', label: 'Verified',
-      // Its own dimension, not a competing status pill — neutral/gray reads
-      // as "no signal yet" rather than a fourth color fighting for attention
-      // next to Present/Absent/LOP's tones.
-      render: (r) => <StatusBadge tone={r.verifiedAt ? 'success' : 'neutral'} dot>{r.verifiedAt ? 'Verified' : 'Unverified'}</StatusBadge>,
-    },
     // In / Out / Work(min) — one cluster.
     { key: 'inTime', label: 'In', render: (r) => formatWallClockTime(r.inTime) },
     { key: 'outTime', label: 'Out', render: (r) => formatWallClockTime(r.outTime) },
@@ -387,20 +378,9 @@ export default function DailyAttendancePage() {
   ];
 
   const [statusFilter, setStatusFilter] = useState('');
-  // Separate from statusFilter rather than folded into the same dropdown —
-  // Verified/Unverified isn't a value of `status`, and mixing the two would
-  // make "LOP" and "Unverified" look like mutually-exclusive options in one
-  // list when a row can be both at once.
-  const [verifiedFilter, setVerifiedFilter] = useState<'' | 'verified' | 'unverified'>('');
   const filteredRecords = useMemo(
-    () =>
-      records.filter((r) => {
-        if (statusFilter && r.status !== statusFilter) return false;
-        if (verifiedFilter === 'verified' && !r.verifiedAt) return false;
-        if (verifiedFilter === 'unverified' && r.verifiedAt) return false;
-        return true;
-      }),
-    [records, statusFilter, verifiedFilter]
+    () => records.filter((r) => !statusFilter || r.status === statusFilter),
+    [records, statusFilter]
   );
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -490,67 +470,6 @@ export default function DailyAttendancePage() {
     fetchData();
   };
 
-  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
-  const [verifySubmitting, setVerifySubmitting] = useState(false);
-
-  /**
-   * Deliberately a separate, lighter endpoint from the status bulk-mark
-   * above — verification isn't a data correction (no history snapshot, no
-   * OT/LOM side effects), so it doesn't belong going through
-   * upsertDailyAttendanceWithHistory for every row. One request for the
-   * whole batch instead of one per row, since there's no per-row
-   * recalculation to do.
-   */
-  const handleBulkVerify = async () => {
-    setVerifySubmitting(true);
-    const targets = selectedRows;
-    try {
-      const res = await fetch('/api/workforce/attendance/daily/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: targets.map((r) => r.id) }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? 'Failed to verify');
-      toast.success(`Marked ${json.count ?? targets.length} record${targets.length === 1 ? '' : 's'} as verified.`);
-      setSelectedIds(new Set());
-      fetchData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
-    } finally {
-      setVerifySubmitting(false);
-      setVerifyModalOpen(false);
-    }
-  };
-
-  const [verifyingRowId, setVerifyingRowId] = useState<number | null>(null);
-
-  /**
-   * The one-click row action for the common case — one record HR just
-   * checked, not a batch to clear. Same endpoint as the bulk action (one id
-   * instead of many), no confirmation modal: unlike the bulk action, the
-   * blast radius here is exactly the row you're looking at, so the same
-   * "double-check before confirming" friction isn't earning its keep.
-   */
-  const handleVerifyOne = async (row: AttendanceRow) => {
-    setVerifyingRowId(row.id);
-    try {
-      const res = await fetch('/api/workforce/attendance/daily/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: [row.id] }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? 'Failed to verify');
-      toast.success(`${row.employee.employeeCode} marked verified.`);
-      fetchData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
-    } finally {
-      setVerifyingRowId(null);
-    }
-  };
-
   // Computed client-side from the rows already loaded for this date — no extra query.
   const summary = useMemo(() => {
     const count = (status: string) => filteredRecords.filter((r) => r.status === status).length;
@@ -559,7 +478,6 @@ export default function DailyAttendancePage() {
       { id: 'absent', label: 'Absent', value: count('Absent') },
       { id: 'lop', label: 'LOP', value: count('LOP') },
       { id: 'leave', label: 'Leave', value: count('Leave') },
-      { id: 'unverified', label: 'Unverified', value: filteredRecords.filter((r) => !r.verifiedAt).length },
     ];
   }, [filteredRecords]);
 
@@ -589,16 +507,6 @@ export default function DailyAttendancePage() {
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
-          <select
-            value={verifiedFilter}
-            onChange={(e) => setVerifiedFilter(e.target.value as typeof verifiedFilter)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">Verified & Unverified</option>
-            <option value="verified">Verified only</option>
-            <option value="unverified">Unverified only</option>
-          </select>
           <button
             onClick={handleAdd}
             className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
@@ -610,7 +518,7 @@ export default function DailyAttendancePage() {
       </div>
 
       {!loading && records.length > 0 && (
-        <ModuleKpiRow items={summary} variant="simple" columns={5} className="mb-0" />
+        <ModuleKpiRow items={summary} variant="simple" columns={4} className="mb-0" />
       )}
 
       {visibleSelectedIds.size > 0 && (
@@ -637,14 +545,6 @@ export default function DailyAttendancePage() {
           >
             Apply
           </button>
-          <span className="h-5 w-px" style={{ backgroundColor: 'var(--border)' }} />
-          <button
-            onClick={() => setVerifyModalOpen(true)}
-            className="rounded-lg px-3 py-1.5 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--success)' }}
-          >
-            Mark Verified
-          </button>
           <button
             onClick={() => setSelectedIds(new Set())}
             className="text-sm font-medium hover:underline"
@@ -665,18 +565,6 @@ export default function DailyAttendancePage() {
         onToggleAll={toggleAll}
         renderRowActions={(row) => (
           <div className="flex items-center gap-1">
-            {!row.verifiedAt && (
-              <button
-                onClick={() => handleVerifyOne(row)}
-                disabled={verifyingRowId === row.id}
-                title="Mark verified"
-                aria-label="Mark verified"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-40"
-                style={{ color: 'var(--success)' }}
-              >
-                <CircleCheck size={15} />
-              </button>
-            )}
             {NEEDS_WHY.has(row.status) && (
               <button
                 onClick={() => fetchWhy(row)}
@@ -841,46 +729,6 @@ export default function DailyAttendancePage() {
               style={{ backgroundColor: 'var(--accent)' }}
             >
               {bulkSubmitting ? 'Applying…' : `Confirm — mark ${selectedRows.length} as ${bulkStatus}`}
-            </button>
-          </div>
-        </div>
-      </OverlayModal>
-
-      <OverlayModal
-        open={verifyModalOpen}
-        onClose={() => !verifySubmitting && setVerifyModalOpen(false)}
-        title={`Mark ${selectedRows.length} record${selectedRows.length === 1 ? '' : 's'} as verified?`}
-        subtitle={isoDateLabel(date)}
-        size="md"
-      >
-        <div className="space-y-4 pb-4">
-          <div className="max-h-40 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            {selectedRows.map((r) => (
-              <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border)' }}>
-                <span style={{ color: 'var(--foreground)' }}>{r.employee.employeeCode} — {r.employee.firstName} {r.employee.lastName}</span>
-                <span style={{ color: 'var(--foreground-muted)' }}>{r.status}{r.verifiedAt ? ' · already verified' : ''}</span>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs italic" style={{ color: 'var(--foreground-muted)' }}>
-            This only records that HR reviewed these rows — status, times, and minutes are untouched. There&apos;s no un-verify action yet, so double-check the list before confirming.
-          </p>
-          <div className="flex justify-end gap-2">
-            <button
-              onClick={() => setVerifyModalOpen(false)}
-              disabled={verifySubmitting}
-              className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleBulkVerify}
-              disabled={verifySubmitting}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-40"
-              style={{ backgroundColor: 'var(--success)' }}
-            >
-              {verifySubmitting ? 'Marking…' : `Confirm — mark ${selectedRows.length} verified`}
             </button>
           </div>
         </div>

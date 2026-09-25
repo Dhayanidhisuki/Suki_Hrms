@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
 import Link from 'next/link';
-import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTriangle } from 'lucide-react';
+import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTriangle, RotateCcw, ShieldCheck } from 'lucide-react';
 import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus } from '@/lib/attendanceDayStatus';
@@ -40,6 +40,8 @@ interface EmployeeMonth {
     reopenedAt: string | null;
     reopenedByName: string | null;
     reopenReason: string | null;
+    verifiedAt: string | null;
+    verifiedByName: string | null;
   } | null;
 }
 
@@ -213,6 +215,10 @@ export default function MonthlyAttendancePage() {
   const [designationFilter, setDesignationFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // Independent of `statusFilter` (OPEN/FINALIZED/FROZEN) — verification is
+  // its own dimension, same as it was on the old Daily Attendance page.
+  const [verifiedFilter, setVerifiedFilter] = useState<'' | 'verified' | 'unverified'>('');
+  const [verifyingEmployeeId, setVerifyingEmployeeId] = useState<number | null>(null);
   const [departments, setDepartments] = useState<MasterOption[]>([]);
   const [designations, setDesignations] = useState<MasterOption[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<MasterOption[]>([]);
@@ -274,9 +280,11 @@ export default function MonthlyAttendancePage() {
         const match = emp.days.some((d) => dayStatus(d) === statusFilter);
         if (!match) return false;
       }
+      if (verifiedFilter === 'verified' && !emp.summary?.verifiedAt) return false;
+      if (verifiedFilter === 'unverified' && emp.summary?.verifiedAt) return false;
       return true;
     });
-  }, [data, search, departmentFilter, designationFilter, typeFilter, statusFilter]);
+  }, [data, search, departmentFilter, designationFilter, typeFilter, statusFilter, verifiedFilter]);
 
   const stats = useMemo(() => {
     let present = 0;
@@ -304,6 +312,7 @@ export default function MonthlyAttendancePage() {
       earlyOut,
       overtime,
       leave,
+      verified: filteredData.filter((e) => e.summary?.verifiedAt).length,
     };
   }, [filteredData]);
 
@@ -326,6 +335,29 @@ export default function MonthlyAttendancePage() {
   };
 
   const reopenFields: FieldDef[] = [{ name: 'reason', label: 'Reopen Reason', type: 'textarea', required: true }];
+
+  /** Per-row toggle — same one-click, no-confirm-modal treatment the old Daily Attendance verify button had. */
+  const toggleEmployeeVerified = async (emp: EmployeeMonth) => {
+    const url = emp.summary?.verifiedAt
+      ? '/api/workforce/attendance/monthly/unverify'
+      : '/api/workforce/attendance/monthly/verify';
+    setVerifyingEmployeeId(emp.employeeId);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, employeeId: emp.employeeId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Action failed');
+      toast.success(emp.summary?.verifiedAt ? `${emp.employeeCode} marked unverified.` : `${emp.employeeCode} marked verified.`);
+      fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setVerifyingEmployeeId(null);
+    }
+  };
 
   const handleExport = () => {
     window.open(`/api/biometric/export?year=${year}&month=${month}`, '_blank');
@@ -424,11 +456,28 @@ export default function MonthlyAttendancePage() {
               Reopen
             </button>
           )}
+          <span className="h-6 w-px" style={{ backgroundColor: 'var(--border)' }} />
+          <button
+            disabled={busy}
+            onClick={() => runAction('/api/workforce/attendance/monthly/verify', { year, month }, 'Verified')}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+            style={{ backgroundColor: 'var(--success)' }}
+          >
+            Verify Month
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => runAction('/api/workforce/attendance/monthly/unverify', { year, month }, 'Unverified')}
+            className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50"
+            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+          >
+            Unverify Month
+          </button>
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-8">
         <KPICard label="Total Employees" value={stats.totalEmployees} tone="info" icon={<Users />} />
         <KPICard label="Present" value={stats.present} tone="success" icon={<CircleCheck />} />
         <KPICard label="Absent" value={stats.absent} tone="danger" icon={<CircleX />} />
@@ -437,6 +486,7 @@ export default function MonthlyAttendancePage() {
         <KPICard label="Overtime" value={stats.overtime} tone="info" icon={<Briefcase />} />
         {/* Leave isn't a failure state — 'danger' read as a red X for something routine. KPICard has no neutral tone, so 'accent' is the closest non-alarming option. */}
         <KPICard label="Leave" value={stats.leave} tone="accent" icon={<CalendarDays />} />
+        <KPICard label="Verified" value={stats.verified} tone="success" icon={<ShieldCheck />} />
       </div>
 
       {reopenInfo?.reopenedAt && (
@@ -483,6 +533,21 @@ export default function MonthlyAttendancePage() {
             <option value="early-out">Early Out</option>
           </select>
         </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+            Verification
+          </label>
+          <select
+            value={verifiedFilter}
+            onChange={(e) => setVerifiedFilter(e.target.value as typeof verifiedFilter)}
+            className="w-40 rounded-lg border px-3 py-2 text-sm"
+            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+          >
+            <option value="">Verified &amp; Unverified</option>
+            <option value="verified">Verified only</option>
+            <option value="unverified">Unverified only</option>
+          </select>
+        </div>
       </div>
 
       {/* Grid */}
@@ -510,24 +575,38 @@ export default function MonthlyAttendancePage() {
                   {d}
                 </th>
               ))}
+              <th
+                className="px-3 py-2 text-center font-medium"
+                style={{
+                  color: 'var(--foreground-muted)',
+                  position: 'sticky',
+                  right: 0,
+                  minWidth: 110,
+                  zIndex: 3,
+                  backgroundColor: 'var(--surface-hover)',
+                  boxShadow: '-1px 0 0 var(--border)',
+                }}
+              >
+                Verify
+              </th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={numDays + 5} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                <td colSpan={numDays + 6} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
                   Loading...
                 </td>
               </tr>
             ) : data.length === 0 ? (
               <tr>
-                <td colSpan={numDays + 5}>
+                <td colSpan={numDays + 6}>
                   <EmptyState title="No attendance data for this month" description="Nothing has been recorded yet for this period." />
                 </td>
               </tr>
             ) : filteredData.length === 0 ? (
               <tr>
-                <td colSpan={numDays + 5}>
+                <td colSpan={numDays + 6}>
                   <EmptyState
                     title="No employees match the current filters"
                     description="Try clearing the search, department, designation, type, or status filter."
@@ -583,6 +662,33 @@ export default function MonthlyAttendancePage() {
                         </td>
                       );
                     })}
+                    <td
+                      className="px-2 py-1.5 text-center"
+                      style={{
+                        position: 'sticky',
+                        right: 0,
+                        minWidth: 110,
+                        zIndex: 1,
+                        backgroundColor: rowBg,
+                        boxShadow: '-1px 0 0 var(--border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-center gap-1.5">
+                        <StatusBadge tone={emp.summary?.verifiedAt ? 'success' : 'neutral'} dot size="sm">
+                          {emp.summary?.verifiedAt ? 'Verified' : 'Unverified'}
+                        </StatusBadge>
+                        <button
+                          onClick={() => toggleEmployeeVerified(emp)}
+                          disabled={verifyingEmployeeId === emp.employeeId}
+                          title={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
+                          aria-label={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-40"
+                          style={{ color: emp.summary?.verifiedAt ? 'var(--foreground-muted)' : 'var(--success)' }}
+                        >
+                          {emp.summary?.verifiedAt ? <RotateCcw size={13} /> : <CircleCheck size={15} />}
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })

@@ -159,7 +159,7 @@ export async function POST(request: NextRequest) {
     employeeId,
     date,
     dataToSave,
-    { userId: userId || null, changedBySource: 'manual', markVerified: true }
+    { userId: userId || null, changedBySource: 'manual' }
   );
 
   // Keep MonthlyAttendanceSummary in sync with the upserted daily row

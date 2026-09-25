@@ -2376,6 +2376,15 @@ model MonthlyAttendanceSummary {
   readyForPayrollByUserId Int?
   readyForPayrollRemarks  String?   @db.NVarChar(500)
 
+  // HR review layer for the whole employee/month, independent of `status` —
+  // replaces the old per-day DailyAttendance.verifiedAt concept. Set by the
+  // monthly verify/unverify endpoints only; a hard precondition for payroll
+  // eligibility (see calculatePayrollRun). Added directly via ALTER TABLE,
+  // not `prisma migrate` — same blocked-migration-chain caveat as
+  // DailyAttendance.verifiedAt above (20260916192131_add-recruitment-module).
+  verifiedAt       DateTime?
+  verifiedByUserId Int?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
