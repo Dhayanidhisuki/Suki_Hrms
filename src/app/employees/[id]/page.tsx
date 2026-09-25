@@ -2788,6 +2788,7 @@ export default function EmployeeProfilePage() {
           fetchUrl={`/api/employees/${employeeId}/passport`}
           saveUrl={`/api/employees/${employeeId}/passport`}
           fields={buildPassportFields()}
+          onDirtyChange={setActiveTabDirty}
         />
       )}
       {activeTab === 'dependents' && (
@@ -2870,6 +2871,7 @@ export default function EmployeeProfilePage() {
             fetchUrl={`/api/employees/${employeeId}/kyc`}
             saveUrl={`/api/employees/${employeeId}/kyc`}
             fields={buildKycFields()}
+            onDirtyChange={setActiveTabDirty}
           />
           <KycRevealPanel employeeId={employeeId} />
           <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>

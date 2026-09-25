@@ -203,5 +203,25 @@ per-sheet errors — so a failed import never leaves a half-created record?
 Recommended. Until then, the go-live checklist should say that a PARTIAL
 result in the bulk-upload report must be fixed the same day.
 
+### (l) Should Aadhaar, PAN, and bank account numbers be masked in view mode?
+
+**Context:** Found during the Employee Profile KYC tab restyle
+(2026-09-25). The KYC & Statutory tab's view mode shows PAN and Aadhaar
+already masked (`XXXXX1234F` style, via `maskValue`) with a separate
+"reveal" permission gating the real value — but the bank account number is
+returned and displayed in full, with no masking or reveal gate at all. The
+edit form for PAN/Aadhaar already has the right shape for a masking
+decision: a disabled "on file" field showing the masked value plus a
+separate "new value" field the user types into to replace it, and the
+save payload was confirmed (code review + a live before/after payload
+capture) to never send the masked string back — so masking bank account
+number the same way is a display-and-schema change, not a save-path risk.
+
+**Ask:** Should the bank account number be masked in view mode the same
+way PAN/Aadhaar are (show last 4 only, gated behind a reveal permission)?
+Aadhaar masking in particular is a common compliance expectation in India.
+This pass didn't add masking anywhere — logged here as a product decision,
+not implemented.
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
