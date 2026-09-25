@@ -2,7 +2,7 @@
 
 import SearchableSelect from './SearchableSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
 
 export interface FieldOption {
   label: string;
@@ -57,6 +57,8 @@ export interface FieldDef {
   hidden?: boolean;
   /** Required when type is 'repeater': the columns of each sub-row, rendered with the same Field component. Value is an array of {columnName: value} records. A `hidden` column isn't rendered but its `defaultValue` is still seeded into every new row — for NOT NULL child-table columns the user never chooses. */
   repeaterConfig?: { columns: FieldDef[]; addLabel?: string };
+  /** For type 'stepper': trailing label after the +/- input, e.g. 'days / year'. */
+  unit?: string;
 }
 
 /** One row of a repeater field — column name to that column's value. */
@@ -212,6 +214,45 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
             className={inputClass}
             style={baseStyle}
           />
+        </div>
+      ) : def.type === 'stepper' ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onChange(Math.max(typeof def.min === 'number' ? def.min : 0, Number(value ?? 0) - 1))}
+            disabled={def.disabled}
+            className="h-9 w-9 rounded-lg border text-lg font-medium leading-none disabled:opacity-50"
+            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            aria-label="Decrease"
+          >
+            −
+          </button>
+          <input
+            type="number"
+            value={value === undefined || value === null ? '' : String(value)}
+            onChange={(e) => {
+              const min = typeof def.min === 'number' ? def.min : 0;
+              const max = typeof def.max === 'number' ? def.max : Infinity;
+              onChange(e.target.value === '' ? 0 : Math.min(max, Math.max(min, Number(e.target.value))));
+            }}
+            min={def.min}
+            max={def.max}
+            step={def.step ?? '0.5'}
+            disabled={def.disabled}
+            className="w-20 rounded-lg border px-3 py-2 text-sm text-center"
+            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+          />
+          <button
+            type="button"
+            onClick={() => onChange(Math.min(typeof def.max === 'number' ? def.max : Infinity, Number(value ?? 0) + 1))}
+            disabled={def.disabled}
+            className="h-9 w-9 rounded-lg border text-lg font-medium leading-none disabled:opacity-50"
+            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            aria-label="Increase"
+          >
+            +
+          </button>
+          {def.unit && <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{def.unit}</span>}
         </div>
       ) : (
         <input

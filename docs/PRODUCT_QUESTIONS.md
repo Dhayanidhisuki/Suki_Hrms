@@ -57,5 +57,36 @@ weekly-off day tied to a department that no longer resolves could silently
 change comp-off/OT eligibility logic. This is a data-integrity check, not
 a UI fix.
 
+## Leave Masters
+
+### (e) Is Run Credit safe to run twice for the same year?
+
+**Context:** The Annual Leave Credit button (`POST /api/workforce/leave/accrual`)
+credits every active employee's leave balance for the selected year in one
+click, with no visible confirmation of what happened last time it ran for
+that year. The UI now asks for confirmation before the click, but that only
+guards against an accidental click — it doesn't answer whether the endpoint
+itself is idempotent for a repeat run.
+
+**Ask:** If HR runs the credit for 2026, then runs it again for 2026 later
+in the year (e.g. after adding a new leave type), does it double-credit
+existing leave types, or is it protected against that? The copy under the
+button already claims "safe to re-run" — confirm that's actually true at
+the API level, not just written as reassurance.
+
+### (f) Should HR Viewers see the Run Credit button?
+
+**Context:** Run Credit is a write action with company-wide effect (it
+changes every active employee's leave balance for a year), sitting on a
+page that otherwise follows the view/edit split enforced by the masters
+permission system (`hr-viewer` gets `.view`, `hr-admin` gets `.view` +
+`.edit`). Whether an HR Viewer should be able to trigger it wasn't
+addressed by this UI pass — it's currently visible to whoever can reach
+the page, this pass didn't add or change any gating around it.
+
+**Ask:** Should this button be gated behind the same `masters.*.edit`
+permission the rest of the page's write actions use, so an HR Viewer sees
+it read-only or not at all?
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
