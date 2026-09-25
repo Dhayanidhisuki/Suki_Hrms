@@ -4,15 +4,18 @@
  * Both actions share one layout — tinted header, employee card, a
  * "Confirmation Details" summary, a coloured notice, optional reason
  * (reject only) and a free-text remark — with the tone (green/red) and the
- * copy swapped per `mode`.
+ * copy swapped per `mode`. This is the confirmation step for both actions:
+ * nothing is submitted until the user explicitly confirms here.
  */
 
 'use client';
 
 import { useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Button, useToast } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import EmployeeAvatar from './EmployeeAvatar';
 import { formatDate } from '@/lib/format-date';
+import { displayName } from '@/lib/displayName';
 
 export interface ConfirmationTarget {
   id: number;
@@ -78,58 +81,6 @@ const TONE = {
   },
 } as const;
 
-const Icon = {
-  Check: () => (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  ),
-  X: () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
-    </svg>
-  ),
-  File: () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-    </svg>
-  ),
-  Calendar: () => (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M8 2v4" />
-      <path d="M16 2v4" />
-      <rect width="18" height="18" x="3" y="4" rx="2" />
-      <path d="M3 10h18" />
-    </svg>
-  ),
-  Alert: () => (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 8v4" />
-      <path d="M12 16h.01" />
-    </svg>
-  ),
-  Info: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4M12 8h.01" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  ),
-  Chat: () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-      <path d="M8 12h.01M12 12h.01M16 12h.01" />
-    </svg>
-  ),
-  ChevronDown: () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  ),
-};
-
 export default function ConfirmationActionDialog({ mode, target, daysOverdue, onClose, onSubmit }: Props) {
   const t = TONE[mode];
   const toast = useToast();
@@ -157,16 +108,9 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
     }
   };
 
-  const inputStyle = {
-    borderColor: 'var(--border)',
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-  };
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -174,7 +118,7 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
     >
       <div
         className="w-full max-w-md overflow-hidden rounded-2xl shadow-2xl"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -184,26 +128,26 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
               className="inline-flex h-5 w-5 items-center justify-center rounded-full text-white"
               style={{ backgroundColor: t.fg }}
             >
-              {mode === 'approve' ? <Icon.Check /> : <Icon.X />}
+              <Icon name={mode === 'approve' ? 'check' : 'close'} size={12} strokeWidth={3} />
             </span>
-            <h2 id="confirmation-dialog-title" className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h2 id="confirmation-dialog-title" className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
               {t.title}
             </h2>
           </div>
-          <button onClick={onClose} aria-label="Close" className="rounded-md p-1 hover:opacity-70" style={{ color: 'var(--foreground)' }}>
-            <Icon.X />
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 hover:opacity-70" style={{ color: 'var(--text-primary)' }}>
+            <Icon name="close" size={18} />
           </button>
         </div>
 
         <div className="space-y-4 px-5 py-4">
           {/* Employee card */}
-          <div className="flex items-center gap-3 border-b pb-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center gap-3 border-b pb-4" style={{ borderColor: 'var(--border-main)' }}>
             <EmployeeAvatar firstName={target.firstName} lastName={target.lastName} photoPath={target.profilePhotoPath} size={56} />
             <div className="min-w-0">
-              <div className="font-semibold" style={{ color: 'var(--foreground)' }}>
-                {target.firstName} {target.lastName}
+              <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {displayName(target)}
               </div>
-              <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {target.oldEmployeeCode ?? target.employeeCode}
                 {target.department?.name ? ` · ${target.department.name}` : ''}
               </div>
@@ -219,19 +163,19 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
           </div>
 
           {/* Confirmation details */}
-          <div className="rounded-xl p-3.5 text-sm" style={{ backgroundColor: 'var(--surface-muted)' }}>
-            <div className="mb-2 flex items-center gap-1.5 font-medium" style={{ color: 'var(--foreground)' }}>
-              <Icon.File />
+          <div className="rounded-xl p-3.5 text-sm" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+            <div className="mb-2 flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-primary)' }}>
+              <Icon name="document" size={14} />
               Confirmation Details
             </div>
             <dl className="space-y-1.5">
-              <DetailRow label="Date of Joining" icon={<Icon.Calendar />} value={formatDate(target.joinDate)} />
-              <DetailRow label="Probation End Date" icon={<Icon.Calendar />} value={formatDate(target.probationEndDate)} />
+              <DetailRow label="Date of Joining" icon="calendar" value={formatDate(target.joinDate)} />
+              <DetailRow label="Probation End Date" icon="calendar" value={formatDate(target.probationEndDate)} />
               <DetailRow
                 label="Days Overdue"
-                icon={<Icon.Alert />}
+                icon="alert-circle"
                 value={daysOverdue > 0 ? `${daysOverdue} Days` : 'Due today'}
-                valueColor={daysOverdue > 0 ? 'var(--danger)' : 'var(--foreground)'}
+                valueColor={daysOverdue > 0 ? 'var(--danger)' : 'var(--text-primary)'}
                 bold
               />
             </dl>
@@ -240,13 +184,13 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
           {/* Notice */}
           <div className="flex gap-2.5 rounded-xl p-3.5" style={{ backgroundColor: t.noticeSoft }}>
             <span className="mt-0.5 flex-shrink-0" style={{ color: t.noticeFg }}>
-              <Icon.Info />
+              <Icon name="info" size={16} />
             </span>
             <div>
               <div className="text-sm font-semibold" style={{ color: t.noticeFg }}>
                 {t.question}
               </div>
-              <div className="mt-0.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {t.note}
               </div>
             </div>
@@ -255,15 +199,15 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
           {/* Reason (reject only) */}
           {mode === 'reject' && (
             <div>
-              <label className="mb-1.5 block text-sm" style={{ color: 'var(--foreground)' }}>
+              <label className="mb-1.5 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                 Reason for Rejection
               </label>
               <div className="relative">
                 <select
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full appearance-none rounded-lg border py-2 pl-3 pr-8 text-sm focus:outline-none focus:ring-2"
-                  style={{ ...inputStyle, color: reason ? 'var(--foreground)' : 'var(--foreground-muted)' }}
+                  className="form-control appearance-none pr-8"
+                  style={{ color: reason ? 'var(--text-primary)' : 'var(--text-muted)' }}
                 >
                   <option value="">Select a reason</option>
                   {REJECT_REASONS.map((r) => (
@@ -272,8 +216,8 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
                     </option>
                   ))}
                 </select>
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--foreground-muted)' }}>
-                  <Icon.ChevronDown />
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }}>
+                  <Icon name="chevron-down" size={14} />
                 </span>
               </div>
             </div>
@@ -281,8 +225,8 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
 
           {/* Remark */}
           <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-sm" style={{ color: 'var(--foreground)' }}>
-              <Icon.Chat />
+            <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+              <Icon name="message" size={14} />
               Add a remark (optional)
             </label>
             <textarea
@@ -291,31 +235,23 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
               rows={3}
               maxLength={500}
               placeholder="Enter your remark here..."
-              className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
-              style={inputStyle}
+              className="form-control"
             />
           </div>
 
           {/* Footer */}
           <div className="flex justify-center gap-3 pt-1">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-lg border px-5 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-              style={{ borderColor: t.fg, color: t.fg, backgroundColor: 'var(--surface)' }}
+              style={{ backgroundColor: 'var(--bg-card)', borderColor: t.fg, color: t.fg }}
             >
               Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={submitting}
-              className="rounded-lg px-5 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
-              style={{ backgroundColor: t.fg }}
-            >
+            </Button>
+            <Button variant="primary" onClick={handleSubmit} loading={submitting} style={{ backgroundColor: t.fg }}>
               {submitting ? t.busy : t.submit}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -331,21 +267,23 @@ function DetailRow({
   bold,
 }: {
   label: string;
-  icon: React.ReactNode;
+  icon: 'calendar' | 'alert-circle';
   value: string;
   valueColor?: string;
   bold?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <dt className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+      <dt className="text-xs" style={{ color: 'var(--text-muted)' }}>
         {label}
       </dt>
       <dd
         className={`inline-flex items-center gap-1.5 text-xs ${bold ? 'font-semibold' : ''}`}
-        style={{ color: valueColor ?? 'var(--foreground)' }}
+        style={{ color: valueColor ?? 'var(--text-primary)' }}
       >
-        <span style={{ color: valueColor ?? 'var(--foreground-muted)' }}>{icon}</span>
+        <span style={{ color: valueColor ?? 'var(--text-muted)' }}>
+          <Icon name={icon} size={13} />
+        </span>
         {value}
       </dd>
     </div>

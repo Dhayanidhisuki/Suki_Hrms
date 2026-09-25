@@ -49,6 +49,9 @@ import {
   ListTree,
   Rows3,
   Eye,
+  Check,
+  Download,
+  ChevronDown,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -103,7 +106,11 @@ export type IconName =
   | "swap"
   | "tree"
   | "table"
-  | "view";
+  | "view"
+  | "check"
+  | "clock"
+  | "download"
+  | "chevron-down";
 
 // Backed by lucide-react — picked for the closest conceptual match to the
 // hand-drawn glyphs this replaced, not a pixel match. attendance/leave/payroll
@@ -161,6 +168,10 @@ const ICONS: Record<IconName, LucideIcon> = {
   tree: ListTree,
   table: Rows3,
   view: Eye,
+  check: Check,
+  clock: Clock,
+  download: Download,
+  "chevron-down": ChevronDown,
 };
 
 export default function Icon({
