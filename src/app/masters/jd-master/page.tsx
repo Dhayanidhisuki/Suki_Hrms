@@ -12,13 +12,17 @@ import {
   Button,
   ConfirmDialog,
   DataTable,
+  FormModal,
   KPICard,
   KPIGrid,
+  OverlayModal,
   PageHeader,
   SearchableSelect,
   SectionCard,
   useToast,
   type Column,
+  type FieldDef,
+  type FieldValue,
 } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
@@ -121,8 +125,6 @@ function FilePicker({
     </label>
   );
 }
-
-const inputClass = 'form-control';
 
 export default function JdMasterPage() {
   const toast = useToast();
@@ -466,6 +468,20 @@ function FieldLabel({ children, required }: { children: React.ReactNode; require
   );
 }
 
+/**
+ * FormModal closes itself after a successful onSubmit. A duplicate warning
+ * (409) must keep the dialog open with the values intact, so onSubmit throws
+ * this — an Error with an empty message, which FormModal treats as "failed"
+ * but renders nothing for — and the warning panel below the fields takes
+ * over with its own "Continue anyway" button.
+ */
+class DuplicateHold extends Error {
+  constructor() {
+    super('');
+    this.name = 'DuplicateHold';
+  }
+}
+
 function JdForm({
   editing,
   departments,
@@ -480,222 +496,154 @@ function JdForm({
   onSaved: (message: string) => void;
 }) {
   const toast = useToast();
-  const [departmentId, setDepartmentId] = useState<string | number | ''>(editing?.departmentId ?? '');
-  const [designationId, setDesignationId] = useState<string | number | ''>(editing?.designationId ?? '');
-  const [title, setTitle] = useState(editing?.title ?? '');
-  const [description, setDescription] = useState(editing?.description ?? '');
-  const [minExperienceYears, setMinExperienceYears] = useState(
-    editing?.minExperienceYears != null ? String(editing.minExperienceYears) : ''
-  );
-  const [maxExperienceYears, setMaxExperienceYears] = useState(
-    editing?.maxExperienceYears != null ? String(editing.maxExperienceYears) : ''
-  );
-  const [salaryPackage, setSalaryPackage] = useState(editing?.salaryPackage ?? '');
   const [file, setFile] = useState<File | null>(null);
-  const [fileSkipped, setFileSkipped] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitting, setSubmitting] = useState(false);
   const [pendingDuplicate, setPendingDuplicate] = useState<string | null>(null);
+  // The values the server flagged as a duplicate — "Continue anyway" resends
+  // exactly these with acknowledgeDuplicate set, since FormModal doesn't
+  // expose its live values outside its own submit.
+  const [heldValues, setHeldValues] = useState<Record<string, FieldValue> | null>(null);
+  const [acknowledging, setAcknowledging] = useState(false);
 
-  const deptOptions = departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id }));
-  const designationOptions = designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id }));
+  const fields = useMemo<FieldDef[]>(
+    () => [
+      {
+        name: 'departmentId',
+        label: 'Department',
+        type: 'select',
+        required: true,
+        options: departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })),
+      },
+      {
+        name: 'designationId',
+        label: 'Designation',
+        type: 'select',
+        required: true,
+        options: designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })),
+        // Dependent dropdown: appears once a department is chosen.
+        showIf: (v) => Boolean(v.departmentId),
+      },
+      { name: 'title', label: 'Title', type: 'text', required: true, span: 'full' },
+      { name: 'description', label: 'Description', type: 'textarea', required: true },
+      { name: 'minExperienceYears', label: 'Min experience (years)', type: 'number', min: 0, max: 60, step: '0.5', placeholder: 'e.g. 2' },
+      { name: 'maxExperienceYears', label: 'Max experience (years)', type: 'number', min: 0, max: 60, step: '0.5', placeholder: 'e.g. 5' },
+      { name: 'salaryPackage', label: 'Salary package', type: 'text', placeholder: 'e.g. 4–6 LPA', span: 'full' },
+    ],
+    [departments, designations]
+  );
 
-  const submit = async (acknowledgeDuplicate = false) => {
-    const nextErrors: Record<string, string> = {};
-    if (!departmentId) nextErrors.departmentId = 'Department is required';
-    if (!designationId) nextErrors.designationId = 'Designation is required';
-    if (!title.trim()) nextErrors.title = 'Title is required';
-    if (!description.trim()) nextErrors.description = 'Description is required';
-    const minExp = minExperienceYears === '' ? null : Number(minExperienceYears);
-    const maxExp = maxExperienceYears === '' ? null : Number(maxExperienceYears);
-    if (minExp != null && Number.isNaN(minExp)) nextErrors.minExperienceYears = 'Enter a valid number';
-    if (maxExp != null && Number.isNaN(maxExp)) nextErrors.maxExperienceYears = 'Enter a valid number';
+  // Memoized: FormModal re-seeds its values whenever this reference changes.
+  const initialValues = useMemo<Record<string, FieldValue | undefined>>(
+    () =>
+      editing
+        ? {
+            departmentId: editing.departmentId,
+            designationId: editing.designationId,
+            title: editing.title,
+            description: editing.description,
+            minExperienceYears: editing.minExperienceYears ?? '',
+            maxExperienceYears: editing.maxExperienceYears ?? '',
+            salaryPackage: editing.salaryPackage ?? '',
+          }
+        : {},
+    [editing]
+  );
+
+  const asText = (v: FieldValue | undefined) => (v === undefined || v === null ? '' : String(v));
+
+  const save = async (values: Record<string, FieldValue>, acknowledgeDuplicate: boolean) => {
+    const minRaw = asText(values.minExperienceYears);
+    const maxRaw = asText(values.maxExperienceYears);
+    const minExp = minRaw === '' ? null : Number(minRaw);
+    const maxExp = maxRaw === '' ? null : Number(maxRaw);
+    if ((minExp != null && Number.isNaN(minExp)) || (maxExp != null && Number.isNaN(maxExp))) {
+      throw new Error('Enter a valid number for experience');
+    }
     if (minExp != null && maxExp != null && minExp > maxExp) {
-      nextErrors.minExperienceYears = 'Min experience cannot exceed max experience';
+      throw new Error('Min experience cannot exceed max experience');
     }
-    if (Object.keys(nextErrors).length) {
-      setErrors(nextErrors);
-      return;
-    }
-    if (!file && !editing?.jdFileUrl) setFileSkipped(true);
 
-    setSubmitting(true);
+    const form = new FormData();
+    form.set('departmentId', asText(values.departmentId));
+    form.set('designationId', asText(values.designationId));
+    form.set('title', asText(values.title).trim());
+    form.set('description', asText(values.description).trim());
+    form.set('minExperienceYears', minRaw);
+    form.set('maxExperienceYears', maxRaw);
+    form.set('salaryPackage', asText(values.salaryPackage).trim());
+    if (acknowledgeDuplicate) form.set('acknowledgeDuplicate', 'true');
+    if (file) form.set('file', file);
+
+    const url = editing ? `/api/masters/jd-master/${editing.id}` : '/api/masters/jd-master';
+    const res = await fetch(url, { method: editing ? 'PATCH' : 'POST', body: form });
+    const json = await res.json();
+    if (res.status === 409 && json.duplicateWarning) {
+      setPendingDuplicate(json.message ?? 'A JD already exists for this Department + Designation — continue anyway?');
+      setHeldValues(values);
+      throw new DuplicateHold();
+    }
+    if (!res.ok) throw new Error(json.error ?? 'Save failed');
+    onSaved(editing ? `Updated ${json.jdCode}` : `Created ${json.jdCode}`);
+  };
+
+  const continueAnyway = async () => {
+    if (!heldValues) return;
+    setPendingDuplicate(null);
+    setAcknowledging(true);
     try {
-      const form = new FormData();
-      form.set('departmentId', String(departmentId));
-      form.set('designationId', String(designationId));
-      form.set('title', title.trim());
-      form.set('description', description.trim());
-      form.set('minExperienceYears', minExperienceYears);
-      form.set('maxExperienceYears', maxExperienceYears);
-      form.set('salaryPackage', salaryPackage.trim());
-      if (acknowledgeDuplicate) form.set('acknowledgeDuplicate', 'true');
-      if (file) form.set('file', file);
-
-      const url = editing ? `/api/masters/jd-master/${editing.id}` : '/api/masters/jd-master';
-      const res = await fetch(url, { method: editing ? 'PATCH' : 'POST', body: form });
-      const json = await res.json();
-      if (res.status === 409 && json.duplicateWarning) {
-        setPendingDuplicate(json.message ?? 'A JD already exists for this Department + Designation — continue anyway?');
-        return;
-      }
-      if (!res.ok) throw new Error(json.error ?? 'Save failed');
-      onSaved(editing ? `Updated ${json.jdCode}` : `Created ${json.jdCode}`);
+      await save(heldValues, true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Save failed');
+      if (!(err instanceof DuplicateHold)) toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
-      setSubmitting(false);
+      setAcknowledging(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl shadow-2xl"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border-main)' }}>
-          <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-            {editing ? 'Edit JD' : 'Add JD'}
-          </h2>
-          <button type="button" onClick={onClose} className="leading-none hover:opacity-70" style={{ color: 'var(--text-muted)' }} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-        <form
-          className="space-y-4 px-5 py-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(false);
+    <FormModal
+      title={editing ? 'Edit JD' : 'Add JD'}
+      fields={fields}
+      initialValues={initialValues}
+      isOpen
+      onClose={onClose}
+      onSubmit={(values) => save(values as Record<string, FieldValue>, false)}
+      submitLabel={editing ? 'Update' : 'Create'}
+      layout="two-column"
+      size="lg"
+    >
+      <div className="flex flex-col gap-2">
+        <FieldLabel>JD document (PDF / Word)</FieldLabel>
+        <p className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
+          Upload the full job description: title, description, roles, work, and skills. Download a blank PDF if you need a template.
+        </p>
+        <a href="/api/masters/jd-master/sample-pdf" className="w-fit text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+          Download JD document template (PDF)
+        </a>
+        <FilePicker
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          fileName={file?.name ?? (editing?.jdFileUrl ? 'A file is already attached' : null)}
+          hint="PDF, .doc or .docx — max 10 MB"
+          onChange={setFile}
+        />
+        {!file && !editing?.jdFileUrl && (
+          <span className="form-hint mt-0">No file attached — recommended, but you can save without one.</span>
+        )}
+      </div>
+      {pendingDuplicate && (
+        <div
+          className="rounded-xl px-3 py-2 text-sm"
+          style={{
+            backgroundColor: 'var(--warning-soft)',
+            color: 'var(--color-warning-text, var(--warning))',
+            border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)',
           }}
         >
-          <label className="flex flex-col gap-1">
-            <FieldLabel required>Department</FieldLabel>
-            <SearchableSelect
-              value={departmentId}
-              options={deptOptions}
-              onChange={(v) => {
-                setDepartmentId(v);
-                setDesignationId('');
-              }}
-              error={Boolean(errors.departmentId)}
-            />
-            {errors.departmentId && <span className="form-error mt-0">{errors.departmentId}</span>}
-          </label>
-          <label className="flex flex-col gap-1">
-            <FieldLabel required>Designation</FieldLabel>
-            <SearchableSelect
-              value={designationId}
-              options={designationOptions}
-              onChange={setDesignationId}
-              disabled={!departmentId}
-              error={Boolean(errors.designationId)}
-              placeholder={departmentId ? '—' : 'Select a department first'}
-            />
-            {errors.designationId && <span className="form-error mt-0">{errors.designationId}</span>}
-          </label>
-          <label className="flex flex-col gap-1">
-            <FieldLabel required>Title</FieldLabel>
-            <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} />
-            {errors.title && <span className="form-error mt-0">{errors.title}</span>}
-          </label>
-          <label className="flex flex-col gap-1">
-            <FieldLabel required>Description</FieldLabel>
-            <textarea className={inputClass} rows={5} value={description} onChange={(e) => setDescription(e.target.value)} />
-            {errors.description && <span className="form-error mt-0">{errors.description}</span>}
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1">
-              <FieldLabel>Min experience (years)</FieldLabel>
-              <input
-                type="number"
-                min={0}
-                max={60}
-                step="0.5"
-                className={inputClass}
-                value={minExperienceYears}
-                onChange={(e) => setMinExperienceYears(e.target.value)}
-                placeholder="e.g. 2"
-              />
-              {errors.minExperienceYears && <span className="form-error mt-0">{errors.minExperienceYears}</span>}
-            </label>
-            <label className="flex flex-col gap-1">
-              <FieldLabel>Max experience (years)</FieldLabel>
-              <input
-                type="number"
-                min={0}
-                max={60}
-                step="0.5"
-                className={inputClass}
-                value={maxExperienceYears}
-                onChange={(e) => setMaxExperienceYears(e.target.value)}
-                placeholder="e.g. 5"
-              />
-              {errors.maxExperienceYears && <span className="form-error mt-0">{errors.maxExperienceYears}</span>}
-            </label>
-          </div>
-          <label className="flex flex-col gap-1">
-            <FieldLabel>Salary package</FieldLabel>
-            <input className={inputClass} value={salaryPackage} onChange={(e) => setSalaryPackage(e.target.value)} placeholder="e.g. 4–6 LPA" />
-          </label>
-          <div className="flex flex-col gap-2">
-            <FieldLabel>JD document (PDF / Word)</FieldLabel>
-            <p className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
-              Upload the full job description: title, description, roles, work, and skills. Download a blank PDF if you need a template.
-            </p>
-            <a href="/api/masters/jd-master/sample-pdf" className="w-fit text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
-              Download JD document template (PDF)
-            </a>
-            <FilePicker
-              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              fileName={file?.name ?? (editing?.jdFileUrl ? 'A file is already attached' : null)}
-              hint="PDF, .doc or .docx — max 10 MB"
-              onChange={(next) => {
-                setFile(next);
-                setFileSkipped(false);
-              }}
-            />
-            {fileSkipped && !file && (
-              <span className="text-xs font-normal" style={{ color: 'var(--color-warning-text, var(--warning))' }}>
-                No file attached — recommended, but you can save without one.
-              </span>
-            )}
-          </div>
-          {pendingDuplicate && (
-            <div
-              className="rounded-xl px-3 py-2 text-sm"
-              style={{
-                backgroundColor: 'var(--warning-soft)',
-                color: 'var(--color-warning-text, var(--warning))',
-                border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)',
-              }}
-            >
-              <p>{pendingDuplicate}</p>
-              <Button
-                variant="primary"
-                size="sm"
-                className="mt-2"
-                onClick={() => {
-                  setPendingDuplicate(null);
-                  submit(true);
-                }}
-              >
-                Continue anyway
-              </Button>
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="form-btn-cancel">
-              Cancel
-            </button>
-            <button type="submit" disabled={submitting} className="form-btn-save disabled:opacity-50">
-              {submitting ? 'Saving...' : editing ? 'Update' : 'Create'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          <p>{pendingDuplicate}</p>
+          <Button variant="primary" size="sm" className="mt-2" onClick={continueAnyway} loading={acknowledging}>
+            Continue anyway
+          </Button>
+        </div>
+      )}
+    </FormModal>
   );
 }
 
@@ -1038,106 +986,100 @@ function BulkUploadModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl shadow-2xl"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border-main)' }}>
-          <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-            Bulk Upload JDs
-          </h2>
-          <button type="button" onClick={onClose} className="leading-none hover:opacity-70" style={{ color: 'var(--text-muted)' }} aria-label="Close">
-            <Icon name="close" size={18} />
+    <OverlayModal
+      open
+      title="Bulk Upload JDs"
+      subtitle="Create many JDs at once from a CSV, Excel file, or a ZIP of CSV + documents."
+      size="md"
+      onClose={onClose}
+      footer={
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={summary ? onDone : onClose} className="form-btn-cancel">
+            {summary ? 'Close' : 'Cancel'}
           </button>
-        </div>
-        <div className="space-y-4 px-5 py-4 text-sm">
-          <ol className="space-y-3" style={{ color: 'var(--text-muted)' }}>
-            <li>
-              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                1. Download templates
-              </span>
-              <p className="mt-1">
-                CSV maps Department, Designation, Title, and a <em>JD File</em> column. Sample PDFs are bundled, so
-                uploading the sample CSV (or the ZIP pack) attaches the document to each JD.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button variant="primary" size="sm" onClick={downloadSampleCsv} disabled={downloading !== null} loading={downloading === 'csv'}>
-                  Download sample CSV
-                </Button>
-                <Button variant="secondary" size="sm" onClick={downloadSampleZip} disabled={downloading !== null} loading={downloading === 'zip'}>
-                  Download CSV + PDFs (ZIP)
-                </Button>
-                <Button variant="secondary" size="sm" onClick={downloadSamplePdf} disabled={downloading !== null} loading={downloading === 'pdf'}>
-                  Blank JD PDF template
-                </Button>
-              </div>
-            </li>
-            <li>
-              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                2. Choose file
-              </span>
-              <p className="mt-1">
-                Upload the sample CSV, an Excel file, or a ZIP that contains the CSV plus PDF/Word JD files. Use department/designation <em>name</em> exactly as in masters.
-              </p>
-              <div className="mt-2">
-                <FilePicker
-                  accept=".xlsx,.xls,.csv,.zip"
-                  fileName={file?.name}
-                  hint="CSV, Excel, or ZIP of CSV + JD PDFs"
-                  onChange={(next) => {
-                    setFile(next);
-                    setSummary(null);
-                  }}
-                />
-              </div>
-            </li>
-            <li>
-              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                3. Upload
-              </span>
-              <p className="mt-1">Each valid row gets a new JD code. Unknown department/designation rows are reported, not imported.</p>
-            </li>
-          </ol>
-          {(departments.length > 0 || designations.length > 0) && (
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Masters loaded: {departments.length} departments, {designations.length} designations.
-            </p>
-          )}
-          {summary && (
-            <div className="rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
-              <p>
-                Created {summary.successCount} JD{summary.successCount === 1 ? '' : 's'}
-                {typeof summary.attachedFileCount === 'number'
-                  ? `, attached ${summary.attachedFileCount} file${summary.attachedFileCount === 1 ? '' : 's'}`
-                  : ''}
-                . Failed {summary.failedRows.length} row
-                {summary.failedRows.length === 1 ? '' : 's'}.
-              </p>
-              {summary.failedRows.length > 0 && (
-                <ul className="mt-2 max-h-40 overflow-y-auto text-xs" style={{ color: 'var(--color-danger-text)' }}>
-                  {summary.failedRows.map((f) => (
-                    <li key={`${f.row}-${f.reason}`}>
-                      Row {f.row}: {f.reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={summary ? onDone : onClose} className="form-btn-cancel">
-              {summary ? 'Close' : 'Cancel'}
+          {!summary && (
+            <button type="button" onClick={upload} disabled={uploading} className="form-btn-save disabled:opacity-50">
+              {uploading ? 'Uploading...' : 'Upload'}
             </button>
-            {!summary && (
-              <button type="button" onClick={upload} disabled={uploading} className="form-btn-save disabled:opacity-50">
-                {uploading ? 'Uploading...' : 'Upload'}
-              </button>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-4 pb-4 text-sm">
+        <ol className="space-y-3" style={{ color: 'var(--text-muted)' }}>
+          <li>
+            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+              1. Download templates
+            </span>
+            <p className="mt-1">
+              CSV maps Department, Designation, Title, and a <em>JD File</em> column. Sample PDFs are bundled, so
+              uploading the sample CSV (or the ZIP pack) attaches the document to each JD.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="primary" size="sm" onClick={downloadSampleCsv} disabled={downloading !== null} loading={downloading === 'csv'}>
+                Download sample CSV
+              </Button>
+              <Button variant="secondary" size="sm" onClick={downloadSampleZip} disabled={downloading !== null} loading={downloading === 'zip'}>
+                Download CSV + PDFs (ZIP)
+              </Button>
+              <Button variant="secondary" size="sm" onClick={downloadSamplePdf} disabled={downloading !== null} loading={downloading === 'pdf'}>
+                Blank JD PDF template
+              </Button>
+            </div>
+          </li>
+          <li>
+            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+              2. Choose file
+            </span>
+            <p className="mt-1">
+              Upload the sample CSV, an Excel file, or a ZIP that contains the CSV plus PDF/Word JD files. Use department/designation <em>name</em> exactly as in masters.
+            </p>
+            <div className="mt-2">
+              <FilePicker
+                accept=".xlsx,.xls,.csv,.zip"
+                fileName={file?.name}
+                hint="CSV, Excel, or ZIP of CSV + JD PDFs"
+                onChange={(next) => {
+                  setFile(next);
+                  setSummary(null);
+                }}
+              />
+            </div>
+          </li>
+          <li>
+            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+              3. Upload
+            </span>
+            <p className="mt-1">Each valid row gets a new JD code. Unknown department/designation rows are reported, not imported.</p>
+          </li>
+        </ol>
+        {(departments.length > 0 || designations.length > 0) && (
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Masters loaded: {departments.length} departments, {designations.length} designations.
+          </p>
+        )}
+        {summary && (
+          <div className="rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+            <p>
+              Created {summary.successCount} JD{summary.successCount === 1 ? '' : 's'}
+              {typeof summary.attachedFileCount === 'number'
+                ? `, attached ${summary.attachedFileCount} file${summary.attachedFileCount === 1 ? '' : 's'}`
+                : ''}
+              . Failed {summary.failedRows.length} row
+              {summary.failedRows.length === 1 ? '' : 's'}.
+            </p>
+            {summary.failedRows.length > 0 && (
+              <ul className="mt-2 max-h-40 overflow-y-auto text-xs" style={{ color: 'var(--color-danger-text)' }}>
+                {summary.failedRows.map((f) => (
+                  <li key={`${f.row}-${f.reason}`}>
+                    Row {f.row}: {f.reason}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
-        </div>
+        )}
       </div>
-    </div>
+    </OverlayModal>
   );
 }

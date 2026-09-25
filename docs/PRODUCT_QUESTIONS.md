@@ -113,5 +113,24 @@ Attendance, Payroll, Reporting Structure, Masters) for how many other
 records currently point at deleted departments, not just the two found so
 far.
 
+## JD Master
+
+### (h) Is the JD `status` field (Draft / Active / Archived) meant to be used?
+
+**Context:** `JobDescription` carries a `status` column typed as
+Draft / Active / Archived, and there is a dedicated status API route for
+it. The JD Master page never shows it — not in the table, the View drawer,
+the Add/Edit form, or the filters — and nothing in the UI sets it. So HR
+can't tell a draft JD from a live one, or archive one without deleting it,
+even though the data model appears built for that. This UI pass left it
+untouched (no column, no filter, no form field) rather than guess at the
+intended lifecycle.
+
+**Ask:** Is the Draft → Active → Archived lifecycle a BRD requirement? If
+yes, which of these should the page expose — a status column/badge, a
+status filter, an Archive action instead of (or alongside) Delete — and
+who is allowed to change it? If no, the field and its API route are dead
+weight to be removed in a later data-model pass.
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
