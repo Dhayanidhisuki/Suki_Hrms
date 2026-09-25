@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useMemo, type CSSProperties } from 'react';
+import { ReactNode, useMemo, useState, type CSSProperties } from 'react';
 import Icon from '@/components/layout/NavIcons';
 import EmptyState from './EmptyState';
 
@@ -73,6 +73,36 @@ interface DataTableProps<T> {
   selectedKeys?: Set<string | number>;
   onToggleRow?: (row: T) => void;
   onToggleAll?: (checked: boolean) => void;
+  /**
+   * When true, `data` is the FULL dataset (not a pre-paginated slice) —
+   * DataTable searches, sorts (`Column.sortable`), status-filters, and
+   * paginates it entirely client-side, with no network round-trip per
+   * keystroke/click. Only correct when the caller actually fetched
+   * everything; a page-only subset here would silently sort/filter less
+   * than the real dataset. `pagination`/`onPageChange` are ignored in this
+   * mode — DataTable owns paging itself. `searchValue`/`onSearchChange`
+   * still work if passed (e.g. to sync the query into a URL param), but the
+   * filtering itself happens internally either way.
+   */
+  clientPaging?: boolean;
+  /** Page size for `clientPaging`. Defaults to 20, matching the server-paged default elsewhere. */
+  clientPageSize?: number;
+  /**
+   * Field on T holding an `isActive`-style boolean — renders an "All /
+   * Active / Inactive" select next to search. Only meaningful (and only
+   * rendered) with `clientPaging`, for the same reason sort is: filtering
+   * a boolean on only the current server page would under-count silently.
+   */
+  statusFilterKey?: string;
+}
+
+type SortDir = 'asc' | 'desc';
+
+/** Column value for sorting: numericValue() if the column has one, else the raw field. */
+function sortValueOf<T>(row: T, col: Column<T>): string | number {
+  if (col.numericValue) return col.numericValue(row);
+  const raw = (row as Record<string, unknown>)[col.key];
+  return typeof raw === 'number' ? raw : String(raw ?? '');
 }
 
 /** Cumulative left offsets for columns carrying `stickyWidth`, keyed by column key. Only leading columns should be pinned — a sticky column after a non-sticky one would overlap it while scrolling. */
@@ -138,13 +168,94 @@ export default function DataTable<T extends { id: number }>({
   selectedKeys,
   onToggleRow,
   onToggleAll,
+  clientPaging = false,
+  clientPageSize = 20,
+  statusFilterKey,
 }: DataTableProps<T>) {
   const card = variant === 'card';
   const hasActions = Boolean(onEdit || onDelete || renderRowActions);
   const selectable = Boolean(selectedKeys && onToggleRow);
-  const colSpan = columns.length + (hasActions ? 1 : 0) + (selectable ? 1 : 0);
   const sticky = useMemo(() => stickyOffsets(columns), [columns]);
-  const allSelected = selectable && data.length > 0 && data.every((row) => selectedKeys!.has(rowKey ? rowKey(row) : row.id));
+
+  // ── Client-side search/sort/status-filter/pagination (opt-in) ──────────
+  const [clientSearch, setClientSearch] = useState('');
+  const [clientPage, setClientPage] = useState(1);
+  const [sort, setSort] = useState<{ key: string; dir: SortDir } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+
+  const byStatus = useMemo(() => {
+    if (!clientPaging || !statusFilterKey || statusFilter === 'all') return data;
+    return data.filter((row) => Boolean((row as Record<string, unknown>)[statusFilterKey]) === (statusFilter === 'active'));
+  }, [clientPaging, statusFilterKey, statusFilter, data]);
+
+  const bySearch = useMemo(() => {
+    if (!clientPaging) return byStatus;
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return byStatus;
+    return byStatus.filter((row) =>
+      columns.some((col) => {
+        const raw = col.render ? undefined : (row as Record<string, unknown>)[col.key];
+        return raw != null && String(raw).toLowerCase().includes(q);
+      }),
+    );
+  }, [clientPaging, byStatus, clientSearch, columns]);
+
+  const sorted = useMemo(() => {
+    if (!clientPaging || !sort) return bySearch;
+    const col = columns.find((c) => c.key === sort.key);
+    if (!col) return bySearch;
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return [...bySearch].sort((a, b) => {
+      const va = sortValueOf(a, col);
+      const vb = sortValueOf(b, col);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb)) * dir;
+    });
+  }, [clientPaging, sort, bySearch, columns]);
+
+  const clientTotalPages = Math.max(1, Math.ceil(sorted.length / clientPageSize));
+  const effectiveClientPage = Math.min(clientPage, clientTotalPages);
+
+  const displayedData = clientPaging ? sorted.slice((effectiveClientPage - 1) * clientPageSize, effectiveClientPage * clientPageSize) : data;
+  const effectivePagination: Pagination | undefined = clientPaging
+    ? { page: effectiveClientPage, limit: clientPageSize, total: sorted.length, totalPages: clientTotalPages }
+    : pagination;
+  const effectiveSearchValue = clientPaging ? clientSearch : searchValue;
+  const handleSearchChange = (v: string) => {
+    if (clientPaging) {
+      setClientSearch(v);
+      setClientPage(1);
+    }
+    onSearchChange?.(v);
+  };
+  const handlePageChange = (p: number) => {
+    if (clientPaging) setClientPage(p);
+    else onPageChange?.(p);
+  };
+  const toggleSort = (key: string) => {
+    setSort((prev) => (prev?.key === key ? (prev.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }));
+    setClientPage(1);
+  };
+
+  const colSpan = columns.length + (hasActions ? 1 : 0) + (selectable ? 1 : 0);
+  const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(rowKey ? rowKey(row) : row.id));
+
+  const statusFilterControl = clientPaging && statusFilterKey && (
+    <select
+      value={statusFilter}
+      onChange={(e) => {
+        setStatusFilter(e.target.value as 'all' | 'active' | 'inactive');
+        setClientPage(1);
+      }}
+      className="rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1"
+      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+      aria-label="Filter by status"
+    >
+      <option value="all">All statuses</option>
+      <option value="active">Active</option>
+      <option value="inactive">Inactive</option>
+    </select>
+  );
 
   /** Shared by header and body so a pinned column's edge lines up exactly. */
   function stickyCellStyle(col: Column<T>, rowBg: string): CSSProperties {
@@ -175,15 +286,30 @@ export default function DataTable<T extends { id: number }>({
               />
             </th>
           )}
-          {columns.map((col) => (
-            <th
-              key={col.key}
-              className={`px-4 py-3 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${col.className ?? ''}`}
-              style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, ...stickyCellStyle(col, 'var(--bg-subtle)') }}
-            >
-              {col.label}
-            </th>
-          ))}
+          {columns.map((col) => {
+            const canSort = clientPaging && col.sortable;
+            const active = sort?.key === col.key;
+            return (
+              <th
+                key={col.key}
+                onClick={canSort ? () => toggleSort(col.key) : undefined}
+                className={`px-4 py-3 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${col.className ?? ''}`}
+                style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, ...stickyCellStyle(col, 'var(--bg-subtle)') }}
+              >
+                <span className="inline-flex items-center gap-1">
+                  {col.label}
+                  {canSort && (
+                    <Icon
+                      name={active && sort!.dir === 'desc' ? 'arrow-down' : 'arrow-up'}
+                      size={12}
+                      strokeWidth={2}
+                      style={{ opacity: active ? 1 : 0.3 }}
+                    />
+                  )}
+                </span>
+              </th>
+            );
+          })}
           {hasActions && (
             <th
               className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap"
@@ -201,14 +327,14 @@ export default function DataTable<T extends { id: number }>({
               Loading...
             </td>
           </tr>
-        ) : data.length === 0 ? (
+        ) : displayedData.length === 0 ? (
           <tr>
             <td colSpan={colSpan}>
               <EmptyState title={emptyMessage} compact />
             </td>
           </tr>
         ) : (
-          data.map((row, idx) => {
+          displayedData.map((row, idx) => {
             const zebraBg = zebra && idx % 2 === 1 ? 'var(--surface-muted)' : 'transparent';
             return (
             <tr
@@ -316,13 +442,13 @@ export default function DataTable<T extends { id: number }>({
   if (!card) {
     return (
       <div className="space-y-3">
-        {(onSearchChange || filters) && (
+        {(onSearchChange || filters || clientPaging) && (
           <div className="flex flex-wrap items-center gap-2">
-            {onSearchChange && (
+            {(onSearchChange || clientPaging) && (
               <input
                 type="text"
-                value={searchValue ?? ''}
-                onChange={(e) => onSearchChange(e.target.value)}
+                value={effectiveSearchValue ?? ''}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="min-w-[200px] flex-1 rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1"
                 style={{
@@ -332,6 +458,7 @@ export default function DataTable<T extends { id: number }>({
                 }}
               />
             )}
+            {statusFilterControl}
             {filters}
           </div>
         )}
@@ -340,26 +467,26 @@ export default function DataTable<T extends { id: number }>({
           {table}
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
+        {effectivePagination && effectivePagination.totalPages > 1 && (
           <div className="flex items-center justify-between">
             <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              {pagination.total} record{pagination.total !== 1 ? 's' : ''}
+              {effectivePagination.total} record{effectivePagination.total !== 1 ? 's' : ''}
             </span>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => onPageChange?.(pagination.page - 1)}
-                disabled={pagination.page <= 1}
+                onClick={() => handlePageChange(effectivePagination.page - 1)}
+                disabled={effectivePagination.page <= 1}
                 className="rounded border px-2 py-1 text-xs disabled:opacity-40"
                 style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
               >
                 Prev
               </button>
               <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                Page {pagination.page} of {pagination.totalPages}
+                Page {effectivePagination.page} of {effectivePagination.totalPages}
               </span>
               <button
-                onClick={() => onPageChange?.(pagination.page + 1)}
-                disabled={pagination.page >= pagination.totalPages}
+                onClick={() => handlePageChange(effectivePagination.page + 1)}
+                disabled={effectivePagination.page >= effectivePagination.totalPages}
                 className="rounded border px-2 py-1 text-xs disabled:opacity-40"
                 style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
               >
@@ -375,9 +502,9 @@ export default function DataTable<T extends { id: number }>({
   /* ── Card (redesigned) layout ──────────────────────────────────────── */
   return (
     <div className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-      {(onSearchChange || filters) && (
+      {(onSearchChange || filters || clientPaging) && (
         <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-          {onSearchChange && (
+          {(onSearchChange || clientPaging) && (
             <label
               className="flex min-w-[240px] flex-1 items-center gap-2 rounded-xl border px-3 py-2 text-sm focus-within:ring-1"
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
@@ -385,43 +512,44 @@ export default function DataTable<T extends { id: number }>({
               <SearchIcon />
               <input
                 type="text"
-                value={searchValue ?? ''}
-                onChange={(e) => onSearchChange(e.target.value)}
+                value={effectiveSearchValue ?? ''}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="w-full bg-transparent focus:outline-none"
                 style={{ color: 'var(--foreground)' }}
               />
             </label>
           )}
+          {statusFilterControl}
           {filters}
         </div>
       )}
 
       <div className="overflow-x-auto">{table}</div>
 
-      {pagination && pagination.total > 0 && (
+      {effectivePagination && effectivePagination.total > 0 && (
         <div className="flex items-center justify-center gap-1 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-          <PageButton disabled={pagination.page <= 1} onClick={() => onPageChange?.(1)} label="First page">
+          <PageButton disabled={effectivePagination.page <= 1} onClick={() => handlePageChange(1)} label="First page">
             <Chevron dir="left" double />
           </PageButton>
-          <PageButton disabled={pagination.page <= 1} onClick={() => onPageChange?.(pagination.page - 1)} label="Previous page">
+          <PageButton disabled={effectivePagination.page <= 1} onClick={() => handlePageChange(effectivePagination.page - 1)} label="Previous page">
             <Chevron dir="left" />
           </PageButton>
-          {pageItems(pagination.page, Math.max(1, pagination.totalPages)).map((item, i) =>
+          {pageItems(effectivePagination.page, Math.max(1, effectivePagination.totalPages)).map((item, i) =>
             item === '…' ? (
               <span key={`e${i}`} className="px-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
                 …
               </span>
             ) : (
-              <PageButton key={item} active={item === pagination.page} onClick={() => onPageChange?.(item)} label={`Page ${item}`}>
+              <PageButton key={item} active={item === effectivePagination.page} onClick={() => handlePageChange(item)} label={`Page ${item}`}>
                 {item}
               </PageButton>
             ),
           )}
-          <PageButton disabled={pagination.page >= pagination.totalPages} onClick={() => onPageChange?.(pagination.page + 1)} label="Next page">
+          <PageButton disabled={effectivePagination.page >= effectivePagination.totalPages} onClick={() => handlePageChange(effectivePagination.page + 1)} label="Next page">
             <Chevron dir="right" />
           </PageButton>
-          <PageButton disabled={pagination.page >= pagination.totalPages} onClick={() => onPageChange?.(pagination.totalPages)} label="Last page">
+          <PageButton disabled={effectivePagination.page >= effectivePagination.totalPages} onClick={() => handlePageChange(effectivePagination.totalPages)} label="Last page">
             <Chevron dir="right" double />
           </PageButton>
         </div>

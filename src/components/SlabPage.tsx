@@ -65,6 +65,10 @@ export default function SlabPage<T extends SlabRecord>({
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // null = not yet determined. Same fetch-all-first approach as SimpleMasterPage —
+  // client-side sort/search/status-filter only give correct results against
+  // the whole dataset.
+  const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
 
   const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
@@ -79,11 +83,23 @@ export default function SlabPage<T extends SlabRecord>({
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
-      const res = await fetch(`${apiPath}?${params}`);
+      const bulkParams = new URLSearchParams({ page: '1', limit: '500' });
+      const res = await fetch(`${apiPath}?${bulkParams}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse<T> = await res.json();
-      setRecords(json.data); setPagination(json.pagination);
+      if (json.pagination.totalPages <= 1) {
+        setRecords(json.data); setPagination(json.pagination);
+        setFitsOnOnePage(true);
+        return;
+      }
+      // Fallback: more records exist than one fetch covers — use the
+      // original server-paged fetch instead of showing wrong results.
+      setFitsOnOnePage(false);
+      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const res2 = await fetch(`${apiPath}?${params}`);
+      if (!res2.ok) throw new Error('Failed to fetch');
+      const json2: ApiResponse<T> = await res2.json();
+      setRecords(json2.data); setPagination(json2.pagination);
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Unknown error'); }
     finally { setLoading(false); }
   }, [apiPath, page, search, toast]);
@@ -199,7 +215,8 @@ export default function SlabPage<T extends SlabRecord>({
       <DataTable columns={allColumns} data={records} pagination={pagination} loading={loading}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}
         onEdit={canEdit ? handleEdit : undefined} onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
-        renderRowActions={canEdit && renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined} />
+        renderRowActions={canEdit && renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined}
+        clientPaging={fitsOnOnePage === true} clientPageSize={20} statusFilterKey="isActive" />
       <FormModal title={editingId ? `Edit ${itemLabel}` : `Add ${itemLabel}`} fields={resolveFields(editingId !== null)}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />

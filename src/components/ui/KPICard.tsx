@@ -1,17 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import {
-  ArrowDown,
-  ArrowUp,
-  BarChart3,
-  CircleAlert,
-  Clock,
-  Minus,
-  Package,
-  Users,
-  type LucideIcon,
-} from 'lucide-react';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { AnimatedCountUp } from './AnimatedCountUp';
 
 export type KPITone = 'success' | 'warning' | 'danger' | 'info' | 'accent';
@@ -34,12 +24,12 @@ const toneStyles: Record<KPITone, { bg: string; fg: string }> = {
   accent: { bg: 'var(--primary-light)', fg: 'var(--primary)' },
 };
 
-const DEFAULT_ICONS: Record<KPITone, LucideIcon> = {
-  warning: Clock,
-  info: Users,
-  success: Package,
-  danger: CircleAlert,
-  accent: BarChart3,
+const DEFAULT_ICON_NAMES: Record<KPITone, IconName> = {
+  warning: 'workforce', // Clock
+  info: 'employee', // Users
+  success: 'package',
+  danger: 'alert-circle',
+  accent: 'reports', // BarChart3
 };
 
 const TREND_COLOR: Record<KPITrendDirection, string> = {
@@ -72,10 +62,9 @@ export default function KPICard({
   className = '',
 }: KPICardProps) {
   const style = toneStyles[tone];
-  const DefaultIcon = DEFAULT_ICONS[tone];
+  const defaultIconName = DEFAULT_ICON_NAMES[tone];
   const direction = trend?.direction ?? 'up';
-  const TrendIcon =
-    direction === 'down' ? ArrowDown : direction === 'neutral' ? Minus : ArrowUp;
+  const trendIconName: IconName = direction === 'down' ? 'arrow-down' : direction === 'neutral' ? 'minus' : 'arrow-up';
   const hasTrend = Boolean(trend?.value);
   const footerLabel = trend?.label ?? subtitle;
   const hasFooter = hasTrend || Boolean(footerLabel);
@@ -91,7 +80,7 @@ export default function KPICard({
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4 [&_svg]:w-4"
           style={{ backgroundColor: style.bg, color: style.fg }}
         >
-          {icon ?? <DefaultIcon />}
+          {icon ?? <Icon name={defaultIconName} />}
         </div>
         <p className="truncate text-[13px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
           {label}
@@ -113,7 +102,7 @@ export default function KPICard({
         <div className="mt-auto flex min-h-[20px] items-center gap-1 pt-3 text-[12px] leading-none">
           {hasTrend ? (
             <>
-              <TrendIcon className="h-3.5 w-3.5 shrink-0" style={{ color: TREND_COLOR[direction] }} />
+              <Icon name={trendIconName} className="h-3.5 w-3.5 shrink-0" style={{ color: TREND_COLOR[direction] }} />
               <span className="font-medium tabular-nums" style={{ color: TREND_COLOR[direction] }}>
                 {trend!.value}
               </span>

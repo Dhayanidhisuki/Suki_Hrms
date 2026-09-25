@@ -110,6 +110,12 @@ export default function SimpleMasterPage({
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // null = not yet determined. Every current master comfortably fits in one
+  // 500-row fetch (the largest today is 45 rows) — client-side sort/search/
+  // status-filter only give correct results against the whole dataset, so
+  // this is tried first; the server-paged fallback below only kicks in if a
+  // master ever legitimately exceeds it.
+  const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
 
   const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder };
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
@@ -131,15 +137,31 @@ export default function SimpleMasterPage({
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
+      const bulkParams = new URLSearchParams(scopeQuery);
+      bulkParams.set('page', '1');
+      bulkParams.set('limit', '500');
+      const res = await fetch(`${apiPath}?${bulkParams}`);
+      if (!res.ok) throw new Error('Failed to fetch');
+      const json: ApiResponse = await res.json();
+      if (json.pagination.totalPages <= 1) {
+        setRecords(json.data);
+        setPagination(json.pagination);
+        setFitsOnOnePage(true);
+        return;
+      }
+      // Fallback: more records exist than one fetch covers. Client-side
+      // sort/search/filter would silently miss rows, so fall back to the
+      // original server-paged fetch instead of showing wrong results.
+      setFitsOnOnePage(false);
       const params = new URLSearchParams(scopeQuery);
       params.set('page', String(page));
       params.set('limit', '20');
       if (search) params.set('search', search);
-      const res = await fetch(`${apiPath}?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json: ApiResponse = await res.json();
-      setRecords(json.data);
-      setPagination(json.pagination);
+      const res2 = await fetch(`${apiPath}?${params}`);
+      if (!res2.ok) throw new Error('Failed to fetch');
+      const json2: ApiResponse = await res2.json();
+      setRecords(json2.data);
+      setPagination(json2.pagination);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -272,6 +294,9 @@ export default function SimpleMasterPage({
         onPageChange={setPage}
         onEdit={canEdit ? handleEdit : undefined}
         onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
+        clientPaging={fitsOnOnePage === true}
+        clientPageSize={20}
+        statusFilterKey="isActive"
       />
 
       <FormModal
