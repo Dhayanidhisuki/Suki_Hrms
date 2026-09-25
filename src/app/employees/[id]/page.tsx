@@ -2710,6 +2710,7 @@ export default function EmployeeProfilePage() {
             addLabel="+ Add Emergency Contact"
             fields={buildEmergencyContactFields()}
             emptyMessage="No emergency contacts yet."
+            rowLabel={(r) => `${r.contactName} (${r.relationship})`}
             columns={[
               { key: 'contactName', label: 'Name' },
               { key: 'relationship', label: 'Relationship' },
@@ -2755,6 +2756,7 @@ export default function EmployeeProfilePage() {
             addLabel="+ Add Education"
             fields={buildEducationFields()}
             emptyMessage="No education records yet."
+            rowLabel={(r) => `${r.qualification}${r.institution ? `, ${r.institution}` : ''}`}
             columns={[
               { key: 'qualification', label: 'Qualification' },
               { key: 'institution', label: 'Institution', render: (r) => r.institution ?? '—' },
@@ -2770,6 +2772,7 @@ export default function EmployeeProfilePage() {
             addLabel="+ Add Experience"
             fields={buildExperienceFields()}
             emptyMessage="No experience records yet."
+            rowLabel={(r) => `${r.designation} at ${r.companyName}`}
             columns={[
               { key: 'companyName', label: 'Company' },
               { key: 'designation', label: 'Designation' },
@@ -2799,6 +2802,7 @@ export default function EmployeeProfilePage() {
           addLabel="+ Add Dependent"
           fields={buildDependentFields()}
           emptyMessage="No dependents added yet."
+          rowLabel={(r) => `${r.name} (${r.relationship})`}
           columns={[
             { key: 'name', label: 'Name' },
             { key: 'relationship', label: 'Relationship' },
@@ -2818,6 +2822,7 @@ export default function EmployeeProfilePage() {
           addLabel="+ Add Skill"
           fields={buildSkillFields()}
           emptyMessage="No skills recorded yet."
+          rowLabel={(r) => r.skillName}
           columns={[
             { key: 'skillName', label: 'Skill / Machine / Operation' },
             { key: 'skillCategory', label: 'Category', render: (r) => r.skillCategory ?? '—' },
@@ -2835,6 +2840,7 @@ export default function EmployeeProfilePage() {
           addLabel="+ Allocate Asset"
           fields={buildAssetFields(assetMasters)}
           emptyMessage="No assets allocated yet."
+          rowLabel={(r) => `${r.assetTypeName}${r.serialNumber ? ` (${r.serialNumber})` : ''}`}
           toFormValues={(r) => ({
             assetMasterId: r.assetMasterId,
             serialNumber: r.serialNumber ?? undefined,
