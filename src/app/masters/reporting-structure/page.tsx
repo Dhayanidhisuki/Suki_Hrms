@@ -160,11 +160,6 @@ export default function ReportingStructurePage() {
     fetchHierarchy();
   }, [fetchHierarchy]);
 
-  // A filter change can strand tablePage past the new (shorter) result set.
-  useEffect(() => {
-    setTablePage(1);
-  }, [search, deptFilter, statusFilter]);
-
   // Unique departments for filter dropdown
   const departments = useMemo(() => {
     const set = new Set<string>();
@@ -576,6 +571,19 @@ export default function ReportingStructurePage() {
     });
   };
 
+  // Spells out what "N selected" actually covers, since with pagination now
+  // in place that's genuinely ambiguous — bulk-assigning without knowing
+  // whether it's this page or every filtered row risks reassigning the
+  // wrong (or an incomplete) set of people.
+  const selectionScopeLabel = (() => {
+    const n = selectedIds.size;
+    const allFilteredSelected = filteredFlatList.length > 0 && n === filteredFlatList.length && filteredFlatList.every((e) => selectedIds.has(e.id));
+    if (allFilteredSelected) return `All ${n} matching employees selected`;
+    const allOnPageSelected = viewMode === 'table' && pagedFlatList.length > 0 && n === pagedFlatList.length && pagedFlatList.every((e) => selectedIds.has(e.id));
+    if (allOnPageSelected) return `${n} selected on this page`;
+    return `${n} selected`;
+  })();
+
   const directoryColumns: Column<FlatEmployee>[] = [
     {
       key: 'employee',
@@ -776,7 +784,7 @@ export default function ReportingStructurePage() {
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <span className="text-white text-xs font-bold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'var(--accent)' }}>
-                {selectedIds.size} Selected
+                {selectionScopeLabel}
               </span>
               <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
                 Bulk Assign Manager to selected employees:
@@ -864,7 +872,7 @@ export default function ReportingStructurePage() {
                 type="text"
                 placeholder="Search employee, designation, code..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setTablePage(1); }}
                 className="w-full pl-9 pr-8 py-1.5 text-sm rounded-lg border focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
                 style={selectStyle}
               />
@@ -873,7 +881,7 @@ export default function ReportingStructurePage() {
               </span>
               {search && (
                 <button
-                  onClick={() => setSearch('')}
+                  onClick={() => { setSearch(''); setTablePage(1); }}
                   className="absolute right-2.5 top-1.5"
                   style={{ color: 'var(--foreground-muted)' }}
                   aria-label="Clear search"
@@ -886,7 +894,7 @@ export default function ReportingStructurePage() {
             {/* Department Filter */}
             <select
               value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
+              onChange={(e) => { setDeptFilter(e.target.value); setTablePage(1); }}
               className="rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
               style={selectStyle}
             >
@@ -901,7 +909,7 @@ export default function ReportingStructurePage() {
             {/* Status Filter */}
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              onChange={(e) => { setStatusFilter(e.target.value as typeof statusFilter); setTablePage(1); }}
               className="rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
               style={selectStyle}
             >
