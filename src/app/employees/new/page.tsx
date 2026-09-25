@@ -6,20 +6,25 @@
  * the employee exists — "Create & Continue" redirects straight to the full
  * profile (src/app/employees/[id]/page.tsx) where every tab is live.
  *
- * Presented as a 4-step wizard purely for readability on a ~27-field form —
+ * Presented as a 5-step wizard purely for readability on a ~27-field form —
  * the field set and submit behavior are unchanged from the single-page
  * version, this only splits the same fields into smaller screens:
  *   1. Basic Details      — who: name, identifiers, company/unit
  *   2. Organization       — department/designation/type/category/grade/level
  *   3. Role & Team        — production line, role, team, reporting manager
  *   4. Employment Terms   — status, dates, probation, shift
+ *   5. Benefits           — benefit components the employee is eligible for
+ *
+ * Unsaved-data protection: Cancel asks before discarding once anything has
+ * been entered, and the browser's own "leave page?" prompt is armed while
+ * the form is dirty (disarmed after a successful save).
  */
 
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Field, Stepper, useToast, type FieldDef, type StepDef } from '@/components/ui';
+import { Button, ConfirmDialog, Field, PageHeader, SectionCard, Stepper, useToast, type FieldDef, type StepDef } from '@/components/ui';
 import {
   buildBasicFields,
   fetchAllMaster,
@@ -34,33 +39,41 @@ import {
 // employee-form-fields.ts) means the profile page's Basic tab, which uses
 // the same buildBasicFields() and needs every field on one screen, is
 // untouched.
-const WIZARD_STEPS: { key: string; label: string; fieldNames: string[] }[] = [
+const WIZARD_STEPS: { key: string; label: string; short: string; fieldNames: string[] }[] = [
   {
     key: 'basic',
     label: 'Basic Details',
+    short: 'Basic',
     fieldNames: ['title', 'firstName', 'middleName', 'lastName', 'employeeCode', 'oldEmployeeCode', 'companyId', 'unitId'],
   },
   {
     key: 'organization',
     label: 'Organization',
+    short: 'Org',
     fieldNames: ['departmentId', 'subDepartmentId', 'designationId', 'employeeTypeId', 'categoryId', 'subCategory', 'gradeId', 'levelId'],
   },
   {
     key: 'role',
     label: 'Role & Team',
+    short: 'Role',
     fieldNames: ['productionLine', 'additionalRole', 'teamGroup', 'reportingManagerId', 'secondReportingManagerId'],
   },
   {
     key: 'terms',
     label: 'Employment Terms',
+    short: 'Terms',
     fieldNames: ['status', 'joinDate', 'probationPeriodMonths', 'probationEndDate', 'confirmationDate', 'shiftAssignmentType', 'shiftMasterId', 'shiftRotationPlanId'],
   },
   {
     key: 'benefits',
     label: 'Benefits',
+    short: 'Benefits',
     fieldNames: [],
   },
 ];
+
+/** Values the form starts with — anything beyond these counts as "entered". */
+const DEFAULT_KEYS = new Set(['status', 'companyId']);
 
 export default function NewEmployeePage() {
   const router = useRouter();
@@ -70,6 +83,12 @@ export default function NewEmployeePage() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const pendingFocus = useRef<string | null>(null);
+  // Set right before the post-save redirect so beforeunload doesn't fire on it.
+  const savedRef = useRef(false);
 
   const [deviceUserId, setDeviceUserId] = useState('');
   const [biometricLookupLoading, setBiometricLookupLoading] = useState(false);
@@ -159,20 +178,44 @@ export default function NewEmployeePage() {
     [basicFields]
   );
 
+  const stepHasError = (i: number) => fieldsByStep[i].some((f) => Boolean(errors[f.name]));
+
   const steps: StepDef[] = WIZARD_STEPS.map((step, i) => ({
     key: step.key,
     label: step.label,
-    count: fieldsByStep[i]?.length,
+    short: step.short,
+    // No badge on a step with no form fields (Benefits) — "0" reads as "nothing here".
+    count: fieldsByStep[i].length > 0 ? fieldsByStep[i].length : undefined,
+    hasError: stepHasError(i),
   }));
 
   const currentStep = WIZARD_STEPS[stepIndex];
   const currentFields = fieldsByStep[stepIndex] ?? [];
   const isLastStep = stepIndex === WIZARD_STEPS.length - 1;
 
+  // "Entered anything?" — drives the Cancel prompt and the browser leave warning.
+  const isDirty =
+    Object.entries(values).some(([k, v]) => !DEFAULT_KEYS.has(k) && v !== undefined && v !== '' && v !== false) ||
+    selectedBenefitIds.length > 0 ||
+    deviceUserId.trim() !== '';
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (savedRef.current) return;
+      e.preventDefault();
+      // Required for the prompt in older browsers; the text itself isn't shown by modern ones.
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
   // Live-recomputes the displayed Probation End Date as Date of Joining /
   // Probation Period change — a no-op for every other field on this tab.
   const handleChange = (name: string, value: string | number | boolean) => {
     setValues((v) => applyEmployeeFieldChange(v, name, value));
+    setErrors((prev) => (prev[name] ? { ...prev, [name]: '' } : prev));
   };
 
   const importFromBiometric = async () => {
@@ -199,13 +242,42 @@ export default function NewEmployeePage() {
     }
   };
 
+  // Validation rule unchanged: required, not disabled, and empty.
   const missingRequired = (fields: FieldDef[]) =>
     fields.filter((f) => f.required && !f.disabled && !values[f.name]);
+
+  const focusField = useCallback((name: string) => {
+    fieldRefs.current[name]?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+  }, []);
+
+  // Focus after a step switch has rendered the field.
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    const name = pendingFocus.current;
+    pendingFocus.current = null;
+    focusField(name);
+  }, [stepIndex, focusField]);
+
+  /** Marks the missing fields inline, jumps to the first step that has one, focuses it. */
+  const reportMissing = (missing: FieldDef[]) => {
+    const next: Record<string, string> = {};
+    for (const f of missing) next[f.name] = `${f.label} is required`;
+    setErrors((prev) => ({ ...prev, ...next }));
+    toast.warning(`Please fill in: ${missing.map((f) => f.label).join(', ')}`);
+    const firstStep = WIZARD_STEPS.findIndex((s) => missing.some((f) => s.fieldNames.includes(f.name)));
+    const first = missing.find((f) => WIZARD_STEPS[firstStep].fieldNames.includes(f.name))!;
+    if (firstStep !== stepIndex) {
+      pendingFocus.current = first.name;
+      setStepIndex(firstStep);
+    } else {
+      focusField(first.name);
+    }
+  };
 
   const goNext = () => {
     const missing = missingRequired(currentFields);
     if (missing.length > 0) {
-      toast.warning(`Please fill in: ${missing.map((f) => f.label).join(', ')}`);
+      reportMissing(missing);
       return;
     }
     setStepIndex((i) => Math.min(i + 1, WIZARD_STEPS.length - 1));
@@ -218,9 +290,11 @@ export default function NewEmployeePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const missing = missingRequired(currentFields);
+    // Every step, not just the last one — an earlier step's field can have
+    // been cleared after it was passed.
+    const missing = missingRequired(fieldsByStep.flat());
     if (missing.length > 0) {
-      toast.warning(`Please fill in: ${missing.map((f) => f.label).join(', ')}`);
+      reportMissing(missing);
       return;
     }
 
@@ -238,6 +312,7 @@ export default function NewEmployeePage() {
         throw new Error(err.error ?? 'Failed to create employee');
       }
       const created = await res.json();
+      savedRef.current = true;
       router.push(`/employees/${created.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create employee');
@@ -246,145 +321,150 @@ export default function NewEmployeePage() {
     }
   };
 
+  const cancel = () => {
+    if (isDirty) setConfirmDiscard(true);
+    else router.push('/employees');
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Add Employee
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Just the essentials to create the record — Personal, Contact, Job Profile, Salary, CTC, Assets, KYC and
-            every other tab open up on the profile page right after this.
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            onClick={() => router.push('/employees')}
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-          >
-            Cancel
-          </button>
-          {stepIndex > 0 && (
-            <button
-              type="button"
-              onClick={goBack}
-              className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Back
-            </button>
-          )}
-          {isLastStep ? (
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Creating...' : 'Create & Continue'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={goNext}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              Next
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="card px-5 py-4">
-        <Stepper steps={steps} activeKey={currentStep.key} completedKeys={WIZARD_STEPS.slice(0, stepIndex).map((s) => s.key)} />
-      </div>
-
-      <div className="card p-5 space-y-4">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          {currentStep.label}
-        </h2>
-        {currentStep.key === 'basic' && (
-          <div className="rounded-lg border p-3 flex flex-wrap items-end gap-2" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
-                Import from Biometric (Device ID)
-              </label>
-              <input
-                type="text"
-                value={deviceUserId}
-                onChange={(e) => setDeviceUserId(e.target.value)}
-                placeholder="e.g. 105"
-                className="rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={importFromBiometric}
-              disabled={!deviceUserId.trim() || biometricLookupLoading}
-              className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              {biometricLookupLoading ? 'Looking up...' : 'Fetch name from device'}
-            </button>
-            {biometricLookupError && (
-              <span className="text-xs" style={{ color: 'var(--danger)' }}>
-                {biometricLookupError}
-              </span>
+      <PageHeader
+        eyebrow="Employees · Profile"
+        title="Add Employee"
+        description="Just the essentials to create the record — Personal, Contact, Job Profile, Salary, CTC, Assets, KYC and every other tab open up on the profile page right after this."
+        actions={
+          <>
+            <Button variant="secondary" type="button" onClick={cancel}>
+              Cancel
+            </Button>
+            {stepIndex > 0 && (
+              <Button variant="secondary" type="button" onClick={goBack}>
+                Back
+              </Button>
             )}
-          </div>
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {currentFields.map((f) => (
-            <Field key={f.name} def={f} value={values[f.name]} onChange={(v) => handleChange(f.name, v)} />
-          ))}
-        </div>
-
-        {currentStep.key === 'benefits' && (
-          <div className="mt-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-            <p className="mb-3 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Select the benefits this employee is eligible for. These are configured in Masters → Benefit Components.
-            </p>
-            {benefitOptions.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No benefit components configured yet.</p>
+            {isLastStep ? (
+              <Button variant="primary" type="submit" loading={submitting}>
+                {submitting ? 'Creating...' : 'Create & Continue'}
+              </Button>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {benefitOptions.map((b) => {
-                  const checked = selectedBenefitIds.includes(b.id);
-                  return (
-                    <label
-                      key={b.id}
-                      className="flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition hover:opacity-80"
-                      style={{ borderColor: checked ? 'var(--accent)' : 'var(--border)', backgroundColor: checked ? 'var(--accent-soft)' : 'transparent' }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          setSelectedBenefitIds((prev) =>
-                            e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
-                          );
-                        }}
-                        className="mt-0.5"
-                      />
-                      <div className="flex flex-col">
-                        <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{b.name}</span>
-                        <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                          {b.code} · {b.employeeType} · ₹{b.amount.toFixed(2)}/mo
-                        </span>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
+              <Button variant="primary" type="button" onClick={goNext}>
+                Next
+              </Button>
             )}
+          </>
+        }
+      />
+
+      <SectionCard>
+        <Stepper steps={steps} activeKey={currentStep.key} completedKeys={WIZARD_STEPS.slice(0, stepIndex).map((s) => s.key)} />
+      </SectionCard>
+
+      <SectionCard title={currentStep.label}>
+        <div className="space-y-4">
+          {currentStep.key === 'basic' && (
+            <div
+              className="flex flex-wrap items-end gap-2 rounded-xl border p-3"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+            >
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  Import from Biometric (Device ID)
+                </span>
+                <input
+                  type="text"
+                  value={deviceUserId}
+                  onChange={(e) => setDeviceUserId(e.target.value)}
+                  placeholder="e.g. 105"
+                  className="form-control"
+                />
+              </label>
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={importFromBiometric}
+                disabled={!deviceUserId.trim() || biometricLookupLoading}
+                loading={biometricLookupLoading}
+              >
+                Fetch name from device
+              </Button>
+              {biometricLookupError && (
+                <span className="form-error mt-0 self-center">{biometricLookupError}</span>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {currentFields.map((f) => (
+              <div
+                key={f.name}
+                ref={(el) => {
+                  fieldRefs.current[f.name] = el;
+                }}
+              >
+                <Field def={f} value={values[f.name]} error={errors[f.name]} onChange={(v) => handleChange(f.name, v)} />
+              </div>
+            ))}
           </div>
-        )}
-      </div>
+
+          {currentStep.key === 'benefits' && (
+            <div>
+              <p className="mb-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                Select the benefits this employee is eligible for. These are configured in Masters → Benefit Components.
+              </p>
+              {benefitOptions.length === 0 ? (
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No benefit components configured yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+                  {benefitOptions.map((b) => {
+                    const checked = selectedBenefitIds.includes(b.id);
+                    return (
+                      <label
+                        key={b.id}
+                        className="flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition hover:bg-[var(--bg-hover)]"
+                        style={{
+                          borderColor: checked ? 'var(--primary)' : 'var(--border-main)',
+                          backgroundColor: checked ? 'var(--primary-light)' : 'var(--bg-card)',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setSelectedBenefitIds((prev) =>
+                              e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
+                            );
+                          }}
+                          className="mt-0.5 h-4 w-4 rounded"
+                          style={{ accentColor: 'var(--primary)' }}
+                        />
+                        <span className="flex flex-col">
+                          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{b.name}</span>
+                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                            {b.code} · {b.employeeType} · ₹{b.amount.toFixed(2)}/mo
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </SectionCard>
+
+      <ConfirmDialog
+        title="Discard this new employee?"
+        message="Nothing has been saved yet. Leaving now throws away everything entered so far."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        isOpen={confirmDiscard}
+        onConfirm={() => {
+          savedRef.current = true; // nothing to protect once the user chose to discard
+          router.push('/employees');
+        }}
+        onClose={() => setConfirmDiscard(false)}
+      />
     </form>
   );
 }
