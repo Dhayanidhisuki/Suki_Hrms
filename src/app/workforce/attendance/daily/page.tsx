@@ -9,11 +9,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { CircleHelp, ExternalLink } from 'lucide-react';
-import { DataTable, FormModal, ModuleKpiRow, OverlayModal, StatusBadge, useToast, attendanceStatusTone, leaveStatusTone, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ModuleKpiRow, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
-const CLUSTER_DIVIDER = 'border-l border-[var(--border)]';
+const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
 
 interface EmployeeOption {
   id: number;
@@ -134,13 +134,13 @@ function isoDateLabel(iso: string): string {
 function WhySection({ title, error, empty, children }: { title: string; error: string | null; empty: string; children: ReactNode }) {
   return (
     <div>
-      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
         {title}
       </h3>
       {error ? (
-        <p className="text-sm italic" style={{ color: 'var(--foreground-muted)' }}>{error}</p>
+        <p className="text-sm italic" style={{ color: 'var(--text-secondary)' }}>{error}</p>
       ) : children ?? (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{empty}</p>
+        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{empty}</p>
       )}
     </div>
   );
@@ -484,78 +484,59 @@ export default function DailyAttendancePage() {
   return (
     <div className="space-y-4">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Daily Attendance
-        </h1>
-        <div className="flex items-center gap-3">
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Statuses</option>
-            {STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-          <button
-            onClick={handleAdd}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            + Mark Attendance
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Attendance"
+        title="Daily Attendance"
+        actions={
+          <div className="flex items-center gap-3">
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <div className="w-40">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(String(v))}
+                placeholder="All Statuses"
+                options={STATUS_OPTIONS}
+              />
+            </div>
+            <Button variant="primary" onClick={handleAdd}>+ Mark Attendance</Button>
+          </div>
+        }
+      />
 
       {!loading && records.length > 0 && (
         <ModuleKpiRow items={summary} variant="simple" columns={4} className="mb-0" />
       )}
 
       {visibleSelectedIds.size > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--accent-soft)' }}>
-          <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)' }}>
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             {visibleSelectedIds.size} selected
           </span>
-          <select
-            value={bulkStatus}
-            onChange={(e) => setBulkStatus(e.target.value)}
-            className="rounded-lg border px-3 py-1.5 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">Mark as…</option>
-            {STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-          <button
-            onClick={() => setBulkModalOpen(true)}
-            disabled={!bulkStatus}
-            className="rounded-lg px-3 py-1.5 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-40"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
+          <div className="w-40">
+            <SearchableSelect
+              value={bulkStatus}
+              onChange={(v) => setBulkStatus(String(v))}
+              placeholder="Mark as…"
+              options={STATUS_OPTIONS}
+            />
+          </div>
+          <Button variant="primary" size="sm" onClick={() => setBulkModalOpen(true)} disabled={!bulkStatus}>
             Apply
-          </button>
-          <button
-            onClick={() => setSelectedIds(new Set())}
-            className="text-sm font-medium hover:underline"
-            style={{ color: 'var(--foreground-muted)' }}
-          >
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
             Clear selection
-          </button>
+          </Button>
         </div>
       )}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={filteredRecords}
         loading={loading}
@@ -570,8 +551,8 @@ export default function DailyAttendancePage() {
                 onClick={() => fetchWhy(row)}
                 title="Why this status?"
                 aria-label="Why this status?"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)]"
-                style={{ color: 'var(--foreground-muted)' }}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
               >
                 <CircleHelp size={15} />
               </button>
@@ -601,7 +582,7 @@ export default function DailyAttendancePage() {
         size="md"
       >
         {whyLoading || !whyResult ? (
-          <div className="py-8 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Looking for linked requests…</div>
+          <div className="py-8 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Looking for linked requests…</div>
         ) : (
           <div className="space-y-4 pb-4">
             <WhySection
@@ -610,12 +591,12 @@ export default function DailyAttendancePage() {
               empty="No mispunch correction awaiting HR approval for this date."
             >
               {whyResult.mispunchPendingHr && (
-                <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)' }}>
+                <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                   <StatusBadge tone="warning" dot>Pending HR Approval</StatusBadge>
-                  <p className="mt-2" style={{ color: 'var(--foreground)' }}>
+                  <p className="mt-2" style={{ color: 'var(--text-primary)' }}>
                     Requested {formatWallClockTime(whyResult.mispunchPendingHr.requestedInTime)} – {formatWallClockTime(whyResult.mispunchPendingHr.requestedOutTime)}
                   </p>
-                  <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>{whyResult.mispunchPendingHr.reason}</p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{whyResult.mispunchPendingHr.reason}</p>
                 </div>
               )}
             </WhySection>
@@ -626,38 +607,38 @@ export default function DailyAttendancePage() {
               empty="No permission request awaiting HR approval for this date."
             >
               {whyResult.permissionPendingHr && (
-                <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)' }}>
+                <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                   <StatusBadge tone="warning" dot>Pending HR Approval</StatusBadge>
-                  <p className="mt-2" style={{ color: 'var(--foreground)' }}>
+                  <p className="mt-2" style={{ color: 'var(--text-primary)' }}>
                     {formatWallClockTime(whyResult.permissionPendingHr.fromTime)} – {formatWallClockTime(whyResult.permissionPendingHr.toTime)} ({whyResult.permissionPendingHr.hours}h)
                   </p>
                   {whyResult.permissionPendingHr.reason && (
-                    <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>{whyResult.permissionPendingHr.reason}</p>
+                    <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{whyResult.permissionPendingHr.reason}</p>
                   )}
                 </div>
               )}
             </WhySection>
 
             <div>
-              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
                 Leave application
               </h3>
               {whyResult.leaveError ? (
-                <p className="text-sm italic" style={{ color: 'var(--foreground-muted)' }}>{whyResult.leaveError}</p>
+                <p className="text-sm italic" style={{ color: 'var(--text-secondary)' }}>{whyResult.leaveError}</p>
               ) : whyResult.leaves.length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No leave application covers this date.</p>
+                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No leave application covers this date.</p>
               ) : (
                 <div className="space-y-2">
                   {whyResult.leaves.map((lv) => (
-                    <div key={lv.id} className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)' }}>
+                    <div key={lv.id} className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                       <div className="flex items-center gap-2">
                         <StatusBadge tone={leaveStatusTone(lv.status)} dot>{lv.status.replace('_', ' ')}</StatusBadge>
-                        <span style={{ color: 'var(--foreground)' }}>{lv.leaveMaster?.name ?? 'Leave'}</span>
+                        <span style={{ color: 'var(--text-primary)' }}>{lv.leaveMaster?.name ?? 'Leave'}</span>
                       </div>
-                      <p className="mt-1" style={{ color: 'var(--foreground)' }}>
+                      <p className="mt-1" style={{ color: 'var(--text-primary)' }}>
                         {isoDateLabel(lv.fromDate)} – {isoDateLabel(lv.toDate)} ({lv.numberOfDays} day{lv.numberOfDays === 1 ? '' : 's'})
                       </p>
-                      {lv.reason && <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>{lv.reason}</p>}
+                      {lv.reason && <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{lv.reason}</p>}
                     </div>
                   ))}
                 </div>
@@ -665,16 +646,16 @@ export default function DailyAttendancePage() {
             </div>
 
             {!whyResult.mispunchPendingHr && !whyResult.permissionPendingHr && whyResult.leaves.length === 0 && !whyResult.mispunchError && !whyResult.permissionError && !whyResult.leaveError && (
-              <p className="text-xs italic" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
                 Nothing open or on file for this date. If a request was already approved, rejected, or is still awaiting the reporting manager, it won&apos;t show here — check the full history links below.
               </p>
             )}
 
-            <div className="flex flex-wrap gap-4 border-t pt-3 text-xs font-medium" style={{ borderColor: 'var(--border)' }}>
-              <Link href={`/workforce/mispunch?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--accent)' }}>
+            <div className="flex flex-wrap gap-4 border-t pt-3 text-xs font-medium" style={{ borderColor: 'var(--border-main)' }}>
+              <Link href={`/workforce/mispunch?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--primary)' }}>
                 Full mispunch history <ExternalLink size={12} />
               </Link>
-              <Link href={`/approvals/workforce/permission?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--accent)' }}>
+              <Link href={`/approvals/workforce/permission?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--primary)' }}>
                 Full permission history <ExternalLink size={12} />
               </Link>
             </div>
@@ -690,16 +671,16 @@ export default function DailyAttendancePage() {
         size="md"
       >
         <div className="space-y-4 pb-4">
-          <div className="max-h-40 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+          <div className="max-h-40 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             {selectedRows.map((r) => (
-              <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border)' }}>
-                <span style={{ color: 'var(--foreground)' }}>{r.employee.employeeCode} — {r.employee.firstName} {r.employee.lastName}</span>
-                <span style={{ color: 'var(--foreground-muted)' }}>{r.status} → {bulkStatus}</span>
+              <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                <span style={{ color: 'var(--text-primary)' }}>{r.employee.employeeCode} — {r.employee.firstName} {r.employee.lastName}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{r.status} → {bulkStatus}</span>
               </div>
             ))}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+            <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
               Reason (required — saved to every record&apos;s remarks and correction history)
             </label>
             <textarea
@@ -707,29 +688,19 @@ export default function DailyAttendancePage() {
               onChange={(e) => setBulkRemarks(e.target.value)}
               rows={3}
               className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
             />
           </div>
-          <p className="text-xs italic" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
             Only status changes — in/out times, shift, and worked minutes are left as they are for every row. A record in a finalized or frozen month will be rejected individually rather than blocking the rest.
           </p>
           <div className="flex justify-end gap-2">
-            <button
-              onClick={() => setBulkModalOpen(false)}
-              disabled={bulkSubmitting}
-              className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
+            <Button onClick={() => setBulkModalOpen(false)} disabled={bulkSubmitting}>
               Cancel
-            </button>
-            <button
-              onClick={handleBulkApply}
-              disabled={bulkSubmitting || !bulkRemarks.trim()}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
+            </Button>
+            <Button variant="primary" onClick={handleBulkApply} disabled={bulkSubmitting || !bulkRemarks.trim()} loading={bulkSubmitting}>
               {bulkSubmitting ? 'Applying…' : `Confirm — mark ${selectedRows.length} as ${bulkStatus}`}
-            </button>
+            </Button>
           </div>
         </div>
       </OverlayModal>
