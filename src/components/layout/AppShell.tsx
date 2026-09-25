@@ -4,13 +4,28 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
+import AssistantWidget from "@/components/assistant/AssistantWidget";
+import { fetchCurrentUser } from "@/lib/currentUser";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [isManager, setIsManager] = useState(false);
   const pathname = usePathname();
+
+  // Assistant is reporting-manager-only for now — remove this gate (and the
+  // isManager check below) to enable it project-wide once proven.
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => {
+      if (!cancelled) setIsManager(!!me?.isManager);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Restore the rail state after mount — reading localStorage during render
   // would desync the server-rendered markup.
@@ -53,6 +68,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Topbar onMenuClick={handleMenuClick} />
         <main className="min-w-0 flex-1 overflow-x-auto px-4 py-4 md:py-5">{children}</main>
       </div>
+      {isManager && <AssistantWidget />}
     </div>
   );
 }

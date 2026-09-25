@@ -11,9 +11,13 @@ import {
   Settings,
   User,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import NotificationDropdown from "./NotificationDropdown";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { fetchCurrentUser } from "@/lib/currentUser";
+import { fetchCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
+import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
+import { buildRouteRegistry } from "@/lib/assistant/routeRegistry";
+import { matchIntent } from "@/lib/assistant/matchIntent";
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -45,7 +49,9 @@ const initials = (me: CurrentUser | null): string => {
 };
 
 export default function Topbar({ onMenuClick }: TopbarProps) {
+  const router = useRouter();
   const [me, setMe] = useState<CurrentUser | null>(null);
+  const [fullMe, setFullMe] = useState<FullCurrentUser | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [now, setNow] = useState<Date | null>(null);
@@ -56,6 +62,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     fetchCurrentUser()
       .then((data) => {
         if (!cancelled && data) {
+          setFullMe(data);
           setMe({
             email: data.email,
             isSuperAdmin: data.isSuperAdmin,
@@ -70,6 +77,20 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
       cancelled = true;
     };
   }, []);
+
+  // Voice search + typed navigation is reporting-manager-only for now — see
+  // the plan for the one-line removal of this gate once rolled out fully.
+  const isManager = !!fullMe?.isManager;
+
+  const runSearch = () => {
+    if (!query.trim()) return;
+    const registry = buildRouteRegistry(fullMe);
+    const { best } = matchIntent(query, registry);
+    if (best) {
+      router.push(best.entry.route);
+      setQuery("");
+    }
+  };
 
   // Live clock — rendered only after mount so SSR and client agree.
   useEffect(() => {
@@ -116,9 +137,23 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search employees, leave, payroll, reports..."
-            className="h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 pr-3 font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") runSearch();
+            }}
+            placeholder={isManager ? "Search or ask, e.g. \"open attendance\"..." : "Search employees, leave, payroll, reports..."}
+            className={`h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 ${isManager ? "pr-9" : "pr-3"} font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]`}
           />
+          {isManager && (
+            <VoiceSearchButton
+              className="absolute right-2 top-1/2 -translate-y-1/2"
+              onTranscript={(text) => {
+                setQuery(text);
+                const registry = buildRouteRegistry(fullMe);
+                const { best } = matchIntent(text, registry);
+                if (best) router.push(best.entry.route);
+              }}
+            />
+          )}
         </div>
       </div>
 

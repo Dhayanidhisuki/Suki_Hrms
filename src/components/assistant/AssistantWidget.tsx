@@ -1,0 +1,214 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { Bot, Send, Volume2, VolumeX, X } from 'lucide-react';
+import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
+import { buildRouteRegistry, type RegistryEntry } from '@/lib/assistant/routeRegistry';
+import { matchIntent } from '@/lib/assistant/matchIntent';
+import { findPageContext } from '@/lib/assistant/pageContext';
+import VoiceSearchButton from './VoiceSearchButton';
+
+interface ChatMessage {
+  id: number;
+  from: 'user' | 'assistant';
+  text: string;
+  goTo?: { label: string; route: string };
+  candidates?: RegistryEntry[];
+}
+
+const PAGE_QUESTION = /what can i do here|explain this page|explain here|help.*this page/;
+
+function answerFor(query: string, registry: RegistryEntry[], pathname: string): ChatMessage {
+  const norm = query.toLowerCase();
+
+  if (PAGE_QUESTION.test(norm)) {
+    const ctx = findPageContext(pathname, registry);
+    if (!ctx) {
+      return { id: Date.now(), from: 'assistant', text: "I don't have details on this specific page yet, but you can use the sidebar to explore its actions." };
+    }
+    return {
+      id: Date.now(),
+      from: 'assistant',
+      text: [ctx.purpose, ...ctx.actions.map((a) => `• ${a}`)].join('\n'),
+      goTo: { label: ctx.page, route: ctx.route },
+    };
+  }
+
+  const { best, candidates } = matchIntent(query, registry);
+  if (best) {
+    const { entry } = best;
+    const text = entry.actions.length
+      ? [entry.purpose, ...entry.actions.map((a) => `• ${a}`)].join('\n')
+      : entry.purpose;
+    return { id: Date.now(), from: 'assistant', text, goTo: { label: entry.page, route: entry.route } };
+  }
+
+  if (candidates.length > 0) {
+    return {
+      id: Date.now(),
+      from: 'assistant',
+      text: "I found a few things that might match — which did you mean?",
+      candidates: candidates.map((c) => c.entry),
+    };
+  }
+
+  return {
+    id: Date.now(),
+    from: 'assistant',
+    text: "I'm not sure about that one yet. Try asking things like \"how do I apply leave\" or \"what can I do here\".",
+  };
+}
+
+/**
+ * Floating bottom-right assistant — reporting-manager-only for now (see
+ * isManager gate at the mount site in AppShell.tsx). Purely deterministic:
+ * matches the question against the app's own route registry, no LLM call.
+ */
+export default function AssistantWidget() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [me, setMe] = useState<CurrentUser | null>(null);
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const [speaking, setSpeaking] = useState<number | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { id: 0, from: 'assistant', text: "Hi! Ask me things like \"how do I apply leave\" or \"what can I do here\"." },
+  ]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((data) => {
+      if (!cancelled) setMe(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, open]);
+
+  const registry = buildRouteRegistry(me);
+
+  const send = (text: string, viaVoice = false) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const userMsg: ChatMessage = { id: Date.now() - 1, from: 'user', text: trimmed };
+    const reply = answerFor(trimmed, registry, pathname);
+    setMessages((prev) => [...prev, userMsg, reply]);
+    setInput('');
+    // Asked by speaking → answer by speaking too, by default. Typed
+    // questions stay silent unless the reader clicks "Read aloud" themselves.
+    if (viaVoice) speak(reply);
+  };
+
+  const speak = (msg: ChatMessage) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(msg.text.replace(/•/g, ''));
+    utterance.onend = () => setSpeaking(null);
+    setSpeaking(msg.id);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const stopSpeaking = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    setSpeaking(null);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Open HRMS assistant"
+        className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-lg transition-transform hover:scale-105"
+      >
+        {open ? <X className="h-6 w-6" /> : <Bot className="h-6 w-6" />}
+      </button>
+
+      {open && (
+        <div className="fixed bottom-24 right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl">
+          <div className="flex items-center gap-2 border-b border-[var(--border-main)] px-4 py-3">
+            <Bot className="h-4 w-4 text-[var(--primary)]" />
+            <span className="text-sm font-bold text-[var(--text-primary)]">HRMS Assistant</span>
+          </div>
+
+          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
+            {messages.map((m) => (
+              <div key={m.id} className={`flex ${m.from === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`max-w-[85%] whitespace-pre-line rounded-xl px-3 py-2 text-xs font-medium ${
+                    m.from === 'user' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'
+                  }`}
+                >
+                  {m.text}
+
+                  {m.from === 'assistant' && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {m.goTo && (
+                        <button
+                          type="button"
+                          onClick={() => router.push(m.goTo!.route)}
+                          className="rounded-full bg-[var(--primary)] px-2.5 py-1 text-[11px] font-semibold text-white"
+                        >
+                          Go to {m.goTo.label} →
+                        </button>
+                      )}
+                      {speaking === m.id ? (
+                        <button type="button" onClick={stopSpeaking} className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                          <VolumeX className="h-3 w-3" /> Stop
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => speak(m)} className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                          <Volume2 className="h-3 w-3" /> Read aloud
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {m.candidates && m.candidates.length > 0 && (
+                    <div className="mt-1.5 flex flex-col gap-1">
+                      {m.candidates.map((c) => (
+                        <button
+                          key={c.route}
+                          type="button"
+                          onClick={() => router.push(c.route)}
+                          className="rounded-lg border border-[var(--border-main)] px-2 py-1 text-left text-[11px] hover:bg-[var(--bg-hover)]"
+                        >
+                          {c.page}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send(input);
+            }}
+            className="flex items-center gap-2 border-t border-[var(--border-main)] p-2"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask about a page or workflow, or use the mic…"
+              className="h-8 flex-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+            />
+            <VoiceSearchButton onTranscript={(text) => send(text, true)} />
+            <button type="submit" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--primary)] text-white">
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
