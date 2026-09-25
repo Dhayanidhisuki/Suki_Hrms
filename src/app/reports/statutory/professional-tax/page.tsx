@@ -7,7 +7,7 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
 
 interface EmployeeOption {
@@ -79,6 +79,7 @@ export default function ProfessionalTaxReportPage() {
   const [units, setUnits] = useState<UnitOption[]>([]);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
   useEffect(() => {
@@ -92,19 +93,30 @@ export default function ProfessionalTaxReportPage() {
       .catch(() => {});
   }, []);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams({ financialYear: String(financialYear), halfType, half: String(half), status });
       if (unitId) params.set('unitId', String(unitId));
       if (employeeId) params.set('employeeId', String(employeeId));
       const res = await fetch(`/api/reports/professional-tax?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch report');
-      setData(await res.json());
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch report');
+      if (seq !== fetchSeqRef.current) return;
+      setData(json);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [financialYear, halfType, half, unitId, employeeId, status, toast]);
 
@@ -209,8 +221,12 @@ export default function ProfessionalTaxReportPage() {
         </div>
       </div>
 
-      {loading || !data ? (
+      {loading ? (
         <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>
+      ) : error ? (
+        <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>
+      ) : !data ? (
+        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No data.</p>
       ) : (
         <>
           <div className="grid grid-cols-4 gap-3">

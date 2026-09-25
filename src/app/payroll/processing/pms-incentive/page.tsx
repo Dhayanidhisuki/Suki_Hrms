@@ -153,6 +153,7 @@ export default function PerformanceIncentivePage() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -180,19 +181,28 @@ export default function PerformanceIncentivePage() {
       .catch(() => {});
   }, []);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const loadData = useCallback(async () => {
     if (!config.financialYear) return;
     const { year, month } = yearMonthForDate(config.effectiveFrom);
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const [configRes, listRes] = await Promise.all([
         fetch(`/api/payroll/pms?scope=config&financialYear=${config.financialYear}`),
         fetch(`/api/payroll/pms?scope=list&financialYear=${config.financialYear}&year=${year}&month=${month}&status=${statusFilter}&search=${encodeURIComponent(search)}&limit=1000`),
       ]);
-      const configJson = await configRes.json();
-      const listJson = await listRes.json();
+      const configJson = await configRes.json().catch(() => null);
+      if (!configRes.ok) throw new Error(configJson?.error ?? 'Failed to load incentive configuration');
+      const listJson = await listRes.json().catch(() => null);
+      if (!listRes.ok) throw new Error(listJson?.error ?? 'Failed to load incentive records');
+      if (seq !== fetchSeqRef.current) return;
 
-      if (configJson.data) {
+      if (configJson?.data) {
         const c = configJson.data.config;
         if (c) {
           setConfig((prev) => ({
@@ -210,7 +220,7 @@ export default function PerformanceIncentivePage() {
         }
       }
 
-      if (listJson.data?.rows) {
+      if (listJson?.data?.rows) {
         setRows(listJson.data.rows);
         setDepartments(listJson.data.departments ?? []);
       } else {
@@ -219,9 +229,12 @@ export default function PerformanceIncentivePage() {
       }
       setSelectedIds(new Set());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load data');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load data';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [config.financialYear, config.effectiveFrom, search, statusFilter, toast]);
 
@@ -802,6 +815,12 @@ export default function PerformanceIncentivePage() {
                 <tr>
                   <td colSpan={16} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
                     Loading...
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={16} className="px-3 py-8 text-center" style={{ color: 'var(--danger)' }}>
+                    {error}
                   </td>
                 </tr>
               ) : records.length === 0 ? (
