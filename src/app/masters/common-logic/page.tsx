@@ -15,7 +15,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { useToast } from '@/components/ui';
+import { PageHeader, useToast } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface Row {
   salaryComponentId: number;
@@ -99,14 +100,11 @@ export default function CommonLogicPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Common Logic
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Gross % Split — the fixed percentage of Gross Salary each earning component is entitled to (e.g. Basic 40%, HRA 20%).
-        </p>
-      </div>
+      <MasterGroupTabs groupLabel="Payroll & Statutory" />
+      <PageHeader
+        title="Common Logic"
+        description="Gross % Split — the fixed percentage of Gross Salary each earning component is entitled to (e.g. Basic 40%, HRA 20%)."
+      />
 
       {loading ? (
         <div className="card p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>
