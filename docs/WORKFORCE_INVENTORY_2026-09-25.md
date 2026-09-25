@@ -1,0 +1,158 @@
+# Workforce module — inventory and batch plan
+
+No code. Employees module is done (Batches A–E on the profile page, plus
+the Activity/Confirmation/Exit Form small-pages proposal, plus the list/
+wizard/bulk-upload pages — all already committed). This is the map for
+Workforce, the next module per `CLAUDE.md`, built the same way the
+Employees profile inventory was: read everything first, batch the work,
+one critique-and-commit round per batch.
+
+## The 16 pages
+
+A prior, partial pass already touched roughly a third of this module —
+most pages already import `PageHeader`/`SectionCard`/`ui/Button` and some
+already have `DataTable variant="card"`, `FormModal`, `KPICard`/`KPIGrid`.
+None of the 16 pages do server-side pagination today — every table is
+fetch-all-then-render, which is only a real problem for the
+org-wide/whole-month attendance tables (see the sort/filter section below).
+
+| # | Page | Lines | State | Notes |
+|---|---|---|---|---|
+| 1 | `leave/approval` | 330 | **Done** | `DataTable`, `ConfirmDialog` ×2 (approve + bulk), `FormModal`, tokens clean bar a few leftovers. Reference page for the rest of the module. |
+| 2 | `shift-change-request` | 280 | **Done** | `DataTable variant="card"` ×2, `FormModal`, `MasterGroupTabs`. Reference alongside #1. |
+| 3 | `comp-off-request` | 274 | Near-done | Deliberate card-list (not `DataTable`) already on `PageHeader`/`SectionCard`/`FormModal`/`KPICard`. Old-token + one inline-SVG cleanup only. |
+| 4 | `benefits` | 166 | Near-done | `PageHeader`/`SectionCard`/`KPICard`/`StatusBadge`/`EmptyState` already in. Token + one inline-SVG cleanup only. |
+| 5 | `bulk-shift-upload` | 282 | Near-done | Most primitives already in (`Stepper`, `KPICard`, etc). **Gap:** bulk apply has no `ConfirmDialog` before writing overrides for potentially hundreds of employee/date rows. |
+| 6 | `shift-notifications` | 221 | Near-done | Primitives already in. Token + 2 inline-SVG cleanup only. |
+| 7 | `permission` | 218 | Near-done | Primitives already in. **Gap:** `saveAllowance()` commits a company-wide monthly allowance value on one click, no confirm — closest Run-Credit analogue in this module. Plus 1 native `<select>` → `SearchableSelect`, token cleanup. |
+| 8 | `mispunch` | 225 | Near-done | Primitives already in, missing `variant="card"`; minor token residue. No new gap (Reject already goes through a reason `FormModal`, same as elsewhere). |
+| 9 | `leave/entry` | 335 | Near-done | Primitives already in, missing `variant="card"`. **Gap:** its own bulk-upload writes leave entries for potentially many employees with no confirm step — same shape as #5. |
+| 10 | `leave/history` | 141 | Near-done | Primitives already in (read-only). 1 native `<select>` + token cleanup. |
+| 11 | `attendance/regularization-summary` | 176 | Near-done | Already has `PageHeader`/`SectionCard`/`KPICard` (furthest along of the Attendance pages). 1 native `<select>` + token cleanup (read-only). |
+| 12 | `attendance/time-office-final` | 200 | Light pass | `DataTable` used but no `variant="card"`; hand-rolled `<h1>`; native `<select>`; old tokens (read-only). |
+| 13 | `attendance/overview` | 887 | Needs full pass | Partial start (`SearchableSelect`/`Tabs`/`StatusBadge` already used) but no `PageHeader`/`SectionCard`; heavy old-token use; one inline SVG. Per-employee data (not org-wide), so no pagination decision needed. |
+| 14 | `attendance/daily` | 738 | Needs full pass | Hand-rolled `<h1>`, 2 native `<select>`s, old tokens throughout; `DataTable` used without `variant="card"`. One row per employee for the selected day — bounded today, grows with headcount. |
+| 15 | `attendance/monthly` | 764 | Needs full pass | **The one org-wide table**: one row per employee per month, company-wide, entirely client-fetched today. Hand-rolled header, 4 native `<select>`s, heavy old tokens. Two unlabeled `POST`s (recalc-type actions) to read before deciding if they need a confirm. This is where the CLAUDE.md sort/filter exception actually matters. |
+| 16 | `attendance/biometric` | 969 | Needs full pass | Largest file — device sync + CSV import + viewer, all mixed with hand-rolled UI (old tokens, native `<select>`, inline hex badges, plain `DataTable`). "Reopen" already gated behind a `FormModal` reason field. |
+| 17 | `shift-plan` | 472 | Needs full pass | Calendar-grid page (not `DataTable`), heavy old-token use in the grid cells, hand-rolled `<h2>` in the override modal. **Gap:** `handleDeleteOverride` fires a `DELETE` straight from an icon click (`stopPropagation`, no confirm, no reason) — the clearest Run-Credit-style gap in the module. |
+
+(17 rows for 16 pages because `attendance/daily`/`attendance/monthly` are
+both counted individually above — no duplicate.)
+
+## Confirm-dialog gaps to fix (3, genuinely irreversible/company-wide —
+not the routine per-row Approve pattern already accepted app-wide)
+
+1. **`shift-plan`** — `handleDeleteOverride`: direct-click `DELETE`, no
+   confirmation, no reason captured.
+2. **`permission`** — `saveAllowance()`: one-click company-wide monthly
+   short-leave allowance change, no confirmation.
+3. **`bulk-shift-upload`** and **`leave/entry`**'s bulk-upload: a CSV
+   applies writes across potentially many employees/dates at once, with
+   no final confirmation step before it fires.
+
+Single-row Approve buttons on `mispunch`, `comp-off-request`,
+`shift-change-request`, `leave/approval` are **not** flagged — Reject
+already goes through a reason `FormModal` there, which is itself the
+confirmation step, consistent everywhere else in the app.
+
+## Sort/filter query-param exception (CLAUDE.md, already names Attendance)
+
+Applies to **`attendance/monthly`** (org-wide, one row per employee per
+month) and, as headcount grows, **`attendance/daily`**. Per the existing
+rule: sort fields from a fixed per-endpoint allowlist only, no schema
+changes, no write-endpoint changes, defaults unchanged when the new params
+are absent. Does **not** apply to the queue-style pages (`leave/approval`,
+`mispunch`, `shift-change-request`, `comp-off-request`, `permission`) —
+those lists are small and scoped; `clientPaging`/`sortable` is fine as-is.
+
+## Batch plan
+
+Ordered cheapest/lowest-risk first, same rationale as the Employees
+batches — shared-pattern cleanup before the two riskiest full-rewrite
+pages.
+
+**Batch A — light cleanup pass (9 pages, mostly mechanical). Done.**
+`comp-off-request`, `benefits`, `shift-notifications`, `mispunch`,
+`leave/entry`, `leave/history`, `attendance/regularization-summary`,
+`attendance/time-office-final`, `permission`. Leftover
+`--foreground`/`--surface`/`--border`/`--accent`/etc → current tokens on
+all 9; inline SVGs → `<Icon>` (`comp-off-request`, `shift-notifications`);
+native `<select>` → `SearchableSelect` (`leave/history`,
+`attendance/regularization-summary`, `attendance/time-office-final`,
+`permission`); `DataTable` → `variant="card"` where missing
+(`mispunch`, `leave/entry`, `leave/history`, `attendance/time-office-final`,
+`permission`); two hand-rolled fixed-overlay dialogs → `ui/OverlayModal`
+(`benefits`'s enrolled-employees dialog, `comp-off-request`'s create-request
+dialog); `attendance/time-office-final` additionally got a full
+`PageHeader`/`KPICard`/`KPIGrid` treatment (was still on a hand-rolled
+`<h1>` + 4 manual stat divs). No behavior changes — verified via
+`eslint`/`tsc` (baseline unchanged, 1 pre-existing `set-state-in-effect`
+per file, 0 new) and live checks (`benefits`'s employee dialog, `leave/
+history`'s balances table) including a dark-mode computed-style check.
+
+**Batch B — the 3 confirm-dialog gaps. Done.** All four write paths now
+gate behind a `ConfirmDialog` naming what's about to happen:
+- `permission`'s `saveAllowance()` — shows old vs. new allowance value.
+  Verified live: dialog fires with the exact before/after text.
+- `shift-plan`'s `handleDeleteOverride` — names the employee and date,
+  explains the employee reverts to automatic rotation. Not live-clicked
+  (no override rows exist in the current dev dataset to test against) —
+  verified by code review + `eslint`/`tsc` clean.
+- `bulk-shift-upload`'s upload-and-apply — names the file, warns it can't
+  be bulk-undone. Also got its outstanding token/inline-SVG cleanup in the
+  same pass (added an `upload` entry to `NavIcons`' registry, reusing the
+  existing `Upload` lucide import already backing `export`).
+- `leave/entry`'s bulk-upload Import step — names the file and the
+  approved-vs-pending row split from the validation summary that already
+  ran.
+
+None of the four change what the write actually does — only when it
+fires. `eslint`/`tsc` unchanged from baseline on all four files (0 new
+problems), `bulk-shift-upload` actually has none of the tracked baseline
+pattern at all (no polling `useEffect`).
+
+**Batch C — `attendance/daily`. Done.** Was already further along than the
+inventory scan suggested — `OverlayModal` (the "Why" panel and the bulk
+apply dialog), `FormModal`, `ModuleKpiRow`, and icon-style row actions were
+already in place. What was left: hand-rolled `<h1>` → `PageHeader`; the
+status-filter and bulk-status native `<select>`s → `SearchableSelect`;
+the "+ Mark Attendance" button and the bulk bar's Apply/Clear buttons and
+the bulk modal's Cancel/Confirm buttons → `ui/Button`; `DataTable` →
+`variant="card"`; full token sweep. `CircleHelp`/`ExternalLink` stayed as
+direct `lucide-react` imports — matches the accepted pattern used for
+one-off decorative icons elsewhere (KPICard icons across several already-
+done pages do the same), not a violation of the `<Icon>` registry rule
+(that rule is for reusable shared-component glyphs). Verified live:
+loaded real data for a real date, the "Why LOP?" overlay opened with
+correct content, row selection + bulk-action bar rendered correctly, and
+a dark-mode computed-style check confirmed the card background/border
+tokens resolve to the dark palette. `eslint` shows 2 pre-existing
+`set-state-in-effect` findings (two separate fetch effects, both
+pre-existing, neither touched) — same baseline as before, 0 new.
+
+**Batch D — `attendance/overview`.** Full pass: add `PageHeader`/
+`SectionCard`, finish the token sweep, one inline SVG → `<Icon>`. No
+pagination decision needed (per-employee data).
+
+**Batch E — `attendance/monthly`.** The riskiest page: full restyle plus
+the sort/filter query-param exception (allowlisted `sortBy`/`sortDir`
+added to its `GET` endpoint) since this is the one genuinely org-wide
+table in the module. Read the two unlabeled `POST` actions first and
+decide if either needs a `ConfirmDialog`. Needs its own critique round.
+
+**Batch F — `attendance/biometric`.** Largest file, device-integration
+logic mixed with UI — full pass, most care taken not to touch the
+sync/import write paths themselves, restyle only.
+
+**Batch G — `shift-plan`'s grid restyle.** The calendar-grid cells
+themselves (beyond the Batch B delete-confirm fix) — a different pattern
+from every other page in this module (no `DataTable`), so it gets its own
+pass rather than being folded into Batch B.
+
+## Verification
+
+Same as Employees: `tsc`/`eslint` baseline check per batch, light+dark
+mode check on the dev server, payload comparison (fetch stub, nothing
+saved) for any write path whose request shape changes, and a live
+round-trip on a throwaway/test record for anything with a confirm-dialog
+added.

@@ -1,11 +1,16 @@
 # Employee Activity, Confirmation, Exit Form — critique and proposal
 
-No code changes yet. Combined round for the three small Employees pages,
-per `docs/UI_REDESIGN_MASTERS.md`. Screenshots (light and dark) sent
-alongside this proposal — all three are effectively empty on this dev
-database (no activity logged yet, no pending confirmations, no recorded
-separations), so the critique is built from the source plus the empty
-states shown.
+**Status: built and committed** — `59842ed` (Employee Activity — shell
+pass), `116f2cb` (Pending Confirmations — restyle only, workflow
+untouched), `3bca07c` (Exit Form — confirm before Record Separation, live
+clearance status). This doc was never updated to say so at the time;
+recorded here so it stops reading as open work.
+
+Combined round for the three small Employees pages, per
+`docs/UI_REDESIGN_MASTERS.md`. Screenshots (light and dark) sent alongside
+this proposal — all three are effectively empty on this dev database (no
+activity logged yet, no pending confirmations, no recorded separations),
+so the critique is built from the source plus the empty states shown.
 
 **Workflow-action review, as asked:** every action on Confirmation and
 Exit Form is catalogued below with what happens today. One gap found —

@@ -4,9 +4,12 @@
 
 The active goal is a UI redesign of the HR Admin pages. Masters (72 pages)
 is complete — see [docs/UI_REDESIGN_MASTERS.md](docs/UI_REDESIGN_MASTERS.md)
-for what the shared components gained and the rules for a new page. The
-module now in progress is **Employees**, followed by Workforce, then
-Payroll.
+for what the shared components gained and the rules for a new page.
+Employees is complete (profile page Batches A–E, plus the Activity/
+Confirmation/Exit Form pages, list, wizard, and bulk upload). The module
+now in progress is **Workforce** — see
+[docs/WORKFORCE_INVENTORY_2026-09-25.md](docs/WORKFORCE_INVENTORY_2026-09-25.md)
+for the 16-page inventory and batch plan — followed by Payroll.
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
