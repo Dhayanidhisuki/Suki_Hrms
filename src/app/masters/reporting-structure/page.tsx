@@ -13,7 +13,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { KPIGrid, KPICard, PageHeader, ConfirmDialog, useToast } from '@/components/ui';
+import { KPIGrid, KPICard, PageHeader, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
@@ -70,6 +70,12 @@ interface ApiResponse {
   };
 }
 
+/** Above this many direct reports, the tree shows a "Show all N reports"
+ * expander instead of always rendering the full list — otherwise one large
+ * team dominates the whole screen. Only applies with no search/filter
+ * active; a live search always shows every match regardless of count. */
+const LARGE_TEAM_THRESHOLD = 15;
+
 export default function ReportingStructurePage() {
   const toast = useToast();
   const [tree, setTree] = useState<EmployeeNode[]>([]);
@@ -88,7 +94,11 @@ export default function ReportingStructurePage() {
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'MANAGERS' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
   const [viewMode, setViewMode] = useState<'tree' | 'table'>('tree');
+  const [tablePage, setTablePage] = useState(1);
   const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
+  // Manager ids whose direct-report list has been expanded past the
+  // LARGE_TEAM_THRESHOLD cap via "Show all N reports".
+  const [expandedReportLists, setExpandedReportLists] = useState<Set<number>>(new Set());
 
   // Multi-select state for bulk assignment
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -132,18 +142,12 @@ export default function ReportingStructurePage() {
         setManagerOptions(json.managers);
       }
 
-      // Default expand all root nodes with direct reports
-      const autoExpand = new Set<number>();
-      const addExp = (nodes: EmployeeNode[]) => {
-        nodes.forEach((n) => {
-          if (n.directReports.length > 0) {
-            autoExpand.add(n.id);
-            addExp(n.directReports);
-          }
-        });
-      };
-      addExp(json.data || []);
-      setExpandedNodes(autoExpand);
+      // Start fully collapsed — at real company scale, auto-expanding every
+      // node (or even every root's whole subtree) means the first render
+      // tries to draw the entire org chart open. A search/filter still
+      // reveals its matches (see searchRevealIds below); this only affects
+      // what's open with no search active.
+      setExpandedNodes(new Set());
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch hierarchy';
       toast.error(msg);
@@ -155,6 +159,11 @@ export default function ReportingStructurePage() {
   useEffect(() => {
     fetchHierarchy();
   }, [fetchHierarchy]);
+
+  // A filter change can strand tablePage past the new (shorter) result set.
+  useEffect(() => {
+    setTablePage(1);
+  }, [search, deptFilter, statusFilter]);
 
   // Unique departments for filter dropdown
   const departments = useMemo(() => {
@@ -235,6 +244,26 @@ export default function ReportingStructurePage() {
     if (visibleIdSet.has(node.id)) return true;
     return node.directReports.some(isTreeMatch);
   }, [visibleIdSet]);
+
+  const isFiltering = Boolean(search || deptFilter || statusFilter !== 'ALL');
+
+  // While a search/filter is active, auto-expand every node that has a
+  // matching descendant — otherwise a match hidden under a collapsed
+  // ancestor is invisible even though the search found it. Doesn't touch
+  // expandedNodes itself, so clearing the search reverts to whatever the
+  // user had manually expanded before searching.
+  const searchRevealIds = useMemo(() => {
+    if (!isFiltering) return new Set<number>();
+    const reveal = new Set<number>();
+    const walk = (node: EmployeeNode): boolean => {
+      const childMatch = node.directReports.map(walk).some(Boolean);
+      const selfMatch = visibleIdSet.has(node.id);
+      if (childMatch) reveal.add(node.id);
+      return selfMatch || childMatch;
+    };
+    tree.forEach(walk);
+    return reveal;
+  }, [isFiltering, tree, visibleIdSet]);
 
   // Bulk Assignment Handler
   const handleBulkAssign = async () => {
@@ -400,7 +429,7 @@ export default function ReportingStructurePage() {
     if (!isTreeMatch(node)) return null;
 
     const hasReports = node.directReports.length > 0;
-    const isExpanded = expandedNodes.has(node.id);
+    const isExpanded = expandedNodes.has(node.id) || searchRevealIds.has(node.id);
     const isSelected = selectedIds.has(node.id);
     const isUnassignedRoot = depth === 0 && node.reportingManagerId === null;
     const fullName = `${node.firstName} ${node.lastName}`.trim();
@@ -497,11 +526,24 @@ export default function ReportingStructurePage() {
         </div>
 
         {/* Child nodes */}
-        {hasReports && isExpanded && (
-          <div className="border-l ml-4 pl-1" style={{ borderColor: 'var(--border-main)' }}>
-            {node.directReports.map((child) => renderTreeNode(child, depth + 1))}
-          </div>
-        )}
+        {hasReports && isExpanded && (() => {
+          const capped = !isFiltering && node.directReports.length > LARGE_TEAM_THRESHOLD && !expandedReportLists.has(node.id);
+          const visibleChildren = capped ? node.directReports.slice(0, LARGE_TEAM_THRESHOLD) : node.directReports;
+          return (
+            <div className="border-l ml-4 pl-1" style={{ borderColor: 'var(--border-main)' }}>
+              {visibleChildren.map((child) => renderTreeNode(child, depth + 1))}
+              {capped && (
+                <button
+                  onClick={() => setExpandedReportLists((prev) => new Set(prev).add(node.id))}
+                  className="text-xs font-medium px-3 py-1.5 rounded-lg border ml-1 mt-1 mb-1.5"
+                  style={{ color: 'var(--accent)', borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+                >
+                  Show all {node.directReports.length} reports
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   };
@@ -510,6 +552,106 @@ export default function ReportingStructurePage() {
   const someVisibleSelected = filteredFlatList.some((e) => selectedIds.has(e.id)) && !allVisibleSelected;
 
   const selectStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border-main)' };
+
+  // Directory Table pagination — client-side, over the already-filtered list
+  // (flatList is fetched in full up front, same as the tree). Bounded to
+  // filteredFlatList.length so switching filters can't strand tablePage past
+  // the last real page.
+  const TABLE_PAGE_SIZE = 20;
+  const tableTotalPages = Math.max(1, Math.ceil(filteredFlatList.length / TABLE_PAGE_SIZE));
+  const effectiveTablePage = Math.min(tablePage, tableTotalPages);
+  const pagedFlatList = filteredFlatList.slice((effectiveTablePage - 1) * TABLE_PAGE_SIZE, effectiveTablePage * TABLE_PAGE_SIZE);
+  const tablePagination = { page: effectiveTablePage, limit: TABLE_PAGE_SIZE, total: filteredFlatList.length, totalPages: tableTotalPages };
+
+  // DataTable's own header checkbox is scoped to the current page (its
+  // "select all" only ever sees the `data` slice we hand it) — the separate
+  // "Select all N filtered" control above the table (existing behavior,
+  // unchanged) is what selects across every page. Two distinct, clearly
+  // different scopes rather than one ambiguous "select all".
+  const handleToggleAllOnPage = (checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      pagedFlatList.forEach((row) => (checked ? next.add(row.id) : next.delete(row.id)));
+      return next;
+    });
+  };
+
+  const directoryColumns: Column<FlatEmployee>[] = [
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (emp) => (
+        <div className="flex items-center gap-2.5">
+          {renderAvatar(emp.fullName, emp.isManager)}
+          <div>
+            <div className="font-medium" style={{ color: 'var(--foreground)' }}>{emp.fullName}</div>
+            <div className="text-xs font-mono" style={{ color: 'var(--foreground-muted)' }}>{emp.employeeCode}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'designation',
+      label: 'Designation & Dept',
+      render: (emp) => (
+        <div className="space-y-0.5">
+          {emp.designation ? (
+            <span className="inline-block text-xs font-medium px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }}>
+              {emp.designation}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Not assigned</span>
+          )}
+          {emp.department && <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{emp.department}</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'manager1',
+      label: 'Reporting Manager (L1)',
+      render: (emp) =>
+        emp.reportingManager ? (
+          <div className="text-xs">
+            <span className="font-medium" style={{ color: 'var(--foreground)' }}>
+              {emp.reportingManager.firstName} {emp.reportingManager.lastName}
+            </span>
+            <span className="font-mono ml-1" style={{ color: 'var(--foreground-muted)' }}>({emp.reportingManager.employeeCode})</span>
+          </div>
+        ) : (
+          <span className="text-xs font-medium px-2 py-0.5 rounded-full border" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', borderColor: 'var(--color-warning)' }}>
+            Root Manager (None)
+          </span>
+        ),
+    },
+    {
+      key: 'manager2',
+      label: '2nd Manager (L2)',
+      render: (emp) =>
+        emp.secondReportingManager ? (
+          <div className="text-xs">
+            <span className="font-medium" style={{ color: 'var(--foreground)' }}>
+              {emp.secondReportingManager.firstName} {emp.secondReportingManager.lastName}
+            </span>
+            <span className="font-mono ml-1" style={{ color: 'var(--foreground-muted)' }}>({emp.secondReportingManager.employeeCode})</span>
+          </div>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'directReportsCount',
+      label: 'Direct Reports',
+      className: 'text-center',
+      render: (emp) =>
+        emp.directReportsCount > 0 ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }}>
+            {emp.directReportsCount} reports
+          </span>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
+        ),
+    },
+  ];
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -861,124 +1003,18 @@ export default function ReportingStructurePage() {
             </div>
           ) : (
             /* DIRECTORY TABLE VIEW */
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm" style={{ color: 'var(--foreground)' }}>
-                <thead className="text-xs font-semibold uppercase border-b" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--foreground-muted)', borderColor: 'var(--border-main)' }}>
-                  <tr>
-                    <th className="py-3 px-3 w-10">
-                      <input
-                        type="checkbox"
-                        checked={allVisibleSelected}
-                        ref={(el) => {
-                          if (el) el.indeterminate = someVisibleSelected;
-                        }}
-                        onChange={(e) => handleSelectAll(e.target.checked)}
-                        className="w-4 h-4 rounded"
-                        style={{ accentColor: 'var(--accent)' }}
-                      />
-                    </th>
-                    <th className="py-3 px-3">Employee</th>
-                    <th className="py-3 px-3">Designation & Dept</th>
-                    <th className="py-3 px-3">Reporting Manager (L1)</th>
-                    <th className="py-3 px-3">2nd Manager (L2)</th>
-                    <th className="py-3 px-3 text-center">Direct Reports</th>
-                    <th className="py-3 px-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
-                  {filteredFlatList.map((emp) => {
-                    const isSelected = selectedIds.has(emp.id);
-                    return (
-                      <tr
-                        key={emp.id}
-                        style={isSelected ? { backgroundColor: 'var(--accent-soft)' } : undefined}
-                      >
-                        <td className="py-3 px-3">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelect(emp.id)}
-                            className="w-4 h-4 rounded cursor-pointer"
-                            style={{ accentColor: 'var(--accent)' }}
-                          />
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-2.5">
-                            {renderAvatar(emp.fullName, emp.isManager)}
-                            <div>
-                              <div className="font-medium" style={{ color: 'var(--foreground)' }}>{emp.fullName}</div>
-                              <div className="text-xs font-mono" style={{ color: 'var(--foreground-muted)' }}>{emp.employeeCode}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="space-y-0.5">
-                            {emp.designation ? (
-                              <span className="inline-block text-xs font-medium px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }}>
-                                {emp.designation}
-                              </span>
-                            ) : (
-                              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Not assigned</span>
-                            )}
-                            {emp.department && (
-                              <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{emp.department}</div>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          {emp.reportingManager ? (
-                            <div className="text-xs">
-                              <span className="font-medium" style={{ color: 'var(--foreground)' }}>
-                                {emp.reportingManager.firstName} {emp.reportingManager.lastName}
-                              </span>
-                              <span className="font-mono ml-1" style={{ color: 'var(--foreground-muted)' }}>
-                                ({emp.reportingManager.employeeCode})
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs font-medium px-2 py-0.5 rounded-full border" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', borderColor: 'var(--color-warning)' }}>
-                              Root Manager (None)
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          {emp.secondReportingManager ? (
-                            <div className="text-xs">
-                              <span className="font-medium" style={{ color: 'var(--foreground)' }}>
-                                {emp.secondReportingManager.firstName} {emp.secondReportingManager.lastName}
-                              </span>
-                              <span className="font-mono ml-1" style={{ color: 'var(--foreground-muted)' }}>
-                                ({emp.secondReportingManager.employeeCode})
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          {emp.directReportsCount > 0 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }}>
-                              {emp.directReportsCount} reports
-                            </span>
-                          ) : (
-                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            onClick={() => openEditModal(emp.id)}
-                            className="text-xs font-medium px-2.5 py-1 rounded transition"
-                            style={{ color: 'var(--accent)' }}
-                          >
-                            Edit
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<FlatEmployee>
+              columns={directoryColumns}
+              data={pagedFlatList}
+              pagination={tablePagination}
+              onPageChange={setTablePage}
+              rowKey={(emp) => emp.id}
+              selectedKeys={selectedIds}
+              onToggleRow={(emp) => toggleSelect(emp.id)}
+              onToggleAll={handleToggleAllOnPage}
+              onEdit={(emp) => openEditModal(emp.id)}
+              emptyMessage="No matching employees found."
+            />
           )}
         </div>
       </div>
