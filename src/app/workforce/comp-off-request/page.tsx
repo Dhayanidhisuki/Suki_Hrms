@@ -9,7 +9,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast, type FieldDef } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
+import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface CompOffRequest {
@@ -29,7 +30,7 @@ type Filter = 'all' | 'pending' | 'approved' | 'rejected';
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason (optional)', type: 'textarea' }];
 
 const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
 
@@ -37,13 +38,13 @@ const DateTile = ({ iso, label, tone }: { iso: string; label: string; tone: 'war
   const d = new Date(iso);
   return (
     <div className="flex items-center gap-2.5">
-      <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg leading-none" style={{ backgroundColor: `var(--${tone}-soft)`, color: `var(--${tone})` }}>
+      <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg leading-none" style={{ backgroundColor: `var(--color-${tone}-bg)`, color: `var(--color-${tone})` }}>
         <span className="text-[9px] font-semibold uppercase">{d.toLocaleDateString(undefined, { month: 'short' })}</span>
         <span className="text-base font-bold tabular-nums">{d.getUTCDate()}</span>
       </div>
       <div className="leading-tight">
-        <div className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>{label}</div>
-        <div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
+        <div className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>{label}</div>
+        <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
       </div>
     </div>
   );
@@ -184,7 +185,7 @@ export default function CompOffRequestPage() {
         flush
       >
         {loading ? (
-          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
         ) : visible.length === 0 ? (
           <EmptyState
             title={filter === 'all' ? 'No comp-off requests yet' : `No ${filter} requests`}
@@ -192,25 +193,25 @@ export default function CompOffRequestPage() {
             action={filter === 'all' ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>+ Request Comp-off</Button> : undefined}
           />
         ) : (
-          <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
             {visible.map((req) => (
-              <li key={req.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between" style={{ borderColor: 'var(--border)' }}>
+              <li key={req.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between" style={{ borderColor: 'var(--border-main)' }}>
                 <div className="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:items-center md:gap-6">
                   <div className="w-52 min-w-0 leading-tight">
-                    <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{req.employee.firstName} {req.employee.lastName}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{req.employee.employeeCode} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
+                    <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{req.employee.firstName} {req.employee.lastName}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{req.employee.employeeCode} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
                     <DateTile iso={req.workedDate} label="Worked on" tone="warning" />
-                    <span style={{ color: 'var(--foreground-muted)' }} aria-hidden>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                    <span style={{ color: 'var(--text-secondary)' }} aria-hidden>
+                      <Icon name="chevron" size={18} strokeWidth={2} />
                     </span>
                     <DateTile iso={req.requestedDate} label="Comp-off on" tone="success" />
                   </div>
                   {(req.reason || req.rejectionReason) && (
                     <div className="min-w-0 max-w-xs text-xs">
-                      {req.reason && <div className="truncate" title={req.reason} style={{ color: 'var(--foreground-muted)' }}>“{req.reason}”</div>}
-                      {req.rejectionReason && <div className="truncate" title={req.rejectionReason} style={{ color: 'var(--danger)' }}>Rejected: {req.rejectionReason}</div>}
+                      {req.reason && <div className="truncate" title={req.reason} style={{ color: 'var(--text-secondary)' }}>“{req.reason}”</div>}
+                      {req.rejectionReason && <div className="truncate" title={req.rejectionReason} style={{ color: 'var(--color-danger)' }}>Rejected: {req.rejectionReason}</div>}
                     </div>
                   )}
                 </div>
@@ -230,34 +231,38 @@ export default function CompOffRequestPage() {
       </SectionCard>
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <div className="w-full max-w-md space-y-4 rounded-xl border p-5 shadow-xl" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-            <div>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Request Comp-off</h2>
-              <p className="mt-0.5 text-sm" style={{ color: 'var(--foreground-muted)' }}>The worked date must be a weekly off / holiday with approved OT that hasn’t already been settled as comp-off.</p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Worked date</label>
-                <input type="date" value={formData.workedDate} onChange={(e) => setFormData({ ...formData, workedDate: e.target.value })} className={inputCls} style={inputStyle} />
-                {formData.workedDate && <span className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{fmtDate(formData.workedDate)}</span>}
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Comp-off date</label>
-                <input type="date" value={formData.requestedDate} onChange={(e) => setFormData({ ...formData, requestedDate: e.target.value })} className={inputCls} style={inputStyle} />
-                {formData.requestedDate && <span className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{fmtDate(formData.requestedDate)}</span>}
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Reason (optional)</label>
-              <textarea value={formData.reason} onChange={(e) => setFormData({ ...formData, reason: e.target.value })} rows={2} className={inputCls} style={inputStyle} />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
+        <OverlayModal
+          open
+          onClose={() => setShowCreate(false)}
+          title="Request Comp-off"
+          subtitle="The worked date must be a weekly off / holiday with approved OT that hasn’t already been settled as comp-off."
+          size="md"
+          footer={
+            <div className="flex w-full justify-end gap-2">
               <Button onClick={() => setShowCreate(false)}>Cancel</Button>
               <Button variant="primary" loading={submitting} disabled={!formData.workedDate || !formData.requestedDate} onClick={handleSubmit}>Submit Request</Button>
             </div>
+          }
+        >
+          <div className="space-y-4 pb-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Worked date</label>
+                <input type="date" value={formData.workedDate} onChange={(e) => setFormData({ ...formData, workedDate: e.target.value })} className={inputCls} style={inputStyle} />
+                {formData.workedDate && <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{fmtDate(formData.workedDate)}</span>}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Comp-off date</label>
+                <input type="date" value={formData.requestedDate} onChange={(e) => setFormData({ ...formData, requestedDate: e.target.value })} className={inputCls} style={inputStyle} />
+                {formData.requestedDate && <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{fmtDate(formData.requestedDate)}</span>}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Reason (optional)</label>
+              <textarea value={formData.reason} onChange={(e) => setFormData({ ...formData, reason: e.target.value })} rows={2} className={inputCls} style={inputStyle} />
+            </div>
           </div>
-        </div>
+        </OverlayModal>
       )}
 
       <FormModal

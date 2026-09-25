@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, PageHeader, SectionCard, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SectionCard, StatusBadge, leaveStatusTone, SearchableSelect, useToast, type Column } from '@/components/ui';
 
 const num = (v: string) => Number(v);
 
@@ -105,36 +105,31 @@ export default function LeaveHistoryPage() {
         eyebrow="Leave"
         title="Leave History"
         actions={
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <select
-              value={employeeId ?? ''}
-              onChange={(e) => setEmployeeId(Number(e.target.value))}
-              className="rounded-lg border px-3 py-1.5 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            >
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.employeeCode} — {e.firstName} {e.lastName}
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+            <div className="w-56">
+              <SearchableSelect
+                value={employeeId ?? ''}
+                onChange={(v) => setEmployeeId(Number(v))}
+                options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
+              />
+            </div>
             <input
               type="number"
               value={year}
               onChange={(e) => setYear(Number(e.target.value))}
               className="w-20 rounded-lg border px-3 py-1.5 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
             />
           </div>
         }
       />
 
       <SectionCard title="Balances" flush>
-        <DataTable columns={balanceColumns} data={balances} loading={loading} zebra emptyMessage="No balance records for this year." />
+        <DataTable variant="card" columns={balanceColumns} data={balances} loading={loading} zebra emptyMessage="No balance records for this year." />
       </SectionCard>
 
       <SectionCard title="Applications" count={loading ? undefined : applications.length} flush>
-        <DataTable columns={applicationColumns} data={applications} loading={loading} zebra emptyMessage="No leave applications for this year." />
+        <DataTable variant="card" columns={applicationColumns} data={applications} loading={loading} zebra emptyMessage="No leave applications for this year." />
       </SectionCard>
     </div>
   );

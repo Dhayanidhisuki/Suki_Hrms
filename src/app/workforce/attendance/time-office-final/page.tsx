@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, StatusBadge, useToast, periodStatusTone, type Column } from '@/components/ui';
+import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, SearchableSelect, useToast, periodStatusTone, type Column } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 /** Days short of `totalWorkingDays` before a Payable shortfall counts as a genuine exception rather than routine LOP. */
@@ -118,64 +118,43 @@ export default function TimeOfficeFinalPage() {
   return (
     <div className="space-y-6">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Time Office Final</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Per-employee attendance grid for the month. Review before payroll processing.
-        </p>
-      </div>
-
-      {/* Period selector */}
-      <div className="flex gap-3 items-end">
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Year</label>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(parseInt(e.target.value))}
-            className="mt-1 w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Month</label>
-          <select
-            value={month}
-            onChange={(e) => setMonth(parseInt(e.target.value))}
-            className="mt-1 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => (
-              <option key={i + 1} value={i + 1}>{i + 1}</option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Attendance"
+        title="Time Office Final"
+        description="Per-employee attendance grid for the month. Review before payroll processing."
+        actions={
+          <div className="flex gap-2 items-end">
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(parseInt(e.target.value))}
+              aria-label="Year"
+              className="w-24 rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            />
+            <div className="w-20">
+              <SearchableSelect
+                value={month}
+                onChange={(v) => setMonth(Number(v))}
+                options={Array.from({ length: 12 }, (_, i) => ({ label: String(i + 1), value: i + 1 }))}
+              />
+            </div>
+          </div>
+        }
+      />
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Employees</p>
-          <p className="text-2xl font-semibold mt-1">{rows.length}</p>
-        </div>
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Open Summaries</p>
-          <p className="text-2xl font-semibold mt-1" style={{ color: openCount > 0 ? 'var(--warning)' : 'var(--success)' }}>{openCount}</p>
-        </div>
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Total LOP Days</p>
-          <p className="text-2xl font-semibold mt-1">{totalLopDays}</p>
-        </div>
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Exceed Weekly OT Cap</p>
-          <p className="text-2xl font-semibold mt-1" style={{ color: exceedsCapCount > 0 ? 'var(--danger)' : 'var(--success)' }}>{exceedsCapCount}</p>
-        </div>
-      </div>
+      <KPIGrid columns={4}>
+        <KPICard label="Employees" value={rows.length} tone="info" />
+        <KPICard label="Open Summaries" value={openCount} tone={openCount > 0 ? 'warning' : 'success'} />
+        <KPICard label="Total LOP Days" value={totalLopDays} tone="info" />
+        <KPICard label="Exceed Weekly OT Cap" value={exceedsCapCount} tone={exceedsCapCount > 0 ? 'danger' : 'success'} />
+      </KPIGrid>
 
       {/* Period status breakdown — replaces repeating the status word down every row */}
       {!loading && rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Period status:</span>
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Period status:</span>
           {Object.entries(statusCounts).map(([status, count]) => (
             <StatusBadge key={status} tone={periodStatusTone(status)} size="sm">
               {count} {status}
@@ -185,16 +164,16 @@ export default function TimeOfficeFinalPage() {
       )}
 
       {/* Grid */}
-      {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : (
+      <SectionCard title="Employees" count={loading ? undefined : rows.length} flush>
         <DataTable
+          variant="card"
           data={rows}
+          loading={loading}
           columns={columns}
           emptyMessage="No attendance data for this period"
           zebra
         />
-      )}
+      </SectionCard>
     </div>
   );
 }

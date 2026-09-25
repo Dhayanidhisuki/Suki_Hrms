@@ -12,6 +12,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PageHeader, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import Icon from '@/components/layout/NavIcons';
 
 interface ShiftChangeNotification {
   id: number;
@@ -37,12 +38,7 @@ function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-const BellIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-  </svg>
-);
+const BellIcon = () => <Icon name="bell" size={16} strokeWidth={2} />;
 
 export default function ShiftChangeNotificationsPage() {
   const toast = useToast();
@@ -150,9 +146,9 @@ export default function ShiftChangeNotificationsPage() {
         flush
       >
         {loading ? (
-          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
         ) : error ? (
-          <div className="m-4 rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          <div className="m-4 rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
             {error}
           </div>
         ) : visible.length === 0 ? (
@@ -162,14 +158,14 @@ export default function ShiftChangeNotificationsPage() {
             description={filter === 'unread' && notifications.length > 0 ? 'Switch to “All” to see earlier notifications.' : undefined}
           />
         ) : (
-          <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+          <div className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
             {groups.map(([dateKey, items]) => {
               const d = new Date(dateKey);
               return (
-                <div key={dateKey} className="px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--foreground-muted)' }}>
+                <div key={dateKey} className="px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
                     <span className="uppercase tracking-wide">{d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
-                    <span className="h-px flex-1" style={{ backgroundColor: 'var(--border)' }} />
+                    <span className="h-px flex-1" style={{ backgroundColor: 'var(--border-main)' }} />
                   </div>
                   <ul className="space-y-2">
                     {items.map((n) => (
@@ -181,30 +177,30 @@ export default function ShiftChangeNotificationsPage() {
                         onKeyDown={(e) => { if (!n.isRead && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); markRead(n.id); } }}
                         className={`flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition sm:flex-row sm:items-center sm:justify-between ${n.isRead ? '' : 'cursor-pointer hover:shadow-sm'}`}
                         style={{
-                          borderColor: n.isRead ? 'var(--border)' : 'var(--info)',
-                          backgroundColor: n.isRead ? 'var(--surface)' : 'var(--info-soft)',
+                          borderColor: n.isRead ? 'var(--border-main)' : 'var(--color-info)',
+                          backgroundColor: n.isRead ? 'var(--bg-card)' : 'var(--color-info-bg)',
                         }}
                       >
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: n.isRead ? 'transparent' : 'var(--info)' }} aria-hidden />
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: n.isRead ? 'transparent' : 'var(--color-info)' }} aria-hidden />
                           <div className="flex flex-wrap items-center gap-2">
                             {n.oldShiftMaster ? (
                               <StatusBadge tone="neutral" title={`${n.oldShiftMaster.startTime}–${n.oldShiftMaster.endTime}`}>{n.oldShiftMaster.code}</StatusBadge>
                             ) : (
                               <StatusBadge tone="neutral">Rotation</StatusBadge>
                             )}
-                            <span style={{ color: 'var(--foreground-muted)' }} aria-hidden>
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                            <span style={{ color: 'var(--text-secondary)' }} aria-hidden>
+                              <Icon name="chevron" size={14} strokeWidth={2} />
                             </span>
                             <StatusBadge tone="accent" size="sm">
                               {n.newShiftMaster.code}
                               <span className="opacity-70 tabular-nums">{n.newShiftMaster.startTime}–{n.newShiftMaster.endTime}</span>
                             </StatusBadge>
-                            {n.reason && <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>· {n.reason}</span>}
+                            {n.reason && <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>· {n.reason}</span>}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 pl-5 sm:pl-0">
-                          <span className="text-[11px]" title={new Date(n.createdAt).toLocaleString()} style={{ color: 'var(--foreground-muted)' }}>{relativeTime(n.createdAt)}</span>
+                          <span className="text-[11px]" title={new Date(n.createdAt).toLocaleString()} style={{ color: 'var(--text-secondary)' }}>{relativeTime(n.createdAt)}</span>
                           {!n.isRead && <StatusBadge tone="info">New</StatusBadge>}
                         </div>
                       </li>

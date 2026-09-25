@@ -155,13 +155,13 @@ function MispunchInner() {
       />
 
       {viewingEmployeeId && (
-        <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--info)', backgroundColor: 'var(--info-soft)' }}>
+        <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--color-info)', backgroundColor: 'var(--color-info-bg)' }}>
           {filteredEmployee ? (
-            <span style={{ color: 'var(--foreground)' }}>
+            <span style={{ color: 'var(--text-primary)' }}>
               Viewing: <strong>{filteredEmployee.employeeCode} — {filteredEmployee.firstName} {filteredEmployee.lastName}</strong>
             </span>
           ) : (
-            <span style={{ color: 'var(--foreground-muted)' }}>
+            <span style={{ color: 'var(--text-secondary)' }}>
               Not authorized to filter to that employee under the {scope} scope — showing the normal {scope} list instead.
             </span>
           )}
@@ -171,6 +171,7 @@ function MispunchInner() {
 
       <SectionCard title="Requests" count={loading ? undefined : records.length} flush>
         <DataTable
+          variant="card"
           data={records}
           loading={loading}
           zebra

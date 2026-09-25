@@ -9,7 +9,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Clock, Fingerprint, Timer, ListChecks } from 'lucide-react';
-import { PageHeader, SectionCard, KPICard, KPIGrid, SummaryList, useToast } from '@/components/ui';
+import { PageHeader, SectionCard, KPICard, KPIGrid, SummaryList, SearchableSelect, useToast } from '@/components/ui';
 
 interface SummaryData {
   period: { year: number; month: number };
@@ -64,27 +64,26 @@ export default function RegularizationSummaryPage() {
         title="Regularization Summary"
         description="All attendance regularization requests for the month — track what needs action before payroll."
         actions={
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <select
-              value={month}
-              onChange={(e) => setMonth(parseInt(e.target.value))}
-              className="rounded-lg border px-3 py-1.5 text-sm"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-            >
-              {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
-            </select>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+            <div className="w-20">
+              <SearchableSelect
+                value={month}
+                onChange={(v) => setMonth(Number(v))}
+                options={Array.from({ length: 12 }, (_, i) => ({ label: String(i + 1), value: i + 1 }))}
+              />
+            </div>
             <input
               type="number"
               value={year}
               onChange={(e) => setYear(parseInt(e.target.value))}
               className="w-20 rounded-lg border px-3 py-1.5 text-sm"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
             />
           </div>
         }
       />
 
-      {loading && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}
+      {loading && <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>}
 
       {data && !loading && (
         <div className="space-y-4">
@@ -142,26 +141,26 @@ export default function RegularizationSummaryPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Code</th>
-                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Name</th>
-                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Mispunch (P/A/R)</th>
-                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Permission (P/A/R)</th>
-                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Perm Excess (hrs)</th>
-                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>OT (P/A/R)</th>
-                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>OT Minutes</th>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Mispunch (P/A/R)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Permission (P/A/R)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Perm Excess (hrs)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>OT (P/A/R)</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>OT Minutes</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.employees.map((e, i) => (
-                      <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border)', backgroundColor: i % 2 === 1 ? 'var(--surface-muted)' : 'transparent' }}>
-                        <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{e.employeeCode}</td>
-                        <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{e.name}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{e.mispunch.pending}/{e.mispunch.approved}/{e.mispunch.rejected}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{e.permission.pending}/{e.permission.approved}/{e.permission.rejected}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.permission.excessHours > 0 ? 'var(--warning)' : 'var(--foreground-muted)' }}>{e.permission.excessHours}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{e.ot.pending}/{e.ot.approved}/{e.ot.rejected}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.ot.otMinutes > 0 ? 'var(--foreground)' : 'var(--foreground-muted)' }}>{e.ot.otMinutes}</td>
+                      <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.mispunch.pending}/{e.mispunch.approved}/{e.mispunch.rejected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.permission.pending}/{e.permission.approved}/{e.permission.rejected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.permission.excessHours > 0 ? 'var(--color-warning)' : 'var(--text-secondary)' }}>{e.permission.excessHours}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.ot.pending}/{e.ot.approved}/{e.ot.rejected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.ot.otMinutes > 0 ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{e.ot.otMinutes}</td>
                       </tr>
                     ))}
                   </tbody>
