@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
 import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
 
 interface BulkRowResult {
@@ -91,6 +91,7 @@ export default function LeaveEntryPage() {
   const [bulkBusy, setBulkBusy] = useState<'validate' | 'import' | null>(null);
   const [bulkResult, setBulkResult] = useState<BulkResponse | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -174,6 +175,7 @@ export default function LeaveEntryPage() {
 
   const runBulk = async (mode: 'validate' | 'import') => {
     if (!bulkFile) return;
+    if (mode === 'import') setConfirmImportOpen(false);
     setBulkBusy(mode);
     setBulkError(null);
     try {
@@ -245,12 +247,12 @@ export default function LeaveEntryPage() {
                 accept=".xlsx,.xls,.csv"
                 onChange={(e) => { setBulkFile(e.target.files?.[0] ?? null); setBulkResult(null); setBulkError(null); }}
                 className="text-sm"
-                style={{ color: 'var(--foreground)' }}
+                style={{ color: 'var(--text-primary)' }}
               />
               <Button variant="primary" disabled={!bulkFile || bulkBusy !== null} loading={bulkBusy === 'validate'} onClick={() => runBulk('validate')}>
                 {bulkBusy === 'validate' ? 'Validating…' : 'Validate'}
               </Button>
-              <Button variant="success" disabled={!canImport} loading={bulkBusy === 'import'} onClick={() => runBulk('import')}>
+              <Button variant="success" disabled={!canImport} loading={bulkBusy === 'import'} onClick={() => setConfirmImportOpen(true)}>
                 {bulkBusy === 'import' ? 'Importing…' : `Import${bulkResult?.mode === 'validate' ? ` ${bulkResult.summary.ok}` : ''}`}
               </Button>
               {(bulkFile || bulkResult) && (
@@ -262,39 +264,39 @@ export default function LeaveEntryPage() {
 
             {bulkResult && (
               <div className="space-y-3">
-                <div className="flex flex-wrap gap-4 text-sm" style={{ color: 'var(--foreground)' }}>
+                <div className="flex flex-wrap gap-4 text-sm" style={{ color: 'var(--text-primary)' }}>
                   <span>Rows: <strong>{bulkResult.summary.total}</strong></span>
-                  <span style={{ color: 'var(--success)' }}>Ready: <strong>{bulkResult.summary.ok}</strong></span>
-                  <span style={{ color: 'var(--danger)' }}>Errors: <strong>{bulkResult.summary.errors}</strong></span>
+                  <span style={{ color: 'var(--color-success)' }}>Ready: <strong>{bulkResult.summary.ok}</strong></span>
+                  <span style={{ color: 'var(--color-danger)' }}>Errors: <strong>{bulkResult.summary.errors}</strong></span>
                   <span>Will approve: <strong>{bulkResult.summary.toApprove}</strong></span>
                   <span>Will stay pending: <strong>{bulkResult.summary.toPending}</strong></span>
                   {bulkResult.summary.imported !== undefined && (
-                    <span style={{ color: 'var(--success)' }}>Imported: <strong>{bulkResult.summary.imported}</strong></span>
+                    <span style={{ color: 'var(--color-success)' }}>Imported: <strong>{bulkResult.summary.imported}</strong></span>
                   )}
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+                <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
                   <table className="w-full text-xs">
                     <thead>
-                      <tr style={{ backgroundColor: 'var(--surface-muted)' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
                         {['Row', 'Employee', 'Type', 'From', 'To', 'Days', 'Will be', 'Status', 'Details'].map((h) => (
-                          <th key={h} className="px-2 py-1.5 text-left font-semibold" style={{ color: 'var(--foreground-muted)' }}>{h}</th>
+                          <th key={h} className="px-2 py-1.5 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {/* Errors first — the whole point of the review step is fixing them. */}
                       {[...bulkResult.rows].sort((a, b) => (a.status === b.status ? a.row - b.row : a.status === 'error' ? -1 : 1)).map((r, i) => {
-                        const rowBg = i % 2 === 1 ? 'var(--surface-muted)' : 'transparent';
+                        const rowBg = i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
                         return (
-                        <tr key={r.row} style={{ borderTop: '1px solid var(--border)', backgroundColor: rowBg }}>
-                          <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>{r.row}</td>
-                          <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{r.employeeCode}{r.employeeName ? ` — ${r.employeeName}` : ''}</td>
-                          <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{r.leaveTypeCode}</td>
-                          <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{r.fromDate ?? '—'}</td>
-                          <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{r.toDate ?? '—'}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: r.numberOfDays ? 'var(--foreground)' : 'var(--foreground-muted)' }}>{r.numberOfDays ?? '—'}</td>
-                          <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                        <tr key={r.row} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: rowBg }}>
+                          <td className="px-2 py-1.5" style={{ color: 'var(--text-secondary)' }}>{r.row}</td>
+                          <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.employeeCode}{r.employeeName ? ` — ${r.employeeName}` : ''}</td>
+                          <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.leaveTypeCode}</td>
+                          <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.fromDate ?? '—'}</td>
+                          <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.toDate ?? '—'}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: r.numberOfDays ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{r.numberOfDays ?? '—'}</td>
+                          <td className="px-2 py-1.5" style={{ color: 'var(--text-secondary)' }}>
                             {r.plannedStatus === 'approved' ? 'Approved' : r.plannedStatus === 'pending_manager' ? 'Pending' : '—'}
                           </td>
                           <td className="px-2 py-1.5">
@@ -302,7 +304,7 @@ export default function LeaveEntryPage() {
                               {r.status === 'ok' ? (r.applicationId ? 'imported' : 'ready') : 'error'}
                             </StatusBadge>
                           </td>
-                          <td className="px-2 py-1.5" style={{ color: r.errors.length ? 'var(--danger)' : 'var(--warning)' }}>
+                          <td className="px-2 py-1.5" style={{ color: r.errors.length ? 'var(--color-danger)' : 'var(--color-warning)' }}>
                             {[...r.errors, ...r.warnings].join('; ') || ''}
                           </td>
                         </tr>
@@ -318,7 +320,7 @@ export default function LeaveEntryPage() {
       )}
 
       <SectionCard title="Leave Applications" count={loading ? undefined : records.length} flush>
-        <DataTable columns={columns} data={records} loading={loading} zebra emptyMessage="No leave applications yet." />
+        <DataTable variant="card" columns={columns} data={records} loading={loading} zebra emptyMessage="No leave applications yet." />
       </SectionCard>
 
       <FormModal
@@ -329,6 +331,19 @@ export default function LeaveEntryPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel="Apply"
+      />
+
+      <ConfirmDialog
+        title="Import Leave Applications"
+        message={
+          bulkResult?.mode === 'validate'
+            ? `Import ${bulkResult.summary.ok} row(s) from "${bulkFile?.name ?? 'this file'}"? ${bulkResult.summary.toApprove} will be recorded as approved (deducting balance immediately); ${bulkResult.summary.toPending} will go to Manager/HR approval. This can't be bulk-undone.`
+            : ''
+        }
+        isOpen={confirmImportOpen}
+        onConfirm={() => runBulk('import')}
+        onClose={() => setConfirmImportOpen(false)}
+        confirmLabel="Import"
       />
     </div>
   );

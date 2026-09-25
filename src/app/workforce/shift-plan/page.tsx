@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
+import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, ConfirmDialog, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface ShiftPlanRow {
@@ -87,6 +87,7 @@ export default function ShiftPlanPage() {
   const [selectedShiftId, setSelectedShiftId] = useState<number | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ employeeId: number; date: string; employeeName: string } | null>(null);
 
   // Memoized so these stay the same object across renders when the
   // underlying week/month hasn't changed — `addDays` returns a new Date
@@ -192,6 +193,7 @@ export default function ShiftPlanPage() {
   };
 
   const handleDeleteOverride = async (employeeId: number, date: string) => {
+    setDeleteTarget(null);
     try {
       const res = await fetch('/api/workforce/shift-plan', {
         method: 'DELETE',
@@ -384,8 +386,8 @@ export default function ShiftPlanPage() {
                                 <span
                                   role="button"
                                   tabIndex={0}
-                                  onClick={(e) => { e.stopPropagation(); handleDeleteOverride(empId, dateStr); }}
-                                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); handleDeleteOverride(empId, dateStr); } }}
+                                  onClick={(e) => { e.stopPropagation(); setDeleteTarget({ employeeId: empId, date: dateStr, employeeName: empInfo.employeeName }); }}
+                                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setDeleteTarget({ employeeId: empId, date: dateStr, employeeName: empInfo.employeeName }); } }}
                                   className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold text-white group-hover:flex"
                                   style={{ backgroundColor: 'var(--danger)' }}
                                   title="Remove override"
@@ -467,6 +469,15 @@ export default function ShiftPlanPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        title="Remove Shift Override"
+        message={deleteTarget ? `Remove the manual shift override for ${deleteTarget.employeeName} on ${new Date(deleteTarget.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}? This employee will go back to their automatic rotation for that day.` : ''}
+        isOpen={deleteTarget !== null}
+        onConfirm={() => { if (deleteTarget) handleDeleteOverride(deleteTarget.employeeId, deleteTarget.date); }}
+        onClose={() => setDeleteTarget(null)}
+        confirmLabel="Remove Override"
+      />
     </div>
   );
 }

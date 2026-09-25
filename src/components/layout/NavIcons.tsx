@@ -110,7 +110,8 @@ export type IconName =
   | "check"
   | "clock"
   | "download"
-  | "chevron-down";
+  | "chevron-down"
+  | "upload";
 
 // Backed by lucide-react — picked for the closest conceptual match to the
 // hand-drawn glyphs this replaced, not a pixel match. attendance/leave/payroll
@@ -172,6 +173,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   clock: Clock,
   download: Download,
   "chevron-down": ChevronDown,
+  upload: Upload,
 };
 
 export default function Icon({

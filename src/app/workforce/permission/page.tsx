@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Users, Clock, CircleAlert, Timer } from 'lucide-react';
-import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, useToast, type Column } from '@/components/ui';
+import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, SearchableSelect, ConfirmDialog, useToast, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 
 interface UsageRow {
@@ -55,6 +55,7 @@ export default function PermissionPolicyPage() {
 
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -78,6 +79,7 @@ export default function PermissionPolicyPage() {
   }, [fetchData]);
 
   const saveAllowance = async () => {
+    setConfirmSaveOpen(false);
     setSaving(true);
     try {
       const res = await fetch('/api/masters/permission-policy', {
@@ -118,12 +120,12 @@ export default function PermissionPolicyPage() {
         r.excessHours > 0 ? (
           <StatusBadge tone="danger">+{hrs(r.excessHours)}</StatusBadge>
         ) : (
-          <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span style={{ color: 'var(--text-secondary)' }}>—</span>
         ),
     },
   ];
 
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
+  const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
 
   return (
     <div className="space-y-4">
@@ -136,7 +138,7 @@ export default function PermissionPolicyPage() {
       <SectionCard title="Monthly Allowance">
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="mb-1 block text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Hours per employee, per month</label>
+            <label className="mb-1 block text-xs uppercase" style={{ color: 'var(--text-secondary)' }}>Hours per employee, per month</label>
             <input
               type="number"
               min="0"
@@ -147,20 +149,24 @@ export default function PermissionPolicyPage() {
               style={inputStyle}
             />
           </div>
-          <Button variant="primary" onClick={saveAllowance} disabled={saving || draft === '' || Number(draft) === allowance} loading={saving}>
+          <Button variant="primary" onClick={() => setConfirmSaveOpen(true)} disabled={saving || draft === '' || Number(draft) === allowance} loading={saving}>
             {saving ? 'Saving…' : 'Save Allowance'}
           </Button>
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             Applies to every employee in the company. Quarter-hour steps.
           </span>
         </div>
       </SectionCard>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-            {MONTHS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
+          <div className="w-36">
+            <SearchableSelect
+              value={month}
+              onChange={(v) => setMonth(Number(v))}
+              options={MONTHS.map((m) => ({ label: m.label, value: m.value }))}
+            />
+          </div>
           <input
             type="number"
             value={year}
@@ -206,6 +212,7 @@ export default function PermissionPolicyPage() {
 
       <SectionCard title="Employee Usage" count={loading ? undefined : rows.length} flush>
         <DataTable
+          variant="card"
           columns={columns}
           data={rows}
           loading={loading}
@@ -213,6 +220,15 @@ export default function PermissionPolicyPage() {
           emptyMessage="No active employees."
         />
       </SectionCard>
+
+      <ConfirmDialog
+        title="Change Monthly Allowance"
+        message={`Set the company-wide monthly short-leave allowance to ${draft !== '' ? hrs(Number(draft)) : '—'}${allowance !== null ? ` (currently ${hrs(allowance)})` : ''}? This applies to every employee going forward.`}
+        isOpen={confirmSaveOpen}
+        onConfirm={saveAllowance}
+        onClose={() => setConfirmSaveOpen(false)}
+        confirmLabel="Save Allowance"
+      />
     </div>
   );
 }
