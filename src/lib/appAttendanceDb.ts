@@ -154,11 +154,21 @@ function parsePunch(raw: unknown): Date | null {
 export async function fetchAppAttendance(rangeStart: Date, rangeEnd: Date): Promise<AppDayRow[]> {
   const pool = await getPool();
   const request = pool.request();
-  request.input('from', sql.Date, rangeStart);
+  // Any sql.* TYPE class binding (sql.Date, sql.DateTime2, ...) throws
+  // "parameter.type.validate is not a function" specifically under this
+  // project's Turbopack-bundled Next.js runtime, despite working fine in
+  // plain Node against this same server — a bundler/mssql interop quirk in
+  // how the TYPES classes survive Turbopack's CJS/ESM boundary, not a query
+  // bug. Sidestepped by not using typed .input() binding for these two
+  // values at all: they are internally computed Dates (never user input),
+  // formatted here into an unambiguous ISO literal and embedded directly —
+  // no injection surface since nothing user-controlled reaches this string.
+  const isoDate = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ');
+  const fromLiteral = isoDate(rangeStart);
   // rangeEnd is inclusive in the sync contract — the query bound is exclusive.
   const to = new Date(rangeEnd);
   to.setUTCDate(to.getUTCDate() + 1);
-  request.input('to', sql.Date, to);
+  const toLiteral = isoDate(to);
 
   const union = TABLES.map(
     (t) => `
@@ -168,7 +178,7 @@ export async function fetchAppAttendance(rangeStart: Date, rangeEnd: Date): Prom
            p.LAT_LONG_IN AS inLatLong, p.LAT_LONG_OUT AS outLatLong
     FROM ${t.name} p
     LEFT JOIN dbo.EMPLOYEE e ON e.EMP_CD = p.EMP_ID
-    WHERE p.ATT_DT >= @from AND p.ATT_DT < @to`
+    WHERE p.ATT_DT >= '${fromLiteral}' AND p.ATT_DT < '${toLiteral}'`
   ).join('\n    UNION ALL\n');
 
   const result = await request.query(`${union}\n    ORDER BY empId, attDate, rowId`);
