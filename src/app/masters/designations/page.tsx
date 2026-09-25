@@ -11,7 +11,6 @@ export default function DesignationsPage() {
       title="Designations"
       apiPath="/api/masters/designations"
       mastersGroup="org"
-      statsModule="designations"
       autoCode
       extraFields={[
         { name: 'qualification', label: 'Qualification', type: 'text', placeholder: 'e.g. B.E / B.Tech' },

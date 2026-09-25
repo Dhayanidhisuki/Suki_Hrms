@@ -7,10 +7,25 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow, KPICard, KPIGrid } from '@/components/ui';
-import { useModuleStats } from '@/hooks/useModuleStats';
+import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import type { MasterGroup } from '@/lib/rbac-masters';
+
+/** One KPI card, computed client-side from the loaded rows — see `kpis`. */
+export interface MasterKpi {
+  label: string;
+  value: string | number;
+  tone?: 'default' | 'success' | 'warning' | 'danger';
+  icon?: IconName;
+}
+
+const KPI_TONE: Record<NonNullable<MasterKpi['tone']>, KPITone> = {
+  default: 'info',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+};
 
 interface SlabRecord {
   id: number;
@@ -39,7 +54,14 @@ interface SlabPageProps<T extends SlabRecord> {
   fields: FieldDef[] | ((isEditing: boolean, records: T[]) => FieldDef[]);
   columns: Column<T>[];
   itemLabel: string;
-  statsModule?: string;
+  /**
+   * Computes KPI cards from the currently loaded rows — client-side, no
+   * extra fetch. Omit (or return an empty array) for no KPI row, which is
+   * the default: a repeated Total/Active pair on every master wasn't
+   * information, just noise. Opt in only where a number actually means
+   * something for that master.
+   */
+  kpis?: (rows: T[]) => MasterKpi[];
   /** Extra per-row action(s) (e.g. an Active/Inactive toggle) rendered
    * before Edit/Delete — called with the row and a refetch callback. */
   renderRowActions?: (row: T, refetch: () => void) => ReactNode;
@@ -55,7 +77,7 @@ export default function SlabPage<T extends SlabRecord>({
   fields: fieldsProp,
   columns,
   itemLabel,
-  statsModule,
+  kpis,
   renderRowActions,
   deleteDialog,
 }: SlabPageProps<T>) {
@@ -70,7 +92,6 @@ export default function SlabPage<T extends SlabRecord>({
   // the whole dataset.
   const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
 
-  const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
   const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -156,7 +177,6 @@ export default function SlabPage<T extends SlabRecord>({
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
     fetchData();
-    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -164,7 +184,6 @@ export default function SlabPage<T extends SlabRecord>({
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Deactivate failed'); return; }
     fetchData();
-    refetchStats();
   };
 
   // Add standard columns: effectiveFrom, effectiveTo, status
@@ -194,6 +213,8 @@ export default function SlabPage<T extends SlabRecord>({
     },
   ];
 
+  const kpiCards = kpis?.(records) ?? [];
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -204,11 +225,11 @@ export default function SlabPage<T extends SlabRecord>({
         )}
       </div>
 
-      {/* KPI Cards */}
-      {statsModule && (
+      {kpiCards.length > 0 && (
         <KPIGrid columns={2}>
-          <KPICard label={`Total ${title}`} value={stats.total} tone="info" />
-          <KPICard label="Active" value={stats.active ?? 0} tone="success" />
+          {kpiCards.map((k) => (
+            <KPICard key={k.label} label={k.label} value={k.value} tone={KPI_TONE[k.tone ?? 'default']} icon={k.icon ? <Icon name={k.icon} /> : undefined} />
+          ))}
         </KPIGrid>
       )}
 

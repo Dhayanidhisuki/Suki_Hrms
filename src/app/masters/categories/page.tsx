@@ -5,7 +5,7 @@ export default function CategoriesPage() {
   return (
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Employee" />
-      <SimpleMasterPage statsModule="categories" title="Categories" apiPath="/api/masters/categories" mastersGroup="org" autoCode />
+      <SimpleMasterPage title="Categories" apiPath="/api/masters/categories" mastersGroup="org" autoCode />
     </div>
   );
 }

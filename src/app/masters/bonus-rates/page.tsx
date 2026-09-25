@@ -108,7 +108,6 @@ const EyeIcon = ({ open }: { open: boolean }) =>
 export default function BonusRatesPage() {
   return (
     <SlabPage<BonusRateRow>
-      statsModule="bonus-rates"
       title="Bonus Rates"
       apiPath="/api/masters/bonus-rates"
       mastersGroup="statutory"

@@ -8,9 +8,8 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, type Column, KPICard, KPIGrid, useToast } from '@/components/ui';
+import { DataTable, ConfirmDialog, type Column, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import { useModuleStats } from '@/hooks/useModuleStats';
 
 interface LeaveMaster {
   id: number;
@@ -72,8 +71,6 @@ export default function LeaveMastersPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
-
-  const { stats, refetch: refetchStats } = useModuleStats('leave-masters');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -168,7 +165,6 @@ export default function LeaveMastersPage() {
       return;
     }
     fetchData();
-    refetchStats();
   };
 
   const handleSave = async () => {
@@ -197,7 +193,6 @@ export default function LeaveMastersPage() {
       }
       setModalOpen(false);
       fetchData();
-      refetchStats();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -254,12 +249,6 @@ export default function LeaveMastersPage() {
           + Add Leave Master
         </button>
       </div>
-
-      {/* KPI Cards */}
-      <KPIGrid columns={2}>
-        <KPICard label="Total Leave Masters" value={stats.total} tone="info" />
-        <KPICard label="Active" value={stats.active ?? 0} tone="success" />
-      </KPIGrid>
 
       <div className="rounded-lg border p-4 space-y-2" style={{ borderColor: 'var(--border)' }}>
         <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Annual Leave Credit</h2>

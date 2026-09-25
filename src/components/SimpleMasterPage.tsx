@@ -7,10 +7,25 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid } from '@/components/ui';
-import { useModuleStats } from '@/hooks/useModuleStats';
+import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import type { MasterGroup } from '@/lib/rbac-masters';
+
+/** One KPI card, computed client-side from the loaded rows — see `kpis`. */
+export interface MasterKpi {
+  label: string;
+  value: string | number;
+  tone?: 'default' | 'success' | 'warning' | 'danger';
+  icon?: IconName;
+}
+
+const KPI_TONE: Record<NonNullable<MasterKpi['tone']>, KPITone> = {
+  default: 'info',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+};
 
 export interface SimpleMaster {
   id: number;
@@ -55,8 +70,14 @@ interface SimpleMasterPageProps {
    * it. Hides the Code field on Add; shows it disabled (for reference) on Edit.
    */
   autoCode?: boolean;
-  /** Module name for KPI stats (e.g., 'departments', 'designations'). If provided, KPI cards are shown. */
-  statsModule?: string;
+  /**
+   * Computes KPI cards from the currently loaded rows — client-side, no
+   * extra fetch. Omit (or return an empty array) for no KPI row at all,
+   * which is the default: a repeated Total/Active pair on every master
+   * wasn't information, just noise. Opt in only where a number actually
+   * means something for that master.
+   */
+  kpis?: (rows: SimpleMaster[]) => MasterKpi[];
   /** Custom label for the Code column/field. Defaults to "Code". */
   codeLabel?: string;
   /** Custom label for the Name column/field. Defaults to "Name". */
@@ -92,7 +113,7 @@ export default function SimpleMasterPage({
   extraColumns = [],
   extraInitialValues,
   autoCode = false,
-  statsModule,
+  kpis,
   codeLabel = 'Code',
   nameLabel = 'Name',
   codePlaceholder = 'e.g. MGR',
@@ -121,7 +142,6 @@ export default function SimpleMasterPage({
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
   const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 
-  const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
   const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
 
@@ -206,7 +226,6 @@ export default function SimpleMasterPage({
       throw new Error(err.error ?? 'Save failed');
     }
     fetchData();
-    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -218,8 +237,9 @@ export default function SimpleMasterPage({
       return;
     }
     fetchData();
-    refetchStats();
   };
+
+  const kpiCards = kpis?.(records) ?? [];
 
   const columns: Column<SimpleMaster>[] = [
     { key: 'code', label: codeLabel, sortable: true, className: 'font-medium' },
@@ -273,11 +293,17 @@ export default function SimpleMasterPage({
         )}
       </div>
 
-      {/* KPI Cards */}
-      {statsModule && (
+      {kpiCards.length > 0 && (
         <KPIGrid columns={2}>
-          <KPICard label={`Total ${title}`} value={stats.total} tone="info" />
-          <KPICard label="Active" value={stats.active ?? 0} tone="success" />
+          {kpiCards.map((k) => (
+            <KPICard
+              key={k.label}
+              label={k.label}
+              value={k.value}
+              tone={KPI_TONE[k.tone ?? 'default']}
+              icon={k.icon ? <Icon name={k.icon} /> : undefined}
+            />
+          ))}
         </KPIGrid>
       )}
 

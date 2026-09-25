@@ -31,7 +31,6 @@ const columns: Column<StatePtConfigRow>[] = [
 export default function StatePtConfigsPage() {
   return (
     <SlabPage<StatePtConfigRow>
-      statsModule="state-pt-configs"
       title="State PT Configs"
       apiPath="/api/masters/state-pt-configs"
       mastersGroup="statutory"

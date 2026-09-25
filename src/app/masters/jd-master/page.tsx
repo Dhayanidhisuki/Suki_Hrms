@@ -318,7 +318,6 @@ export default function JdMasterPage() {
       </div>
 
       <KPIGrid columns={2}>
-        <KPICard label="Total JDs" value={stats.total} tone="info" />
         <KPICard label="With file" value={stats.active ?? 0} tone="success" />
       </KPIGrid>
 

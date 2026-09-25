@@ -125,7 +125,6 @@ export default function PfRatesPage() {
 
   return (
     <SlabPage<PfRateRecord>
-      statsModule="pf-rates"
       title="PF Rates"
       apiPath="/api/masters/pf-rates"
       mastersGroup="statutory"

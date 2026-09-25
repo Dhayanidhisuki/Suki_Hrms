@@ -49,7 +49,6 @@ const columns: Column<EsiRateRecord>[] = [
 export default function EsiRatesPage() {
   return (
     <SlabPage<EsiRateRecord>
-      statsModule="esi-rates"
       title="ESI Rates"
       apiPath="/api/masters/esi-rates"
       mastersGroup="statutory"

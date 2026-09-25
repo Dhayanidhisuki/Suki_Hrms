@@ -12,8 +12,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, useToast } from '@/components/ui';
-import { useModuleStats } from '@/hooks/useModuleStats';
+import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, useToast } from '@/components/ui';
 
 interface SalaryComponentRow {
   id: number;
@@ -157,8 +156,6 @@ export default function SalaryComponentsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [codeSortDir, setCodeSortDir] = useState<'asc' | 'desc'>('asc');
 
-  const { stats, refetch: refetchStats } = useModuleStats('salary-components');
-
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
@@ -213,7 +210,6 @@ export default function SalaryComponentsPage() {
       throw new Error(err?.error ?? 'Save failed');
     }
     fetchData();
-    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -224,7 +220,6 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
-    refetchStats();
   };
 
   const setGrossTier = async (row: SalaryComponentRow, tier: 'FIXED' | 'ADDITIONAL' | 'NON_PAYROLL' | 'PAYROLL_HIDDEN') => {
@@ -252,7 +247,6 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
-    refetchStats();
   };
 
   const setPercentOfGross = async (row: SalaryComponentRow, percent: string) => {
@@ -278,7 +272,6 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
-    refetchStats();
   };
 
   const toggleActive = async (row: SalaryComponentRow) => {
@@ -303,7 +296,6 @@ export default function SalaryComponentsPage() {
       return;
     }
     fetchData();
-    refetchStats();
   };
 
   const columns: Column<SalaryComponentRow>[] = [
@@ -442,12 +434,6 @@ export default function SalaryComponentsPage() {
           + Add Component
         </button>
       </div>
-
-      {/* KPI Cards */}
-      <KPIGrid columns={2}>
-        <KPICard label="Total Components" value={stats.total} tone="info" />
-        <KPICard label="Active" value={stats.active ?? 0} tone="success" />
-      </KPIGrid>
 
       <DataTable
         columns={columns}

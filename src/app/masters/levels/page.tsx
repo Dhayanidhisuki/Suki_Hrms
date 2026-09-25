@@ -31,7 +31,6 @@ export default function LevelsPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Designation" />
       <SimpleMasterPage
-        statsModule="levels"
         title="Levels"
         apiPath="/api/masters/levels"
         mastersGroup="org"

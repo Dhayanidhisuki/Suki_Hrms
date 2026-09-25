@@ -6,7 +6,7 @@
 'use client';
 
 import Link from 'next/link';
-import SimpleMasterPage, { type SimpleMaster } from '@/components/SimpleMasterPage';
+import SimpleMasterPage, { type SimpleMaster, type MasterKpi } from '@/components/SimpleMasterPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import HeadcountCell from '@/components/masters/HeadcountCell';
 import type { Column, FieldDef } from '@/components/ui';
@@ -40,6 +40,25 @@ const extraColumns: Column<SimpleMaster>[] = [
   },
 ];
 
+// Same over/under logic as HeadcountCell's badge — sanctioned - current > 0
+// means short-staffed, < 0 means over-staffed. Departments with no sanctioned
+// figure set (null) don't count either way, same as the cell shows no badge.
+function departmentKpis(rows: SimpleMaster[]): MasterKpi[] {
+  let over = 0;
+  let under = 0;
+  for (const row of rows) {
+    const sanctioned = row.sanctionedHeadcount as number | null;
+    if (sanctioned == null) continue;
+    const shortBy = sanctioned - (row.currentHeadcount as number);
+    if (shortBy < 0) over++;
+    else if (shortBy > 0) under++;
+  }
+  return [
+    { label: 'Over sanctioned headcount', value: over, tone: 'danger', icon: 'alert-circle' },
+    { label: 'Under sanctioned headcount', value: under, tone: 'warning', icon: 'employee' },
+  ];
+}
+
 export default function DepartmentPage() {
   return (
     <div className="space-y-4">
@@ -48,7 +67,7 @@ export default function DepartmentPage() {
         title="Departments"
         apiPath="/api/masters/departments"
         mastersGroup="org"
-        statsModule="departments"
+        kpis={departmentKpis}
         codeLabel="Dept Code"
         nameLabel="Dept Name"
         codePlaceholder="e.g. IT"
