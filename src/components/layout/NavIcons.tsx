@@ -44,6 +44,10 @@ import {
   ArrowUp,
   ArrowDown,
   Minus,
+  RefreshCw,
+  ArrowLeftRight,
+  ListTree,
+  Rows3,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -93,7 +97,11 @@ export type IconName =
   | "package"
   | "arrow-up"
   | "arrow-down"
-  | "minus";
+  | "minus"
+  | "refresh"
+  | "swap"
+  | "tree"
+  | "table";
 
 // Backed by lucide-react — picked for the closest conceptual match to the
 // hand-drawn glyphs this replaced, not a pixel match. attendance/leave/payroll
@@ -146,6 +154,10 @@ const ICONS: Record<IconName, LucideIcon> = {
   "arrow-up": ArrowUp,
   "arrow-down": ArrowDown,
   minus: Minus,
+  refresh: RefreshCw,
+  swap: ArrowLeftRight,
+  tree: ListTree,
+  table: Rows3,
 };
 
 export default function Icon({

@@ -13,7 +13,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { KPIGrid, KPICard, useToast } from '@/components/ui';
+import { KPIGrid, KPICard, PageHeader, ConfirmDialog, useToast } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface EmployeeNode {
@@ -94,6 +95,7 @@ export default function ReportingStructurePage() {
   const [bulkManagerId, setBulkManagerId] = useState<string>('');
   const [bulkSecondManagerId, setBulkSecondManagerId] = useState<string>('');
   const [submittingBulk, setSubmittingBulk] = useState(false);
+  const [confirmUnassignOpen, setConfirmUnassignOpen] = useState(false);
 
   // Single edit modal/state
   const [editingEmployee, setEditingEmployee] = useState<FlatEmployee | null>(null);
@@ -278,11 +280,6 @@ export default function ReportingStructurePage() {
 
   // Bulk Unassign / Remove Manager
   const handleBulkUnassign = async () => {
-    if (selectedIds.size === 0) return;
-    if (!confirm(`Are you sure you want to remove manager assignment from ${selectedIds.size} selected employee(s)? They will become Root employees.`)) {
-      return;
-    }
-
     setSubmittingBulk(true);
     try {
       const res = await fetch('/api/masters/reporting-structure', {
@@ -386,9 +383,12 @@ export default function ReportingStructurePage() {
     const initials = parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : name.slice(0, 2);
     return (
       <div
-        className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
-          isMgr ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-200 text-slate-700'
-        }`}
+        className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+        style={
+          isMgr
+            ? { backgroundColor: 'var(--accent)', color: '#fff' }
+            : { backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }
+        }
       >
         {initials.toUpperCase()}
       </div>
@@ -402,35 +402,37 @@ export default function ReportingStructurePage() {
     const hasReports = node.directReports.length > 0;
     const isExpanded = expandedNodes.has(node.id);
     const isSelected = selectedIds.has(node.id);
+    const isUnassignedRoot = depth === 0 && node.reportingManagerId === null;
     const fullName = `${node.firstName} ${node.lastName}`.trim();
 
     return (
       <div key={node.id} className="relative">
         {/* Node Card */}
         <div
-          className={`flex items-center gap-3 py-2.5 px-3 rounded-lg border transition-all mb-1.5 ${
-            isSelected
-              ? 'bg-blue-50/90 border-blue-400 shadow-sm'
-              : 'bg-white hover:bg-slate-50/90 border-slate-200'
-          }`}
-          style={{ marginLeft: `${depth * 28}px` }}
+          className="flex items-center gap-3 py-2.5 px-3 rounded-lg border transition-all mb-1.5"
+          style={{
+            marginLeft: `${depth * 28}px`,
+            backgroundColor: isSelected ? 'var(--accent-soft)' : isUnassignedRoot ? 'var(--color-warning-bg)' : 'var(--bg-card)',
+            borderColor: isSelected ? 'var(--accent)' : isUnassignedRoot ? 'var(--color-warning)' : 'var(--border-main)',
+          }}
         >
           {/* Depth connector indent line indicator */}
           {depth > 0 && (
-            <div className="absolute -left-3.5 top-1/2 w-3.5 h-px bg-slate-300" />
+            <div className="absolute -left-3.5 top-1/2 w-3.5 h-px" style={{ backgroundColor: 'var(--border-main)' }} />
           )}
 
           {/* Expand/Collapse Toggle Button */}
           {hasReports ? (
             <button
               onClick={() => toggleNode(node.id)}
-              className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-slate-900 hover:bg-slate-200 font-mono text-sm shrink-0 transition"
+              className="w-5 h-5 flex items-center justify-center rounded shrink-0 transition"
+              style={{ color: 'var(--foreground-muted)' }}
               title={isExpanded ? 'Collapse team' : 'Expand team'}
             >
-              {isExpanded ? '▼' : '▶'}
+              <Icon name="chevron" size={14} style={{ transform: isExpanded ? 'rotate(90deg)' : undefined }} />
             </button>
           ) : (
-            <div className="w-5 h-5 flex items-center justify-center text-slate-300 text-xs shrink-0">
+            <div className="w-5 h-5 flex items-center justify-center text-xs shrink-0" style={{ color: 'var(--foreground-muted)' }}>
               •
             </div>
           )}
@@ -440,7 +442,8 @@ export default function ReportingStructurePage() {
             type="checkbox"
             checked={isSelected}
             onChange={() => toggleSelect(node.id)}
-            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+            className="w-4 h-4 rounded shrink-0 cursor-pointer"
+            style={{ accentColor: 'var(--accent)' }}
           />
 
           {/* Avatar */}
@@ -448,27 +451,36 @@ export default function ReportingStructurePage() {
 
           {/* Employee Info */}
           <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
-            <span className="font-medium text-slate-900 text-sm truncate">
+            <span className="font-medium text-sm truncate" style={{ color: 'var(--foreground)' }}>
               {fullName}
             </span>
-            <span className="text-xs font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+            <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: 'var(--foreground-muted)', backgroundColor: 'var(--surface-muted)' }}>
               {node.employeeCode}
             </span>
 
             {node.designation && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+              <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }}>
                 {node.designation}
               </span>
             )}
 
             {node.department && (
-              <span className="text-xs text-slate-500 hidden sm:inline">
+              <span className="text-xs hidden sm:inline" style={{ color: 'var(--foreground-muted)' }}>
                 · {node.department}
               </span>
             )}
 
+            {isUnassignedRoot && (
+              <span className="text-xs px-2 py-0.5 rounded-full font-medium shrink-0" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' }}>
+                No manager
+              </span>
+            )}
+
             {hasReports && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium shrink-0">
+              <span
+                className="text-xs px-2 py-0.5 rounded-full font-medium shrink-0 border"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }}
+              >
                 {node.directReports.length} direct report{node.directReports.length > 1 ? 's' : ''}
               </span>
             )}
@@ -477,7 +489,8 @@ export default function ReportingStructurePage() {
           {/* Quick Edit Action */}
           <button
             onClick={() => openEditModal(node.id)}
-            className="text-xs text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2.5 py-1 rounded border border-transparent hover:border-blue-200 transition shrink-0"
+            className="text-xs px-2.5 py-1 rounded border border-transparent transition shrink-0"
+            style={{ color: 'var(--accent)' }}
           >
             Edit Manager
           </button>
@@ -485,7 +498,7 @@ export default function ReportingStructurePage() {
 
         {/* Child nodes */}
         {hasReports && isExpanded && (
-          <div className="border-l border-slate-200 ml-4 pl-1">
+          <div className="border-l ml-4 pl-1" style={{ borderColor: 'var(--border-main)' }}>
             {node.directReports.map((child) => renderTreeNode(child, depth + 1))}
           </div>
         )}
@@ -496,36 +509,38 @@ export default function ReportingStructurePage() {
   const allVisibleSelected = filteredFlatList.length > 0 && filteredFlatList.every((e) => selectedIds.has(e.id));
   const someVisibleSelected = filteredFlatList.some((e) => selectedIds.has(e.id)) && !allVisibleSelected;
 
+  const selectStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border-main)' };
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <MasterGroupTabs groupLabel="Organization" />
-      {/* Header & Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Reporting Structure</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Manage organizational hierarchy, team leads, and reporting managers across all departments.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            onClick={() => setShowReassign(!showReassign)}
-            className="px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 shadow-sm transition flex items-center gap-1.5"
-          >
-            <span>⇄</span>
-            <span>{showReassign ? 'Close Reassign' : 'Bulk Reassign Reports'}</span>
-          </button>
+      <PageHeader
+        title="Reporting Structure"
+        description="Manage organizational hierarchy, team leads, and reporting managers across all departments."
+        actions={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              onClick={() => setShowReassign(!showReassign)}
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--foreground)' }}
+            >
+              <Icon name="swap" size={16} />
+              <span>{showReassign ? 'Close Reassign' : 'Bulk Reassign Reports'}</span>
+            </button>
 
-          <button
-            onClick={fetchHierarchy}
-            className="px-3 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition"
-            title="Refresh"
-          >
-            ↻ Refresh
-          </button>
-        </div>
-      </div>
+            <button
+              onClick={fetchHierarchy}
+              className="px-3 py-2 text-sm font-medium rounded-lg border transition flex items-center gap-1.5"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--foreground-muted)' }}
+              title="Refresh"
+            >
+              <Icon name="refresh" size={14} />
+              Refresh
+            </button>
+          </div>
+        }
+      />
 
       {/* KPI Stats Overview */}
       <KPIGrid columns={4}>
@@ -537,33 +552,35 @@ export default function ReportingStructurePage() {
 
       {/* Collapsible Bulk Reassign Reports Drawer */}
       {showReassign && (
-        <div className="bg-gradient-to-r from-slate-50 to-indigo-50/40 border border-slate-300 rounded-xl p-5 shadow-sm space-y-4">
+        <div className="rounded-xl p-5 shadow-sm space-y-4 border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
           <div className="flex items-start justify-between">
             <div>
-              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                <span>⇄</span> Reassign Reports for Departing / Transitioning Manager
+              <h3 className="text-base font-semibold flex items-center gap-2" style={{ color: 'var(--foreground)' }}>
+                <Icon name="swap" size={16} /> Reassign Reports for Departing / Transitioning Manager
               </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-xs mt-0.5" style={{ color: 'var(--foreground-muted)' }}>
                 Automatically transfers all direct reports from one manager to another in a single atomic action.
               </p>
             </div>
             <button
               onClick={() => setShowReassign(false)}
-              className="text-slate-400 hover:text-slate-600 text-sm"
+              style={{ color: 'var(--foreground-muted)' }}
+              aria-label="Close"
             >
-              ✕
+              <Icon name="close" size={16} />
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
             <div className="sm:col-span-5">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
                 Departing / Previous Manager
               </label>
               <select
                 value={reassignOld}
                 onChange={(e) => setReassignOld(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                style={selectStyle}
               >
                 <option value="">— Select Departing Manager —</option>
                 {managerOptions
@@ -577,13 +594,14 @@ export default function ReportingStructurePage() {
             </div>
 
             <div className="sm:col-span-5">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
                 New Reporting Manager
               </label>
               <select
                 value={reassignNew}
                 onChange={(e) => setReassignNew(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                style={selectStyle}
               >
                 <option value="">— Unassign (Make Root Employees) —</option>
                 {managerOptions
@@ -600,7 +618,8 @@ export default function ReportingStructurePage() {
               <button
                 onClick={handleReassignDeparting}
                 disabled={!reassignOld || reassigning}
-                className="w-full bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-medium text-sm px-4 py-2 rounded-lg transition shadow-sm"
+                className="w-full font-medium text-sm px-4 py-2 rounded-lg transition shadow-sm disabled:opacity-50"
+                style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
               >
                 {reassigning ? 'Reassigning…' : 'Reassign All'}
               </button>
@@ -611,13 +630,13 @@ export default function ReportingStructurePage() {
 
       {/* Floating / Sticky Bulk Assign Action Bar */}
       {selectedIds.size > 0 && (
-        <div className="sticky top-4 z-40 bg-slate-900 text-white rounded-xl p-4 shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="sticky top-4 z-40 rounded-xl p-4 shadow-2xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--accent)' }}>
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="bg-blue-500 text-white text-xs font-bold px-2.5 py-1 rounded-full">
+              <span className="text-white text-xs font-bold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'var(--accent)' }}>
                 {selectedIds.size} Selected
               </span>
-              <span className="text-sm font-medium text-slate-200">
+              <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
                 Bulk Assign Manager to selected employees:
               </span>
             </div>
@@ -628,7 +647,8 @@ export default function ReportingStructurePage() {
                 <select
                   value={bulkManagerId}
                   onChange={(e) => setBulkManagerId(e.target.value)}
-                  className="w-full bg-slate-800 text-white border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-1.5 text-xs focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— Select Reporting Manager (L1) —</option>
                   {managerOptions
@@ -646,7 +666,8 @@ export default function ReportingStructurePage() {
                 <select
                   value={bulkSecondManagerId}
                   onChange={(e) => setBulkSecondManagerId(e.target.value)}
-                  className="w-full bg-slate-800 text-white border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-1.5 text-xs focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— Optional: 2nd Manager (L2) —</option>
                   {managerOptions
@@ -663,22 +684,25 @@ export default function ReportingStructurePage() {
               <button
                 onClick={handleBulkAssign}
                 disabled={submittingBulk || !bulkManagerId}
-                className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5"
+                className="text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+                style={{ backgroundColor: 'var(--accent)' }}
               >
                 {submittingBulk ? 'Assigning…' : '✓ Assign Manager'}
               </button>
 
               <button
-                onClick={handleBulkUnassign}
+                onClick={() => setConfirmUnassignOpen(true)}
                 disabled={submittingBulk}
-                className="bg-slate-800 hover:bg-slate-700 text-rose-300 text-xs font-medium px-3 py-2 rounded-lg border border-slate-700 transition"
+                className="text-xs font-medium px-3 py-2 rounded-lg border transition disabled:opacity-50"
+                style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)', borderColor: 'var(--danger)' }}
               >
                 Unassign
               </button>
 
               <button
                 onClick={() => setSelectedIds(new Set())}
-                className="text-slate-400 hover:text-white text-xs px-2 py-2"
+                className="text-xs px-2 py-2"
+                style={{ color: 'var(--foreground-muted)' }}
               >
                 Cancel
               </button>
@@ -688,9 +712,9 @@ export default function ReportingStructurePage() {
       )}
 
       {/* Main Workspace Card */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="rounded-xl border shadow-sm overflow-hidden" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
         {/* Controls Toolbar */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50/60 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="p-4 border-b flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
           {/* Left: Search & Filter */}
           <div className="flex items-center gap-2 flex-1 flex-wrap">
             <div className="relative min-w-[240px] flex-1 max-w-sm">
@@ -699,15 +723,20 @@ export default function ReportingStructurePage() {
                 placeholder="Search employee, designation, code..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                className="w-full pl-9 pr-8 py-1.5 text-sm rounded-lg border focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                style={selectStyle}
               />
-              <span className="absolute left-3 top-2 text-slate-400 text-xs">🔍</span>
+              <span className="absolute left-2.5 top-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                <Icon name="search" size={16} />
+              </span>
               {search && (
                 <button
                   onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs"
+                  className="absolute right-2.5 top-1.5"
+                  style={{ color: 'var(--foreground-muted)' }}
+                  aria-label="Clear search"
                 >
-                  ✕
+                  <Icon name="close" size={14} />
                 </button>
               )}
             </div>
@@ -716,7 +745,8 @@ export default function ReportingStructurePage() {
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none"
+              className="rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
+              style={selectStyle}
             >
               <option value="">All Departments ({departments.length})</option>
               {departments.map((dept) => (
@@ -730,7 +760,8 @@ export default function ReportingStructurePage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none"
+              className="rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
+              style={selectStyle}
             >
               <option value="ALL">All Hierarchy Status</option>
               <option value="MANAGERS">Managers Only (Lead Teams)</option>
@@ -742,16 +773,18 @@ export default function ReportingStructurePage() {
           {/* Right: View Toggle & Tree Tools */}
           <div className="flex items-center gap-2 justify-between md:justify-end">
             {viewMode === 'tree' && (
-              <div className="flex items-center gap-1.5 text-xs text-slate-600 mr-2">
+              <div className="flex items-center gap-1.5 text-xs mr-2" style={{ color: 'var(--foreground-muted)' }}>
                 <button
                   onClick={expandAll}
-                  className="px-2 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100 transition"
+                  className="px-2 py-1 rounded border transition"
+                  style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
                 >
                   Expand All
                 </button>
                 <button
                   onClick={collapseAll}
-                  className="px-2 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100 transition"
+                  className="px-2 py-1 rounded border transition"
+                  style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
                 >
                   Collapse All
                 </button>
@@ -759,7 +792,11 @@ export default function ReportingStructurePage() {
             )}
 
             {/* Select All Checkbox Button */}
-            <label className="flex items-center gap-1.5 text-xs text-slate-600 bg-white px-2.5 py-1.5 rounded border border-slate-300 cursor-pointer hover:bg-slate-50">
+            <label
+              className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border cursor-pointer"
+              style={{ color: 'var(--foreground-muted)', backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
+              title="Selects every filtered employee, not just the ones currently visible on screen"
+            >
               <input
                 type="checkbox"
                 checked={allVisibleSelected}
@@ -767,32 +804,37 @@ export default function ReportingStructurePage() {
                   if (el) el.indeterminate = someVisibleSelected;
                 }}
                 onChange={(e) => handleSelectAll(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600"
+                className="w-3.5 h-3.5 rounded"
+                style={{ accentColor: 'var(--accent)' }}
               />
-              <span>Select All ({filteredFlatList.length})</span>
+              <span>Select all {filteredFlatList.length} filtered</span>
             </label>
 
             {/* View Mode Switch */}
-            <div className="inline-flex rounded-lg border border-slate-300 p-0.5 bg-white shadow-xs">
+            <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
               <button
                 onClick={() => setViewMode('tree')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition ${
+                className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
+                style={
                   viewMode === 'tree'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                    ? { backgroundColor: 'var(--accent)', color: '#fff' }
+                    : { color: 'var(--foreground-muted)' }
+                }
               >
-                🌳 Tree View
+                <Icon name="tree" size={14} />
+                Tree View
               </button>
               <button
                 onClick={() => setViewMode('table')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition ${
+                className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
+                style={
                   viewMode === 'table'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                    ? { backgroundColor: 'var(--accent)', color: '#fff' }
+                    : { color: 'var(--foreground-muted)' }
+                }
               >
-                📋 Directory Table
+                <Icon name="table" size={14} />
+                Directory Table
               </button>
             </div>
           </div>
@@ -801,14 +843,14 @@ export default function ReportingStructurePage() {
         {/* Content Display */}
         <div className="p-4 min-h-[400px]">
           {loading ? (
-            <div className="py-20 flex flex-col items-center justify-center text-slate-400">
-              <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-3" />
+            <div className="py-20 flex flex-col items-center justify-center" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="w-8 h-8 border-2 rounded-full animate-spin mb-3" style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }} />
               <p className="text-sm">Loading company hierarchy…</p>
             </div>
           ) : filteredFlatList.length === 0 ? (
-            <div className="py-16 text-center text-slate-500">
-              <p className="text-base font-medium">No matching employees found</p>
-              <p className="text-xs text-slate-400 mt-1">
+            <div className="py-16 text-center" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-base font-medium" style={{ color: 'var(--foreground)' }}>No matching employees found</p>
+              <p className="text-xs mt-1">
                 Try clearing search query or adjusting department/status filters.
               </p>
             </div>
@@ -820,8 +862,8 @@ export default function ReportingStructurePage() {
           ) : (
             /* DIRECTORY TABLE VIEW */
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-700">
-                <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase border-b border-slate-200">
+              <table className="w-full text-left text-sm" style={{ color: 'var(--foreground)' }}>
+                <thead className="text-xs font-semibold uppercase border-b" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--foreground-muted)', borderColor: 'var(--border-main)' }}>
                   <tr>
                     <th className="py-3 px-3 w-10">
                       <input
@@ -831,7 +873,8 @@ export default function ReportingStructurePage() {
                           if (el) el.indeterminate = someVisibleSelected;
                         }}
                         onChange={(e) => handleSelectAll(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                        className="w-4 h-4 rounded"
+                        style={{ accentColor: 'var(--accent)' }}
                       />
                     </th>
                     <th className="py-3 px-3">Employee</th>
@@ -842,59 +885,58 @@ export default function ReportingStructurePage() {
                     <th className="py-3 px-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
                   {filteredFlatList.map((emp) => {
                     const isSelected = selectedIds.has(emp.id);
                     return (
                       <tr
                         key={emp.id}
-                        className={`hover:bg-slate-50 transition ${
-                          isSelected ? 'bg-blue-50/70' : ''
-                        }`}
+                        style={isSelected ? { backgroundColor: 'var(--accent-soft)' } : undefined}
                       >
                         <td className="py-3 px-3">
                           <input
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => toggleSelect(emp.id)}
-                            className="w-4 h-4 rounded border-slate-300 text-blue-600 cursor-pointer"
+                            className="w-4 h-4 rounded cursor-pointer"
+                            style={{ accentColor: 'var(--accent)' }}
                           />
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2.5">
                             {renderAvatar(emp.fullName, emp.isManager)}
                             <div>
-                              <div className="font-medium text-slate-900">{emp.fullName}</div>
-                              <div className="text-xs font-mono text-slate-500">{emp.employeeCode}</div>
+                              <div className="font-medium" style={{ color: 'var(--foreground)' }}>{emp.fullName}</div>
+                              <div className="text-xs font-mono" style={{ color: 'var(--foreground-muted)' }}>{emp.employeeCode}</div>
                             </div>
                           </div>
                         </td>
                         <td className="py-3 px-3">
                           <div className="space-y-0.5">
                             {emp.designation ? (
-                              <span className="inline-block text-xs font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                              <span className="inline-block text-xs font-medium px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }}>
                                 {emp.designation}
                               </span>
                             ) : (
-                              <span className="text-xs text-slate-400">Not assigned</span>
+                              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Not assigned</span>
                             )}
                             {emp.department && (
-                              <div className="text-xs text-slate-500">{emp.department}</div>
+                              <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{emp.department}</div>
                             )}
                           </div>
                         </td>
                         <td className="py-3 px-3">
                           {emp.reportingManager ? (
                             <div className="text-xs">
-                              <span className="font-medium text-slate-900">
+                              <span className="font-medium" style={{ color: 'var(--foreground)' }}>
                                 {emp.reportingManager.firstName} {emp.reportingManager.lastName}
                               </span>
-                              <span className="text-slate-500 font-mono ml-1">
+                              <span className="font-mono ml-1" style={{ color: 'var(--foreground-muted)' }}>
                                 ({emp.reportingManager.employeeCode})
                               </span>
                             </div>
                           ) : (
-                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                            <span className="text-xs font-medium px-2 py-0.5 rounded-full border" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', borderColor: 'var(--color-warning)' }}>
                               Root Manager (None)
                             </span>
                           )}
@@ -902,30 +944,31 @@ export default function ReportingStructurePage() {
                         <td className="py-3 px-3">
                           {emp.secondReportingManager ? (
                             <div className="text-xs">
-                              <span className="font-medium text-slate-900">
+                              <span className="font-medium" style={{ color: 'var(--foreground)' }}>
                                 {emp.secondReportingManager.firstName} {emp.secondReportingManager.lastName}
                               </span>
-                              <span className="text-slate-500 font-mono ml-1">
+                              <span className="font-mono ml-1" style={{ color: 'var(--foreground-muted)' }}>
                                 ({emp.secondReportingManager.employeeCode})
                               </span>
                             </div>
                           ) : (
-                            <span className="text-xs text-slate-400">—</span>
+                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
                           )}
                         </td>
                         <td className="py-3 px-3 text-center">
                           {emp.directReportsCount > 0 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }}>
                               {emp.directReportsCount} reports
                             </span>
                           ) : (
-                            <span className="text-xs text-slate-400">—</span>
+                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
                           )}
                         </td>
                         <td className="py-3 px-3 text-right">
                           <button
                             onClick={() => openEditModal(emp.id)}
-                            className="text-xs font-medium text-blue-600 hover:text-blue-800 px-2.5 py-1 rounded hover:bg-blue-50 transition"
+                            className="text-xs font-medium px-2.5 py-1 rounded transition"
+                            style={{ color: 'var(--accent)' }}
                           >
                             Edit
                           </button>
@@ -942,32 +985,33 @@ export default function ReportingStructurePage() {
 
       {/* Single Employee Edit Modal */}
       {editingEmployee && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-lg w-full shadow-2xl border border-slate-200 p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 backdrop-blur-xs flex items-center justify-center p-4 z-50" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <div className="rounded-xl max-w-lg w-full shadow-2xl border p-6 space-y-5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
+            <div className="flex items-start justify-between border-b pb-3" style={{ borderColor: 'var(--border-main)' }}>
               <div>
-                <h3 className="text-lg font-bold text-slate-900">
+                <h3 className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>
                   Update Reporting Manager
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs mt-0.5" style={{ color: 'var(--foreground-muted)' }}>
                   Set Level 1 and Level 2 managers for {editingEmployee.fullName} ({editingEmployee.employeeCode})
                 </p>
               </div>
               <button
                 onClick={() => setEditingEmployee(null)}
-                className="text-slate-400 hover:text-slate-600 text-sm"
+                style={{ color: 'var(--foreground-muted)' }}
+                aria-label="Close"
               >
-                ✕
+                <Icon name="close" size={16} />
               </button>
             </div>
 
             <div className="space-y-4">
               {/* Employee Summary Card */}
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-3">
+              <div className="p-3 rounded-lg border flex items-center gap-3" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }}>
                 {renderAvatar(editingEmployee.fullName, editingEmployee.isManager)}
                 <div>
-                  <div className="font-semibold text-sm text-slate-900">{editingEmployee.fullName}</div>
-                  <div className="text-xs text-slate-500">
+                  <div className="font-semibold text-sm" style={{ color: 'var(--foreground)' }}>{editingEmployee.fullName}</div>
+                  <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
                     {editingEmployee.designation || 'Staff'} · {editingEmployee.department || 'General'}
                   </div>
                 </div>
@@ -975,13 +1019,14 @@ export default function ReportingStructurePage() {
 
               {/* Level 1 Manager */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
                   Reporting Manager (Level 1)
                 </label>
                 <select
                   value={editManagerId}
                   onChange={(e) => setEditManagerId(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— No Manager (Top Level / Root) —</option>
                   {managerOptions
@@ -996,13 +1041,14 @@ export default function ReportingStructurePage() {
 
               {/* Level 2 Manager */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
                   Second Reporting Manager (Level 2 / Skip-Level)
                 </label>
                 <select
                   value={editSecondManagerId}
                   onChange={(e) => setEditSecondManagerId(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— No 2nd Manager —</option>
                   {managerOptions
@@ -1016,11 +1062,12 @@ export default function ReportingStructurePage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t" style={{ borderColor: 'var(--border-main)' }}>
               <button
                 type="button"
                 onClick={() => setEditingEmployee(null)}
-                className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 font-medium rounded-lg hover:bg-slate-100 transition"
+                className="px-4 py-2 text-sm font-medium rounded-lg transition"
+                style={{ color: 'var(--foreground-muted)' }}
               >
                 Cancel
               </button>
@@ -1028,7 +1075,8 @@ export default function ReportingStructurePage() {
                 type="button"
                 onClick={handleSaveSingleEdit}
                 disabled={savingEdit}
-                className="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium rounded-lg shadow-sm transition"
+                className="px-5 py-2 text-sm text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                style={{ backgroundColor: 'var(--accent)' }}
               >
                 {savingEdit ? 'Saving…' : 'Save Changes'}
               </button>
@@ -1036,7 +1084,18 @@ export default function ReportingStructurePage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        title="Remove Manager Assignment"
+        message={`Are you sure you want to remove manager assignment from ${selectedIds.size} selected employee(s)? They will become Root employees.`}
+        confirmLabel={submittingBulk ? 'Removing…' : 'Remove Assignment'}
+        isOpen={confirmUnassignOpen}
+        onConfirm={() => {
+          setConfirmUnassignOpen(false);
+          handleBulkUnassign();
+        }}
+        onClose={() => setConfirmUnassignOpen(false)}
+      />
     </div>
   );
 }
-
