@@ -132,5 +132,51 @@ status filter, an Archive action instead of (or alongside) Delete — and
 who is allowed to change it? If no, the field and its API route are dead
 weight to be removed in a later data-model pass.
 
+## Employees
+
+### (i) A new admin account with no data-scope row sees zero employees
+
+**Context:** `GET /api/employees` applies the BRD §20 data-scope filter
+(`visibleEmployeeWhere`) — a user with no active `UserScope` row and no
+linked own `Employee` record sees nothing, by design (§20's default is
+restrictive, not permissive). Found 2026-09-25: 4 of 14 `company-admin`/
+`hr-admin` users on the dev database had no scope row, including the
+account this session was testing with — the Employees list showed 0 rows
+while the KPI row (unscoped) showed 11, and nothing in the UI explained
+why. `scripts/seed-user-scopes.mjs` already exists to backfill a COMPANY
+scope for exactly this case and was run today to fix the dev accounts,
+but the script is manual and not part of any automated flow — the same
+gap will happen on the client's real system the first time a new HR/
+company admin account is created without someone remembering to run it,
+and it will look exactly like a broken app ("Employees shows nobody") to
+whoever hits it.
+
+**Ask:** Should creating a `company-admin`/`hr-admin` user (via
+`/admin/users`, or however accounts are provisioned) automatically create
+its COMPANY `UserScope` row at the same time, so this can't happen by
+omission? If not, `scripts/seed-user-scopes.mjs` needs to be a named step
+in the go-live checklist, run after every batch of admin accounts is
+created, not just once at initial rollout.
+
+### (j) `GET /api/stats/employees` ignores the data-scope filter the list applies
+
+**Context:** Found alongside (i). The Employees list KPI row calls
+`GET /api/stats/employees`, which counts `Employee.count({ where:
+{ companyId, isActive, deletedAt: null } })` — company-wide, no BRD §20
+scope filter — while the list itself (`GET /api/employees`) correctly
+scopes to what the logged-in user may see. For an HR admin with company-
+wide scope the two agree by coincidence; for anyone scoped to one
+department, unit, or the reporting tree, the KPI row would show the whole
+company's headcount while the table beneath it shows only their slice —
+more than a cosmetic mismatch, since it exposes a company-wide number to
+someone whose access is meant to be restricted.
+
+**Ask:** Confirm the fix should be `GET /api/stats/employees` (and any
+other `/api/stats/*` endpoint with the same pattern) applying
+`visibleEmployeeWhere`/the equivalent scope filter for its module, so a
+KPI card can never show a number the underlying list can't. This is an
+API/permissions change, not a UI one — logged here, not fixed now; pick
+it up with the permissions work.
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
