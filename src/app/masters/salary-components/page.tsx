@@ -464,6 +464,7 @@ export default function SalaryComponentsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

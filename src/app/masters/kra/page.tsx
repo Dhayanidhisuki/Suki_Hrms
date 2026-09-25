@@ -275,6 +275,7 @@ export default function KraMasterPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
       <ConfirmDialog
         isOpen={deleteId != null}

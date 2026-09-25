@@ -236,6 +236,23 @@ export default function DataTable<T extends { id: number }>({
     setSort((prev) => (prev?.key === key ? (prev.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }));
     setClientPage(1);
   };
+  // Distinguishes "this table has no rows at all" from "a search/filter is
+  // hiding every row" — the former needs the plain empty state (e.g. an Add
+  // prompt), the latter needs a way back out. In clientPaging mode `data` is
+  // the whole fetched dataset, so a non-empty data with an empty displayed
+  // slice means a filter did it; without clientPaging, `data` is already the
+  // filtered server page, so a non-empty search string is the signal instead.
+  const isFilteredEmpty = clientPaging
+    ? displayedData.length === 0 && data.length > 0
+    : displayedData.length === 0 && Boolean(searchValue?.trim());
+  const clearFilters = () => {
+    if (clientPaging) {
+      setClientSearch('');
+      setStatusFilter('all');
+      setClientPage(1);
+    }
+    onSearchChange?.('');
+  };
 
   const colSpan = columns.length + (hasActions ? 1 : 0) + (selectable ? 1 : 0);
   const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(rowKey ? rowKey(row) : row.id));
@@ -330,7 +347,25 @@ export default function DataTable<T extends { id: number }>({
         ) : displayedData.length === 0 ? (
           <tr>
             <td colSpan={colSpan}>
-              <EmptyState title={emptyMessage} compact />
+              {isFilteredEmpty ? (
+                <EmptyState
+                  title="No matching records"
+                  description="Try a different search term or status."
+                  compact
+                  action={
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="rounded-lg border px-3 py-1.5 text-xs font-medium"
+                      style={{ borderColor: 'var(--border-main)', color: 'var(--foreground)' }}
+                    >
+                      Clear filters
+                    </button>
+                  }
+                />
+              ) : (
+                <EmptyState title={emptyMessage} compact />
+              )}
             </td>
           </tr>
         ) : (

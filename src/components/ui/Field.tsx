@@ -21,7 +21,13 @@ export interface FieldDef {
   label: string;
   type: FieldType;
   required?: boolean;
-  /** Width in the form's 2-column grid. Omit (or 'full') to span both columns — the default, so every existing FieldDef array renders unchanged. Set 'half' to sit two short fields side by side. */
+  /**
+   * Width in the form's 2-column grid. Explicit 'half'/'full' always wins.
+   * Omitted, it's inferred from `type`: 'textarea' and 'repeater' default to
+   * 'full' (they need the room), everything else defaults to 'half' (codes,
+   * selects, dates, numbers, checkboxes read fine two-up). Collapses to one
+   * column on small screens regardless.
+   */
   span?: 'half' | 'full';
   placeholder?: string;
   options?: FieldOption[];

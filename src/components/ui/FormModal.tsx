@@ -1,7 +1,20 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Field, { FieldDef, FieldValue } from './Field';
+
+/**
+ * A field's effective grid width. Explicit span always wins. Otherwise it
+ * depends on `layout`: 'single-column' (the original, default behavior —
+ * every field spans both columns, so every existing FormModal caller across
+ * the app renders unchanged) or 'two-column' (opt-in — textarea/repeater get
+ * the room, everything else sits two-up).
+ */
+const effectiveSpan = (f: FieldDef, layout: 'single-column' | 'two-column'): 'half' | 'full' => {
+  if (f.span) return f.span;
+  if (layout === 'single-column') return 'full';
+  return f.type === 'textarea' || f.type === 'repeater' ? 'full' : 'half';
+};
 
 interface FormModalProps {
   title: string;
@@ -20,8 +33,16 @@ interface FormModalProps {
   onSubmit: (values: Record<string, string | number | boolean>) => Promise<void>;
   submitLabel?: string;
   children?: React.ReactNode;
-  /** 'md' (default, current centered ~512px modal) · 'lg' (centered, wider — for forms with many fields, e.g. Full & Final Config) · 'drawer' (full-height panel sliding in from the right, for the largest forms). */
+  /** 'md' (default — centered ~512px modal) · 'lg' (centered, wider — for forms with many fields, or any 'two-column' layout) · 'drawer' (full-height panel sliding in from the right, for the largest forms). */
   size?: 'md' | 'lg' | 'drawer';
+  /**
+   * 'single-column' (default — every field spans both grid columns, exactly
+   * the original behavior) · 'two-column' (opt-in — short fields sit side by
+   * side, textarea/repeater stay full width, and `size` defaults to 'lg'
+   * instead of 'md' unless overridden). Scoped so only callers that opt in
+   * get the new layout; every other FormModal in the app is unaffected.
+   */
+  layout?: 'single-column' | 'two-column';
 }
 
 const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
@@ -44,12 +65,15 @@ export default function FormModal({
   onSubmit,
   submitLabel = 'Save',
   children,
-  size = 'md',
+  size,
+  layout = 'single-column',
 }: FormModalProps) {
+  const effectiveSize = size ?? (layout === 'two-column' ? 'lg' : 'md');
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const applyComputedFields = useCallback(
     (v: Record<string, FieldValue | undefined>) => {
@@ -111,6 +135,13 @@ export default function FormModal({
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       setSubmitting(false);
+      // Focus the first invalid field in field-list order, not object-key
+      // order (insertion order isn't guaranteed to match visually).
+      const firstInvalid = fields.find((f) => newErrors[f.name])?.name;
+      if (firstInvalid) {
+        const el = fieldRefs.current[firstInvalid];
+        el?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      }
       return;
     }
 
@@ -128,11 +159,11 @@ export default function FormModal({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${size === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
+      className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${effectiveSize === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
       onClick={onClose}
     >
       <div
-        className={`overflow-y-auto shadow-2xl ${SIZE_CLASS[size]}`}
+        className={`overflow-y-auto shadow-2xl ${SIZE_CLASS[effectiveSize]}`}
         style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -155,11 +186,17 @@ export default function FormModal({
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {fields
               .filter((f) => !f.hidden && (!f.showIf || f.showIf(narrow(values))))
               .map((f) => (
-                <div key={f.name} className={f.span === 'half' ? '' : 'col-span-2'}>
+                <div
+                  key={f.name}
+                  ref={(el) => {
+                    fieldRefs.current[f.name] = el;
+                  }}
+                  className={effectiveSpan(f, layout) === 'full' ? 'sm:col-span-2' : ''}
+                >
                   <Field
                     def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(narrow(values)) } : f}
                     value={values[f.name]}

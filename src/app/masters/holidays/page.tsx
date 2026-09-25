@@ -351,7 +351,7 @@ function DeclaredHolidaysTab() {
         }
         emptyMessage="No holidays declared yet."
       />
-      <FormModal title={editingId ? 'Edit Holiday' : 'Add Holiday'} fields={fields} initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />
+      <FormModal title={editingId ? 'Edit Holiday' : 'Add Holiday'} fields={fields} initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog title="Delete Holiday" message="Are you sure you want to soft-delete this holiday?" isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
     </SectionCard>
   );

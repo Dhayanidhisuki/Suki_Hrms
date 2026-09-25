@@ -170,7 +170,7 @@ export default function OTPlansPage() {
         onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
       <FormModal title={editingId ? 'Edit OT Plan' : 'Add OT Plan'} fields={fields}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />
+        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog title="Delete OT Plan" message="Are you sure you want to soft-delete this OT plan?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
     </div>

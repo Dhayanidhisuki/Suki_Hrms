@@ -219,7 +219,7 @@ export default function SlabPage<T extends SlabRecord>({
         clientPaging={fitsOnOnePage === true} clientPageSize={20} statusFilterKey="isActive" />
       <FormModal title={editingId ? `Edit ${itemLabel}` : `Add ${itemLabel}`} fields={resolveFields(editingId !== null)}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />
+        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog
         title={deleteDialog?.title ?? `Deactivate ${itemLabel}`}
         message={deleteDialog?.message ?? `Are you sure you want to deactivate this ${itemLabel.toLowerCase()}? This will set it as inactive.`}

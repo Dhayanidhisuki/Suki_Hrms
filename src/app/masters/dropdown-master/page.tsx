@@ -93,7 +93,7 @@ export default function DropdownMasterPage() {
         onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
       <FormModal title={editingId ? 'Edit Dropdown Item' : 'Add Dropdown Item'} fields={fields}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />
+        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog title="Delete Dropdown Item" message="Are you sure you want to soft-delete this dropdown item?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
     </div>

@@ -256,6 +256,7 @@ export default function SitesPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

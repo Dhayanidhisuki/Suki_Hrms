@@ -154,6 +154,7 @@ export default function ApprovalChainConfigPage() {
         onClose={() => setCreateOpen(false)}
         onSubmit={handleCreate}
         submitLabel="Save Stage"
+        layout="two-column"
       />
 
       <ConfirmDialog
