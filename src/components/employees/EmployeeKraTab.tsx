@@ -145,7 +145,7 @@ export default function EmployeeKraTab({ employeeId }: { employeeId: string | nu
       {rows.map((row) => {
         const open = openId === row.id;
         return (
-          <div key={row.id} className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+          <div key={row.id} className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             <button
               type="button"
               className="flex w-full flex-wrap items-center gap-3 p-3 text-left"
@@ -153,7 +153,7 @@ export default function EmployeeKraTab({ employeeId }: { employeeId: string | nu
             >
               <div className="min-w-0 flex-1 leading-tight">
                 <div className="font-medium">{row.cycle.code} — {row.cycle.name}</div>
-                <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+                <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
                   {row.template ? `${row.template.code} · ` : ''}
                   {row._count.kras} KRA{row._count.kras === 1 ? '' : 's'}
                   {row.acceptedAt
@@ -167,18 +167,18 @@ export default function EmployeeKraTab({ employeeId }: { employeeId: string | nu
             </button>
 
             {open && (
-              <div className="space-y-3 border-t p-3" style={{ borderColor: 'var(--border)' }}>
+              <div className="space-y-3 border-t p-3" style={{ borderColor: 'var(--border-main)' }}>
                 {(row.kras ?? []).map((kra) => (
                   <div key={kra.id}>
                     <div className="mb-1 flex justify-between text-sm">
                       <span className="font-medium">{kra.kraCode ?? kra.kra.code} — {kra.kraName ?? kra.kra.name}</span>
-                      <span className="tabular-nums" style={{ color: 'var(--foreground-muted)' }}>{Number(kra.weightage)}%</span>
+                      <span className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>{Number(kra.weightage)}%</span>
                     </div>
                     <ul className="space-y-0.5 text-sm">
                       {kra.kpis.map((kpi) => (
                         <li key={kpi.id} className="flex justify-between gap-2">
                           <span>{kpi.kpi.code} — {kpi.kpi.name}</span>
-                          <span className="shrink-0 tabular-nums" style={{ color: 'var(--foreground-muted)' }}>
+                          <span className="shrink-0 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
                             {Number(kpi.target)} {kpi.unit} · {Number(kpi.weightage)}%
                           </span>
                         </li>
@@ -192,7 +192,7 @@ export default function EmployeeKraTab({ employeeId }: { employeeId: string | nu
                     <textarea
                       rows={2}
                       className="w-full rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
                       placeholder="Comment (required to return)"
                       value={remark}
                       onChange={(e) => setRemark(e.target.value)}
@@ -207,7 +207,7 @@ export default function EmployeeKraTab({ employeeId }: { employeeId: string | nu
                 <Link
                   href="/performance/goal-assignment"
                   className="inline-block text-sm underline"
-                  style={{ color: 'var(--accent)' }}
+                  style={{ color: 'var(--primary)' }}
                 >
                   Open assignment
                 </Link>

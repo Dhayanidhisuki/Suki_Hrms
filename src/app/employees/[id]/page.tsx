@@ -1691,9 +1691,9 @@ function EmployeeBenefitsTab({
     <SectionCard title="Benefits" icon={<SectionIcon.Gift />}>
       <div className="space-y-3">
         {loading ? (
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</p>
         ) : available.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No benefit components configured yet.</p>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No benefit components configured yet.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
             {available.map((b) => {
@@ -1702,7 +1702,7 @@ function EmployeeBenefitsTab({
                 <label
                   key={b.id}
                   className="flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition hover:opacity-80"
-                  style={{ borderColor: checked ? 'var(--accent)' : 'var(--border)', backgroundColor: checked ? 'var(--accent-soft)' : 'transparent' }}
+                  style={{ borderColor: checked ? 'var(--primary)' : 'var(--border-main)', backgroundColor: checked ? 'var(--primary-light)' : 'transparent' }}
                 >
                   <input
                     type="checkbox"
@@ -1711,8 +1711,8 @@ function EmployeeBenefitsTab({
                     className="mt-0.5"
                   />
                   <div className="flex flex-col">
-                    <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{b.name}</span>
-                    <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                    <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{b.name}</span>
+                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                       {b.code} · {b.employeeType} · ₹{b.amount.toFixed(2)}/mo
                     </span>
                   </div>
@@ -1724,14 +1724,9 @@ function EmployeeBenefitsTab({
 
         {!loading && available.length > 0 && (
           <div className="flex justify-end">
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
+            <Button variant="primary" onClick={handleSave} disabled={saving}>
               {saving ? 'Saving…' : 'Save Benefits'}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -1761,7 +1756,7 @@ function EmployeeActivityTab({ employeeId }: { employeeId: string }) {
 
   return (
     <SectionCard title="Activity" icon={<SectionIcon.Activity />}>
-      <DataTable columns={columns} data={items} loading={loading} emptyMessage="No activity recorded for this employee yet." />
+      <DataTable columns={columns} data={items} loading={loading} emptyMessage="No activity recorded for this employee yet." variant="card" />
     </SectionCard>
   );
 }
@@ -1797,7 +1792,7 @@ function EmployeeTrainingTab({ employeeId }: { employeeId: string }) {
 
   return (
     <SectionCard title="Training History" icon={<SectionIcon.Award />}>
-      <DataTable columns={columns} data={items} loading={loading} emptyMessage="No training history recorded yet." />
+      <DataTable columns={columns} data={items} loading={loading} emptyMessage="No training history recorded yet." variant="card" />
     </SectionCard>
   );
 }
@@ -2211,22 +2206,17 @@ function JobHistorySection({
       title="Job History"
       icon={<SectionIcon.Briefcase />}
       action={
-        <button
-          type="button"
-          onClick={() => { setModalOpen(true); }}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
+        <Button variant="primary" size="sm" onClick={() => setModalOpen(true)}>
           + Record Job Change
-        </button>
+        </Button>
       }
     >
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>
+        <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading...</div>
       ) : (
         <div className="space-y-6">
           <div>
-            <h3 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Current posting &amp; notice period</h3>
+            <h3 className="mb-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Current posting &amp; notice period</h3>
             <DetailGrid
               items={[
                 { label: 'Branch / Unit', value: current?.unit?.name ?? '—' },
@@ -2242,7 +2232,7 @@ function JobHistorySection({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-sm">
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
+                <tr className="text-left text-xs uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
                   <th className="py-2 pr-3">Period</th>
                   <th className="py-2 pr-3">Department</th>
                   <th className="py-2 pr-3">Designation</th>
@@ -2255,14 +2245,14 @@ function JobHistorySection({
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={8} className="py-3 text-sm" style={{ color: 'var(--foreground-muted)' }}>No job history rows.</td></tr>
+                  <tr><td colSpan={8} className="py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>No job history rows.</td></tr>
                 )}
                 {rows.map((r) => (
-                  <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)', color: 'var(--foreground)', opacity: r.superseded ? 0.55 : 1 }}>
+                  <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', opacity: r.superseded ? 0.55 : 1 }}>
                     <td className="py-2 pr-3 whitespace-nowrap">
                       {period(r)}
-                      {r.isCurrent && <span className="ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>current</span>}
-                      {r.superseded && <span className="ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground-muted)' }}>superseded</span>}
+                      {r.isCurrent && <span className="ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }}>current</span>}
+                      {r.superseded && <span className="ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>superseded</span>}
                     </td>
                     <td className="py-2 pr-3">{r.department?.name ?? '—'}{r.subDepartment ? ` / ${r.subDepartment.name}` : ''}</td>
                     <td className="py-2 pr-3">{r.designation?.name ?? '—'}</td>
@@ -2279,11 +2269,11 @@ function JobHistorySection({
 
           {reporting.length > 0 && (
             <div>
-              <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Reporting line history</h3>
-              <ul className="space-y-1 text-sm" style={{ color: 'var(--foreground)' }}>
+              <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Reporting line history</h3>
+              <ul className="space-y-1 text-sm" style={{ color: 'var(--text-primary)' }}>
                 {reporting.map((r) => (
                   <li key={r.id}>
-                    <span className="whitespace-nowrap" style={{ color: 'var(--foreground-muted)' }}>{period(r)}:</span>{' '}
+                    <span className="whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{period(r)}:</span>{' '}
                     {r.primaryManager ? `${r.primaryManager.firstName} ${r.primaryManager.lastName} (${r.primaryManager.employeeCode})` : 'no primary manager'}
                     {r.secondaryManager ? `; secondary ${r.secondaryManager.firstName} ${r.secondaryManager.lastName} (${r.secondaryManager.employeeCode})` : ''}
                     {r.changeReason ? ` — ${r.changeReason}` : ''}
