@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Alert, Button, DataTable, PageHeader, SectionCard, StatusBadge, Spinner,
@@ -70,7 +70,12 @@ export default function FullAndFinalRegisterPage() {
   const [to, setTo] = useState('');
   const [status, setStatus] = useState('');
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -82,12 +87,14 @@ export default function FullAndFinalRegisterPage() {
       const res = await fetch(`/api/reports/payroll/full-and-final?${params}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Failed to load the register');
       const body = await res.json();
+      if (seq !== fetchSeqRef.current) return;
       setRows(((body.data ?? []) as Omit<Row, 'id'>[]).map((r) => ({ ...r, id: r.settlementId })));
       setTotals(body.totals ?? { count: 0, totalPayable: 0, totalRecovery: 0, netPayable: 0 });
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [from, to, status]);
 

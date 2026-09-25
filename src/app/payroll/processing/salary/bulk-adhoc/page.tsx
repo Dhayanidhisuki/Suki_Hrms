@@ -12,7 +12,7 @@
 
 'use client';
 
-import { useState, useMemo, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
@@ -52,24 +52,40 @@ function BulkAdhocContent() {
   const [run, setRun] = useState<RunResponse | null>(null);
   const [components, setComponents] = useState<SalaryComponentOption[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [running, setRunning] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const load = useMemo(
-    () => async () => {
-      if (!runId) return;
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
+
+  const fetchData = useCallback(async () => {
+    if (!runId) return;
+    const seq = ++fetchSeqRef.current;
+    setError(null);
+    try {
       const [runRes, compRes] = await Promise.all([fetch(`/api/payroll/runs/${runId}`), fetch('/api/masters/salary-components?limit=500')]);
-      setRun(await runRes.json());
-      const compJson = await compRes.json();
+      const runJson = await runRes.json().catch(() => null);
+      if (!runRes.ok) throw new Error(runJson?.error ?? 'Failed to load payroll run');
+      const compJson = await compRes.json().catch(() => null);
+      if (!compRes.ok) throw new Error(compJson?.error ?? 'Failed to load salary components');
+      if (seq !== fetchSeqRef.current) return;
+      setRun(runJson);
       setComponents((compJson.data ?? []).filter((c: SalaryComponentOption) => c.type === 'earning' || c.type === 'deduction'));
       setLoaded(true);
-    },
-    [runId]
-  );
-  useState(() => {
-    load();
-  });
+    } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to load');
+      setLoaded(true);
+    }
+  }, [runId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const downloadTemplate = () => {
     const wb = XLSX.utils.book_new();
@@ -167,6 +183,13 @@ function BulkAdhocContent() {
   ];
 
   if (!runId) return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Open this page from Salary Processing (needs a runId).</p>;
+  if (error) {
+    return (
+      <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+        {error}
+      </div>
+    );
+  }
   if (!loaded) return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>;
 
   const readyCount = rows.filter((r) => r.status === 'ready').length;

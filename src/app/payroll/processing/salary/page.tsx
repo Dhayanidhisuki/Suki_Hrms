@@ -15,7 +15,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { DataTable, PageHeader, StatusBadge, SectionCard, Button, KPICard, KPIGrid, Stepper, useToast, type Column } from '@/components/ui';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
@@ -170,6 +170,7 @@ export default function PayrollSalaryPage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [run, setRun] = useState<PayrollRun | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [dialogLine, setDialogLine] = useState<{ runId: number; lineId: number } | null>(null);
@@ -189,24 +190,38 @@ export default function PayrollSalaryPage() {
   const [addEmployeeId, setAddEmployeeId] = useState('');
   const [availableEmployees, setAvailableEmployees] = useState<{ id: number; employeeCode: string; firstName: string; lastName: string }[]>([]);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
+
   const fetchRun = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const listRes = await fetch('/api/payroll/runs');
-      if (!listRes.ok) throw new Error('Failed to fetch runs');
-      const { data }: { data: RunSummary[] } = await listRes.json();
+      const listJson = await listRes.json().catch(() => null);
+      if (!listRes.ok) throw new Error(listJson?.error ?? 'Failed to fetch runs');
+      const { data }: { data: RunSummary[] } = listJson;
       const match = data.find((r) => r.year === year && r.month === month);
       if (!match) {
+        if (seq !== fetchSeqRef.current) return;
         setRun(null);
         return;
       }
       const runRes = await fetch(`/api/payroll/runs/${match.id}`);
-      if (!runRes.ok) throw new Error('Failed to fetch run');
-      setRun(await runRes.json());
+      const runJson = await runRes.json().catch(() => null);
+      if (!runRes.ok) throw new Error(runJson?.error ?? 'Failed to fetch run');
+      if (seq !== fetchSeqRef.current) return;
+      setRun(runJson);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
 
@@ -682,7 +697,11 @@ export default function PayrollSalaryPage() {
       )}
 
       {/* Employee grid */}
-      {!run && !loading ? (
+      {error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : !run && !loading ? (
         <SectionCard>
           <div className="flex flex-col items-center py-8 text-center">
             <p className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>

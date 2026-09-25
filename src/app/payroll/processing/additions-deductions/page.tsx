@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { DataTable, useToast, type Column } from '@/components/ui';
@@ -68,41 +68,63 @@ function AdditionsDeductionsContent() {
   const [run, setRun] = useState<PayrollRun | null>(null);
   const [components, setComponents] = useState<SalaryComponentOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [selectedLine, setSelectedLine] = useState<PayrollLine | null>(null);
   const [componentId, setComponentId] = useState('');
   const [amount, setAmount] = useState('');
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  // fetchRuns and fetchRun are two independent effects (one runs once on
+  // mount, the other re-runs whenever selectedRunId changes) so each gets
+  // its own sequence ref rather than sharing one.
+  const fetchRunsSeqRef = useRef(0);
   const fetchRuns = useCallback(async () => {
+    const seq = ++fetchRunsSeqRef.current;
     try {
       const res = await fetch('/api/payroll/runs');
-      if (!res.ok) throw new Error('Failed to fetch runs');
-      const { data }: { data: RunSummary[] } = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch runs');
+      if (seq !== fetchRunsSeqRef.current) return;
+      const data: RunSummary[] = json.data;
       setRuns(data);
       if (!selectedRunId && data.length > 0) setSelectedRunId(data[0].id);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load runs');
+      if (seq !== fetchRunsSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load runs';
+      setError(message);
+      toast.error(message);
     }
   }, [selectedRunId, toast]);
 
+  const fetchRunSeqRef = useRef(0);
   const fetchRun = useCallback(async () => {
     if (!selectedRunId) return;
+    const seq = ++fetchRunSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const [runRes, compRes] = await Promise.all([
         fetch(`/api/payroll/runs/${selectedRunId}`),
         fetch('/api/masters/salary-components?limit=500'),
       ]);
-      if (!runRes.ok) throw new Error('Failed to fetch run');
-      setRun(await runRes.json());
+      const runJson = await runRes.json().catch(() => null);
+      if (!runRes.ok) throw new Error(runJson?.error ?? 'Failed to fetch run');
+      if (seq !== fetchRunSeqRef.current) return;
+      setRun(runJson);
       const compJson = await compRes.json();
       setComponents((compJson.data ?? []).filter((c: SalaryComponentOption) => c.type === 'earning' || c.type === 'deduction'));
       setSelectedLine(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load run');
+      if (seq !== fetchRunSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load run';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchRunSeqRef.current) setLoading(false);
     }
   }, [selectedRunId, toast]);
 
@@ -215,7 +237,11 @@ function AdditionsDeductionsContent() {
         )}
       </div>
 
-      {!run ? (
+      {error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : !run ? (
         <div className="rounded-lg border px-4 py-8 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
           Select a payroll run to manage additions and deductions.
         </div>

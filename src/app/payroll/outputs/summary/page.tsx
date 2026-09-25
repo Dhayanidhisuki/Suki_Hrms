@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui';
 
@@ -40,6 +40,7 @@ function PayrollSummaryContent() {
   const [selectedRun, setSelectedRun] = useState(initialRunId ?? '');
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -54,18 +55,28 @@ function PayrollSummaryContent() {
       .finally(() => setLoading(false));
   }, [initialRunId]);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchSummary = useCallback(async () => {
     if (!selectedRun) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/payroll/runs/${selectedRun}/summary`);
-      if (!res.ok) throw new Error('Failed to fetch summary');
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch summary');
+      if (seq !== fetchSeqRef.current) return;
       setSummary(json);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [selectedRun, toast]);
 
@@ -101,7 +112,16 @@ function PayrollSummaryContent() {
 
       {loading && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}
 
-      {summary && !loading && (
+      {!loading && error && (
+        <div
+          className="rounded-lg border p-4 text-sm"
+          style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {error}
+        </div>
+      )}
+
+      {summary && !loading && !error && (
         <div className="space-y-6">
           {/* Headcount */}
           <div className="grid grid-cols-3 gap-4">

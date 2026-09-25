@@ -8,7 +8,7 @@
 
 'use client';
 
-import { Suspense, useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui';
 
@@ -47,9 +47,17 @@ function AnnouncementsList() {
   const [canMarkRead, setCanMarkRead] = useState(true);
   const [openId, setOpenId] = useState<number | null>(linkedId);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount and (on failure) shows the error toast twice. Same
+  // fetchSeqRef pattern as Daily Attendance / Shift Change Notifications.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/workforce/my-announcements');
       if (!res.ok) {
@@ -57,13 +65,17 @@ function AnnouncementsList() {
         throw new Error(j.error ?? 'Failed to load announcements');
       }
       const json = await res.json();
+      if (seq !== fetchSeqRef.current) return;
       setItems(json.data ?? []);
       setUnreadCount(json.unreadCount ?? 0);
       setCanMarkRead(json.canMarkRead !== false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load announcements');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load announcements';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [toast]);
 
@@ -124,6 +136,13 @@ function AnnouncementsList() {
 
       {loading ? (
         <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+      ) : error ? (
+        <div
+          className="rounded-lg border p-4 text-sm"
+          style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {error}
+        </div>
       ) : items.length === 0 ? (
         <div
           className="rounded-lg border p-6 text-center text-sm"

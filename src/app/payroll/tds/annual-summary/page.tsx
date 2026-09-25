@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useToast } from '@/components/ui';
 
 interface AnnualCalc {
@@ -43,19 +43,30 @@ export default function TdsAnnualSummaryPage() {
   const [financialYear, setFinancialYear] = useState(new Date().getUTCFullYear());
   const [projection, setProjection] = useState<Projection | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchProjection = useCallback(async () => {
     if (!employeeId) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/payroll/tds/projection?employeeId=${employeeId}&financialYear=${financialYear}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch');
+      if (seq !== fetchSeqRef.current) return;
       setProjection(json);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [employeeId, financialYear, toast]);
 
@@ -106,7 +117,16 @@ export default function TdsAnnualSummaryPage() {
 
       {loading && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Calculating…</div>}
 
-      {projection && !loading && (
+      {!loading && error && (
+        <div
+          className="rounded-lg border p-4 text-sm"
+          style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {error}
+        </div>
+      )}
+
+      {projection && !loading && !error && (
         <div className="space-y-6">
           {/* Summary cards */}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

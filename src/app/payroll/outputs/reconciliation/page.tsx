@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui';
 
@@ -58,6 +58,7 @@ function ReconciliationContent() {
   const [selectedRun, setSelectedRun] = useState(initialRunId ?? '');
   const [recon, setRecon] = useState<ReconData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -72,18 +73,28 @@ function ReconciliationContent() {
       .finally(() => setLoading(false));
   }, [initialRunId]);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchRecon = useCallback(async () => {
     if (!selectedRun) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/payroll/runs/${selectedRun}/reconciliation`);
-      if (!res.ok) throw new Error('Failed to fetch reconciliation');
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch reconciliation');
+      if (seq !== fetchSeqRef.current) return;
       setRecon(json);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [selectedRun, toast]);
 
@@ -117,7 +128,16 @@ function ReconciliationContent() {
 
       {loading && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}
 
-      {recon && !loading && (
+      {!loading && error && (
+        <div
+          className="rounded-lg border p-4 text-sm"
+          style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {error}
+        </div>
+      )}
+
+      {recon && !loading && !error && (
         <div className="space-y-6">
           {/* Summary */}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useToast } from '@/components/ui';
 
 interface ReportData {
@@ -21,16 +21,31 @@ export default function PayrollSummaryReportPage() {
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/reports/payroll-summary?year=${year}&month=${month}`);
-      if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error ?? 'Failed'); }
-      setData(await res.json());
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
-    finally { setLoading(false); }
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed');
+      if (seq !== fetchSeqRef.current) return;
+      setData(json);
+    } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Error';
+      setError(message);
+      toast.error(message);
+    } finally {
+      if (seq === fetchSeqRef.current) setLoading(false);
+    }
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
@@ -49,7 +64,11 @@ export default function PayrollSummaryReportPage() {
           <button onClick={handleExport} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>Export CSV</button>
         </div>
       </div>
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : data ? (
+      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : data ? (
         <div className="space-y-6">
           <div className="grid grid-cols-3 gap-4">
             <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>

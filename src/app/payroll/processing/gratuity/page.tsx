@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, ConfirmDialog, SearchableSelect, useToast, type Column } from '@/components/ui';
 
 interface GratuityRow {
@@ -216,14 +216,21 @@ export default function GratuityPage() {
   const [records, setRecords] = useState<GratuityRow[]>([]);
   const [separations, setSeparations] = useState<SeparationOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [calcEmployeeId, setCalcEmployeeId] = useState<number | ''>('');
   const [calculating, setCalculating] = useState(false);
   const [confirm, setConfirm] = useState<{ row: GratuityRow; action: 'approve' | 'release-hold' } | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: GratuityRow; action: 'reject' | 'hold' } | null>(null);
   const [payRow, setPayRow] = useState<GratuityRow | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams();
       if (statusFilter) params.set('status', statusFilter);
@@ -231,15 +238,20 @@ export default function GratuityPage() {
         fetch(`/api/gratuity/records?${params}`),
         fetch('/api/employees/separations'),
       ]);
-      if (!recRes.ok || !sepRes.ok) throw new Error('Failed to fetch');
-      const recJson: { data: GratuityRow[] } = await recRes.json();
-      const sepJson: { data: SeparationOption[] } = await sepRes.json();
+      const recJson = await recRes.json().catch(() => null);
+      if (!recRes.ok) throw new Error(recJson?.error ?? 'Failed to fetch gratuity records');
+      const sepJson = await sepRes.json().catch(() => null);
+      if (!sepRes.ok) throw new Error(sepJson?.error ?? 'Failed to fetch separations');
+      if (seq !== fetchSeqRef.current) return;
       setRecords(recJson.data);
       setSeparations(sepJson.data ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [statusFilter, toast]);
 
@@ -391,7 +403,13 @@ export default function GratuityPage() {
         )}
       </div>
 
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="No gratuity records yet." />
+      {error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : (
+        <DataTable columns={columns} data={records} loading={loading} emptyMessage="No gratuity records yet." />
+      )}
 
       <ConfirmDialog
         isOpen={!!confirm}

@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, useToast, type Column } from '@/components/ui';
 
 interface Declaration {
@@ -43,15 +43,23 @@ export default function TdsDeclarationsPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Declaration[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/payroll/tds/declarations');
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch');
+      if (seq !== fetchSeqRef.current) return;
       const mapped = (json.data ?? []).map((d: Record<string, unknown>) => ({
         ...d,
         employeeCode: (d.employee as Record<string, unknown>).employeeCode as string,
@@ -60,9 +68,12 @@ export default function TdsDeclarationsPage() {
       })) as Declaration[];
       setRecords(mapped);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [toast]);
 
@@ -101,6 +112,13 @@ export default function TdsDeclarationsPage() {
 
       {loading ? (
         <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+      ) : error ? (
+        <div
+          className="rounded-lg border p-4 text-sm"
+          style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {error}
+        </div>
       ) : (
         <DataTable
           data={records}

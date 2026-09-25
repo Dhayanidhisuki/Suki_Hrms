@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useToast } from '@/components/ui';
 
 interface DailyOtRow {
@@ -97,23 +97,32 @@ export default function OtReportPage() {
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/reports/payroll/ot?year=${year}&month=${month}`);
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error ?? 'Failed to load report');
-      }
-      setData(await res.json());
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to load report');
+      if (seq !== fetchSeqRef.current) return;
+      setData(json);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setData(null);
-      toast.error(err instanceof Error ? err.message : 'Failed to load report');
+      const message = err instanceof Error ? err.message : 'Failed to load report';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
 
@@ -178,6 +187,10 @@ export default function OtReportPage() {
 
       {loading ? (
         <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+      ) : error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
       ) : data ? (
         <div className="space-y-6">
           {/* OT Plan Config */}

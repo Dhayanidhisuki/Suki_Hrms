@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@/components/ui';
@@ -42,25 +42,38 @@ function BankFileContent() {
   const [selectedRun, setSelectedRun] = useState(runId ?? '');
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const [runsRes, templatesRes] = await Promise.all([
         fetch('/api/payroll/runs'),
         fetch('/api/masters/bank-file-templates'),
       ]);
-      const runsJson = await runsRes.json();
-      const templatesJson = await templatesRes.json();
+      const runsJson = await runsRes.json().catch(() => null);
+      const templatesJson = await templatesRes.json().catch(() => null);
+      if (!runsRes.ok) throw new Error(runsJson?.error ?? 'Failed to load payroll runs');
+      if (!templatesRes.ok) throw new Error(templatesJson?.error ?? 'Failed to load bank file templates');
+      if (seq !== fetchSeqRef.current) return;
       setRuns(runsJson.data ?? []);
       setTemplates(templatesJson.data ?? []);
       if (templatesJson.data?.length > 0 && !selectedTemplate) {
         setSelectedTemplate(String(templatesJson.data[0].id));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [selectedTemplate, toast]);
 
@@ -85,7 +98,16 @@ function BankFileContent() {
         </p>
       </div>
 
-      {templates.length === 0 && (
+      {error && (
+        <div
+          className="rounded-lg border p-4 text-sm"
+          style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+        >
+          {error}
+        </div>
+      )}
+
+      {!error && templates.length === 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800">
           No bank file templates configured.{' '}
           <Link href="/masters/bank-file-templates" className="underline font-medium">Create one here</Link>.

@@ -12,7 +12,7 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import * as XLSX from 'xlsx';
 import { useToast } from '@/components/ui';
 
@@ -82,6 +82,7 @@ export default function PerformanceIncentiveReportPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
   const yearOptions = (() => {
@@ -89,20 +90,30 @@ export default function PerformanceIncentiveReportPage() {
     return [y - 2, y - 1, y, y + 1];
   })();
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const loadData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams({ year: String(year), month: String(month) });
       const res = await fetch(`/api/reports/payroll/performance-incentive?${qs.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? 'Failed to load');
-      setRows(json.data ?? []);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
+      setRows(json?.data ?? []);
       setSelectedIds(new Set());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load';
+      setError(message);
+      toast.error(message);
       setRows([]);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
 
@@ -272,6 +283,14 @@ export default function PerformanceIncentiveReportPage() {
           <tbody>
             {loading ? (
               <tr><td colSpan={24} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>Loading...</td></tr>
+            ) : error ? (
+              <tr>
+                <td colSpan={24} className="px-3 py-8">
+                  <div className="rounded-lg border p-4 text-sm text-center" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+                    {error}
+                  </div>
+                </td>
+              </tr>
             ) : displayRows.length === 0 ? (
               <tr><td colSpan={24} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
                 {view === 'employee' && employeeId === '' ? 'Select an employee.' : 'No data for this period.'}

@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, useToast, type Column } from '@/components/ui';
 
 interface ArrearRow {
@@ -192,22 +192,34 @@ export default function SalaryArrearPage() {
   const [records, setRecords] = useState<ArrearRow[]>([]);
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [applyRow, setApplyRow] = useState<ArrearRow | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const [arrearsRes, runsRes] = await Promise.all([fetch('/api/payroll/arrears'), fetch('/api/payroll/runs')]);
-      if (!arrearsRes.ok) throw new Error('Failed to fetch arrears');
-      const arrearsJson: { data: ArrearRow[] } = await arrearsRes.json();
+      const arrearsJson = await arrearsRes.json().catch(() => null);
+      if (!arrearsRes.ok) throw new Error(arrearsJson?.error ?? 'Failed to fetch arrears');
+      const runsJson = await runsRes.json().catch(() => null);
+      if (!runsRes.ok) throw new Error(runsJson?.error ?? 'Failed to fetch payroll runs');
+      if (seq !== fetchSeqRef.current) return;
       setRecords(arrearsJson.data);
-      const runsJson: { data: RunOption[] } = await runsRes.json();
       setRuns(runsJson.data ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [toast]);
 
@@ -273,7 +285,13 @@ export default function SalaryArrearPage() {
     <div className="space-y-4">
       <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Salary Arrear</h1>
 
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="No arrears — approve a retroactive salary revision to generate one." />
+      {error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : (
+        <DataTable columns={columns} data={records} loading={loading} emptyMessage="No arrears — approve a retroactive salary revision to generate one." />
+      )}
 
       <MonthDetailModal arrearId={detailId} onClose={() => setDetailId(null)} />
 

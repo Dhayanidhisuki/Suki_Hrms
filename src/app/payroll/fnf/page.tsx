@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Alert,
   Button,
@@ -108,7 +108,12 @@ export default function FnFPage() {
   // button anyway just earns the user a 409 from mark-paid.
   const [approvalStages, setApprovalStages] = useState<string>('HR_FINANCE');
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const [listRes, eligRes] = await Promise.all([
@@ -127,17 +132,20 @@ export default function FnFPage() {
         lastWorkingDay: s.lastWorkingDay?.slice(0, 10) ?? '',
         lines: s.lines ?? [],
       }));
+      if (seq !== fetchSeqRef.current) return;
       setRecords(mapped);
       if (json.approvalStages) setApprovalStages(json.approvalStages);
       if (eligRes.ok) {
         const elig = await eligRes.json();
+        if (seq !== fetchSeqRef.current) return;
         setEligible(elig.data ?? []);
       }
       setError(null);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, []);
 

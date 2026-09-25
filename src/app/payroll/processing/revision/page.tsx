@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, ConfirmDialog, SearchableSelect, useToast, type Column } from '@/components/ui';
 
 interface EmployeeOption {
@@ -563,6 +563,7 @@ export default function SalaryRevisionPage() {
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ row: RevisionRow; action: 'approve' | 'cancel' | 'release-hold' } | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: RevisionRow; action: 'reject' | 'hold' } | null>(null);
@@ -574,17 +575,27 @@ export default function SalaryRevisionPage() {
       .catch(() => {});
   }, []);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/payroll/revisions${statusFilter ? `?status=${statusFilter}` : ''}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json: { data: RevisionRow[] } = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to load salary revisions');
+      if (seq !== fetchSeqRef.current) return;
       setRecords(json.data);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [statusFilter, toast]);
 
@@ -709,7 +720,13 @@ export default function SalaryRevisionPage() {
         </div>
       </div>
 
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="No salary revisions yet." />
+      {error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : (
+        <DataTable columns={columns} data={records} loading={loading} emptyMessage="No salary revisions yet." />
+      )}
 
       <AddRevisionModal isOpen={addOpen} onClose={() => setAddOpen(false)} onCreated={fetchData} employees={employees} />
 

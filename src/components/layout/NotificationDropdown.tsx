@@ -44,7 +44,15 @@ export default function NotificationDropdown() {
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // this dropdown is mounted on every page via the shared layout, so React
+  // dev-mode's StrictMode double-invoke fired two real requests on every
+  // page load. Same fetchSeqRef pattern as Daily Attendance / Shift Change
+  // Notifications.
+  const fetchSeqRef = useRef(0);
+
   const fetchNotifications = async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -52,18 +60,22 @@ export default function NotificationDropdown() {
       // passes. The bell previously polled /api/visitor/notifications, which
       // 403s for role EMP, so employees saw nothing at all.
       const res = await fetch(`/api/platform/notification/inbox?unread=true&limit=${PAGE_SIZE}`);
+      const json = await res.json().catch(() => null);
+      if (seq !== fetchSeqRef.current) return;
       if (!res.ok) {
-        setNotifications([]);
-        setTotal(0);
-      } else {
-        const json = await res.json();
-        setNotifications(json.data ?? []);
-        setTotal(json.unreadCount ?? 0);
+        // An error response used to be treated the same as "zero
+        // notifications" — the bell just quietly showed "No new
+        // notifications," with no signal that the request had actually
+        // failed. Surface it like the exception-catch below does.
+        throw new Error(json?.error ?? 'Failed to load notifications');
       }
+      setNotifications(json?.data ?? []);
+      setTotal(json?.unreadCount ?? 0);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   };
 

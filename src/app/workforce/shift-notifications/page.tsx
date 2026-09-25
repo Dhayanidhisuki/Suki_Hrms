@@ -9,7 +9,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PageHeader, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
@@ -48,19 +48,32 @@ export default function ShiftChangeNotificationsPage() {
   const toast = useToast();
   const [notifications, setNotifications] = useState<ShiftChangeNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('unread');
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // matters here specifically because dev-mode StrictMode double-invokes
+  // this effect on mount, which used to fire two real requests and, on a
+  // failure like the 403 below, show the same error toast twice. Same
+  // pattern as Daily Attendance's fetchSeqRef.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/workforce/shift-change-notifications');
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch notifications');
+      if (seq !== fetchSeqRef.current) return;
       setNotifications(json?.data ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [toast]);
 
@@ -125,7 +138,7 @@ export default function ShiftChangeNotificationsPage() {
 
       <SectionCard
         title="Notifications"
-        count={loading ? undefined : visible.length}
+        count={loading || error ? undefined : visible.length}
         actions={
           <Tabs<Filter>
             variant="segmented"
@@ -138,6 +151,10 @@ export default function ShiftChangeNotificationsPage() {
       >
         {loading ? (
           <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        ) : error ? (
+          <div className="m-4 rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+            {error}
+          </div>
         ) : visible.length === 0 ? (
           <EmptyState
             icon={<BellIcon />}

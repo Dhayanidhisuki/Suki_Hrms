@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, ConfirmDialog, useToast, type Column } from '@/components/ui';
 
 interface BonusRow {
@@ -299,6 +299,7 @@ export default function BonusPage() {
   const [search, setSearch] = useState('');
   const [records, setRecords] = useState<BonusRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [confirm, setConfirm] = useState<{ row: BonusRow; action: 'approve' | 'release-hold' } | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: BonusRow; action: 'reject' | 'hold' } | null>(null);
@@ -306,19 +307,30 @@ export default function BonusPage() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [percentTargetIds, setPercentTargetIds] = useState<number[] | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
+
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams({ acYear: String(acYear) });
       if (statusFilter) params.set('status', statusFilter);
       const res = await fetch(`/api/bonus/records?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json: { data: BonusRow[] } = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch');
+      if (seq !== fetchSeqRef.current) return;
       setRecords(json.data);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [acYear, statusFilter, toast]);
 
@@ -538,7 +550,13 @@ export default function BonusPage() {
         </div>
       )}
 
-      <DataTable columns={columns} data={filtered} loading={loading} emptyMessage="No bonus records — click Calculate." />
+      {error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          {error}
+        </div>
+      ) : (
+        <DataTable columns={columns} data={filtered} loading={loading} emptyMessage="No bonus records — click Calculate." />
+      )}
 
       <ConfirmDialog
         isOpen={!!confirm}

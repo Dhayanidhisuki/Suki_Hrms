@@ -10,7 +10,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { FormModal, useToast, type FieldDef } from '@/components/ui';
 import { PayslipView, type PayrollLineDetail } from '@/components/payroll/PayslipView';
@@ -32,6 +32,7 @@ function PayslipContent() {
   const [components, setComponents] = useState<ComponentOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/masters/salary-components?limit=100')
@@ -40,17 +41,28 @@ function PayslipContent() {
       .catch(() => {});
   }, []);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchLine = useCallback(async () => {
     if (!runId || !lineId) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/payroll/runs/${runId}/lines/${lineId}`);
-      if (!res.ok) throw new Error('Failed to fetch payslip');
-      setLine(await res.json());
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch payslip');
+      if (seq !== fetchSeqRef.current) return;
+      setLine(json);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [runId, lineId, toast]);
 
@@ -97,6 +109,16 @@ function PayslipContent() {
   }
   if (loading) {
     return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>;
+  }
+  if (error) {
+    return (
+      <div
+        className="rounded-lg border p-4 text-sm"
+        style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+      >
+        {error}
+      </div>
+    );
   }
   if (!line) {
     return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Not found</p>;
