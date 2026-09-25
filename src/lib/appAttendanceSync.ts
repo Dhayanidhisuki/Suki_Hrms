@@ -18,7 +18,7 @@
 import { prisma } from './prisma';
 import { fetchAppAttendance } from './appAttendanceDb';
 import { buildEmployeeLookup, resolveDeviceUser } from './biometricSync';
-import { recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
+import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { refreshMonthlySummary, type EmployeeShiftConfig, resolveEmployeeShiftConfig } from './biometricConversion';
 import type { SyncOutcome, UnmatchedDeviceUser } from './biometricSync';
 
@@ -59,6 +59,27 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     needsReview: 0,
   };
   const unmatched = new Map<string, UnmatchedDeviceUser>();
+
+  // BUG FIX: this run unconditionally called reconcileAttendanceDay, which
+  // reads BOTH sources' AttendanceSourceDay contributions — but
+  // biometricSync.ts/biometricConversion.ts only ever WRITE a 'biometric'
+  // contribution when appMergeEnabled() is true (see attendanceMerge.ts's
+  // own header: "when it is not 'true' ... none of this code runs, so
+  // existing behaviour is byte-identical"). With the flag off (this
+  // project's default), the app scheduler still ran every minute, saw
+  // bio=null for every day, and reconciled using ONLY the app's punches —
+  // silently overwriting the correct biometric-derived first-in/last-out
+  // already sitting in DailyAttendance with whatever partial subset the
+  // mobile app happened to capture. That's what broke August's attendance
+  // for every employee with app data. Skipping the whole run when the flag
+  // is off restores the documented invariant.
+  if (!appMergeEnabled()) {
+    await prisma.attendanceSyncRun.update({
+      where: { id: run.id },
+      data: { ...counts, status: 'success', unmatchedUserIds: '[]', finishedAt: new Date() },
+    });
+    return { runId: run.id, status: 'success', unmatched: [], ...counts };
+  }
 
   try {
     const days = await fetchAppAttendance(rangeStart, rangeEnd);
