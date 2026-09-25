@@ -81,6 +81,7 @@ function Field({ label, value }: { label: string; value: string | null | undefin
 export default function EssProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 
@@ -89,6 +90,7 @@ export default function EssProfilePage() {
 
   const fetchProfile = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch('/api/workforce/my-profile');
       if (!res.ok) {
@@ -99,7 +101,9 @@ export default function EssProfilePage() {
       setProfile(json);
       setContactForm(json.contactDetails ?? EMPTY_CONTACT);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load profile');
+      const message = err instanceof Error ? err.message : 'Failed to load profile';
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -177,8 +181,12 @@ export default function EssProfilePage() {
     <div className="space-y-6">
       <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Profile</h1>
 
-      {loading || !profile ? (
+      {loading ? (
         <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+      ) : loadError || !profile ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+          {loadError ?? 'Could not load your profile.'}
+        </div>
       ) : (
         <>
           <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
