@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Field, { FieldDef, FieldValue } from './Field';
+import ConfirmDialog from './ConfirmDialog';
 import Icon from '@/components/layout/NavIcons';
 
 /**
@@ -44,6 +45,12 @@ interface FormModalProps {
    * get the new layout; every other FormModal in the app is unaffected.
    */
   layout?: 'single-column' | 'two-column';
+  /**
+   * Extra "has unsaved changes" signal for state the modal can't see — e.g.
+   * a file picker rendered in `children`. When true, a backdrop click or
+   * Escape asks before discarding, exactly as an edited field would.
+   */
+  dirty?: boolean;
 }
 
 const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
@@ -57,6 +64,11 @@ const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
  * form's internal wide `values` back down for those calls. */
 const narrow = (v: Record<string, FieldValue | undefined>) => v as Record<string, string | number | boolean | undefined>;
 
+/** Field value for "did the user change anything" purposes — undefined, null
+ * and '' are all "empty", and a repeater compares by content. */
+const normalize = (v: FieldValue | undefined) =>
+  v === undefined || v === null || v === '' ? '' : typeof v === 'object' ? JSON.stringify(v) : v;
+
 export default function FormModal({
   title,
   fields,
@@ -68,6 +80,7 @@ export default function FormModal({
   children,
   size,
   layout = 'single-column',
+  dirty = false,
 }: FormModalProps) {
   const effectiveSize = size ?? (layout === 'two-column' ? 'lg' : 'md');
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({});
@@ -75,6 +88,10 @@ export default function FormModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // What the form opened with (after defaults + computed fields) — the
+  // baseline for "has anything changed" when the user tries to close.
+  const [seeded, setSeeded] = useState<Record<string, FieldValue | undefined>>({});
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const applyComputedFields = useCallback(
     (v: Record<string, FieldValue | undefined>) => {
@@ -101,9 +118,12 @@ export default function FormModal({
           seeded = { ...seeded, [f.name]: f.defaultValue };
         }
       }
-      setValues(applyComputedFields(seeded));
+      const computed = applyComputedFields(seeded);
+      setSeeded(computed);
+      setValues(computed);
       setErrors({});
       setSubmitError(null);
+      setConfirmDiscard(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialValues]);
@@ -115,6 +135,28 @@ export default function FormModal({
     },
     [applyComputedFields]
   );
+
+  const hasUnsavedChanges =
+    dirty || fields.some((f) => normalize(values[f.name]) !== normalize(seeded[f.name]));
+
+  // Every "close without saving" path (backdrop, ×, Cancel, Escape) goes
+  // through here: a stray click on a half-filled form shouldn't wipe it.
+  const requestClose = useCallback(() => {
+    if (submitting) return;
+    if (hasUnsavedChanges) setConfirmDiscard(true);
+    else onClose();
+  }, [submitting, hasUnsavedChanges, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      // While the discard prompt is up, Escape belongs to it (it closes the
+      // prompt and returns to the form), not to the form itself.
+      if (e.key === 'Escape' && !confirmDiscard) requestClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, confirmDiscard, requestClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,7 +203,7 @@ export default function FormModal({
   return (
     <div
       className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${effectiveSize === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className={`overflow-y-auto shadow-2xl ${SIZE_CLASS[effectiveSize]}`}
@@ -177,7 +219,8 @@ export default function FormModal({
             {title}
           </h2>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={requestClose}
             className="leading-none hover:opacity-70"
             style={{ color: 'var(--foreground-muted)' }}
             aria-label="Close"
@@ -224,7 +267,7 @@ export default function FormModal({
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="form-btn-cancel cursor-pointer"
             >
               Cancel
@@ -238,6 +281,16 @@ export default function FormModal({
             </button>
           </div>
         </form>
+
+        <ConfirmDialog
+          title="Discard unsaved changes?"
+          message="You have changes in this form that haven't been saved. Close it and lose them?"
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          isOpen={confirmDiscard}
+          onConfirm={onClose}
+          onClose={() => setConfirmDiscard(false)}
+        />
       </div>
     </div>
   );

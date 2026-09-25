@@ -609,6 +609,7 @@ function JdForm({
       submitLabel={editing ? 'Update' : 'Create'}
       layout="two-column"
       size="lg"
+      dirty={file !== null}
     >
       <div className="flex flex-col gap-2">
         <FieldLabel>JD document (PDF / Word)</FieldLabel>
