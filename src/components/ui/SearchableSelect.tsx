@@ -45,6 +45,12 @@ export default function SearchableSelect({
   const PANEL_MAX_HEIGHT = 280; // search box (~48px) + list (max-h-56 = 224px), roughly
 
   const selected = options.find((opt) => String(opt.value) === String(value));
+  // A saved value that isn't in the (active-only) options list — e.g. the
+  // record points at a since-deactivated department — used to render as a
+  // blank field indistinguishable from "nothing chosen". Surface it instead
+  // of hiding it, even though this component only has the raw id to show,
+  // not the deactivated record's name.
+  const hasUnresolvedValue = value !== undefined && value !== '' && !selected;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -130,12 +136,12 @@ export default function SearchableSelect({
         className={triggerClass}
         style={{
           backgroundColor: disabled ? 'var(--surface-muted)' : 'var(--surface)',
-          color: selected ? 'var(--foreground)' : 'var(--foreground-muted)',
+          color: selected ? 'var(--foreground)' : hasUnresolvedValue ? 'var(--color-warning-text)' : 'var(--foreground-muted)',
           borderColor: error ? '#f87171' : 'var(--border)',
           opacity: disabled ? 0.7 : 1,
         }}
       >
-        <span className="truncate">{selected ? selected.label : placeholder}</span>
+        <span className="truncate">{selected ? selected.label : hasUnresolvedValue ? `Unknown (id ${value})` : placeholder}</span>
         <span className="shrink-0 text-xs" style={{ color: 'var(--foreground-muted)' }} aria-hidden>
           ▾
         </span>

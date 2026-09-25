@@ -88,5 +88,30 @@ the page, this pass didn't add or change any gating around it.
 permission the rest of the page's write actions use, so an HR Viewer sees
 it read-only or not at all?
 
+## Cross-module
+
+### (g) Deleting a department doesn't handle records that still reference it
+
+**Context:** Department id 1 has now shown up twice as a soft-deleted
+department that other records still point at without any visible warning
+that anything is wrong: a `DepartmentWeeklyOff` config (found during the
+Holiday Master pass — see (d) above) and an Interview Process record's
+`departmentId` (found during the Interview Process pass — its Department
+dropdown showed blank until this pass's `SearchableSelect` fix started
+labeling it "Unknown (id 1)"). Two independent records pointing at the
+same deleted department, found in two unrelated modules, is a pattern —
+not two separate one-off bugs. Department is a widely-referenced FK
+(employees, attendance, weekly-off config, interview processes, likely
+payroll and reporting too), so soft-deleting one without reassigning or
+flagging what still references it probably has a broader blast radius than
+these two examples.
+
+**Ask:** What's supposed to happen to records referencing a department
+when it's deleted — block the delete if references exist, cascade/null the
+FK, or something else? Worth a data audit across modules (Employees,
+Attendance, Payroll, Reporting Structure, Masters) for how many other
+records currently point at deleted departments, not just the two found so
+far.
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
