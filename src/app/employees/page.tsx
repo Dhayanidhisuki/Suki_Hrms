@@ -1,15 +1,32 @@
 /**
  * Employee Master — list page.
- * Real DB data, server-side pagination/search/filtering, themed via the
- * shared ui kit (DataTable) instead of hardcoded gray classes.
+ * Server-side pagination, filtering and sorting; the URL is the single
+ * source of truth for the selection (search/filters/page/sort all live in
+ * query params, same pattern as Attendance Overview) so opening a profile
+ * and pressing Back restores exactly what was on screen.
  */
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { DataTable, type Column, KPICard, KPIGrid, useToast } from '@/components/ui';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  Button,
+  DataTable,
+  KPICard,
+  KPIGrid,
+  PageHeader,
+  SearchableSelect,
+  SectionCard,
+  StatusBadge,
+  useToast,
+  type BadgeTone,
+  type Column,
+} from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { useModuleStats } from '@/hooks/useModuleStats';
+import { displayName } from '@/lib/displayName';
 
 interface ExpirySummary {
   total: number;
@@ -60,117 +77,70 @@ const STATUS_OPTIONS = [
   { label: 'Resigned', value: 'resigned' },
 ];
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  active: { bg: 'var(--success-soft)', fg: 'var(--success)' },
-  'on-leave': { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  terminated: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  resigned: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  active: 'success',
+  'on-leave': 'warning',
+  terminated: 'danger',
+  resigned: 'danger',
 };
 
-/* ── Icons (inline; the project has no icon library) ─────────────────── */
+/** Sort fields exposed as clickable column headers — must match the API's
+ * allowlist in GET /api/employees (department/designation/unit excluded,
+ * see that route's comment for why). */
+type SortKey = 'employeeCode' | 'name' | 'status';
 
-const Icon = {
-  Download: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M12 15V3" />
-    </svg>
-  ),
-  Plus: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-      <path d="M12 5v14" />
-      <path d="M5 12h14" />
-    </svg>
-  ),
-  Eye: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  ),
-  ExternalLink: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 3h6v6" />
-      <path d="M10 14 21 3" />
-      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-    </svg>
-  ),
-  FileCheck: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-      <path d="m9 15 2 2 4-4" />
-    </svg>
-  ),
-  ChevronDown: () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  ),
-};
-
-/* ── Filter select (native <select> styled to match the mockup) ──────── */
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: Array<{ label: string; value: string }>;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <label
-      className="relative inline-flex min-w-[150px] items-center rounded-lg border text-sm"
-      style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
-    >
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        className="w-full cursor-pointer appearance-none bg-transparent py-2 pl-3 pr-8 focus:outline-none"
-        style={{ color: value ? 'var(--foreground)' : 'var(--foreground-muted)' }}
-      >
-        <option value="">{label}</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <span className="pointer-events-none absolute right-2.5" style={{ color: 'var(--foreground-muted)' }}>
-        <Icon.ChevronDown />
-      </span>
-    </label>
-  );
-}
-
-/* ── Page ─────────────────────────────────────────────────────────────── */
-
-export default function EmployeeListPage() {
+function EmployeeListPageInner() {
   const toast = useToast();
-  const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
-
+  const router = useRouter();
+  const params = useSearchParams();
   const { stats } = useModuleStats('employees');
 
-  const [departmentId, setDepartmentId] = useState('');
-  const [designationId, setDesignationId] = useState('');
-  const [employeeTypeId, setEmployeeTypeId] = useState('');
-  const [status, setStatus] = useState('');
+  // The URL is the single source of truth (same pattern as Attendance
+  // Overview) — no separate state/URL-sync effect, so every value below is
+  // derived straight from the current query string on each render.
+  const page = Number(params.get('page')) || 1;
+  const departmentId = params.get('departmentId') ?? '';
+  const designationId = params.get('designationId') ?? '';
+  const employeeTypeId = params.get('employeeTypeId') ?? '';
+  const unitId = params.get('unitId') ?? '';
+  const status = params.get('status') ?? '';
+  const search = params.get('search') ?? '';
+  const sortBy = params.get('sortBy') ?? '';
+  const sortDir = params.get('sortDir') === 'desc' ? 'desc' : 'asc';
+
+  const updateParams = useCallback(
+    (patch: Record<string, string | number | null>) => {
+      const next = new URLSearchParams(params.toString());
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null || value === '') next.delete(key);
+        else next.set(key, String(value));
+      }
+      router.replace(`/employees?${next.toString()}`, { scroll: false });
+    },
+    [params, router]
+  );
+
+  // Search box types faster than we want to hit the API — debounce locally,
+  // only pushing to the URL (and therefore fetching) once typing pauses.
+  const [searchInput, setSearchInput] = useState(search);
+  useEffect(() => setSearchInput(search), [search]);
+  useEffect(() => {
+    if (searchInput === search) return;
+    const t = setTimeout(() => updateParams({ search: searchInput, page: 1 }), 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInput]);
+
+  const [employees, setEmployees] = useState<EmployeeListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
 
   const [departments, setDepartments] = useState<Option[]>([]);
   const [designations, setDesignations] = useState<Option[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<Option[]>([]);
+  const [units, setUnits] = useState<Option[]>([]);
 
-  // Filter option lists — loaded once.
+  // Filter option lists — loaded once (department-independent ones).
   useEffect(() => {
     const load = async (table: string, set: (o: Option[]) => void) => {
       try {
@@ -181,235 +151,238 @@ export default function EmployeeListPage() {
       }
     };
     load('Department', setDepartments);
-    load('Designation', setDesignations);
     load('EmployeeType', setEmployeeTypes);
+    load('Unit', setUnits);
   }, []);
 
-  const filterParams = useCallback(() => {
-    const p = new URLSearchParams();
-    if (search) p.set('search', search);
-    if (departmentId) p.set('departmentId', departmentId);
-    if (designationId) p.set('designationId', designationId);
-    if (employeeTypeId) p.set('employeeTypeId', employeeTypeId);
-    if (status) p.set('status', status);
-    return p;
-  }, [search, departmentId, designationId, employeeTypeId, status]);
+  // Designation is dependent on Department (fetched from JobInfo, since
+  // Designation has no departmentId of its own) — but shows every
+  // designation when no department is selected, so HR can still filter by
+  // designation alone.
+  useEffect(() => {
+    const qs = departmentId ? `&departmentId=${departmentId}` : '';
+    fetch(`/api/org-options?table=Designation${qs}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((o: Option[]) => setDesignations(o))
+      .catch(() => setDesignations([]));
+  }, [departmentId]);
+
+  const fetchSeqRef = useState(() => ({ current: 0 }))[0];
 
   const fetchEmployees = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
-      const params = filterParams();
-      params.set('page', String(page));
-      params.set('limit', String(PAGE_SIZE));
-      const res = await fetch(`/api/employees?${params}`);
-      if (!res.ok) throw new Error('Failed to fetch employees');
-      const json: ApiResponse = await res.json();
-      setEmployees(json.data);
-      setPagination(json.pagination);
+      const p = new URLSearchParams();
+      if (search) p.set('search', search);
+      if (departmentId) p.set('departmentId', departmentId);
+      if (designationId) p.set('designationId', designationId);
+      if (employeeTypeId) p.set('employeeTypeId', employeeTypeId);
+      if (unitId) p.set('unitId', unitId);
+      if (status) p.set('status', status);
+      if (sortBy) {
+        p.set('sortBy', sortBy);
+        p.set('sortDir', sortDir);
+      }
+      p.set('page', String(page));
+      p.set('limit', String(PAGE_SIZE));
+      const res = await fetch(`/api/employees?${p}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch employees');
+      if (seq !== fetchSeqRef.current) return;
+      const data: ApiResponse = json;
+      setEmployees(data.data);
+      setPagination(data.pagination);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [page, filterParams, toast]);
+  }, [search, departmentId, designationId, employeeTypeId, unitId, status, sortBy, sortDir, page, toast, fetchSeqRef]);
 
   useEffect(() => {
     fetchEmployees();
   }, [fetchEmployees]);
 
-  /** Any filter change resets to page 1. */
-  const withReset =
-    (set: (v: string) => void) =>
-    (v: string) => {
-      set(v);
-      setPage(1);
-    };
+  const deptOptions = useMemo(() => departments.map((d) => ({ label: d.name, value: d.id })), [departments]);
+  const designationOptions = useMemo(() => designations.map((d) => ({ label: d.name, value: d.id })), [designations]);
+  const typeOptions = useMemo(() => employeeTypes.map((t) => ({ label: t.name, value: t.id })), [employeeTypes]);
+  const unitOptions = useMemo(() => units.map((u) => ({ label: u.name, value: u.id })), [units]);
 
-  const exportQuery = filterParams().toString();
+  const exportQuery = useMemo(() => {
+    const p = new URLSearchParams();
+    if (search) p.set('search', search);
+    if (departmentId) p.set('departmentId', departmentId);
+    if (designationId) p.set('designationId', designationId);
+    if (employeeTypeId) p.set('employeeTypeId', employeeTypeId);
+    if (unitId) p.set('unitId', unitId);
+    if (status) p.set('status', status);
+    return p.toString();
+  }, [search, departmentId, designationId, employeeTypeId, unitId, status]);
   const exportHref = `/api/employees/export${exportQuery ? `?${exportQuery}` : ''}`;
 
   const columns: Column<EmployeeListItem>[] = [
-    { key: 'oldEmployeeCode', label: 'Employee Code', className: 'font-medium', render: (row) => row.oldEmployeeCode ?? '—' },
-    { key: 'employeeCode', label: 'Reference Code' },
+    {
+      key: 'oldEmployeeCode',
+      label: 'Employee Code',
+      className: 'font-medium',
+      stickyWidth: 140,
+      render: (row) => row.oldEmployeeCode ?? '—',
+    },
+    { key: 'employeeCode', label: 'Reference Code', sortable: true },
     {
       key: 'name',
       label: 'Name',
+      sortable: true,
       render: (row) => (
         <span className="inline-flex items-center gap-2">
-          <Link href={`/employees/${row.id}`} className="font-medium hover:underline" style={{ color: 'var(--accent)' }}>
-            {row.firstName} {row.middleName ?? ''} {row.lastName}
+          <Link href={`/employees/${row.id}`} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+            {displayName(row)}
           </Link>
           {!row.isActive && (
-            <span
-              className="px-2 py-0.5 text-xs font-medium rounded-full"
-              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
-            >
+            <StatusBadge tone="danger" size="xs">
               Inactive
-            </span>
+            </StatusBadge>
           )}
         </span>
       ),
     },
-    { key: 'company', label: 'Company/Unit', render: (row) => row.jobInfos[0]?.unit?.name ?? row.company?.name ?? '—' },
+    { key: 'unit', label: 'Branch / Unit', render: (row) => row.jobInfos[0]?.unit?.name ?? row.company?.name ?? '—' },
     { key: 'department', label: 'Department', render: (row) => row.jobInfos[0]?.department.name ?? '—' },
     { key: 'designation', label: 'Designation', render: (row) => row.jobInfos[0]?.designation.name ?? '—' },
     { key: 'employeeType', label: 'Type', render: (row) => row.jobInfos[0]?.employeeType.name ?? '—' },
     {
       key: 'reportingManager',
       label: 'Reporting Manager',
-      render: (row) =>
-        row.reportingManager ? `${row.reportingManager.firstName} ${row.reportingManager.lastName}` : '—',
+      render: (row) => (row.reportingManager ? displayName(row.reportingManager) : '—'),
     },
     {
       key: 'secondReportingManager',
       label: 'Second Manager',
-      render: (row) =>
-        row.secondReportingManager ? `${row.secondReportingManager.firstName} ${row.secondReportingManager.lastName}` : '—',
+      render: (row) => (row.secondReportingManager ? displayName(row.secondReportingManager) : '—'),
     },
     {
       key: 'status',
       label: 'Status',
-      render: (row) => {
-        const tone = STATUS_TONE[row.status] ?? { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
-        return (
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
-            style={{ backgroundColor: tone.bg, color: tone.fg }}
-          >
-            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tone.fg }} />
-            {row.status}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'documents',
-      label: 'Docs',
-      render: (row) => {
-        const s = row.documentExpirySummary;
-        if (s.total === 0) return <span style={{ color: 'var(--foreground-muted)' }}>—</span>;
-        const color = s.expired > 0 ? 'var(--danger)' : s.expiringSoon > 0 ? 'var(--warning)' : 'var(--success)';
-        const title =
-          s.expired > 0
-            ? `${s.expired} expired`
-            : s.expiringSoon > 0
-              ? `${s.expiringSoon} expiring soon`
-              : `${s.total} document${s.total !== 1 ? 's' : ''} valid`;
-        return (
-          <span className="inline-flex items-center gap-1 text-xs" style={{ color }} title={title}>
-            <Icon.FileCheck />
-            {s.total}
-          </span>
-        );
-      },
+      sortable: true,
+      render: (row) => (
+        <StatusBadge tone={STATUS_TONE[row.status] ?? 'neutral'} dot>
+          {row.status}
+        </StatusBadge>
+      ),
     },
   ];
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Employee Master
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            {pagination.total} employee{pagination.total !== 1 ? 's' : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <a
-            href={exportHref}
-            className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--accent)', color: 'var(--accent)', backgroundColor: 'var(--surface)' }}
-          >
-            <Icon.Download />
-            Export CSV
-          </a>
-          <Link
-            href="/employees/bulk-upload"
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-          >
-            Bulk Upload
-          </Link>
-          <Link
-            href="/employees/new"
-            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            <Icon.Plus />
-            Add Employee
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Employees · Profile"
+        title="Employee Master"
+        description={`${pagination.total} employee${pagination.total !== 1 ? 's' : ''}`}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => window.open(exportHref, '_blank')} leftIcon={<Icon name="export" size={16} />}>
+              Export CSV
+            </Button>
+            <Link href="/employees/bulk-upload">
+              <Button variant="secondary">Bulk Upload</Button>
+            </Link>
+            <Link href="/employees/new">
+              <Button variant="primary">+ Add Employee</Button>
+            </Link>
+          </>
+        }
+      />
 
-      {/* KPI Cards */}
       <KPIGrid columns={3}>
         <KPICard label="Total Employees" value={stats.total} tone="info" />
         <KPICard label="Active" value={stats.active ?? 0} tone="success" />
         <KPICard label="Inactive" value={stats.inactive ?? 0} tone="danger" />
       </KPIGrid>
 
-      <DataTable
-        variant="card"
-        columns={columns}
-        data={employees}
-        pagination={pagination}
-        loading={loading}
-        searchValue={search}
-        searchPlaceholder="Search by code or name..."
-        onSearchChange={withReset(setSearch)}
-        filters={
-          <>
-            <FilterSelect
-              label="Department"
-              value={departmentId}
-              options={departments.map((d) => ({ label: d.name, value: String(d.id) }))}
-              onChange={withReset(setDepartmentId)}
-            />
-            <FilterSelect
-              label="Designation"
-              value={designationId}
-              options={designations.map((d) => ({ label: d.name, value: String(d.id) }))}
-              onChange={withReset(setDesignationId)}
-            />
-            <FilterSelect
-              label="Type"
-              value={employeeTypeId}
-              options={employeeTypes.map((t) => ({ label: t.name, value: String(t.id) }))}
-              onChange={withReset(setEmployeeTypeId)}
-            />
-            <FilterSelect label="Status" value={status} options={STATUS_OPTIONS} onChange={withReset(setStatus)} />
-          </>
-        }
-        onPageChange={setPage}
-        renderRowActions={(row) => (
-          <span className="inline-flex items-center gap-1">
-            <Link
-              href={`/employees/${row.id}`}
-              title="View employee"
-              aria-label="View employee"
-              className="rounded-md p-1.5 transition hover:opacity-70"
-              style={{ color: 'var(--foreground-muted)' }}
-            >
-              <Icon.Eye />
-            </Link>
-            <a
-              href={`/employees/${row.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open in new tab"
-              aria-label="Open in new tab"
-              className="rounded-md p-1.5 transition hover:opacity-70"
-              style={{ color: 'var(--accent)' }}
-            >
-              <Icon.ExternalLink />
-            </a>
-          </span>
-        )}
-        emptyMessage='No employees found. Click "Add Employee" to create one.'
-      />
+      <SectionCard title="Employees" count={loading ? undefined : pagination.total} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={employees}
+          pagination={pagination}
+          loading={loading}
+          searchValue={searchInput}
+          searchPlaceholder="Search by code or name..."
+          onSearchChange={setSearchInput}
+          sortState={sortBy ? { key: sortBy, dir: sortDir } : null}
+          onSortChange={(next) => updateParams({ sortBy: (next?.key as SortKey) ?? null, sortDir: next?.dir ?? null, page: 1 })}
+          filters={
+            <>
+              <div className="min-w-[160px]">
+                <SearchableSelect
+                  value={departmentId ? Number(departmentId) : ''}
+                  options={deptOptions}
+                  placeholder="Department"
+                  onChange={(v) => updateParams({ departmentId: v || null, designationId: null, page: 1 })}
+                />
+              </div>
+              <div className="min-w-[160px]">
+                <SearchableSelect
+                  value={designationId ? Number(designationId) : ''}
+                  options={designationOptions}
+                  placeholder="Designation"
+                  onChange={(v) => updateParams({ designationId: v || null, page: 1 })}
+                />
+              </div>
+              <div className="min-w-[150px]">
+                <SearchableSelect
+                  value={unitId ? Number(unitId) : ''}
+                  options={unitOptions}
+                  placeholder="Branch / Unit"
+                  onChange={(v) => updateParams({ unitId: v || null, page: 1 })}
+                />
+              </div>
+              <div className="min-w-[140px]">
+                <SearchableSelect
+                  value={employeeTypeId ? Number(employeeTypeId) : ''}
+                  options={typeOptions}
+                  placeholder="Type"
+                  onChange={(v) => updateParams({ employeeTypeId: v || null, page: 1 })}
+                />
+              </div>
+              <div className="min-w-[140px]">
+                <SearchableSelect
+                  value={status}
+                  options={STATUS_OPTIONS}
+                  placeholder="Status"
+                  onChange={(v) => updateParams({ status: v || null, page: 1 })}
+                />
+              </div>
+            </>
+          }
+          onPageChange={(p) => updateParams({ page: p })}
+          renderRowActions={(row) => (
+            <span className="inline-flex items-center gap-1">
+              <Link
+                href={`/employees/${row.id}`}
+                title="View employee"
+                aria-label="View employee"
+                className="rounded-md p-1.5 transition hover:opacity-70"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Icon name="view" size={16} />
+              </Link>
+            </span>
+          )}
+          emptyMessage='No employees found. Click "Add Employee" to create one.'
+        />
+      </SectionCard>
     </div>
+  );
+}
+
+export default function EmployeeListPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <EmployeeListPageInner />
+    </Suspense>
   );
 }
