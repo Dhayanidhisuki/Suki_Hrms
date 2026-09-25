@@ -2,7 +2,7 @@
 
 import SearchableSelect from './SearchableSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color';
 
 export interface FieldOption {
   label: string;
@@ -192,6 +192,27 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           onChange={(rows) => (onChange as unknown as (v: RepeaterRow[]) => void)(rows)}
           addLabel={def.repeaterConfig?.addLabel}
         />
+      ) : def.type === 'color' ? (
+        <div className="flex items-center gap-2">
+          <input
+            type="color"
+            value={typeof value === 'string' && value ? value : '#3b82f6'}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={def.disabled}
+            className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border p-1"
+            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+          />
+          <input
+            type="text"
+            value={value === undefined || value === null ? '' : String(value)}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={def.placeholder ?? '#3b82f6'}
+            disabled={def.disabled}
+            autoComplete="off"
+            className={inputClass}
+            style={baseStyle}
+          />
+        </div>
       ) : (
         <input
           type={def.type}

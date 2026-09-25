@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Field, { FieldDef, FieldValue } from './Field';
+import Icon from '@/components/layout/NavIcons';
 
 /**
  * A field's effective grid width. Explicit span always wins. Otherwise it
@@ -177,10 +178,11 @@ export default function FormModal({
           </h2>
           <button
             onClick={onClose}
-            className="text-lg leading-none hover:opacity-70"
+            className="leading-none hover:opacity-70"
             style={{ color: 'var(--foreground-muted)' }}
+            aria-label="Close"
           >
-            ×
+            <Icon name="close" size={18} />
           </button>
         </div>
 
