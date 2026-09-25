@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { bulkAssignSchema } from '@/lib/validations/performance';
-import { canManageGoalsFor, isGoalOwner, resolveActor } from '@/lib/performance/access';
+import { canManageGoalsFor, isGoalOwner, resolveActor, scopedEmployeeIds } from '@/lib/performance/access';
 import { canReissueAssignment, goalSetCreateFromTemplate } from '@/lib/performance/copyTemplate';
 import { findIneffectiveKras, validateWeightages } from '@/lib/performance/weightage';
 
@@ -31,15 +31,9 @@ export async function GET(request: NextRequest) {
         isGoalOwner(actor, employeeId) || (await canManageGoalsFor(actor, scope.companyId, employeeId));
       if (!mayView) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       employeeFilter = { employeeId };
-    } else if (!actor.isHr) {
-      const reports = await prisma.employee.findMany({
-        where: {
-          companyId: scope.companyId,
-          OR: [{ reportingManagerId: actor.employeeId }, { secondReportingManagerId: actor.employeeId }],
-        },
-        select: { id: true },
-      });
-      employeeFilter = { employeeId: { in: [...reports.map((r) => r.id), actor.employeeId ?? -1] } };
+    } else {
+      const scopedIds = await scopedEmployeeIds(actor, scope.companyId);
+      if (scopedIds) employeeFilter = { employeeId: { in: scopedIds } };
     }
 
     if (departmentId) {

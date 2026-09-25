@@ -60,3 +60,22 @@ export async function canManageGoalsFor(actor: GoalActor, companyId: number, emp
 export function isGoalOwner(actor: GoalActor, employeeId: number): boolean {
   return actor.employeeId != null && actor.employeeId === employeeId;
 }
+
+/**
+ * Employee ids a non-HR actor may see goal data for: themselves plus anyone
+ * reporting to them on either line. `null` means no filter is needed — HR
+ * sees the whole company. Shared by every route that lists or summarizes
+ * goal data across employees, so they all apply identical scoping.
+ */
+export async function scopedEmployeeIds(actor: GoalActor, companyId: number): Promise<number[] | null> {
+  if (actor.isHr) return null;
+
+  const reports = await prisma.employee.findMany({
+    where: {
+      companyId,
+      OR: [{ reportingManagerId: actor.employeeId }, { secondReportingManagerId: actor.employeeId }],
+    },
+    select: { id: true },
+  });
+  return [...reports.map((r) => r.id), actor.employeeId ?? -1];
+}
