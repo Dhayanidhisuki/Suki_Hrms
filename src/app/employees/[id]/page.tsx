@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
+import { Button, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
@@ -451,7 +451,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
 
   const columns: Column<CtcRow>[] = [
     { key: 'effectiveFrom', label: 'Effective From', render: (r) => r.effectiveFrom.slice(0, 10) },
-    { key: 'effectiveTo', label: 'Effective To', render: (r) => (r.effectiveTo ? r.effectiveTo.slice(0, 10) : <span style={{ color: 'var(--accent)' }}>Current</span>) },
+    { key: 'effectiveTo', label: 'Effective To', render: (r) => (r.effectiveTo ? r.effectiveTo.slice(0, 10) : <span style={{ color: 'var(--primary)' }}>Current</span>) },
     { key: 'monthlyCtc', label: 'Monthly CTC' },
     { key: 'annualCtc', label: 'Annual CTC' },
     { key: 'basic', label: 'Basic' },
@@ -459,7 +459,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
       key: 'view',
       label: '',
       render: (r) => (
-        <button type="button" onClick={() => setViewRow(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+        <button type="button" onClick={() => setViewRow(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
           View
         </button>
       ),
@@ -473,14 +473,9 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
       title="CTC Details"
       icon={<SectionIcon.Wallet />}
       action={
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
+        <Button variant="primary" size="sm" onClick={handleRefresh} disabled={refreshing}>
           {refreshing ? 'Refreshing…' : 'Refresh'}
-        </button>
+        </Button>
       }
     >
       <div className="space-y-4">
@@ -510,22 +505,15 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
         const annualCtc = round2(monthlyCtc * 12);
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setViewRow(null)}>
-            <div
-              className="w-full max-w-xl rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto"
-              style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-                  CTC — {viewRow.effectiveFrom.slice(0, 10)}
-                  {viewRow.effectiveTo ? ` to ${viewRow.effectiveTo.slice(0, 10)}` : ' (Current)'}
-                </h2>
-                <button onClick={() => setViewRow(null)} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
-              </div>
-              <div className="px-5 py-4 space-y-4 text-sm">
+          <OverlayModal
+            open
+            onClose={() => setViewRow(null)}
+            title={`CTC — ${viewRow.effectiveFrom.slice(0, 10)}${viewRow.effectiveTo ? ` to ${viewRow.effectiveTo.slice(0, 10)}` : ' (Current)'}`}
+            size="lg"
+          >
+              <div className="space-y-4 text-sm pb-4">
                 {!rev ? (
-                  <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No current Salary Details revision to break down.</p>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>No current Salary Details revision to break down.</p>
                 ) : (() => {
                   const fmt = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
@@ -541,7 +529,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                     <>
                       <tr>
                         <td colSpan={3} className="px-3 py-1.5">
-                          <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--foreground-muted)' }}>
+                          <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
                             <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accent }} />
                             {title}
                           </div>
@@ -549,14 +537,14 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                       </tr>
                       {rows.length === 0 ? (
                         <tr>
-                          <td colSpan={3} className="px-3 pb-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>—</td>
+                          <td colSpan={3} className="px-3 pb-2 text-xs" style={{ color: 'var(--text-secondary)' }}>—</td>
                         </tr>
                       ) : (
                         rows.map((r) => (
-                          <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                            <td className="px-3 py-1" style={{ color: 'var(--foreground)' }}>{r.label}</td>
-                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{fmt(r.monthly)}</td>
-                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{fmt(round2(r.monthly * 12))}</td>
+                          <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                            <td className="px-3 py-1" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
+                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(r.monthly)}</td>
+                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(round2(r.monthly * 12))}</td>
                           </tr>
                         ))
                       )}
@@ -564,13 +552,13 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                   );
 
                   return (
-                    <div className="rounded-lg overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+                    <div className="rounded-lg overflow-hidden" style={{ border: '1px solid var(--border-main)' }}>
                       <table className="w-full text-sm">
                         <thead>
-                          <tr style={{ backgroundColor: 'var(--background-subtle, var(--surface-muted))' }}>
-                            <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Component</th>
-                            <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Per Month</th>
-                            <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Per Annum</th>
+                          <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                            <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>Component</th>
+                            <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>Per Month</th>
+                            <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>Per Annum</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -584,10 +572,10 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                             accent="#0ea5e9"
                             rows={additionalEarnings.map((c) => ({ key: c.salaryComponent.code, label: c.salaryComponent.name, monthly: Number(c.amount) }))}
                           />
-                          <tr style={{ borderTop: '1px solid var(--border)' }}>
-                            <td className="px-3 py-1.5" style={{ color: 'var(--foreground)' }}>Actual Gross</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>{fmt(actualGross)}</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>{fmt(round2(actualGross * 12))}</td>
+                          <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                            <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>Actual Gross</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(actualGross)}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2(actualGross * 12))}</td>
                           </tr>
 
                           <SectionRows
@@ -600,10 +588,10 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                             ]}
                           />
 
-                          <tr style={{ borderTop: '1px solid var(--border)' }}>
-                            <td className="px-3 py-1.5 font-medium" style={{ color: 'var(--foreground)' }}>Net Pay</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>{fmt(round2(actualGross - d.total))}</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>{fmt(round2((actualGross - d.total) * 12))}</td>
+                          <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                            <td className="px-3 py-1.5 font-medium" style={{ color: 'var(--text-primary)' }}>Net Pay</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2(actualGross - d.total))}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2((actualGross - d.total) * 12))}</td>
                           </tr>
 
                           <SectionRows
@@ -614,27 +602,26 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
 
                           {bonusPreview > 0 && (
                             <tr>
-                              <td className="px-3 py-1.5" style={{ color: 'var(--foreground)' }}>Bonus</td>
-                              <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>{fmt(monthlyBonus)}</td>
-                              <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>{fmt(bonusPreview)}</td>
+                              <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>Bonus</td>
+                              <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(monthlyBonus)}</td>
+                              <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(bonusPreview)}</td>
                             </tr>
                           )}
-                          <tr style={{ borderTop: '1px solid var(--accent)' }}>
-                            <td className="px-3 py-2 font-semibold" style={{ color: 'var(--foreground)' }}>Total CTC</td>
-                            <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: 'var(--accent)' }}>{fmt(monthlyCtc)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: 'var(--accent)' }}>{fmt(annualCtc)}</td>
+                          <tr style={{ borderTop: '1px solid var(--primary)' }}>
+                            <td className="px-3 py-2 font-semibold" style={{ color: 'var(--text-primary)' }}>Total CTC</td>
+                            <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: 'var(--primary)' }}>{fmt(monthlyCtc)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: 'var(--primary)' }}>{fmt(annualCtc)}</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
                   );
                 })()}
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                   Computed live from Salary Details&apos; current revision and current CTC-only Components — not the (possibly stale) figures stored on this specific historical row. Bonus is a preview (Basic × Bonus Rate %), not the real annual bonusCalculation.ts figure.
                 </p>
               </div>
-            </div>
-          </div>
+          </OverlayModal>
         );
       })()}
       </div>
@@ -659,6 +646,7 @@ function EmployeeCtcComponentsSection({ employeeId, onChange }: { employeeId: st
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState('');
   const [amount, setAmount] = useState('');
+  const [removeRow, setRemoveRow] = useState<CtcComponentRow | null>(null);
 
   const fetchData = useCallback(() => {
     setLoading(true);
@@ -707,22 +695,22 @@ function EmployeeCtcComponentsSection({ employeeId, onChange }: { employeeId: st
   };
 
   return (
-    <div className="border-t pt-4" style={{ borderColor: 'var(--border)' }}>
-      <h4 className="text-sm font-semibold mb-2" style={{ color: 'var(--foreground)' }}>
+    <div className="border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
+      <h4 className="text-sm font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
         CTC-only Components (e.g. Performance Incentive)
       </h4>
-      <p className="text-xs mb-3" style={{ color: 'var(--muted)' }}>
+      <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
         Non-payroll figures quoted in this employee&apos;s CTC — never part of Gross, PF, ESI, or any payroll run. Used only by the Performance Incentive Report.
       </p>
       {!loading && rows.length > 0 && (
         <table className="w-full text-sm mb-3">
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                <td className="py-1.5">{r.salaryComponent.name}</td>
-                <td className="py-1.5">{r.amount}</td>
+              <tr key={r.id} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>{r.salaryComponent.name}</td>
+                <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>{r.amount}</td>
                 <td className="py-1.5 text-right">
-                  <button onClick={() => handleRemove(r.id)} className="text-xs font-medium hover:underline text-red-500">
+                  <button onClick={() => setRemoveRow(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>
                     Remove
                   </button>
                 </td>
@@ -732,40 +720,42 @@ function EmployeeCtcComponentsSection({ employeeId, onChange }: { employeeId: st
         </table>
       )}
       <div className="flex gap-2 items-end">
-        <select
-          value={selectedId}
-          onChange={(e) => setSelectedId(e.target.value)}
-          className="rounded-lg border px-3 py-2 text-sm flex-1"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-        >
-          <option value="">Select component…</option>
-          {options
-            .filter((o) => !rows.some((r) => r.salaryComponent.id === o.id))
-            .map((o) => (
-              <option key={o.id} value={o.id}>{o.name}</option>
-            ))}
-        </select>
+        <div className="flex-1">
+          <SearchableSelect
+            value={selectedId}
+            onChange={(v) => setSelectedId(String(v))}
+            placeholder="Select component…"
+            options={toOptions(options.filter((o) => !rows.some((r) => r.salaryComponent.id === o.id)))}
+          />
+        </div>
         <input
           type="number"
           placeholder="Amount / month"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           className="rounded-lg border px-3 py-2 text-sm w-40"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
         />
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-3 py-2 text-xs font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
+        <Button variant="primary" onClick={handleAdd}>
           Add
-        </button>
+        </Button>
       </div>
       {!loading && options.length === 0 && (
-        <p className="text-xs mt-2" style={{ color: 'var(--muted)' }}>
+        <p className="text-xs mt-2" style={{ color: 'var(--text-secondary)' }}>
           No Non-Payroll salary components exist yet — create one under Masters &gt; Salary Components with Gross Tier = Non-Payroll.
         </p>
       )}
+
+      <ConfirmDialog
+        title="Remove CTC component"
+        message={removeRow ? `Remove "${removeRow.salaryComponent.name}" from this employee's CTC-only components?` : ''}
+        isOpen={removeRow !== null}
+        onConfirm={() => {
+          if (removeRow) handleRemove(removeRow.id);
+          setRemoveRow(null);
+        }}
+        onClose={() => setRemoveRow(null)}
+      />
     </div>
   );
 }
@@ -867,7 +857,7 @@ function computeDeductionsShared(
   return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, otherDeductions, total };
 }
 
-function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
+function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; onDirtyChange?: (dirty: boolean) => void }) {
   const toast = useToast();
   const [rows, setRows] = useState<SalaryRevisionRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -992,6 +982,17 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grossSalary, compRows, deductionContext]);
 
+  // Reports this tab's dirty state to the page-level unsaved-changes guard
+  // (previously unwired — this tab could be navigated away from mid-edit
+  // with no warning). "Dirty" means the open New Revision/Fixation form has
+  // something actually typed in it, not merely that it's open — opening
+  // auto-fills blank Fixed-tier rows and a default Financial Year, neither
+  // of which represents work that would be lost.
+  useEffect(() => {
+    const hasTypedInput = grossSalary !== '' || effectiveFrom !== '' || compRows.some((r) => r.amount !== '');
+    onDirtyChange?.(formOpen && hasTypedInput);
+  }, [formOpen, grossSalary, effectiveFrom, compRows, onDirtyChange]);
+
   // Excludes/re-includes this employee from one company-wide Deduction Rate
   // (the Remove / Add back action on an "other deduction" row).
   const toggleDeductionExclusion = async (code: string, currentlyExcluded: boolean) => {
@@ -1085,7 +1086,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
 
   const columns: Column<SalaryRevisionRow>[] = [
     { key: 'effectiveFrom', label: 'Effective From', render: (r) => r.effectiveFrom.slice(0, 10) },
-    { key: 'effectiveTo', label: 'Effective To', render: (r) => (r.effectiveTo ? r.effectiveTo.slice(0, 10) : <span style={{ color: 'var(--accent)' }}>Current</span>) },
+    { key: 'effectiveTo', label: 'Effective To', render: (r) => (r.effectiveTo ? r.effectiveTo.slice(0, 10) : <span style={{ color: 'var(--primary)' }}>Current</span>) },
     { key: 'financialYear', label: 'FY', render: (r) => r.financialYear ?? '—' },
     { key: 'grossSalary', label: 'Gross Salary' },
     { key: 'netSalary', label: 'Net Salary', render: (r) => r.netSalary ?? '—' },
@@ -1099,9 +1100,9 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
               <span
                 key={c.salaryComponent.code}
                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-                style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
               >
-                <span style={{ color: 'var(--foreground-muted)' }}>{c.salaryComponent.name}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{c.salaryComponent.name}</span>
                 <span className="font-semibold">{c.amount}</span>
               </span>
             ))}
@@ -1118,7 +1119,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
           type="button"
           onClick={() => setViewRevision(r)}
           className="text-xs font-medium hover:underline"
-          style={{ color: 'var(--accent)' }}
+          style={{ color: 'var(--primary)' }}
         >
           View
         </button>
@@ -1135,7 +1136,9 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
       title="Salary Details"
       icon={<SectionIcon.Wallet />}
       action={
-        <button
+        <Button
+          variant={formOpen ? 'secondary' : 'primary'}
+          size="sm"
           onClick={() => {
             if (!formOpen) {
               // Opening — default in every Fixed-tier component that isn't
@@ -1159,51 +1162,43 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
             }
             setFormOpen((o) => !o);
           }}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
         >
           {formOpen ? 'Cancel' : isFixation ? '+ Fix Salary' : '+ New Revision'}
-        </button>
+        </Button>
       }
     >
       <div className="space-y-4">
       {formOpen && (
-        <div className="rounded-lg border p-4 space-y-3" style={{ borderColor: 'var(--border)' }}>
-          <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+        <div className="rounded-lg border p-4 space-y-3" style={{ borderColor: 'var(--border-main)' }}>
+          <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
             {isFixation ? 'Salary Fixation' : 'New Salary Revision'}
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Financial Year</label>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Financial Year</label>
               <div className="mt-1 flex items-center gap-1">
-                <select
-                  value={fyFrom}
-                  onChange={(e) => setFyFrom(Number(e.target.value))}
-                  className="w-full rounded-lg border px-2 py-2 text-sm"
-                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-                >
-                  {fyYearOptions.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-                <span style={{ color: 'var(--foreground-muted)' }}>–</span>
-                <select
-                  value={fyTo}
-                  onChange={(e) => setFyTo(Number(e.target.value))}
-                  className="w-full rounded-lg border px-2 py-2 text-sm"
-                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-                >
-                  {fyYearOptions.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
+                <div className="w-full">
+                  <SearchableSelect
+                    value={fyFrom}
+                    onChange={(v) => setFyFrom(Number(v))}
+                    options={fyYearOptions.map((y) => ({ label: String(y), value: y }))}
+                  />
+                </div>
+                <span style={{ color: 'var(--text-secondary)' }}>–</span>
+                <div className="w-full">
+                  <SearchableSelect
+                    value={fyTo}
+                    onChange={(v) => setFyTo(Number(v))}
+                    options={fyYearOptions.map((y) => ({ label: String(y), value: y }))}
+                  />
+                </div>
               </div>
             </div>
             <div>
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Fixed Gross *</label>
-              <input type="number" min={0} value={grossSalary} onChange={(e) => handleGrossChange(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: grossMismatch ? 'var(--warning)' : 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} />
+              <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Fixed Gross *</label>
+              <input type="number" min={0} value={grossSalary} onChange={(e) => handleGrossChange(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: grossMismatch ? 'var(--color-warning)' : 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
               {compRows.length > 0 && (
-                <p className="mt-1 text-xs" style={{ color: grossMismatch ? 'var(--warning)' : 'var(--foreground-muted)' }}>
+                <p className="mt-1 text-xs" style={{ color: grossMismatch ? 'var(--color-warning)' : 'var(--text-secondary)' }}>
                   Computed from components: <span className="font-semibold tabular-nums">{computedGross}</span>
                   {grossMismatch && (
                     <>
@@ -1212,7 +1207,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                         type="button"
                         onClick={() => setGrossSalary(String(computedGross))}
                         className="font-medium hover:underline"
-                        style={{ color: 'var(--accent)' }}
+                        style={{ color: 'var(--primary)' }}
                       >
                         Use this value
                       </button>
@@ -1222,29 +1217,29 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
               )}
             </div>
             <div>
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Actual Gross</label>
-              <input type="number" value={actualGross} disabled className="mt-1 w-full rounded-lg border px-3 py-2 text-sm cursor-not-allowed font-semibold" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }} />
-              <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>Fixed Gross + Additional Gross (sum of + Add Component earnings).</p>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Actual Gross</label>
+              <input type="number" value={actualGross} disabled className="mt-1 w-full rounded-lg border px-3 py-2 text-sm cursor-not-allowed font-semibold" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }} />
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Fixed Gross + Additional Gross (sum of + Add Component earnings).</p>
             </div>
             <div>
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Net Salary</label>
-              <input type="number" min={0} value={netSalary} onChange={(e) => setNetSalary(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} />
-              <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>Auto-calculated as Gross − deduction components; editable if it needs overriding.</p>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Net Salary</label>
+              <input type="number" min={0} value={netSalary} onChange={(e) => setNetSalary(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Auto-calculated as Gross − deduction components; editable if it needs overriding.</p>
             </div>
             <div>
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Effective From *</label>
-              <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} />
+              <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Effective From *</label>
+              <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
             </div>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Components</span>
+              <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Components</span>
               <button
                 type="button"
                 onClick={() => setCompRows((r) => [...r, { salaryComponentId: '', amount: '', source: 'manual' as const }])}
                 className="text-xs font-medium"
-                style={{ color: 'var(--accent)' }}
+                style={{ color: 'var(--primary)' }}
               >
                 + Add Component
               </button>
@@ -1267,17 +1262,17 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
               );
               return (
               <div key={idx} className="flex items-center gap-2">
-                <select
-                  value={row.salaryComponentId}
-                  onChange={(e) => handleCompRowChange(idx, { salaryComponentId: e.target.value })}
-                  className="flex-1 rounded-lg border px-3 py-2 text-sm"
-                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-                >
-                  <option value="">— Select component —</option>
-                  {options.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}{c.grossTier === 'FIXED' && c.percentOfGross !== null ? ` (${c.percentOfGross}% of Gross)` : ''}</option>
-                  ))}
-                </select>
+                <div className="flex-1">
+                  <SearchableSelect
+                    value={row.salaryComponentId}
+                    onChange={(v) => handleCompRowChange(idx, { salaryComponentId: String(v) })}
+                    placeholder="— Select component —"
+                    options={options.map((c) => ({
+                      label: `${c.name}${c.grossTier === 'FIXED' && c.percentOfGross !== null ? ` (${c.percentOfGross}% of Gross)` : ''}`,
+                      value: c.id,
+                    }))}
+                  />
+                </div>
                 <input
                   type="number"
                   min={0}
@@ -1287,10 +1282,10 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                   title={isAutoFixed ? 'Auto-filled from Gross × this component\'s % — change % on Masters > Salary Components to adjust.' : undefined}
                   onChange={(e) => handleCompRowChange(idx, { amount: e.target.value })}
                   className="w-32 rounded-lg border px-3 py-2 text-sm"
-                  style={{ borderColor: 'var(--border)', backgroundColor: isAutoFixed ? 'var(--surface-muted)' : 'var(--surface)', color: 'var(--foreground)' }}
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: isAutoFixed ? 'var(--bg-subtle)' : 'var(--bg-card)', color: 'var(--text-primary)' }}
                 />
                 {row.source === 'fixed' ? (
-                  <span className="text-xs w-[52px] text-center" style={{ color: 'var(--foreground-muted)' }} title="Fixed-tier components can be swapped for another Fixed component, but not removed">
+                  <span className="text-xs w-[52px] text-center" style={{ color: 'var(--text-secondary)' }} title="Fixed-tier components can be swapped for another Fixed component, but not removed">
                     —
                   </span>
                 ) : (
@@ -1298,7 +1293,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                     type="button"
                     onClick={() => removeCompRow(idx)}
                     className="text-xs"
-                    style={{ color: 'var(--danger)' }}
+                    style={{ color: 'var(--color-danger)' }}
                   >
                     Remove
                   </button>
@@ -1310,16 +1305,16 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
 
           {bonusPreview !== null && bonusPreview > 0 && (
             <div className="space-y-2">
-              <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Other Earnings</span>
+              <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Other Earnings</span>
               <table className="w-full text-sm">
                 <tbody>
-                  <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="py-1.5" style={{ color: 'var(--foreground)' }}>Bonus (year-end estimate)</td>
-                    <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{bonusPreview}</td>
+                  <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                    <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>Bonus (year-end estimate)</td>
+                    <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{bonusPreview}</td>
                   </tr>
                 </tbody>
               </table>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                 Basic × Bonus Rate % — a preview only, not part of Actual Gross/Net Salary. Shown once a year at bonus time; the real payable amount is computed by Payroll &gt; Processing &gt; Bonus from actual Net Pay across the year.
               </p>
             </div>
@@ -1331,39 +1326,39 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
             const hasAny = d.pfEmployee > 0 || d.esiEmployee > 0 || visibleOther.length > 0;
             return (
               <div className="space-y-2">
-                <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Deductions</span>
+                <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Deductions</span>
                 {!hasAny ? (
-                  <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                     No deductions apply yet — set a PF/ESI Rate or Deduction Rate under Masters, and flag components Include in PF/ESI.
                   </p>
                 ) : (
                   <table className="w-full text-sm">
                     <tbody>
                       {d.pfEmployee > 0 && (
-                        <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                          <td className="py-1.5" style={{ color: 'var(--foreground)' }}>PF</td>
-                          <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{d.pfEmployee}</td>
+                        <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>PF</td>
+                          <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.pfEmployee}</td>
                           <td className="py-1.5" />
                         </tr>
                       )}
                       {deductionContext?.esiApplicable && (
-                        <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                          <td className="py-1.5" style={{ color: 'var(--foreground)' }}>
-                            ESI{!d.esiEligible && <span style={{ color: 'var(--foreground-muted)' }}> (not eligible — Actual Gross above ESI wage ceiling)</span>}
+                        <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>
+                            ESI{!d.esiEligible && <span style={{ color: 'var(--text-secondary)' }}> (not eligible — Actual Gross above ESI wage ceiling)</span>}
                           </td>
-                          <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>{d.esiEmployee}</td>
+                          <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.esiEmployee}</td>
                           <td className="py-1.5" />
                         </tr>
                       )}
                       {visibleOther.map((o) => (
-                        <tr key={o.code} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                          <td className="py-1.5" style={{ color: o.excluded ? 'var(--foreground-muted)' : 'var(--foreground)', textDecoration: o.excluded ? 'line-through' : undefined }}>
+                        <tr key={o.code} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="py-1.5" style={{ color: o.excluded ? 'var(--text-secondary)' : 'var(--text-primary)', textDecoration: o.excluded ? 'line-through' : undefined }}>
                             {o.name}
                             {o.overrideAmount != null && !o.excluded && (
-                              <span className="ml-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>(edited)</span>
+                              <span className="ml-1 text-xs" style={{ color: 'var(--text-secondary)' }}>(edited)</span>
                             )}
                           </td>
-                          <td className="py-1.5 text-right tabular-nums" style={{ color: o.excluded ? 'var(--foreground-muted)' : 'var(--foreground)', textDecoration: o.excluded ? 'line-through' : undefined }}>
+                          <td className="py-1.5 text-right tabular-nums" style={{ color: o.excluded ? 'var(--text-secondary)' : 'var(--text-primary)', textDecoration: o.excluded ? 'line-through' : undefined }}>
                             {editingDeductionCode === o.code ? (
                               <input
                                 type="number"
@@ -1371,7 +1366,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                                 value={editingDeductionAmount}
                                 onChange={(e) => setEditingDeductionAmount(e.target.value)}
                                 className="w-24 rounded border px-2 py-0.5 text-right text-sm"
-                                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
+                                style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
                               />
                             ) : o.excluded ? (
                               '—'
@@ -1389,7 +1384,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                                     setEditingDeductionCode(null);
                                   }}
                                   className="text-xs font-medium hover:underline mr-2"
-                                  style={{ color: 'var(--accent)' }}
+                                  style={{ color: 'var(--primary)' }}
                                 >
                                   Save
                                 </button>
@@ -1397,7 +1392,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                                   type="button"
                                   onClick={() => setEditingDeductionCode(null)}
                                   className="text-xs font-medium hover:underline"
-                                  style={{ color: 'var(--foreground-muted)' }}
+                                  style={{ color: 'var(--text-secondary)' }}
                                 >
                                   Cancel
                                 </button>
@@ -1412,7 +1407,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                                       setEditingDeductionAmount(String(o.amount));
                                     }}
                                     className="text-xs font-medium hover:underline mr-2"
-                                    style={{ color: 'var(--accent)' }}
+                                    style={{ color: 'var(--primary)' }}
                                   >
                                     Edit
                                   </button>
@@ -1421,7 +1416,7 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                                   type="button"
                                   onClick={() => toggleDeductionExclusion(o.code, o.excluded)}
                                   className="text-xs font-medium hover:underline"
-                                  style={{ color: o.excluded ? 'var(--accent)' : 'var(--danger)' }}
+                                  style={{ color: o.excluded ? 'var(--primary)' : 'var(--color-danger)' }}
                                 >
                                   {o.excluded ? 'Add back' : 'Remove'}
                                 </button>
@@ -1431,8 +1426,8 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                         </tr>
                       ))}
                       <tr>
-                        <td className="py-1.5 font-semibold" style={{ color: 'var(--foreground)' }}>Total Deductions</td>
-                        <td className="py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{d.total}</td>
+                        <td className="py-1.5 font-semibold" style={{ color: 'var(--text-primary)' }}>Total Deductions</td>
+                        <td className="py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.total}</td>
                         <td className="py-1.5" />
                       </tr>
                     </tbody>
@@ -1443,14 +1438,9 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
           })()}
 
           <div className="flex justify-end">
-            <button
-              onClick={handleSubmit}
-              disabled={saving || !grossSalary || !effectiveFrom}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
+            <Button variant="primary" onClick={handleSubmit} disabled={saving || !grossSalary || !effectiveFrom}>
               {saving ? 'Saving...' : isFixation ? 'Fix Salary' : 'Add Revision'}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -1492,16 +1482,16 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
           accent: string;
           rows: { key: string; label: string; amount: number }[];
         }) => (
-          <div className="rounded-lg overflow-hidden" style={{ border: '1px solid var(--border)' }}>
+          <div className="rounded-lg overflow-hidden" style={{ border: '1px solid var(--border-main)' }}>
             <div
               className="flex items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide"
-              style={{ backgroundColor: 'var(--background-subtle, var(--surface-muted))', color: 'var(--foreground-muted)' }}
+              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accent }} />
               {title}
             </div>
             {rows.length === 0 ? (
-              <p className="px-3 py-3 text-xs" style={{ color: 'var(--foreground-muted)' }}>—</p>
+              <p className="px-3 py-3 text-xs" style={{ color: 'var(--text-secondary)' }}>—</p>
             ) : (
               <table className="w-full text-sm">
                 <tbody>
@@ -1509,18 +1499,18 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                     <tr
                       key={r.key}
                       style={{
-                        backgroundColor: i % 2 === 1 ? 'var(--background-subtle, transparent)' : 'transparent',
-                        borderTop: i === 0 ? 'none' : '1px solid var(--border)',
+                        backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent',
+                        borderTop: i === 0 ? 'none' : '1px solid var(--border-main)',
                       }}
                     >
-                      <td className="px-3 py-1.5" style={{ color: 'var(--foreground)' }}>{r.label}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--foreground)' }}>
+                      <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>
                         ₹{fmt(r.amount)}
                       </td>
                     </tr>
                   ))}
                   <tr style={{ borderTop: `1px solid ${accent}` }}>
-                    <td className="px-3 py-1.5 font-semibold" style={{ color: 'var(--foreground)' }}>Total</td>
+                    <td className="px-3 py-1.5 font-semibold" style={{ color: 'var(--text-primary)' }}>Total</td>
                     <td className="px-3 py-1.5 text-right tabular-nums font-semibold" style={{ color: accent }}>
                       ₹{fmt(rows.reduce((s, r) => s + r.amount, 0))}
                     </td>
@@ -1532,35 +1522,14 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
         );
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} onClick={() => setViewRevision(null)}>
-            <div
-              className="w-full max-w-lg rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto"
-              style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div
-                className="flex items-center justify-between px-5 py-4 border-b"
-                style={{ borderColor: 'var(--border)', background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent)' }}
-              >
-                <div>
-                  <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-                    Salary Revision
-                  </h2>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--foreground-muted)' }}>
-                    {viewRevision.effectiveFrom.slice(0, 10)}
-                    {viewRevision.effectiveTo ? ` → ${viewRevision.effectiveTo.slice(0, 10)}` : (
-                      <span
-                        className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide"
-                        style={{ backgroundColor: 'var(--accent-soft, #dcfce7)', color: 'var(--accent)' }}
-                      >
-                        Current
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <button onClick={() => setViewRevision(null)} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
-              </div>
-              <div className="px-5 py-4 space-y-4 text-sm">
+          <OverlayModal
+            open
+            onClose={() => setViewRevision(null)}
+            title="Salary Revision"
+            subtitle={`${viewRevision.effectiveFrom.slice(0, 10)}${viewRevision.effectiveTo ? ` → ${viewRevision.effectiveTo.slice(0, 10)}` : ' (Current)'}`}
+            size="md"
+          >
+              <div className="space-y-4 text-sm pb-4">
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { label: 'Financial Year', value: viewRevision.financialYear ?? '—', emphasize: false },
@@ -1568,9 +1537,9 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
                     { label: 'Additional Gross', value: `₹${fmt(additionalGross)}`, emphasize: false },
                     { label: 'Actual Gross', value: `₹${fmt(actualGross)}`, emphasize: true },
                   ].map((item) => (
-                    <div key={item.label} className="rounded-lg px-3 py-2" style={{ backgroundColor: 'var(--background-subtle, var(--surface-muted))', border: '1px solid var(--border)' }}>
-                      <div className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>{item.label}</div>
-                      <div className={item.emphasize ? 'font-semibold' : ''} style={{ color: 'var(--foreground)' }}>{item.value}</div>
+                    <div key={item.label} className="rounded-lg px-3 py-2" style={{ backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-main)' }}>
+                      <div className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>{item.label}</div>
+                      <div className={item.emphasize ? 'font-semibold' : ''} style={{ color: 'var(--text-primary)' }}>{item.value}</div>
                     </div>
                   ))}
                 </div>
@@ -1603,14 +1572,13 @@ function EmployeeSalaryTab({ employeeId }: { employeeId: string }) {
 
                 <div
                   className="flex justify-between items-center rounded-lg px-4 py-3"
-                  style={{ backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)', border: '1px solid var(--accent)' }}
+                  style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 12%, transparent)', border: '1px solid var(--primary)' }}
                 >
-                  <span className="font-semibold" style={{ color: 'var(--foreground)' }}>Net Salary</span>
-                  <span className="font-bold text-base tabular-nums" style={{ color: 'var(--accent)' }}>₹{fmt(netSalary)}</span>
+                  <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>Net Salary</span>
+                  <span className="font-bold text-base tabular-nums" style={{ color: 'var(--primary)' }}>₹{fmt(netSalary)}</span>
                 </div>
               </div>
-            </div>
-          </div>
+          </OverlayModal>
         );
       })()}
       </div>
@@ -2733,7 +2701,7 @@ export default function EmployeeProfilePage() {
       )}
       {activeTab === 'salary' && (
         <div className="space-y-4">
-          <EmployeeSalaryTab employeeId={employeeId} />
+          <EmployeeSalaryTab employeeId={employeeId} onDirtyChange={setActiveTabDirty} />
           <EmployeeCtcTab employeeId={employeeId} />
         </div>
       )}
