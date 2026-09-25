@@ -94,6 +94,16 @@ interface DataTableProps<T> {
    * a boolean on only the current server page would under-count silently.
    */
   statusFilterKey?: string;
+  /**
+   * Server-side sort (opt-in, independent of `clientPaging`): the caller
+   * owns the sort state (e.g. synced to the URL) and re-fetches on change.
+   * When set (including `null`, meaning "no sort applied"), `Column.sortable`
+   * headers become clickable and call `onSortChange` with the next state —
+   * same asc → desc → none cycle as `clientPaging`'s own sort, just reported
+   * outward instead of applied locally. Ignored when `clientPaging` is true.
+   */
+  sortState?: { key: string; dir: SortDir } | null;
+  onSortChange?: (next: { key: string; dir: SortDir } | null) => void;
 }
 
 type SortDir = 'asc' | 'desc';
@@ -171,6 +181,8 @@ export default function DataTable<T extends { id: number }>({
   clientPaging = false,
   clientPageSize = 20,
   statusFilterKey,
+  sortState,
+  onSortChange,
 }: DataTableProps<T>) {
   const card = variant === 'card';
   const hasActions = Boolean(onEdit || onDelete || renderRowActions);
@@ -180,7 +192,10 @@ export default function DataTable<T extends { id: number }>({
   // ── Client-side search/sort/status-filter/pagination (opt-in) ──────────
   const [clientSearch, setClientSearch] = useState('');
   const [clientPage, setClientPage] = useState(1);
-  const [sort, setSort] = useState<{ key: string; dir: SortDir } | null>(null);
+  const [internalSort, setInternalSort] = useState<{ key: string; dir: SortDir } | null>(null);
+  // Server sort is controlled by the caller (`sortState`/`onSortChange`);
+  // client sort stays internal state, same as before this prop existed.
+  const sort = clientPaging ? internalSort : (onSortChange ? (sortState ?? null) : null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
   const byStatus = useMemo(() => {
@@ -233,8 +248,14 @@ export default function DataTable<T extends { id: number }>({
     else onPageChange?.(p);
   };
   const toggleSort = (key: string) => {
-    setSort((prev) => (prev?.key === key ? (prev.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }));
-    setClientPage(1);
+    const next: { key: string; dir: SortDir } | null =
+      sort?.key === key ? (sort.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' };
+    if (clientPaging) {
+      setInternalSort(next);
+      setClientPage(1);
+    } else {
+      onSortChange?.(next);
+    }
   };
   // Distinguishes "this table has no rows at all" from "a search/filter is
   // hiding every row" — the former needs the plain empty state (e.g. an Add
@@ -304,7 +325,7 @@ export default function DataTable<T extends { id: number }>({
             </th>
           )}
           {columns.map((col) => {
-            const canSort = clientPaging && col.sortable;
+            const canSort = Boolean(col.sortable && (clientPaging || onSortChange));
             const active = sort?.key === col.key;
             return (
               <th

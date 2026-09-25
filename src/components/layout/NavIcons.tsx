@@ -48,6 +48,7 @@ import {
   ArrowLeftRight,
   ListTree,
   Rows3,
+  Eye,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -101,7 +102,8 @@ export type IconName =
   | "refresh"
   | "swap"
   | "tree"
-  | "table";
+  | "table"
+  | "view";
 
 // Backed by lucide-react — picked for the closest conceptual match to the
 // hand-drawn glyphs this replaced, not a pixel match. attendance/leave/payroll
@@ -158,6 +160,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   swap: ArrowLeftRight,
   tree: ListTree,
   table: Rows3,
+  view: Eye,
 };
 
 export default function Icon({
