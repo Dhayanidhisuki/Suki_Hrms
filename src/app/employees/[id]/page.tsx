@@ -1,10 +1,9 @@
 /**
  * Employee Profile — header + tab shell.
  *
- * Phase 1 wires 4 tabs end-to-end (Basic, Personal, Contact, Job Profile)
- * with real lazy-loaded data and atomic per-tab saves. The remaining 11 tabs
- * render a "Coming in Phase 2" placeholder — present in the tab strip per
- * the spec's shell requirement, but not claiming to be functional yet.
+ * All 15 tabs are wired end-to-end. Each editable tab saves itself
+ * (no page-level Save) — see docs/EMPLOYEE_PROFILE_INVENTORY_2026-09-25.md
+ * for the full map of which tab writes what and how.
  */
 
 'use client';
@@ -12,7 +11,8 @@
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Field, DataTable, FormModal, ConfirmDialog, useToast, type FieldDef, type Column } from '@/components/ui';
+import { Button, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
 import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
@@ -98,24 +98,19 @@ interface SiblingRef {
   oldEmployeeCode: string | null;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  active: { bg: 'var(--success-soft)', fg: 'var(--success)' },
-  'on-leave': { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  terminated: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  resigned: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  active: 'success',
+  'on-leave': 'warning',
+  terminated: 'danger',
+  resigned: 'danger',
 };
 
 function StatusPill({ status }: { status: string }) {
-  const tone = STATUS_TONE[status] ?? { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
   const label = status.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
-      style={{ backgroundColor: tone.bg, color: tone.fg }}
-    >
-      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tone.fg }} />
+    <StatusBadge tone={STATUS_TONE[status] ?? 'neutral'} dot>
       {label}
-    </span>
+    </StatusBadge>
   );
 }
 
@@ -189,6 +184,8 @@ function ProfileTabForm({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -232,12 +229,14 @@ function ProfileTabForm({
   const handleChange = (name: string, value: string | number | boolean) => {
     setValues((v) => applyEmployeeFieldChange(v, name, value));
     setDirty(true);
+    setErrors((prev) => (prev[name] ? { ...prev, [name]: '' } : prev));
   };
 
   const resolvedFields = typeof fields === 'function' ? fields(values) : fields;
 
   const handleSave = async () => {
     setSaving(true);
+    setErrors({});
     try {
       const res = await fetch(saveUrl, {
         method: 'PUT',
@@ -247,8 +246,14 @@ function ProfileTabForm({
       if (!res.ok) {
         const err = await res.json();
         // A plain "Validation failed" doesn't say which field, or why — surface
-        // the first Zod field error (e.g. "ifscCode: Invalid IFSC format") when present.
+        // the first Zod field error (e.g. "ifscCode: Invalid IFSC format") when present,
+        // both inline on the field and as a toast.
         const fieldErrors = err.details?.fieldErrors as Record<string, string[]> | undefined;
+        if (fieldErrors) {
+          const next: Record<string, string> = {};
+          for (const [k, msgs] of Object.entries(fieldErrors)) if (msgs?.length) next[k] = msgs[0];
+          setErrors(next);
+        }
         const firstFieldError = fieldErrors && Object.entries(fieldErrors).find(([, msgs]) => msgs?.length);
         throw new Error(firstFieldError ? `${firstFieldError[0]}: ${firstFieldError[1][0]}` : (err.error ?? 'Save failed'));
       }
@@ -264,33 +269,29 @@ function ProfileTabForm({
     }
   };
 
-  const handleCancel = () => {
-    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+  const discardEdits = () => {
     setValues(savedValues);
     setDirty(false);
+    setErrors({});
     setEditing(false);
+  };
+
+  const handleCancel = () => {
+    if (dirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    discardEdits();
   };
 
   const action = loading ? undefined : editing ? (
     <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={handleCancel}
-        disabled={saving}
-        className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80 disabled:opacity-50"
-        style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-      >
+      <Button variant="secondary" size="sm" type="button" onClick={handleCancel} disabled={saving}>
         Cancel
-      </button>
-      <button
-        type="button"
-        onClick={handleSave}
-        disabled={saving || !dirty}
-        className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition disabled:opacity-50"
-        style={{ backgroundColor: 'var(--accent)' }}
-      >
+      </Button>
+      <Button variant="primary" size="sm" type="button" onClick={handleSave} disabled={!dirty} loading={saving}>
         {saving ? 'Saving...' : 'Save'}
-      </button>
+      </Button>
     </div>
   ) : (
     <EditButton onClick={() => setEditing(true)} />
@@ -306,7 +307,7 @@ function ProfileTabForm({
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {resolvedFields.map((f) => (
-              <Field key={f.name} def={f} value={values[f.name]} onChange={(v) => handleChange(f.name, v)} />
+              <Field key={f.name} def={f} value={values[f.name]} error={errors[f.name]} onChange={(v) => handleChange(f.name, v)} />
             ))}
           </div>
         </div>
@@ -316,6 +317,15 @@ function ProfileTabForm({
           {children}
         </div>
       )}
+      <ConfirmDialog
+        title="Discard unsaved changes?"
+        message={`You have unsaved changes on ${title}. Discard them?`}
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        isOpen={confirmDiscard}
+        onConfirm={discardEdits}
+        onClose={() => setConfirmDiscard(false)}
+      />
     </SectionCard>
   );
 }
@@ -1966,29 +1976,24 @@ interface LifecycleInfo {
   history: Array<{ id: number; fromState: string | null; toState: string; trigger: string; effectiveDate: string; reason: string | null; referenceNo: string | null; createdAt: string }>;
 }
 
-const LIFECYCLE_TONE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' },
-  CANDIDATE_CONVERTED: { bg: 'var(--info-soft)', fg: 'var(--info)' },
-  PROBATION: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  CONFIRMED: { bg: 'var(--success-soft)', fg: 'var(--success)' },
-  ON_NOTICE: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  SUSPENDED: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  LONG_LEAVE: { bg: 'var(--info-soft)', fg: 'var(--info)' },
-  SEPARATED: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  REHIRED: { bg: 'var(--accent-soft)', fg: 'var(--accent)' },
+const LIFECYCLE_TONE: Record<string, BadgeTone> = {
+  DRAFT: 'neutral',
+  CANDIDATE_CONVERTED: 'info',
+  PROBATION: 'warning',
+  CONFIRMED: 'success',
+  ON_NOTICE: 'warning',
+  SUSPENDED: 'danger',
+  LONG_LEAVE: 'info',
+  SEPARATED: 'danger',
+  REHIRED: 'accent',
 };
 
 function LifecycleBadge({ state }: { state: string | null | undefined }) {
   if (!state) return null;
-  const tone = LIFECYCLE_TONE[state] ?? LIFECYCLE_TONE.DRAFT;
   return (
-    <span
-      className="rounded-full px-2 py-0.5 text-xs font-medium"
-      style={{ backgroundColor: tone.bg, color: tone.fg }}
-      title="Lifecycle state (BRD §8)"
-    >
+    <StatusBadge tone={LIFECYCLE_TONE[state] ?? 'neutral'} title="Lifecycle state (BRD §8)">
       {state.replace(/_/g, ' ')}
-    </span>
+    </StatusBadge>
   );
 }
 
@@ -2314,6 +2319,7 @@ export default function EmployeeProfilePage() {
   const [headerError, setHeaderError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('basic');
   const [activeTabDirty, setActiveTabDirty] = useState(false);
+  const [pendingTab, setPendingTab] = useState<TabKey | null>(null);
   const [confirmToggle, setConfirmToggle] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [lifecycle, setLifecycle] = useState<LifecycleInfo | null>(null);
@@ -2328,14 +2334,22 @@ export default function EmployeeProfilePage() {
     (key: TabKey) => {
       if (key === activeTab) return;
       if (activeTabDirty) {
-        const proceed = window.confirm('You have unsaved changes on this tab. Discard them and switch tabs?');
-        if (!proceed) return;
+        setPendingTab(key);
+        return;
       }
       setActiveTabDirty(false);
       setActiveTab(key);
     },
     [activeTab, activeTabDirty]
   );
+
+  const confirmTabSwitch = () => {
+    if (pendingTab) {
+      setActiveTabDirty(false);
+      setActiveTab(pendingTab);
+    }
+    setPendingTab(null);
+  };
 
   const [companies, setCompanies] = useState<OptionList>([]);
   const [departments, setDepartments] = useState<OptionList>([]);
@@ -2478,24 +2492,18 @@ export default function EmployeeProfilePage() {
 
   if (headerError || !header) {
     return (
-      <div className="card p-8 text-center space-y-3">
-        <p className="text-sm font-medium" style={{ color: 'var(--danger)' }}>
+      <div className="space-y-3 rounded-2xl border p-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
+        <p className="text-sm font-medium" style={{ color: 'var(--color-danger)' }}>
           {headerError ?? 'Employee not found'}
         </p>
         <div className="flex items-center justify-center gap-3">
-          <button
-            onClick={fetchHeader}
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-          >
+          <Button variant="secondary" onClick={fetchHeader}>
             Retry
-          </button>
-          <Link
-            href="/employees"
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            Back to Employee Master
+          </Button>
+          <Link href="/employees">
+            <Button variant="primary" type="button">
+              Back to Employee Master
+            </Button>
           </Link>
         </div>
       </div>
@@ -2513,126 +2521,112 @@ export default function EmployeeProfilePage() {
           href="/employees"
           aria-label="Back to Employee Master"
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-70"
-          style={{ color: 'var(--foreground)' }}
+          style={{ color: 'var(--text-primary)' }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
-          </svg>
+          <Icon name="chevron" size={20} style={{ transform: 'rotate(180deg)' }} />
         </Link>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Employee Details
-        </h1>
+        <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
+          Employees · Profile
+        </p>
       </div>
 
       {/* Profile header */}
-      <div className="card flex flex-wrap items-center gap-5 p-5">
-        <EmployeeAvatarUpload
-          employeeId={header.id}
-          firstName={header.firstName}
-          lastName={header.lastName}
-          photoPath={header.profilePhotoPath}
-          size={88}
-          onChanged={(profilePhotoPath) => setHeader((h) => (h ? { ...h, profilePhotoPath } : h))}
-        />
-        <div className="min-w-[240px] flex-1 space-y-2">
-          <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>
-            {header.title ? `${header.title} ` : ''}
-            {header.firstName} {header.middleName ?? ''} {header.lastName}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="rounded-md px-2 py-0.5 text-xs font-medium"
-              style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground)' }}
-            >
-              {header.oldEmployeeCode ?? header.employeeCode}
-            </span>
-            <StatusPill status={header.status} />
-            <LifecycleBadge state={lifecycle?.state ?? header.lifecycleState} />
-            {!header.isActive && (
-              <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-                Inactive
+      <div className="rounded-2xl border p-5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
+        <div className="flex flex-wrap items-center gap-5">
+          <EmployeeAvatarUpload
+            employeeId={header.id}
+            firstName={header.firstName}
+            lastName={header.lastName}
+            photoPath={header.profilePhotoPath}
+            size={88}
+            onChanged={(profilePhotoPath) => setHeader((h) => (h ? { ...h, profilePhotoPath } : h))}
+          />
+          <div className="min-w-[240px] flex-1 space-y-2">
+            <h1 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+              {header.title ? `${header.title} ` : ''}
+              {header.firstName} {header.middleName ?? ''} {header.lastName}
+            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="rounded-md px-2 py-0.5 text-xs font-medium"
+                style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+              >
+                {header.oldEmployeeCode ?? header.employeeCode}
               </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm" style={{ color: 'var(--foreground)' }}>
-            <span className="inline-flex items-center gap-1.5">
-              <span style={{ color: 'var(--foreground-muted)' }}><SectionIcon.Briefcase /></span>
-              {header.department?.name ?? '—'}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span style={{ color: 'var(--foreground-muted)' }}><SectionIcon.User /></span>
-              {header.designation?.name ?? '—'}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span style={{ color: 'var(--foreground-muted)' }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-                </svg>
-              </span>
-              Joined On {formatDate(header.joinDate)}
-            </span>
-            {header.confirmationDate && (
+              <StatusPill status={header.status} />
+              <LifecycleBadge state={lifecycle?.state ?? header.lifecycleState} />
+              {!header.isActive && (
+                <StatusBadge tone="danger">Inactive</StatusBadge>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm" style={{ color: 'var(--text-primary)' }}>
               <span className="inline-flex items-center gap-1.5">
-                <span style={{ color: 'var(--foreground-muted)' }}><SectionIcon.Shield /></span>
-                Confirmed {formatDate(header.confirmationDate)}
+                <span style={{ color: 'var(--text-muted)' }}><SectionIcon.Briefcase /></span>
+                {header.department?.name ?? '—'}
               </span>
-            )}
+              <span className="inline-flex items-center gap-1.5">
+                <span style={{ color: 'var(--text-muted)' }}><SectionIcon.User /></span>
+                {header.designation?.name ?? '—'}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span style={{ color: 'var(--text-muted)' }}>
+                  <Icon name="calendar" size={16} />
+                </span>
+                Joined On {formatDate(header.joinDate)}
+              </span>
+              {header.confirmationDate && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span style={{ color: 'var(--text-muted)' }}><SectionIcon.Shield /></span>
+                  Confirmed {formatDate(header.confirmationDate)}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Right column: prev/next navigator + secondary actions */}
-        <div className="flex flex-col items-end gap-2">
-          <div
-            className="flex items-stretch rounded-xl border"
-            style={{ borderColor: 'var(--accent-soft)', backgroundColor: 'var(--accent-soft)' }}
-          >
-            <SiblingNav
-              direction="prev"
-              label="Previous Employee"
-              sibling={header.prev}
-              code={header.prev ? siblingCode(header.prev) : undefined}
-              name={header.prev ? siblingName(header.prev) : undefined}
-            />
-            <div className="my-3 w-px" style={{ backgroundColor: 'var(--border)' }} />
-            <SiblingNav
-              direction="next"
-              label="Next Employee"
-              sibling={header.next}
-              code={header.next ? siblingCode(header.next) : undefined}
-              name={header.next ? siblingName(header.next) : undefined}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            {lifecycle && lifecycle.allowedTargets.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setChangeStateOpen(true)}
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-              >
-                Change State
-              </button>
-            )}
-            {header.confirmationDate && (
-              <a
-                href={`/api/employees/${employeeId}/confirmation/letter`}
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-              >
-                Confirmation Letter
-              </a>
-            )}
-            <button
-              onClick={() => setConfirmToggle(true)}
-              className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
-              style={
-                header.isActive
-                  ? { borderColor: 'var(--danger)', color: 'var(--danger)' }
-                  : { borderColor: 'var(--accent)', color: 'var(--accent)' }
-              }
+          {/* Right column: prev/next navigator + secondary actions */}
+          <div className="flex flex-col items-end gap-2">
+            <div
+              className="flex items-stretch rounded-xl border"
+              style={{ borderColor: 'var(--primary-light)', backgroundColor: 'var(--primary-light)' }}
             >
-              {header.isActive ? 'Deactivate' : 'Reactivate'}
-            </button>
+              <SiblingNav
+                direction="prev"
+                label="Previous Employee"
+                sibling={header.prev}
+                code={header.prev ? siblingCode(header.prev) : undefined}
+                name={header.prev ? siblingName(header.prev) : undefined}
+              />
+              <div className="my-3 w-px" style={{ backgroundColor: 'var(--border-main)' }} />
+              <SiblingNav
+                direction="next"
+                label="Next Employee"
+                sibling={header.next}
+                code={header.next ? siblingCode(header.next) : undefined}
+                name={header.next ? siblingName(header.next) : undefined}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              {lifecycle && lifecycle.allowedTargets.length > 0 && (
+                <Button variant="secondary" size="sm" onClick={() => setChangeStateOpen(true)}>
+                  Change State
+                </Button>
+              )}
+              {header.confirmationDate && (
+                <a href={`/api/employees/${employeeId}/confirmation/letter`}>
+                  <Button variant="secondary" size="sm" type="button">
+                    Confirmation Letter
+                  </Button>
+                </a>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setConfirmToggle(true)}
+                style={header.isActive ? { color: 'var(--color-danger)', borderColor: 'var(--color-danger)' } : undefined}
+              >
+                {header.isActive ? 'Deactivate' : 'Reactivate'}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -2650,6 +2644,16 @@ export default function EmployeeProfilePage() {
         confirmLabel={toggling ? 'Working...' : header.isActive ? 'Deactivate' : 'Reactivate'}
       />
 
+      <ConfirmDialog
+        title="Discard unsaved changes?"
+        message="You have unsaved changes on this tab. Switching tabs discards them."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        isOpen={pendingTab !== null}
+        onConfirm={confirmTabSwitch}
+        onClose={() => setPendingTab(null)}
+      />
+
       <LifecycleChangeModal
         employeeId={employeeId}
         lifecycle={lifecycle}
@@ -2662,29 +2666,8 @@ export default function EmployeeProfilePage() {
       />
 
       {/* Tab strip */}
-      <div className="card overflow-x-auto p-2">
-        <div className="flex min-w-max items-center gap-1" role="tablist">
-          {TABS.map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                role="tab"
-                aria-selected={active}
-                onClick={() => handleTabClick(tab.key)}
-                className="whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition"
-                style={{
-                  backgroundColor: active ? 'var(--accent)' : 'transparent',
-                  color: active ? '#fff' : 'var(--foreground-muted)',
-                }}
-                onMouseEnter={(e) => { if (!active) e.currentTarget.style.backgroundColor = 'var(--surface-hover)'; }}
-                onMouseLeave={(e) => { if (!active) e.currentTarget.style.backgroundColor = 'transparent'; }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      <div className="overflow-x-auto rounded-2xl border p-2" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
+        <Tabs tabs={TABS.map((t) => ({ key: t.key, label: t.label }))} active={activeTab} onChange={handleTabClick} variant="underline" />
       </div>
 
       {/* Tab content */}
@@ -2924,18 +2907,16 @@ function SiblingNav({
   const arrow = (
     <span
       className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border"
-      style={{ borderColor: 'var(--accent)', color: 'var(--accent)', opacity: sibling ? 1 : 0.4 }}
+      style={{ borderColor: 'var(--primary)', color: 'var(--primary)', opacity: sibling ? 1 : 0.4 }}
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {direction === 'prev' ? <><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></> : <><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>}
-      </svg>
+      <Icon name="chevron" size={16} style={{ transform: direction === 'prev' ? 'rotate(180deg)' : undefined }} />
     </span>
   );
   const text = (
     <span className="min-w-[120px]">
-      <span className="block text-xs" style={{ color: 'var(--foreground-muted)' }}>{label}</span>
-      <span className="block text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{code ?? '—'}</span>
-      <span className="block text-xs" style={{ color: 'var(--foreground-muted)' }}>{name ?? 'None'}</span>
+      <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{label}</span>
+      <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{code ?? '—'}</span>
+      <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{name ?? 'None'}</span>
     </span>
   );
   const inner = direction === 'prev' ? <>{arrow}{text}</> : <>{text}{arrow}</>;
