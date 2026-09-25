@@ -6,11 +6,11 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, KPICard, KPIGrid } from '@/components/ui';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 
-interface SimpleMaster {
+export interface SimpleMaster {
   id: number;
   code: string;
   name: string;
@@ -57,6 +57,25 @@ interface SimpleMasterPageProps {
   codeLabel?: string;
   /** Custom label for the Name column/field. Defaults to "Name". */
   nameLabel?: string;
+  codePlaceholder?: string;
+  namePlaceholder?: string;
+  /** Fields rendered after Name and before Description, in both modes — the
+   * record's own details (headcount, GST no., address). `extraFields` stays
+   * the lookup slot before Code. */
+  detailFields?: FieldDef[];
+  /** Last word on the request body — turn '' into null for optional
+   * columns, inject a scoping FK, etc. Receives the values after the
+   * default description→null. */
+  transformPayload?: (values: Record<string, unknown>) => Record<string, unknown>;
+  /** Extra query-string params on the list fetch (e.g. a parent-master scope). */
+  queryParams?: Record<string, string>;
+  /** Initial values for the Add form beyond `isActive: true` (e.g. the
+   * scoped parent pre-selected). */
+  addDefaults?: Record<string, FieldValue | undefined>;
+  /** Rendered under the title. */
+  subtitle?: ReactNode;
+  /** Override the default soft-delete confirm copy. */
+  deleteDialog?: { title: string; message: string; confirmLabel?: string };
 }
 
 export default function SimpleMasterPage({
@@ -71,6 +90,14 @@ export default function SimpleMasterPage({
   statsModule,
   codeLabel = 'Code',
   nameLabel = 'Name',
+  codePlaceholder = 'e.g. MGR',
+  namePlaceholder = 'e.g. Manager',
+  detailFields = [],
+  transformPayload,
+  queryParams,
+  addDefaults,
+  subtitle,
+  deleteDialog,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,21 +106,28 @@ export default function SimpleMasterPage({
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
-  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: 'e.g. MGR' };
+  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder };
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
-  const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: 'e.g. Manager' };
+  const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 
   const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
+  const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  // Serialised so a caller passing a fresh object literal each render
+  // doesn't recreate fetchData (and refetch) on every render.
+  const scopeQuery = queryParams ? new URLSearchParams(queryParams).toString() : '';
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams(scopeQuery);
+      params.set('page', String(page));
+      params.set('limit', '20');
+      if (search) params.set('search', search);
       const res = await fetch(`${apiPath}?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
@@ -104,7 +138,7 @@ export default function SimpleMasterPage({
     } finally {
       setLoading(false);
     }
-  }, [apiPath, page, search, toast]);
+  }, [apiPath, page, search, scopeQuery, toast]);
 
   useEffect(() => {
     fetchData();
@@ -112,7 +146,7 @@ export default function SimpleMasterPage({
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true });
+    setInitialValues({ isActive: true, ...(addDefaults ?? {}) });
     setModalOpen(true);
   };
 
@@ -129,7 +163,8 @@ export default function SimpleMasterPage({
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    const payload = { ...values, description: values.description || null };
+    const base: Record<string, unknown> = { ...values, description: values.description || null };
+    const payload = transformPayload ? transformPayload(base) : base;
     const url = editingId ? `${apiPath}/${editingId}` : apiPath;
     const method = editingId ? 'PUT' : 'POST';
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -177,15 +212,22 @@ export default function SimpleMasterPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        {embedded ? (
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-            {title}
-          </h2>
-        ) : (
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            {title}
-          </h1>
-        )}
+        <div>
+          {embedded ? (
+            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+              {title}
+            </h2>
+          ) : (
+            <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+              {title}
+            </h1>
+          )}
+          {subtitle && (
+            <div className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+              {subtitle}
+            </div>
+          )}
+        </div>
         <button
           onClick={handleAdd}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
@@ -222,8 +264,8 @@ export default function SimpleMasterPage({
         title={editingId ? `Edit ${title.replace(/s$/, '')}` : `Add ${title.replace(/s$/, '')}`}
         fields={
           autoCode
-            ? [...(editingId ? [autoCodeField] : []), nameField, descriptionField, ...extraFields, activeField]
-            : [...extraFields, codeField, nameField, descriptionField, activeField]
+            ? [...(editingId ? [autoCodeField] : []), nameField, ...detailFields, descriptionField, ...extraFields, activeField]
+            : [...extraFields, codeField, nameField, ...detailFields, descriptionField, activeField]
         }
         initialValues={initialValues}
         isOpen={modalOpen}
@@ -233,8 +275,9 @@ export default function SimpleMasterPage({
       />
 
       <ConfirmDialog
-        title={`Delete ${title.replace(/s$/, '')}`}
-        message={`Are you sure you want to soft-delete this ${title.replace(/s$/, '').toLowerCase()}? It will be marked inactive and hidden from lists.`}
+        title={deleteDialog?.title ?? `Delete ${title.replace(/s$/, '')}`}
+        message={deleteDialog?.message ?? `Are you sure you want to soft-delete this ${title.replace(/s$/, '').toLowerCase()}? It will be marked inactive and hidden from lists.`}
+        confirmLabel={deleteDialog?.confirmLabel}
         isOpen={deleteId !== null}
         onConfirm={() => deleteId && handleDelete(deleteId)}
         onClose={() => setDeleteId(null)}
