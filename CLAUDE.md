@@ -26,3 +26,4 @@ Payroll.
 - If you find a non-UI problem while working, write it in one line under "Noted, not fixed" at the end of your reply, and keep going with the UI work — don't fix it, don't investigate further, don't file it as a background task unless asked.
 - Ask before doing anything outside this scope.
 - Never disable the sandbox for a command without asking first, even if a previous command in this scope was pre-approved.
+- Never run `git reset --hard`, `git checkout -- <file>`, `git clean`, or `git restore` without asking first — every time, no matter how narrowly scoped the intended fix looks. Before asking, run `git status` and `git stash` (`-u` if untracked files are involved) so nothing currently in the working tree is at risk if the answer is yes. (2026-09-25: `git reset --hard` run to fix one broken commit discarded 37 other files' uncommitted work because this check was skipped — see docs/WORKLOG_2026-09-25.md.)
