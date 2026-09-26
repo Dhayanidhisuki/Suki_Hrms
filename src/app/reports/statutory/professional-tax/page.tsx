@@ -8,7 +8,7 @@
 'use client';
 
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 
 interface EmployeeOption {
   id: number;
@@ -143,137 +143,125 @@ export default function ProfessionalTaxReportPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between print:hidden">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Professional Tax Report</h1>
-        <button
-          onClick={() => window.print()}
-          className="rounded-lg px-3 py-2 text-sm font-medium text-white"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          Print
-        </button>
+      <div className="print:hidden">
+        <PageHeader
+          eyebrow="Statutory Reports"
+          title="Professional Tax Report"
+          description="Half-yearly PT summary, employee-wise detail and the slab table — read-only over payroll data already computed in Payroll Phase 1."
+          actions={<Button variant="primary" onClick={() => window.print()}>Print</Button>}
+        />
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3 print:hidden" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Financial Year</label>
-          <input
-            type="number"
-            value={financialYear}
-            onChange={(e) => setFinancialYear(Number(e.target.value))}
-            className="w-28 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
+      <SectionCard title="Filters" className="print:hidden">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Financial Year</label>
+            <div className="w-28">
+              <input
+                type="number"
+                value={financialYear}
+                onChange={(e) => setFinancialYear(Number(e.target.value))}
+                className="form-control"
+              />
+            </div>
+          </div>
+          <div className="flex w-64 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Half Type</label>
+            <SearchableSelect
+              value={halfType}
+              options={[
+                { value: 'FINANCIAL', label: 'Financial (Apr-Sep / Oct-Mar)' },
+                { value: 'NON_FINANCIAL', label: 'Non-Financial (Mar-Aug / Sep-Feb)' },
+              ]}
+              onChange={(v) => { if (v !== '') setHalfType(v as typeof halfType); }}
+            />
+          </div>
+          <div className="flex w-36 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Period</label>
+            <SearchableSelect
+              value={half}
+              options={[
+                { value: 1, label: 'I Half' },
+                { value: 2, label: 'II Half' },
+              ]}
+              onChange={(v) => { if (v !== '') setHalf(Number(v) as 1 | 2); }}
+            />
+          </div>
+          <div className="flex w-48 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Unit</label>
+            <SearchableSelect
+              value={unitId}
+              options={units.map((u) => ({ label: u.name, value: u.id }))}
+              onChange={(v) => setUnitId(v === '' ? '' : Number(v))}
+              placeholder="All Units"
+            />
+          </div>
+          <div className="flex w-56 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Employee</label>
+            <SearchableSelect
+              value={employeeId}
+              options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
+              onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
+              placeholder="All Employees"
+            />
+          </div>
+          <div className="flex w-36 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Status</label>
+            <SearchableSelect
+              value={status}
+              options={[
+                { value: 'active', label: 'Active' },
+                { value: 'all', label: 'All' },
+              ]}
+              onChange={(v) => { if (v !== '') setStatus(String(v)); }}
+            />
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Half Type</label>
-          <select
-            value={halfType}
-            onChange={(e) => setHalfType(e.target.value as typeof halfType)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="FINANCIAL">Financial (Apr-Sep / Oct-Mar)</option>
-            <option value="NON_FINANCIAL">Non-Financial (Mar-Aug / Sep-Feb)</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Period</label>
-          <select
-            value={half}
-            onChange={(e) => setHalf(Number(e.target.value) as 1 | 2)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value={1}>I Half</option>
-            <option value={2}>II Half</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1 w-48">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Unit</label>
-          <SearchableSelect
-            value={unitId}
-            options={units.map((u) => ({ label: u.name, value: u.id }))}
-            onChange={(v) => setUnitId(v === '' ? '' : Number(v))}
-            placeholder="All Units"
-          />
-        </div>
-        <div className="flex flex-col gap-1 w-56">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Employee</label>
-          <SearchableSelect
-            value={employeeId}
-            options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
-            onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
-            placeholder="All Employees"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Status</label>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="active">Active</option>
-            <option value="all">All</option>
-          </select>
-        </div>
-      </div>
+      </SectionCard>
 
       {loading ? (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>
+        <div className="flex justify-center p-8"><Spinner /></div>
       ) : error ? (
-        <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>
+        <Alert tone="danger">{error}</Alert>
       ) : !data ? (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No data.</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No data.</p>
       ) : (
         <>
-          <div className="grid grid-cols-4 gap-3">
-            {[
-              { label: 'Total Employees', value: data.summary.totalEmployees },
-              { label: 'Taxable Employees', value: data.summary.taxableEmployees },
-              { label: 'Total Gross Salary', value: `₹${data.summary.totalGrossSalary}` },
-              { label: 'Total Professional Tax', value: `₹${data.summary.totalPT}` },
-            ].map((card) => (
-              <div key={card.label} className="rounded-lg border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{card.label}</p>
-                <p className="mt-1 text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{card.value}</p>
-              </div>
-            ))}
-          </div>
+          <KPIGrid columns={4}>
+            <KPICard label="Total Employees" value={data.summary.totalEmployees} tone="info" />
+            <KPICard label="Taxable Employees" value={data.summary.taxableEmployees} tone="accent" />
+            <KPICard label="Total Gross Salary" value={`₹${data.summary.totalGrossSalary}`} tone="info" />
+            <KPICard label="Total Professional Tax" value={`₹${data.summary.totalPT}`} tone="accent" />
+          </KPIGrid>
 
-          <div>
-            <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>A. Half-Yearly Professional Tax Summary</h2>
-            <DataTable columns={monthlyColumns} data={data.monthly.map((r) => ({ ...r, id: r.sNo }))} emptyMessage="No data." />
-          </div>
+          <SectionCard title="A. Half-Yearly Professional Tax Summary" flush>
+            <DataTable variant="card" columns={monthlyColumns} data={data.monthly.map((r) => ({ ...r, id: r.sNo }))} emptyMessage="No data." />
+          </SectionCard>
 
-          <div>
-            <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>B. Professional Tax Slab Details</h2>
-            <DataTable columns={slabColumns} data={data.slabs.map((r) => ({ ...r, id: r.id }))} emptyMessage="No slabs configured." />
-          </div>
+          <SectionCard title="B. Professional Tax Slab Details" flush>
+            <DataTable variant="card" columns={slabColumns} data={data.slabs.map((r) => ({ ...r, id: r.id }))} emptyMessage="No slabs configured." />
+          </SectionCard>
 
-          <div>
-            <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>C. Employee-wise Professional Tax Details</h2>
-            <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+          <SectionCard title="C. Employee-wise Professional Tax Details" count={data.employees.length} flush>
+            <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                    <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--foreground-muted)' }}>Emp Code</th>
-                    <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--foreground-muted)' }}>Name</th>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--text-secondary)' }}>Emp Code</th>
+                    <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     {data.months.map((m) => (
-                      <th key={`${m.year}-${m.month}`} colSpan={2} className="px-3 py-2 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                      <th key={`${m.year}-${m.month}`} colSpan={2} className="px-3 py-2 text-center" style={{ color: 'var(--text-secondary)' }}>
                         {m.label}
                       </th>
                     ))}
-                    <th rowSpan={2} className="px-3 py-2 text-right align-bottom" style={{ color: 'var(--foreground-muted)' }}>Total Gross</th>
-                    <th rowSpan={2} className="px-3 py-2 text-right align-bottom" style={{ color: 'var(--foreground-muted)' }}>Total PT</th>
+                    <th rowSpan={2} className="px-3 py-2 text-right align-bottom" style={{ color: 'var(--text-secondary)' }}>Total Gross</th>
+                    <th rowSpan={2} className="px-3 py-2 text-right align-bottom" style={{ color: 'var(--text-secondary)' }}>Total PT</th>
                   </tr>
-                  <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     {data.months.map((m) => (
                       <Fragment key={`${m.year}-${m.month}`}>
-                        <th className="px-2 py-1 text-right text-xs" style={{ color: 'var(--foreground-muted)' }}>Gross</th>
-                        <th className="px-2 py-1 text-right text-xs" style={{ color: 'var(--foreground-muted)' }}>PT</th>
+                        <th className="px-2 py-1 text-right text-xs" style={{ color: 'var(--text-secondary)' }}>Gross</th>
+                        <th className="px-2 py-1 text-right text-xs" style={{ color: 'var(--text-secondary)' }}>PT</th>
                       </Fragment>
                     ))}
                   </tr>
@@ -281,30 +269,30 @@ export default function ProfessionalTaxReportPage() {
                 <tbody>
                   {data.employees.length === 0 ? (
                     <tr>
-                      <td colSpan={4 + data.months.length * 2} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                      <td colSpan={4 + data.months.length * 2} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                         No employees found.
                       </td>
                     </tr>
                   ) : (
                     data.employees.map((e) => (
-                      <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border)' }}>
-                        <td className="px-3 py-1.5" style={{ color: 'var(--foreground)' }}>{e.employeeCode}</td>
-                        <td className="px-3 py-1.5" style={{ color: 'var(--foreground)' }}>{e.name}</td>
+                      <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border-main)' }}>
+                        <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
+                        <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                         {e.months.map((m) => (
                           <Fragment key={`${m.year}-${m.month}`}>
-                            <td className="px-2 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{m.grossEarnings}</td>
-                            <td className="px-2 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{m.professionalTax}</td>
+                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{m.grossEarnings}</td>
+                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{m.professionalTax}</td>
                           </Fragment>
                         ))}
-                        <td className="px-3 py-1.5 text-right font-medium" style={{ color: 'var(--foreground)' }}>{e.totalGross}</td>
-                        <td className="px-3 py-1.5 text-right font-medium" style={{ color: 'var(--foreground)' }}>{e.totalPT}</td>
+                        <td className="px-3 py-1.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.totalGross}</td>
+                        <td className="px-3 py-1.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.totalPT}</td>
                       </tr>
                     ))
                   )}
                 </tbody>
               </table>
             </div>
-          </div>
+          </SectionCard>
         </>
       )}
     </div>

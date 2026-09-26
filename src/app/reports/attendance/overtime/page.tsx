@@ -6,8 +6,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { Fragment, useState, useEffect, useCallback } from 'react';
+import {
+  Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  StatusBadge, useToast, type BadgeTone,
+} from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 
 interface DailyOtRow {
   id: number;
@@ -98,19 +102,24 @@ interface ReportData {
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const payableStatusColor: Record<string, string> = {
-  payable_cash: '#166534',
-  payable_no_workflow: '#0891b2',
-  comp_off: '#7c3aed',
-  pending: '#b45309',
-  rejected: '#dc2626',
-  not_payable: '#6b7280',
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
+
+const payableStatusTone: Record<string, BadgeTone> = {
+  payable_cash: 'success',
+  payable_no_workflow: 'info',
+  comp_off: 'accent',
+  pending: 'warning',
+  rejected: 'danger',
+  not_payable: 'neutral',
 };
 
 const dayTypeColor: Record<string, string> = {
-  weekday: '#6b7280',
-  weeklyOff: '#2563eb',
-  holiday: '#dc2626',
+  weekday: 'var(--text-muted)',
+  weeklyOff: 'var(--color-info)',
+  holiday: 'var(--color-danger)',
 };
 
 export default function AttendanceOtReportPage() {
@@ -163,201 +172,227 @@ export default function AttendanceOtReportPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Attendance OT Report</h1>
-        <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>)}
-          </select>
-          <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-24 rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-          <button onClick={() => handleExport(false)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>Export Summary CSV</button>
-          <button onClick={() => handleExport(true)} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Export Detail CSV</button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Reports"
+        title="Attendance OT Report"
+        description="Per-day OT detail from attendance alongside the OT amount computed by payroll, with the OT plan config and slab match used."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                placeholder="Month"
+              />
+            </div>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="form-control w-24"
+            />
+            <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
+              Export Summary CSV
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
+              Export Detail CSV
+            </Button>
+          </>
+        }
+      />
 
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : data ? (
-        <div className="space-y-6">
+      {loading ? (
+        <div className="flex justify-center p-8"><Spinner /></div>
+      ) : data ? (
+        <div className="space-y-4">
           {/* OT Plan Config */}
           {data.otPlan && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>OT Plan Config Used</h2>
+            <SectionCard title="OT Plan Config Used">
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-8">
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Plan</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.code}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Basis</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.otBasis}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Rate Multiplier</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.rateMultiplier.toFixed(2)}x</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Threshold (min)</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.applicableAfterMinutes}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Max/Day (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.maxOtHoursPerDay ?? 'No cap'}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Max/Week (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.maxOtHoursPerWeek ?? 'No cap'}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Max/Month (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.otPlan.maxOtHoursPerMonth ?? 'No cap'}</div></div>
-                <div><div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Payroll Run</div><div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{data.run?.status ?? 'No run'}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Plan</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.code}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Basis</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.otBasis}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Rate Multiplier</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.rateMultiplier.toFixed(2)}x</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Threshold (min)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.applicableAfterMinutes}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Max/Day (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.maxOtHoursPerDay ?? 'No cap'}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Max/Week (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.maxOtHoursPerWeek ?? 'No cap'}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Max/Month (hrs)</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.otPlan.maxOtHoursPerMonth ?? 'No cap'}</div></div>
+                <div><div className="text-xs" style={{ color: 'var(--text-muted)' }}>Payroll Run</div><div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{data.run?.status ?? 'No run'}</div></div>
               </div>
-            </div>
+            </SectionCard>
           )}
 
           {/* Summary Cards */}
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Employees with OT</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{data.totals.employeesWithOt}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Payable OT Hours (Source)</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{data.totals.totalPayableOtHours.toFixed(2)}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>OT Amount (Payroll)</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.otAmountComputed)}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Approved Cash Days</div>
-              <div className="text-2xl font-bold text-green-600">{data.totals.approvedCashDays}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Comp-Off Days</div>
-              <div className="text-2xl font-bold" style={{ color: '#7c3aed' }}>{data.totals.compOffDays}</div>
-            </div>
-          </div>
-
-          {/* Pending/Rejected/No-Workflow Summary */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Pending Approval Days</div>
-              <div className="text-lg font-bold text-amber-600">{data.totals.pendingDays}</div>
-            </div>
-            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Rejected OT Days</div>
-              <div className="text-lg font-bold text-red-500">{data.totals.rejectedDays}</div>
-            </div>
-            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No Workflow Days</div>
-              <div className="text-lg font-bold" style={{ color: '#0891b2' }}>{data.totals.noWorkflowDays}</div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button onClick={expandAll} className="rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Expand All</button>
-            <button onClick={collapseAll} className="rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Collapse All</button>
-          </div>
+          <KPIGrid columns={4}>
+            <KPICard label="Employees with OT" value={data.totals.employeesWithOt} tone="info" />
+            <KPICard label="Payable OT Hours (Source)" value={data.totals.totalPayableOtHours.toFixed(2)} tone="accent" />
+            <KPICard label="OT Amount (Payroll)" value={money(data.totals.otAmountComputed)} tone="success" />
+            <KPICard label="Approved Cash Days" value={data.totals.approvedCashDays} tone="success" />
+            <KPICard label="Comp-Off Days" value={data.totals.compOffDays} tone="accent" />
+            <KPICard label="Pending Approval Days" value={data.totals.pendingDays} tone="warning" />
+            <KPICard label="Rejected OT Days" value={data.totals.rejectedDays} tone="danger" />
+            <KPICard label="No Workflow Days" value={data.totals.noWorkflowDays} tone="info" />
+          </KPIGrid>
 
           {/* Summary Table */}
-          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}></th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Code</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Name</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Dept</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>OT Allowed</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>OT Hrs<br />(Summary)</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Payable OT Hrs<br />(Per-Day)</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>OT Days</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Cash</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Comp-Off</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Pending</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>OT Amount<br />(Payroll)</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>OT Incentive<br />(Payroll)</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Slab</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Line</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.length === 0 ? (
-                  <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>No employees found for this period.</td></tr>
-                ) : data.rows.map((r) => (
-                  <>
-                    <tr key={r.id} className="transition-colors cursor-pointer" style={{ borderTop: '1px solid var(--border)' }} onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')} onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')} onClick={() => r.totalOtDays > 0 && toggleRow(r.id)}>
-                      <td className="px-3 py-3 text-center">{r.totalOtDays > 0 && <span className="text-xs" style={{ color: 'var(--accent)' }}>{expandedRows.has(r.id) ? '▼' : '▶'}</span>}</td>
-                      <td className="px-3 py-3 font-medium" style={{ color: 'var(--foreground)' }}>{r.employeeCode}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{r.employeeName}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{r.department}</td>
-                      <td className="px-3 py-3 text-center"><span className={`text-xs font-medium ${r.overtimeAllowed ? 'text-green-600' : 'text-red-500'}`}>{r.overtimeAllowed ? 'Yes' : 'No'}</span></td>
-                      <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground)' }}>{r.otHoursSource.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right font-medium" style={{ color: 'var(--foreground)' }}>{r.totalPayableOtHours.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-center" style={{ color: 'var(--foreground)' }}>{r.totalOtDays}</td>
-                      <td className="px-3 py-3 text-center text-green-600">{r.approvedCashDays}</td>
-                      <td className="px-3 py-3 text-center" style={{ color: '#7c3aed' }}>{r.compOffDays}</td>
-                      <td className="px-3 py-3 text-center text-amber-600">{r.pendingDays}</td>
-                      <td className="px-3 py-3 text-right font-medium" style={{ color: 'var(--foreground)' }}>{money(r.otAmountComputed)}</td>
-                      <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground)' }}>{money(r.otIncentiveAmountComputed)}</td>
-                      <td className="px-3 py-3 text-xs" style={{ color: 'var(--foreground)' }}>
-                        {r.matchedSlabCode ? (
-                          <span>
-                            {r.matchedSlabCode}
-                            {r.matchedSlabType === 'FLAT_BONUS' && r.matchedSlabFlatBonus != null && ` (₹${r.matchedSlabFlatBonus})`}
-                            {r.matchedSlabType === 'MULTIPLIER' && r.matchedSlabMultiplier != null && ` (${r.matchedSlabMultiplier}x)`}
-                          </span>
-                        ) : '—'}
-                      </td>
-                      <td className="px-3 py-3 text-center"><span className={`text-xs font-medium ${r.lineStatus === 'OK' ? 'text-green-600' : 'text-red-500'}`}>{r.lineStatus}</span></td>
-                    </tr>
-                    {expandedRows.has(r.id) && r.dailyBreakdown.length > 0 && (
-                      <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                        <td colSpan={15} className="px-6 py-3">
-                          <div className="overflow-x-auto">
-                            <table className="min-w-full text-xs">
-                              <thead>
-                                <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Date</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Day</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Shift</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Status</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>In</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Out</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>OT Calc Min</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>OT Appr Min</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Approval</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Settlement</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Day Type</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Factor</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Payable Min</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Payable Status</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {r.dailyBreakdown.map((d, i) => (
-                                  <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.date}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground-muted)' }}>{d.dayOfWeek}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.shiftCode}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.status}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.inTime}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.outTime}</td>
-                                    <td className="px-2 py-2 text-right" style={{ color: 'var(--foreground)' }}>{d.otMinutesCalculated}</td>
-                                    <td className="px-2 py-2 text-right" style={{ color: 'var(--foreground)' }}>{d.otMinutesApproved ?? '—'}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.otApprovalStatus}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.otSettlementType}</td>
-                                    <td className="px-2 py-2"><span style={{ color: dayTypeColor[d.dayType] ?? 'var(--foreground)' }}>{d.dayType}</span></td>
-                                    <td className="px-2 py-2 text-right" style={{ color: 'var(--foreground)' }}>{d.factorApplied.toFixed(2)}x</td>
-                                    <td className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground)' }}>{d.payableOtMinutes}</td>
-                                    <td className="px-2 py-2"><span style={{ color: payableStatusColor[d.payableStatus] ?? 'var(--foreground)' }}>{d.payableStatus}</span></td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
+          <SectionCard
+            title="Per-Employee OT"
+            count={data.rows.length}
+            actions={
+              <>
+                <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
+                <Button size="xs" variant="secondary" onClick={collapseAll}>Collapse All</Button>
+              </>
+            }
+            flush
+          >
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Allowed</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Hrs<br />(Summary)</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Payable OT Hrs<br />(Per-Day)</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Days</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Cash</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Comp-Off</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Amount<br />(Payroll)</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Incentive<br />(Payroll)</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Slab</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Line</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.rows.length === 0 ? (
+                    <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No employees found for this period.</td></tr>
+                  ) : data.rows.map((r, idx) => (
+                    <Fragment key={r.id}>
+                      <tr
+                        className="transition-colors cursor-pointer"
+                        style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}
+                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent')}
+                        onClick={() => r.totalOtDays > 0 && toggleRow(r.id)}
+                      >
+                        <td className="px-3 py-3 text-center">
+                          {r.totalOtDays > 0 && (
+                            <Icon
+                              name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'}
+                              size={14}
+                              strokeWidth={2}
+                              className="inline-block"
+                              style={{ color: 'var(--primary)' }}
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeCode}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
+                        <td className="px-3 py-3 text-center">
+                          <StatusBadge tone={r.overtimeAllowed ? 'success' : 'danger'}>
+                            {r.overtimeAllowed ? 'Yes' : 'No'}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.otHoursSource.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalPayableOtHours.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalOtDays}</td>
+                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--color-success)' }}>{r.approvedCashDays}</td>
+                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--primary)' }}>{r.compOffDays}</td>
+                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--color-warning)' }}>{r.pendingDays}</td>
+                        <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otAmountComputed)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otIncentiveAmountComputed)}</td>
+                        <td className="px-3 py-3 text-xs" style={{ color: 'var(--text-primary)' }}>
+                          {r.matchedSlabCode ? (
+                            <span>
+                              {r.matchedSlabCode}
+                              {r.matchedSlabType === 'FLAT_BONUS' && r.matchedSlabFlatBonus != null && ` (₹${r.matchedSlabFlatBonus})`}
+                              {r.matchedSlabType === 'MULTIPLIER' && r.matchedSlabMultiplier != null && ` (${r.matchedSlabMultiplier}x)`}
+                            </span>
+                          ) : '—'}
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          <StatusBadge tone={r.lineStatus === 'OK' ? 'success' : 'danger'}>
+                            {r.lineStatus}
+                          </StatusBadge>
                         </td>
                       </tr>
-                    )}
-                  </>
-                ))}
-              </tbody>
-              {data.rows.length > 0 && (
-                <tfoot>
-                  <tr style={{ borderTop: '2px solid var(--border)', backgroundColor: 'var(--surface-hover)' }}>
-                    <td colSpan={5}></td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{data.totals.otHoursSource.toFixed(2)}</td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{data.totals.totalPayableOtHours.toFixed(2)}</td>
-                    <td colSpan={4}></td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.otAmountComputed)}</td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.otIncentiveAmountComputed)}</td>
-                    <td colSpan={2}></td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
+                      {expandedRows.has(r.id) && r.dailyBreakdown.length > 0 && (
+                        <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                          <td colSpan={15} className="px-6 py-3">
+                            <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                              <table className="min-w-full text-xs">
+                                <thead>
+                                  <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Date</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Day</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Shift</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>In</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Out</th>
+                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>OT Calc Min</th>
+                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>OT Appr Min</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Approval</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Settlement</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Day Type</th>
+                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Factor</th>
+                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Payable Min</th>
+                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Payable Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {r.dailyBreakdown.map((d, i) => (
+                                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                                      <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.date}</td>
+                                      <td className="px-2 py-2" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</td>
+                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.shiftCode}</td>
+                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.status}</td>
+                                      <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.inTime}</td>
+                                      <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.outTime}</td>
+                                      <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.otMinutesCalculated}</td>
+                                      <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.otMinutesApproved ?? '—'}</td>
+                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otApprovalStatus}</td>
+                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otSettlementType}</td>
+                                      <td className="px-2 py-2"><span style={{ color: dayTypeColor[d.dayType] ?? 'var(--text-primary)' }}>{d.dayType}</span></td>
+                                      <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.factorApplied.toFixed(2)}x</td>
+                                      <td className="px-2 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.payableOtMinutes}</td>
+                                      <td className="px-2 py-2">
+                                        <StatusBadge tone={payableStatusTone[d.payableStatus] ?? 'neutral'}>
+                                          {d.payableStatus}
+                                        </StatusBadge>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+                {data.rows.length > 0 && (
+                  <tfoot>
+                    <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+                      <td colSpan={5}></td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.totals.otHoursSource.toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.totals.totalPayableOtHours.toFixed(2)}</td>
+                      <td colSpan={4}></td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otAmountComputed)}</td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otIncentiveAmountComputed)}</td>
+                      <td colSpan={2}></td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </SectionCard>
         </div>
       ) : null}
     </div>

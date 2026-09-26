@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, PageHeader, SectionCard, StatusBadge, Spinner,
+  Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, Spinner,
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
@@ -54,9 +54,6 @@ const STATUSES = [
   'pending', 'calculated', 'pending_manager', 'submitted', 'approved',
   'finance_verified', 'paid', 'completed', 'rejected', 'cancelled', 'on_hold',
 ];
-
-const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -147,7 +144,7 @@ export default function FullAndFinalRegisterPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employeeCode} — {r.employeeName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
             {[r.designation, r.department].filter(Boolean).join(' · ') || '—'}
           </div>
         </div>
@@ -182,21 +179,23 @@ export default function FullAndFinalRegisterPage() {
 
       <SectionCard title="Filters">
         <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>Last working day from</span>
-            <input type="date" className={inputCls} style={inputStyle} value={from} onChange={(e) => setFrom(e.target.value)} />
-          </label>
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>To</span>
-            <input type="date" className={inputCls} style={inputStyle} value={to} onChange={(e) => setTo(e.target.value)} />
-          </label>
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>Status</span>
-            <select className={inputCls} style={inputStyle} value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">All statuses</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Last working day from</label>
+            <input type="date" className="form-control" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To</label>
+            <input type="date" className="form-control" value={to} onChange={(e) => setTo(e.target.value)} />
+          </div>
+          <div className="flex w-52 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Status</label>
+            <SearchableSelect
+              value={status}
+              options={STATUSES.map((s) => ({ value: s, label: titleCase(s) }))}
+              onChange={(v) => setStatus(String(v))}
+              placeholder="All statuses"
+            />
+          </div>
         </div>
       </SectionCard>
 
@@ -215,16 +214,16 @@ export default function FullAndFinalRegisterPage() {
             {rows.length > 0 && (
               <div
                 className="flex flex-wrap justify-end gap-6 border-t px-4 py-3 text-sm"
-                style={{ borderColor: 'var(--border)' }}
+                style={{ borderColor: 'var(--border-main)' }}
               >
-                <span style={{ color: 'var(--foreground-muted)' }}>
-                  Payable <span className="font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>{money(totals.totalPayable)}</span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Payable <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(totals.totalPayable)}</span>
                 </span>
-                <span style={{ color: 'var(--foreground-muted)' }}>
-                  Recovery <span className="font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>{money(totals.totalRecovery)}</span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Recovery <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(totals.totalRecovery)}</span>
                 </span>
-                <span style={{ color: 'var(--foreground-muted)' }}>
-                  Net <span className="font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{money(totals.netPayable)}</span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Net <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(totals.netPayable)}</span>
                 </span>
               </div>
             )}
