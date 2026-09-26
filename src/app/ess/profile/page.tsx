@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { ConfirmDialog, useToast } from '@/components/ui';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -83,6 +83,7 @@ export default function EssProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleteContact, setDeleteContact] = useState<EmergencyContact | null>(null);
   const toast = useToast();
 
   const [contactForm, setContactForm] = useState<ContactDetails>(EMPTY_CONTACT);
@@ -277,7 +278,7 @@ export default function EssProfilePage() {
                     <td className="px-2 py-2">{c.phoneNumber}</td>
                     <td className="px-2 py-2">{c.isPrimary ? 'Yes' : ''}</td>
                     <td className="px-2 py-2 text-right">
-                      <button onClick={() => deleteEmergencyContact(c.id)} disabled={saving} className="text-xs text-red-600 hover:underline">Remove</button>
+                      <button onClick={() => setDeleteContact(c)} disabled={saving} className="text-xs hover:underline" style={{ color: 'var(--color-danger)' }}>Remove</button>
                     </td>
                   </tr>
                 ))}
@@ -299,6 +300,15 @@ export default function EssProfilePage() {
           </div>
         </>
       )}
+
+      <ConfirmDialog
+        isOpen={deleteContact !== null}
+        title="Remove Emergency Contact"
+        message={deleteContact ? `Remove ${deleteContact.contactName} (${deleteContact.relationship}) from your emergency contacts?` : ''}
+        confirmLabel="Remove"
+        onConfirm={() => { if (deleteContact) deleteEmergencyContact(deleteContact.id); }}
+        onClose={() => setDeleteContact(null)}
+      />
     </div>
   );
 }

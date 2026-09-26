@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { ConfirmDialog, useToast } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 
 interface LeaveType {
@@ -67,6 +67,7 @@ export default function EssLeavePage() {
   const [applications, setApplications] = useState<LeaveApplicationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [cancelApp, setCancelApp] = useState<LeaveApplicationRow | null>(null);
   const toast = useToast();
 
   const [form, setForm] = useState({ leaveMasterId: '', fromDate: '', toDate: '', isHalfDay: false, reason: '' });
@@ -137,7 +138,6 @@ export default function EssLeavePage() {
   }
 
   async function cancelApplication(id: number) {
-    if (!confirm('Cancel this leave application?')) return;
     try {
       const res = await fetch(`/api/workforce/my-leave/${id}/cancel`, { method: 'POST' });
       if (!res.ok) {
@@ -341,7 +341,7 @@ export default function EssLeavePage() {
                       <td className="px-4 py-2">{a.rejectionReason ?? a.managerRejectionReason ?? a.reason ?? '—'}</td>
                       <td className="px-4 py-2 text-right">
                         {CANCELLABLE.has(a.status) && (
-                          <button onClick={() => cancelApplication(a.id)} className="text-xs text-red-600 hover:underline">Cancel</button>
+                          <button onClick={() => setCancelApp(a)} className="text-xs hover:underline" style={{ color: 'var(--color-danger)' }}>Cancel</button>
                         )}
                       </td>
                     </tr>
@@ -352,6 +352,15 @@ export default function EssLeavePage() {
           </div>
         </>
       )}
+
+      <ConfirmDialog
+        isOpen={cancelApp !== null}
+        title="Cancel Leave Application"
+        message={cancelApp ? `Cancel your ${cancelApp.leaveMaster.name} application for ${new Date(cancelApp.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })} – ${new Date(cancelApp.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })} (${Number(cancelApp.numberOfDays).toFixed(1)} day${Number(cancelApp.numberOfDays) === 1 ? '' : 's'})?` : ''}
+        confirmLabel="Cancel Application"
+        onConfirm={() => { if (cancelApp) cancelApplication(cancelApp.id); }}
+        onClose={() => setCancelApp(null)}
+      />
     </div>
   );
 }

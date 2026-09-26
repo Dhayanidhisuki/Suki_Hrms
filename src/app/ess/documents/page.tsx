@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useToast } from '@/components/ui';
+import { ConfirmDialog, useToast } from '@/components/ui';
 
 interface DocType {
   code: string;
@@ -66,6 +66,7 @@ export default function EssDocumentsPage() {
   const [selectedType, setSelectedType] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The platform document API takes ownerEntityId explicitly (HR also uses
@@ -247,7 +248,7 @@ export default function EssDocumentsPage() {
                         Download
                       </a>
                       {d.verificationStatus === 'Uploaded' && (
-                        <button onClick={() => handleWithdraw(d.id)} className="text-xs font-medium" style={{ color: '#991b1b' }}>
+                        <button onClick={() => setWithdrawDoc(d)} className="text-xs font-medium" style={{ color: 'var(--color-danger)' }}>
                           Withdraw
                         </button>
                       )}
@@ -259,6 +260,15 @@ export default function EssDocumentsPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={withdrawDoc !== null}
+        title="Withdraw Document"
+        message={withdrawDoc ? `Withdraw ${withdrawDoc.documentTypeName} — "${withdrawDoc.originalFileName}"? It will be removed from your record.` : ''}
+        confirmLabel="Withdraw"
+        onConfirm={() => { if (withdrawDoc) handleWithdraw(withdrawDoc.id); }}
+        onClose={() => setWithdrawDoc(null)}
+      />
     </div>
   );
 }

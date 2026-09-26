@@ -71,12 +71,17 @@ filtering stays client-side.
 
 ## Batch plan
 
-- **E-A — confirm gaps (4 pages):** `leave` (cancel → `ConfirmDialog`),
-  `visitor-approval` (approve → `ConfirmDialog`, reject → reason
-  capture via `FormModal` if the API accepts a reason, else
-  `ConfirmDialog`), `documents` (withdraw → `ConfirmDialog`),
-  `profile` (emergency-contact DELETE → `ConfirmDialog`). These are
-  the only native confirms/bare destructive writes in the module.
+- **E-A — confirm gaps (4 pages). Done.** `leave`: cancel →
+  `ConfirmDialog` naming leave type + dates + day count (native
+  `confirm()` gone). `visitor-approval`: full conversion —
+  `PageHeader` (eyebrow "Self Service"), `DataTable variant="card"`,
+  `STATUS_TONE` → `BadgeTone`, Button row actions, approve →
+  `ConfirmDialog` naming pass no + visitor + date, the hand-rolled
+  reject modal → `FormModal` reason field (same `{reason}` payload).
+  `documents`: withdraw → `ConfirmDialog` naming type + filename.
+  `profile`: emergency-contact DELETE → `ConfirmDialog` naming the
+  contact. Module eslint 28 → **26**; tsc clean; `confirm()`/
+  `window.prompt` in src/app/ess: 0.
 - **E-B — light pages (9):** `fnf`, `benefits`, `wfh`, `on-duty`,
   `shift-change`, `payslip`, `holiday-calendar`, `permission`,
   `visitor-approval` — headers, token sweeps, `Button`s, `StatusBadge`,
