@@ -11,8 +11,11 @@ Confirmation/Exit Form pages, list, wizard, and bulk upload). The module
 [docs/WORKFORCE_INVENTORY_2026-09-25.md](docs/WORKFORCE_INVENTORY_2026-09-25.md)).
 **Payroll** is complete (all 18 existing pages, Batches P-A–P-D —
 [docs/PAYROLL_INVENTORY_2026-09-26.md](docs/PAYROLL_INVENTORY_2026-09-26.md)).
-All originally-planned HR Admin modules are now done; the next module
-is to be decided.
+All originally-planned HR Admin modules are now done. The module now
+in progress is **Approvals** — see
+[docs/APPROVALS_INVENTORY_2026-09-26.md](docs/APPROVALS_INVENTORY_2026-09-26.md)
+for the 18-page inventory and batch plan (Q-A confirm gaps, Q-B light
+cleanup).
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
