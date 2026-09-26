@@ -16,11 +16,10 @@ is complete too (all 18 pages, Batches Q-A–Q-B —
 [docs/APPROVALS_INVENTORY_2026-09-26.md](docs/APPROVALS_INVENTORY_2026-09-26.md)).
 **Reports** is complete too (all 18 real pages, Batches R-A–R-D —
 [docs/REPORTS_INVENTORY_2026-09-26.md](docs/REPORTS_INVENTORY_2026-09-26.md)).
-The module now in progress is **ESS** (employee self-service — the
-final module) — see
-[docs/ESS_INVENTORY_2026-09-26.md](docs/ESS_INVENTORY_2026-09-26.md)
-for the 22-page inventory and batch plan (E-A confirm gaps → E-D the
-791/867-line pages).
+**ESS** is complete too (all 22 pages, Batches E-A–E-D —
+[docs/ESS_INVENTORY_2026-09-26.md](docs/ESS_INVENTORY_2026-09-26.md)).
+The UI redesign project is complete — all seven modules on the shared
+design system.
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
