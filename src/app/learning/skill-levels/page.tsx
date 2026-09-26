@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
 
@@ -131,7 +131,7 @@ export default function SkillLevelsPage() {
         row.color ? (
           <span
             className="inline-block h-5 w-5 rounded border"
-            style={{ backgroundColor: row.color, borderColor: 'var(--border)' }}
+            style={{ backgroundColor: row.color, borderColor: 'var(--border-main)' }}
             title={row.color}
           />
         ) : (
@@ -142,33 +142,25 @@ export default function SkillLevelsPage() {
       key: 'isActive',
       label: 'Status',
       render: (row) => (
-        <span
-          className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
+        <StatusBadge tone={row.isActive ? 'success' : 'danger'}>
           {row.isActive ? 'Active' : 'Inactive'}
-        </span>
+        </StatusBadge>
       ),
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Skill Levels
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Skill Level
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Skill Levels"
+        description="Proficiency levels used to rate employee skills and competencies."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Skill Level
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Total Levels" value={stats.total} tone="info" />
@@ -176,16 +168,10 @@ export default function SkillLevelsPage() {
         <KPICard label="Inactive" value={stats.inactive ?? 0} tone="danger" />
       </KPIGrid>
 
-      {error && (
-        <div
-          className="rounded-lg px-3 py-2 text-sm"
-          style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}

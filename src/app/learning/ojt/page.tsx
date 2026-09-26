@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface Ojt {
   id: number;
@@ -34,6 +34,12 @@ const STATUS_OPTIONS = [
   { label: 'Completed', value: 'COMPLETED' },
   { label: 'Cancelled', value: 'CANCELLED' },
 ];
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  IN_PROGRESS: 'info',
+  COMPLETED: 'success',
+  CANCELLED: 'neutral',
+};
 
 export default function OjtPage() {
   const [records, setRecords] = useState<Ojt[]>([]);
@@ -145,21 +151,24 @@ export default function OjtPage() {
     { key: 'competencyId', label: 'Competency', render: (r) => compName(r.competencyId) },
     { key: 'startDate', label: 'Start', render: (r) => r.startDate?.slice(0, 10) ?? '—' },
     { key: 'endDate', label: 'End', render: (r) => r.endDate?.slice(0, 10) ?? '—' },
-    { key: 'status', label: 'Status' },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status.replace('_', ' ')}</StatusBadge> },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>On-the-Job Training</h1>
-        <button
-          onClick={() => { setEditingId(null); setInitialValues({ status: 'IN_PROGRESS' }); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Assign OJT
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="On-the-Job Training"
+        description="Assign trainees to mentors and track on-the-job training progress."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => { setEditingId(null); setInitialValues({ status: 'IN_PROGRESS' }); setModalOpen(true); }}
+          >
+            + Assign OJT
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="In Progress" value={records.filter((r) => r.status === 'IN_PROGRESS').length} tone="info" />
@@ -167,9 +176,10 @@ export default function OjtPage() {
         <KPICard label="Cancelled" value={records.filter((r) => r.status === 'CANCELLED').length} tone="danger" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         loading={loading}

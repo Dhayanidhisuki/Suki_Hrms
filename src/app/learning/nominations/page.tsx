@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -40,6 +40,24 @@ const fields: FieldDef[] = [
     { value: 'MEDIUM', label: 'Medium' },
     { value: 'HIGH', label: 'High' },
   ], defaultValue: 'MEDIUM' },
+];
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  PENDING: 'warning',
+  NOMINATED: 'warning',
+  RETURNED: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'neutral',
+};
+
+const STATUS_OPTIONS = [
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'REJECTED', label: 'Rejected' },
+  { value: 'CANCELLED', label: 'Cancelled' },
+  { value: 'RETURNED', label: 'Returned' },
+  { value: 'NOMINATED', label: 'Nominated' },
 ];
 
 export default function NominationsPage() {
@@ -125,13 +143,7 @@ export default function NominationsPage() {
       key: 'status',
       label: 'Status',
       render: (row) => (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: row.status === 'APPROVED' ? '#dcfce7' : row.status === 'REJECTED' ? '#fee2e2' : row.status === 'CANCELLED' ? '#f1f5f9' : row.status === 'RETURNED' ? '#ffedd5' : '#fef9c3',
-            color: row.status === 'APPROVED' ? '#166534' : row.status === 'REJECTED' ? '#991b1b' : row.status === 'CANCELLED' ? '#475569' : row.status === 'RETURNED' ? '#9a3412' : '#854d0e',
-          }}>
-          {row.status}
-        </span>
+        <StatusBadge tone={STATUS_TONE[row.status] ?? 'neutral'}>{row.status}</StatusBadge>
       ),
     },
     {
@@ -140,12 +152,12 @@ export default function NominationsPage() {
       render: (row) =>
         row.status === 'PENDING' || row.status === 'NOMINATED' ? (
           <div className="flex gap-1">
-            <button onClick={() => handleApprove(row.id, 'APPROVE')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#16a34a' }}>Approve</button>
-            <button onClick={() => handleApprove(row.id, 'RETURN')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#d97706' }}>Return</button>
-            <button onClick={() => handleApprove(row.id, 'REJECT')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#dc2626' }}>Reject</button>
+            <Button size="xs" variant="success" onClick={() => handleApprove(row.id, 'APPROVE')}>Approve</Button>
+            <Button size="xs" variant="secondary" onClick={() => handleApprove(row.id, 'RETURN')}>Return</Button>
+            <Button size="xs" variant="danger" onClick={() => handleApprove(row.id, 'REJECT')}>Reject</Button>
           </div>
         ) : row.status === 'RETURNED' ? (
-          <button onClick={() => handleApprove(row.id, 'RESUBMIT')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: 'var(--accent)' }}>Resubmit</button>
+          <Button size="xs" variant="primary" onClick={() => handleApprove(row.id, 'RESUBMIT')}>Resubmit</Button>
         ) : '—',
     },
   ];
@@ -154,30 +166,37 @@ export default function NominationsPage() {
   const approved = records.filter((r) => r.status === 'APPROVED').length;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Nominations</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => exportCsv('nominations.csv', records.map((r) => ({
-              Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
-              Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
-            })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium transition" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('nominations.xlsx', records.map((r) => ({
-              Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
-              Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
-            })), 'Nominations')}
-            className="rounded-lg px-4 py-2 text-sm font-medium transition" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('Training Nominations', [
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Nominations"
+        description="Nominate employees for scheduled trainings and route each nomination through approval."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportCsv('nominations.csv', records.map((r) => ({
+                Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
+                Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
+              })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportXlsx('nominations.xlsx', records.map((r) => ({
+                Id: r.id, Schedule: r.trainingScheduleId, Employee: r.employeeId, Reason: r.reason ?? '',
+                Priority: r.priority, Status: r.status, Date: r.nominationDate?.slice(0, 10) ?? '',
+              })), 'Nominations')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => printTable('Training Nominations', [
               { label: 'ID', value: (r: { id: number }) => r.id },
               { label: 'Schedule', value: (r: { trainingScheduleId: number }) => r.trainingScheduleId },
               { label: 'Employee', value: (r: { employeeId: number }) => r.employeeId },
@@ -186,16 +205,16 @@ export default function NominationsPage() {
               { label: 'Status', value: (r: { status: string }) => r.status },
               { label: 'Date', value: (r: { nominationDate: string | null }) => r.nominationDate?.slice(0, 10) },
             ], records)}
-            className="rounded-lg px-4 py-2 text-sm font-medium transition" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-          <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-            + Nominate Employee
-          </button>
-        </div>
-      </div>
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+            <Button variant="primary" size="sm" onClick={handleAdd}>
+              + Nominate Employee
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Total Nominations" value={pagination.total} tone="info" />
@@ -203,31 +222,37 @@ export default function NominationsPage() {
         <KPICard label="Approved" value={approved} tone="success" />
       </KPIGrid>
 
-      <div className="flex gap-2">
-        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <option value="">All Status</option>
-          <option value="PENDING">Pending</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
-          <option value="CANCELLED">Cancelled</option>
-          <option value="RETURNED">Returned</option>
-          <option value="NOMINATED">Nominated</option>
-        </select>
-        <label className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}>
-          <input type="checkbox" checked={myTeam} onChange={(e) => { setMyTeam(e.target.checked); setPage(1); }} />
-          My Team
-        </label>
-      </div>
-
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
         onDelete={(row) => setDeleteId(row.id)}
+        filters={
+          <>
+            <div className="w-44">
+              <SearchableSelect
+                value={statusFilter}
+                options={STATUS_OPTIONS}
+                onChange={(v) => { setStatusFilter(String(v)); setPage(1); }}
+                placeholder="All Status"
+              />
+            </div>
+            <label className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-primary)' }}>
+              <input
+                type="checkbox"
+                checked={myTeam}
+                onChange={(e) => { setMyTeam(e.target.checked); setPage(1); }}
+                style={{ accentColor: 'var(--primary)' }}
+              />
+              My Team
+            </label>
+          </>
+        }
       />
 
       <FormModal

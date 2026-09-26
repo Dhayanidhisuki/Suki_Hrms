@@ -6,8 +6,8 @@
  */
 
 import { useState, useEffect } from 'react';
-import { DataTable, KPICard, KPIGrid } from '@/components/ui';
-import type { Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -24,13 +24,13 @@ interface Row {
   compliance: string;
 }
 
-const TONE: Record<string, { bg: string; fg: string }> = {
-  COMPLIANT: { bg: '#dcfce7', fg: '#166534' },
-  OVERDUE: { bg: '#fee2e2', fg: '#991b1b' },
-  PENDING: { bg: '#fef9c3', fg: '#854d0e' },
-  NOT_STARTED: { bg: '#dbeafe', fg: '#1e40af' },
-  NOT_COMPLETED: { bg: '#fee2e2', fg: '#991b1b' },
-  EXEMPTED: { bg: '#f1f5f9', fg: '#475569' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  COMPLIANT: 'success',
+  OVERDUE: 'danger',
+  PENDING: 'warning',
+  NOT_STARTED: 'info',
+  NOT_COMPLETED: 'danger',
+  EXEMPTED: 'neutral',
 };
 
 export default function CompliancePage() {
@@ -71,54 +71,58 @@ export default function CompliancePage() {
     { key: 'nominationStatus', label: 'Nomination' },
     {
       key: 'compliance', label: 'Compliance',
-      render: (r) => {
-        const t = TONE[r.compliance] ?? TONE.PENDING;
-        return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: t.bg, color: t.fg }}>{r.compliance.replace('_', ' ')}</span>;
-      },
+      render: (r) => <StatusBadge tone={STATUS_TONE[r.compliance] ?? 'warning'}>{r.compliance.replace('_', ' ')}</StatusBadge>,
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Mandatory Training Compliance</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => exportCsv('training-compliance.csv', rows.map((r) => ({
-              Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-              Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
-            })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('training-compliance.xlsx', rows.map((r) => ({
-              Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-              Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
-            })), 'Compliance')}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('Mandatory Training Compliance', [
-              { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
-              { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
-              { label: 'Department', value: (r: { departmentName: string | null }) => r.departmentName },
-              { label: 'Role', value: (r: { designationName: string | null }) => r.designationName },
-              { label: 'Training', value: (r: { program: string }) => r.program },
-              { label: 'Scheduled', value: (r: { scheduledDate: string | null }) => r.scheduledDate },
-              { label: 'Nomination', value: (r: { nominationStatus: string }) => r.nominationStatus },
-              { label: 'Compliance', value: (r: { compliance: string }) => r.compliance },
-            ], rows)}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Mandatory Training Compliance"
+        description="Per-employee compliance status for all mandatory training nominations."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportCsv('training-compliance.csv', rows.map((r) => ({
+                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
+              })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportXlsx('training-compliance.xlsx', rows.map((r) => ({
+                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
+              })), 'Compliance')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => printTable('Mandatory Training Compliance', [
+                { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
+                { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
+                { label: 'Department', value: (r: { departmentName: string | null }) => r.departmentName },
+                { label: 'Role', value: (r: { designationName: string | null }) => r.designationName },
+                { label: 'Training', value: (r: { program: string }) => r.program },
+                { label: 'Scheduled', value: (r: { scheduledDate: string | null }) => r.scheduledDate },
+                { label: 'Nomination', value: (r: { nominationStatus: string }) => r.nominationStatus },
+                { label: 'Compliance', value: (r: { compliance: string }) => r.compliance },
+              ], rows)}
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Mandatory Items" value={kpis.total} tone="info" />
@@ -127,14 +131,25 @@ export default function CompliancePage() {
         <KPICard label="Pending / Not Started" value={kpis.pending + kpis.notStarted} tone="warning" />
       </KPIGrid>
 
-      <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm">
-        <option value="">All Statuses</option>
-        {Object.keys(TONE).map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-      </select>
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
-
-      <DataTable columns={columns} data={rows} loading={loading} emptyMessage="No mandatory training assignments." />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={rows}
+        loading={loading}
+        emptyMessage="No mandatory training assignments."
+        filters={
+          <div className="w-48">
+            <SearchableSelect
+              value={status}
+              options={Object.keys(STATUS_TONE).map((s) => ({ value: s, label: s.replace('_', ' ') }))}
+              onChange={(v) => setStatus(String(v))}
+              placeholder="All Statuses"
+            />
+          </div>
+        }
+      />
     </div>
   );
 }

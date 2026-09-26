@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { DataTable, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
@@ -39,7 +39,7 @@ export default function DocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
-  const typeRef = useRef<HTMLSelectElement>(null);
+  const [uploadType, setUploadType] = useState('MATERIAL');
   const schedRef = useRef<HTMLInputElement>(null);
   const progRef = useRef<HTMLInputElement>(null);
   const rolesRef = useRef<HTMLInputElement>(null);
@@ -78,7 +78,7 @@ export default function DocumentsPage() {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('title', titleRef.current.value.trim());
-      fd.append('docType', typeRef.current?.value ?? 'MATERIAL');
+      fd.append('docType', uploadType);
       if (schedRef.current?.value) fd.append('trainingScheduleId', schedRef.current.value);
       if (progRef.current?.value) fd.append('trainingProgramId', progRef.current.value);
       if (rolesRef.current?.value.trim()) fd.append('accessRoles', rolesRef.current.value.trim());
@@ -112,7 +112,7 @@ export default function DocumentsPage() {
     {
       key: 'actions', label: 'File',
       render: (r) => (
-        <a href={`/api/training-documents/${r.id}?download=1`} className="text-xs font-medium underline" style={{ color: 'var(--accent)' }}>
+        <a href={`/api/training-documents/${r.id}?download=1`} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
           Download
         </a>
       ),
@@ -120,37 +120,44 @@ export default function DocumentsPage() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Documents</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => exportCsv('training-documents.csv', rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('training-documents.xlsx', rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) })), 'Documents')}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('Training Documents', [
-              { label: 'Title', value: (r: { title: string }) => r.title },
-              { label: 'Type', value: (r: { docType: string }) => r.docType },
-              { label: 'Schedule', value: (r: { trainingScheduleId: number | null }) => r.trainingScheduleId },
-              { label: 'Program', value: (r: { trainingProgramId: number | null }) => r.trainingProgramId },
-              { label: 'Uploaded', value: (r: { createdAt: string }) => r.createdAt?.slice(0, 10) },
-            ], rows)}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Documents"
+        description="Upload and browse the training document library — materials, attendance sheets, certificates and policies."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportCsv('training-documents.csv', rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportXlsx('training-documents.xlsx', rows.map((r) => ({ Title: r.title, Type: r.docType, Schedule: r.trainingScheduleId ?? '', Program: r.trainingProgramId ?? '', Uploaded: r.createdAt?.slice(0, 10) })), 'Documents')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => printTable('Training Documents', [
+                { label: 'Title', value: (r: { title: string }) => r.title },
+                { label: 'Type', value: (r: { docType: string }) => r.docType },
+                { label: 'Schedule', value: (r: { trainingScheduleId: number | null }) => r.trainingScheduleId },
+                { label: 'Program', value: (r: { trainingProgramId: number | null }) => r.trainingProgramId },
+                { label: 'Uploaded', value: (r: { createdAt: string }) => r.createdAt?.slice(0, 10) },
+              ], rows)}
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Documents" value={rows.length} tone="info" />
@@ -159,31 +166,50 @@ export default function DocumentsPage() {
       </KPIGrid>
 
       {/* Upload bar */}
-      <div className="flex flex-wrap items-end gap-2 rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <input ref={titleRef} placeholder="Title *" className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
-        <select ref={typeRef} className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
-          {DOC_TYPES.map((t) => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-        </select>
-        <input ref={schedRef} placeholder="Schedule ID" type="number" className="w-28 rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
-        <input ref={progRef} placeholder="Program ID" type="number" className="w-28 rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
-        <input ref={rolesRef} placeholder="Restrict to roles (CSV, blank = all)" title="e.g. HR Manager,Employee — only these roles can view/download" className="w-56 rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
-        <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,.zip" className="text-sm" style={{ color: 'var(--foreground-muted)' }} />
-        <button onClick={upload} disabled={uploading} className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ backgroundColor: 'var(--accent)' }}>
-          {uploading ? 'Uploading…' : 'Upload'}
-        </button>
-      </div>
+      <SectionCard title="Upload a document" description="Attach a file and optionally link it to a schedule, program or role set.">
+        <div className="flex flex-wrap items-end gap-3">
+          <input ref={titleRef} placeholder="Title *" className="form-control w-56" />
+          <div className="w-44">
+            <SearchableSelect
+              value={uploadType}
+              options={DOC_TYPES.map((t) => ({ value: t, label: t.replace('_', ' ') }))}
+              onChange={(v) => { if (v !== '') setUploadType(String(v)); }}
+              placeholder="Type"
+            />
+          </div>
+          <input ref={schedRef} placeholder="Schedule ID" type="number" className="form-control w-28" />
+          <input ref={progRef} placeholder="Program ID" type="number" className="form-control w-28" />
+          <input ref={rolesRef} placeholder="Restrict to roles (CSV, blank = all)" title="e.g. HR Manager,Employee — only these roles can view/download" className="form-control w-56" />
+          <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,.zip" className="text-sm" style={{ color: 'var(--text-muted)' }} />
+          <Button variant="primary" onClick={upload} loading={uploading}>
+            {uploading ? 'Uploading…' : 'Upload'}
+          </Button>
+        </div>
+      </SectionCard>
 
-      <div className="flex gap-2">
-        <select value={docType} onChange={(e) => setDocType(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
-          <option value="">All Types</option>
-          {DOC_TYPES.map((t) => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-        </select>
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title…" className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
-      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
-
-      <DataTable columns={columns} data={rows} loading={loading} onDelete={(r) => setDeleteId(r.id)} emptyMessage="No documents uploaded yet." />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={rows}
+        loading={loading}
+        onDelete={(r) => setDeleteId(r.id)}
+        emptyMessage="No documents uploaded yet."
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search title…"
+        filters={
+          <div className="w-48">
+            <SearchableSelect
+              value={docType}
+              options={DOC_TYPES.map((t) => ({ value: t, label: t.replace('_', ' ') }))}
+              onChange={(v) => setDocType(String(v))}
+              placeholder="All Types"
+            />
+          </div>
+        }
+      />
 
       <ConfirmDialog
         title="Delete Document"
