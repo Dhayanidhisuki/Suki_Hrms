@@ -14,10 +14,9 @@ Confirmation/Exit Form pages, list, wizard, and bulk upload). The module
 All originally-planned HR Admin modules are now done, and **Approvals**
 is complete too (all 18 pages, Batches Q-A–Q-B —
 [docs/APPROVALS_INVENTORY_2026-09-26.md](docs/APPROVALS_INVENTORY_2026-09-26.md)).
-The module now in progress is **Reports** — see
-[docs/REPORTS_INVENTORY_2026-09-26.md](docs/REPORTS_INVENTORY_2026-09-26.md)
-for the 21-page inventory and batch plan (R-A small → R-D the
-1,018-line register).
+**Reports** is complete too (all 18 real pages, Batches R-A–R-D —
+[docs/REPORTS_INVENTORY_2026-09-26.md](docs/REPORTS_INVENTORY_2026-09-26.md)).
+The next module is to be decided (remaining candidate: ESS).
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
