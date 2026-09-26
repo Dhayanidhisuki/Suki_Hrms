@@ -184,7 +184,7 @@ export default function PerformanceCycleOverviewPage() {
               description={`${activeCycle.code} · ${activeCycle.cycleType} · ${activeCycle.startDate.slice(0, 10)} – ${activeCycle.endDate.slice(0, 10)}`}
               actions={<StatusBadge tone="success" dot>Active</StatusBadge>}
             >
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
                 Goal setting window: {activeCycle.goalSettingStart.slice(0, 10)} – {activeCycle.goalSettingEnd.slice(0, 10)}
               </p>
             </SectionCard>
@@ -212,7 +212,7 @@ export default function PerformanceCycleOverviewPage() {
                 renderRowActions={(row) => {
                   if (row.status === 'RETURNED') {
                     if (!row.reissuable) {
-                      return <span title="No template on record — cannot auto re-issue" style={{ color: 'var(--foreground-muted)' }}>—</span>;
+                      return <span title="No template on record — cannot auto re-issue" style={{ color: 'var(--text-muted)' }}>—</span>;
                     }
                     return (
                       <Button variant="primary" size="sm" disabled={busyRowId === row.id} onClick={() => void reissue(row)}>
@@ -221,7 +221,7 @@ export default function PerformanceCycleOverviewPage() {
                     );
                   }
                   const days = daysSince(row.submittedAt);
-                  return <span style={{ color: 'var(--foreground-muted)' }}>Awaiting employee{days != null ? ` — sent ${days}d ago` : ''}</span>;
+                  return <span style={{ color: 'var(--text-muted)' }}>Awaiting employee{days != null ? ` — sent ${days}d ago` : ''}</span>;
                 }}
               />
             ) : (
@@ -229,33 +229,33 @@ export default function PerformanceCycleOverviewPage() {
             )}
           </SectionCard>
 
-          <SectionCard title="Cycles" description="Recent performance cycles and which template(s) they used">
+          <SectionCard title="Cycles" description="Recent performance cycles and which template(s) they used" flush>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="min-w-full text-sm">
                 <thead>
-                  <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
-                    <th className="px-2.5 py-2 font-medium">Cycle</th>
-                    <th className="px-2.5 py-2 font-medium">Type</th>
-                    <th className="px-2.5 py-2 font-medium">Window</th>
-                    <th className="px-2.5 py-2 font-medium">Status</th>
-                    <th className="px-2.5 py-2 font-medium">Template(s) used</th>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Cycle</th>
+                    <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                    <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Window</th>
+                    <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                    <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Template(s) used</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody style={{ color: 'var(--text-primary)' }}>
                   {data.recentCycles.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-2.5 py-6">
+                      <td colSpan={5} className="px-4 py-6">
                         <EmptyState title="No cycles yet" compact />
                       </td>
                     </tr>
                   ) : (
                     data.recentCycles.map((c) => (
-                      <tr key={c.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                        <td className="px-2.5 py-2">{c.code} — {c.name}</td>
-                        <td className="px-2.5 py-2">{c.cycleType}</td>
-                        <td className="px-2.5 py-2 tabular-nums">{c.startDate.slice(0, 10)} – {c.endDate.slice(0, 10)}</td>
-                        <td className="px-2.5 py-2"><StatusBadge tone={CYCLE_STATUS_TONE[c.status]}>{c.status}</StatusBadge></td>
-                        <td className="px-2.5 py-2">
+                      <tr key={c.id} style={{ borderTop: '1px solid var(--border-main)' }}>
+                        <td className="px-4 py-3">{c.code} — {c.name}</td>
+                        <td className="px-4 py-3">{c.cycleType}</td>
+                        <td className="px-4 py-3 tabular-nums">{c.startDate.slice(0, 10)} – {c.endDate.slice(0, 10)}</td>
+                        <td className="px-4 py-3"><StatusBadge tone={CYCLE_STATUS_TONE[c.status]}>{c.status}</StatusBadge></td>
+                        <td className="px-4 py-3">
                           {c.templatesUsed.length ? c.templatesUsed.map((t) => t.code).join(', ') : '—'}
                         </td>
                       </tr>
