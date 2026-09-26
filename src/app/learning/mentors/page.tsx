@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Mentor { id: number; name: string; role: string | null; expertise: string | null; email: string | null; phone: string | null; startDate: string | null; endDate: string | null; }
@@ -72,21 +72,25 @@ export default function MentorsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Mentors</h1>
-        <button onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add Mentor
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Mentors"
+        description="Buddies, coaches and SMEs assigned to guide employees."
+        actions={
+          <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
+            + Add Mentor
+          </Button>
+        }
+      />
 
       <KPIGrid columns={2}>
         <KPICard label="Mentors" value={records.length} tone="info" />
         <KPICard label="Active" value={records.filter((r) => !r.endDate || new Date(r.endDate) >= new Date()).length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, role: row.role ?? '', expertise: row.expertise ?? '', email: row.email ?? '', phone: row.phone ?? '', startDate: row.startDate ? row.startDate.slice(0, 10) : '', endDate: row.endDate ? row.endDate.slice(0, 10) : '' });
         setModalOpen(true);
@@ -100,6 +104,7 @@ export default function MentorsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

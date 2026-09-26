@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 // §9: Training Method master — delivery/mode classification.
@@ -63,17 +63,21 @@ export default function MethodsPage() {
     { key: 'name', label: 'Method', sortable: true },
     { key: 'delivery', label: 'Delivery', render: (r) => r.delivery ?? '—' },
     { key: 'mode', label: 'Mode', render: (r) => r.mode ?? '—' },
-    { key: 'isActive', label: 'Active', render: (r) => (r.isActive ? 'Yes' : 'No') },
+    { key: 'isActive', label: 'Active', render: (r) => <StatusBadge tone={r.isActive ? 'success' : 'neutral'}>{r.isActive ? 'Yes' : 'No'}</StatusBadge> },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Methods</h1>
-        <button onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add Method
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Methods"
+        description="Delivery and mode classification for training programs."
+        actions={
+          <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
+            + Add Method
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Methods" value={records.length} tone="info" />
@@ -81,9 +85,9 @@ export default function MethodsPage() {
         <KPICard label="Online" value={records.filter((r) => r.mode === 'ONLINE').length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <DataTable variant="card" clientPaging statusFilterKey="isActive" columns={columns} data={records} loading={loading} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ code: row.code ?? '', name: row.name, delivery: row.delivery ?? '', mode: row.mode ?? '', description: row.description ?? '' });
         setModalOpen(true);
@@ -97,6 +101,7 @@ export default function MethodsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

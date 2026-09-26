@@ -7,8 +7,8 @@
  */
 
 import { useState, useEffect } from 'react';
-import { DataTable, KPICard, KPIGrid } from '@/components/ui';
-import type { Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -59,16 +59,15 @@ export default function RecommendationsPage() {
     {
       key: 'itemType', label: 'Type', render: (r) => {
         const src = r.source ?? r.itemType;
-        const tone: Record<string, { bg: string; fg: string }> = {
-          GAP: { bg: '#ede9fe', fg: '#5b21b6' },
-          SKILL: { bg: '#dbeafe', fg: '#1e40af' },
-          COMPETENCY: { bg: '#ede9fe', fg: '#5b21b6' },
-          CERT_EXPIRY: { bg: '#fef9c3', fg: '#854d0e' },
-          RETRAINING: { bg: '#ffedd5', fg: '#9a3412' },
-          MANDATORY: { bg: '#fee2e2', fg: '#991b1b' },
+        const tone: Record<string, BadgeTone> = {
+          GAP: 'accent',
+          SKILL: 'info',
+          COMPETENCY: 'accent',
+          CERT_EXPIRY: 'warning',
+          RETRAINING: 'warning',
+          MANDATORY: 'danger',
         };
-        const t = tone[src] ?? tone.GAP;
-        return <span className="rounded px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: t.bg, color: t.fg }}>{src.replace(/_/g, ' ')}</span>;
+        return <StatusBadge tone={tone[src] ?? 'accent'}>{src.replace(/_/g, ' ')}</StatusBadge>;
       },
     },
     { key: 'itemName', label: 'Gap Item' },
@@ -77,7 +76,7 @@ export default function RecommendationsPage() {
       key: 'programs', label: 'Recommended Programs',
       render: (r) => r.programs.length
         ? r.programs.map((p) => `${p.name}${p.method ? ` (${p.method})` : ''}`).join(', ')
-        : <span className="text-xs" style={{ color: '#dc2626' }}>No matching program — create one</span>,
+        : <span className="text-xs" style={{ color: 'var(--color-danger)' }}>No matching program — create one</span>,
     },
   ];
 
@@ -85,40 +84,41 @@ export default function RecommendationsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Recommendations</h1>
-        <div className="flex gap-2">
-          <input value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="Employee ID" type="number" className="w-32 rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
-          <button
-            onClick={() => exportCsv('training-recommendations.csv', rows.map((r) => ({ Code: r.employeeCode, Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('training-recommendations.xlsx', rows.map((r) => ({ Code: r.employeeCode, Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })), 'Recommendations')}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('Training Recommendations', [
-              { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
-              { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
-              { label: 'Type', value: (r: { itemType: string }) => r.itemType },
-              { label: 'Item', value: (r: { itemName: string }) => r.itemName },
-              { label: 'Current', value: (r: { currentLevel: number }) => r.currentLevel },
-              { label: 'Required', value: (r: { requiredLevel: number }) => r.requiredLevel },
-              { label: 'Gap', value: (r: { gap: number }) => r.gap },
-              { label: 'Programs', value: (r: { programs: { name: string }[] }) => r.programs.map((p) => p.name).join('; ') },
-            ], rows)}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Recommendations"
+        description="Open competency and skill gaps matched to the programs that address them."
+        actions={
+          <>
+            <input value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="Employee ID" type="number" className="form-control w-32" />
+            <Button
+              onClick={() => exportCsv('training-recommendations.csv', rows.map((r) => ({ Code: r.employeeCode, Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              onClick={() => exportXlsx('training-recommendations.xlsx', rows.map((r) => ({ Code: r.employeeCode, Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })), 'Recommendations')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              onClick={() => printTable('Training Recommendations', [
+                { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
+                { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
+                { label: 'Type', value: (r: { itemType: string }) => r.itemType },
+                { label: 'Item', value: (r: { itemName: string }) => r.itemName },
+                { label: 'Current', value: (r: { currentLevel: number }) => r.currentLevel },
+                { label: 'Required', value: (r: { requiredLevel: number }) => r.requiredLevel },
+                { label: 'Gap', value: (r: { gap: number }) => r.gap },
+                { label: 'Programs', value: (r: { programs: { name: string }[] }) => r.programs.map((p) => p.name).join('; ') },
+              ], rows)}
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Open Gaps" value={rows.length} tone="warning" />
@@ -126,9 +126,9 @@ export default function RecommendationsPage() {
         <KPICard label="Needs a Program" value={unmatched} tone="danger" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={rows} loading={loading} emptyMessage="No open gaps — everyone is at required level." />
+      <DataTable variant="card" clientPaging columns={columns} data={rows} loading={loading} emptyMessage="No open gaps — everyone is at required level." />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Provider { id: number; name: string; contactName: string | null; email: string | null; phone: string | null; categories: string | null; rating: string | number | null; }
@@ -71,21 +71,25 @@ export default function ProvidersPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Providers</h1>
-        <button onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add Provider
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Providers"
+        description="External training vendors — contacts, categories offered and ratings."
+        actions={
+          <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
+            + Add Provider
+          </Button>
+        }
+      />
 
       <KPIGrid columns={2}>
         <KPICard label="Providers" value={records.length} tone="info" />
         <KPICard label="Rated 4+" value={records.filter((r) => Number(r.rating) >= 4).length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, contactName: row.contactName ?? '', email: row.email ?? '', phone: row.phone ?? '', categories: row.categories ?? '', rating: row.rating != null ? Number(row.rating) : '' });
         setModalOpen(true);
@@ -99,6 +103,7 @@ export default function ProvidersPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog
