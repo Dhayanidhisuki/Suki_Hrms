@@ -132,7 +132,7 @@ export default function ShiftMastersPage() {
         const start = parseTime(row.startTime);
         const end = parseTime(row.endTime);
         if (start.isNaN || end.isNaN) {
-          return <span style={{ color: 'var(--foreground-muted)' }}>—</span>;
+          return <span style={{ color: 'var(--text-muted)' }}>—</span>;
         }
         let startMinutes = start.hours * 60 + start.mins;
         let endMinutes = end.hours * 60 + end.mins;
@@ -143,7 +143,7 @@ export default function ShiftMastersPage() {
         const decimals = (totalMinutes / 60).toFixed(2);
         return (
           <span title={`${totalMinutes} minutes`}>
-            {h}h {m}m <span style={{ color: 'var(--foreground-muted)' }}>({decimals} hrs)</span>
+            {h}h {m}m <span style={{ color: 'var(--text-muted)' }}>({decimals} hrs)</span>
           </span>
         );
       },
@@ -159,11 +159,11 @@ export default function ShiftMastersPage() {
           row.snacksAllowed && 'Snacks',
           row.mealsAllowed && 'Meals',
         ].filter(Boolean) as string[];
-        if (tags.length === 0) return <span style={{ color: 'var(--foreground-muted)' }}>—</span>;
+        if (tags.length === 0) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
         return (
           <span className="flex flex-wrap gap-1">
             {tags.map((t) => (
-              <span key={t} className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+              <span key={t} className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
                 {t}
               </span>
             ))}
@@ -188,9 +188,9 @@ export default function ShiftMastersPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Shift Masters</h1>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Shift Masters</h1>
         <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}>+ Add Shift Master</button>
+          style={{ backgroundColor: 'var(--primary)' }}>+ Add Shift Master</button>
       </div>
       <DataTable columns={columns} data={records} pagination={pagination} loading={loading}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}

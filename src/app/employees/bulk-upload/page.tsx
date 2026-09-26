@@ -505,7 +505,7 @@ export default function BulkUploadEmployeesPage() {
                 use that exact same code on every sheet you fill in for that person.
               </li>
               <li>Updating someone already in the system? Use their real Employee Code (or Device ID) from the Employee Master — not a temporary code.</li>
-              <li>The 5 sheets marked <strong style={{ color: 'var(--danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported.</li>
+              <li>The 5 sheets marked <strong style={{ color: 'var(--color-danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported.</li>
               <li>The rest are optional — leave a sheet blank for someone if it does not apply. Several can have more than one row per employee (add as many rows as needed, repeating the Employee Code).</li>
               <li>
                 For Company / Department / Designation / Employee Type / Category / Grade / Level / Asset Type, type the
@@ -515,7 +515,7 @@ export default function BulkUploadEmployeesPage() {
               <li>Dates go in YYYY-MM-DD. Yes/No columns take the word &quot;Yes&quot; or &quot;No&quot;.</li>
               <li>Upload the filled file below — nothing is saved yet. You get a report first, per employee, per sheet.</li>
               <li>
-                Anyone marked <strong style={{ color: 'var(--danger)' }}>Blocked</strong> was not imported.{' '}
+                Anyone marked <strong style={{ color: 'var(--color-danger)' }}>Blocked</strong> was not imported.{' '}
                 <strong style={{ color: 'var(--text-primary)' }}>Download Error File</strong> — it&apos;s this same template
                 with only the people still needing fixes, showing exactly what&apos;s wrong. Fix those cells and upload it
                 again.
@@ -610,7 +610,7 @@ export default function BulkUploadEmployeesPage() {
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 {importing && (
-                  <span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>
+                  <span className="text-sm font-medium" style={{ color: 'var(--color-warning)' }}>
                     Importing {progress.done} of {progress.total}…
                   </span>
                 )}

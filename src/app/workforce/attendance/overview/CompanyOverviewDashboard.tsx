@@ -80,7 +80,7 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
   }
   if (error) {
     return (
-      <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+      <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
         {error}
       </div>
     );
@@ -139,10 +139,10 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
             // badge, but two stacked segments need to be tellable apart, so
             // this chart alone trades 1:1 tone-matching for legibility.
             series={[
-              { key: 'present', name: 'Present', color: 'var(--success)' },
-              { key: 'absent', name: 'Absent', color: 'var(--danger)' },
-              { key: 'lop', name: 'LOP', color: 'var(--warning)' },
-              { key: 'leave', name: 'Leave', color: 'var(--info)' },
+              { key: 'present', name: 'Present', color: 'var(--color-success)' },
+              { key: 'absent', name: 'Absent', color: 'var(--color-danger)' },
+              { key: 'lop', name: 'LOP', color: 'var(--color-warning)' },
+              { key: 'leave', name: 'Leave', color: 'var(--color-info)' },
             ]}
           />
         </ReportChartCard>

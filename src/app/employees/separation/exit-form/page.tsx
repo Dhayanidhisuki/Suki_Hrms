@@ -235,7 +235,7 @@ export default function ExitFormPage() {
                 );
               })}
             </div>
-            <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: all ? 'var(--success)' : 'var(--text-muted)' }}>
+            <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: all ? 'var(--color-success)' : 'var(--text-muted)' }}>
               {all ? 'All clearances complete. Eligible for Full & Final.' : `${done} of ${total} clearances complete`}
             </span>
           </div>

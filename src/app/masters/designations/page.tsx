@@ -25,12 +25,12 @@ export default function DesignationsPage() {
           render: (row) => {
             const { sanctionedHeadcount: sanctioned, currentHeadcount: current } = row as unknown as { sanctionedHeadcount: number | null; currentHeadcount: number };
             if (sanctioned == null) {
-              return <span style={{ color: 'var(--foreground)' }}>{current} / —</span>;
+              return <span style={{ color: 'var(--text-primary)' }}>{current} / —</span>;
             }
             const shortBy = sanctioned - current;
             return (
               <div className="flex items-center gap-2">
-                <span style={{ color: 'var(--foreground)' }}>
+                <span style={{ color: 'var(--text-primary)' }}>
                   {current} / {sanctioned}
                 </span>
                 {shortBy > 0 ? (
@@ -63,11 +63,11 @@ export default function DesignationsPage() {
           label: 'JD',
           render: (row) =>
             (row.jobDescription as string | null | undefined) ? (
-              <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
+              <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
                 Set
               </span>
             ) : (
-              <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+              <span style={{ color: 'var(--text-muted)' }}>—</span>
             ),
         },
       ]}

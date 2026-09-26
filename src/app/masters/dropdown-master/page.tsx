@@ -84,9 +84,9 @@ export default function DropdownMasterPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Dropdown Master</h1>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Dropdown Master</h1>
         <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}>+ Add Dropdown Item</button>
+          style={{ backgroundColor: 'var(--primary)' }}>+ Add Dropdown Item</button>
       </div>
       <DataTable columns={columns} data={records} pagination={pagination} loading={loading}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}

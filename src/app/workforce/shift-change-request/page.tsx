@@ -154,7 +154,7 @@ export default function ShiftChangeRequestPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{r.employee.employeeCode}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</div>
         </div>
       ),
     },
@@ -166,7 +166,7 @@ export default function ShiftChangeRequestPage() {
         return (
           <span className="tabular-nums">
             {d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })}
-            <span className="ml-1.5 text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+            <span className="ml-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
           </span>
         );
       },
@@ -177,7 +177,7 @@ export default function ShiftChangeRequestPage() {
       render: (r) => (
         <div className="flex items-center gap-2">
           <StatusBadge tone="neutral">{r.currentShiftMaster?.code ?? '—'}</StatusBadge>
-          <span style={{ color: 'var(--foreground-muted)' }}><ArrowRight /></span>
+          <span style={{ color: 'var(--text-muted)' }}><ArrowRight /></span>
           <StatusBadge tone="accent" title={`${r.requestedShiftMaster.name} (${r.requestedShiftMaster.startTime}-${r.requestedShiftMaster.endTime})`}>
             {r.requestedShiftMaster.code}
             <span className="opacity-70">{r.requestedShiftMaster.startTime}–{r.requestedShiftMaster.endTime}</span>
@@ -189,7 +189,7 @@ export default function ShiftChangeRequestPage() {
       key: 'reason',
       label: 'Reason',
       render: (r) => (
-        <span className="block max-w-[260px] truncate" title={r.reason ?? undefined} style={{ color: r.reason ? 'var(--foreground)' : 'var(--foreground-muted)' }}>
+        <span className="block max-w-[260px] truncate" title={r.reason ?? undefined} style={{ color: r.reason ? 'var(--text-primary)' : 'var(--text-muted)' }}>
           {r.reason ?? '—'}
         </span>
       ),
@@ -204,7 +204,7 @@ export default function ShiftChangeRequestPage() {
             {r.status === 'pending' && <span className="opacity-70">· stage {r.currentStageOrder}</span>}
           </StatusBadge>
           {r.status === 'rejected' && r.rejectionReason && (
-            <span className="max-w-[220px] truncate text-[11px]" title={r.rejectionReason} style={{ color: 'var(--danger)' }}>{r.rejectionReason}</span>
+            <span className="max-w-[220px] truncate text-[11px]" title={r.rejectionReason} style={{ color: 'var(--color-danger)' }}>{r.rejectionReason}</span>
           )}
         </div>
       ),

@@ -107,13 +107,13 @@ export default function CommonLogicPage() {
       />
 
       {loading ? (
-        <div className="card p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="card p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
           Loading...
         </div>
       ) : rows.length === 0 ? (
-        <div className="card p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="card p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
           No active earning components found in{' '}
-          <Link href="/masters/salary-components" className="hover:underline" style={{ color: 'var(--accent)' }}>
+          <Link href="/masters/salary-components" className="hover:underline" style={{ color: 'var(--primary)' }}>
             Salary Components
           </Link>
           . Add earning components there first, then come back here to set their Gross % split.
@@ -123,9 +123,9 @@ export default function CommonLogicPage() {
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
-                <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
+                <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                   {['Code', 'Component', '% of Gross', 'Active'].map((h) => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+                    <th key={h} className="px-4 py-3 text-left text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                       {h}
                     </th>
                   ))}
@@ -133,11 +133,11 @@ export default function CommonLogicPage() {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.salaryComponentId} style={{ borderTop: '1px solid var(--border)' }}>
-                    <td className="px-4 py-3 font-medium" style={{ color: 'var(--foreground)' }}>
+                  <tr key={r.salaryComponentId} style={{ borderTop: '1px solid var(--border-main)' }}>
+                    <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                       {r.code}
                     </td>
-                    <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>
+                    <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
                       {r.name}
                     </td>
                     <td className="px-4 py-3">
@@ -151,9 +151,9 @@ export default function CommonLogicPage() {
                           onChange={(e) => setPercents((p) => ({ ...p, [r.salaryComponentId]: e.target.value }))}
                           disabled={actives[r.salaryComponentId] === false}
                           className="w-24 rounded-lg border px-2 py-1.5 text-sm disabled:opacity-50"
-                          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
                         />
-                        <span style={{ color: 'var(--foreground-muted)' }}>%</span>
+                        <span style={{ color: 'var(--text-muted)' }}>%</span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -162,23 +162,23 @@ export default function CommonLogicPage() {
                         checked={actives[r.salaryComponentId] ?? true}
                         onChange={(e) => setActives((a) => ({ ...a, [r.salaryComponentId]: e.target.checked }))}
                         className="h-4 w-4 rounded"
-                        style={{ accentColor: 'var(--accent)' }}
+                        style={{ accentColor: 'var(--primary)' }}
                       />
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr style={{ borderTop: '2px solid var(--border)', backgroundColor: 'var(--surface-hover)' }}>
-                  <td className="px-4 py-3 font-semibold" colSpan={2} style={{ color: 'var(--foreground)' }}>
+                <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+                  <td className="px-4 py-3 font-semibold" colSpan={2} style={{ color: 'var(--text-primary)' }}>
                     Total
                   </td>
                   <td className="px-4 py-3 font-semibold" colSpan={2}>
                     <span
                       className="rounded-full px-2.5 py-1 text-xs font-medium"
                       style={{
-                        backgroundColor: totalPercent === 100 ? 'var(--success-soft)' : 'var(--warning-soft)',
-                        color: totalPercent === 100 ? 'var(--success)' : 'var(--warning)',
+                        backgroundColor: totalPercent === 100 ? 'var(--color-success-bg)' : 'var(--color-warning-bg)',
+                        color: totalPercent === 100 ? 'var(--color-success)' : 'var(--color-warning)',
                       }}
                     >
                       {totalPercent}% {totalPercent === 100 ? '' : '(active components should usually add up to 100%)'}
@@ -188,12 +188,12 @@ export default function CommonLogicPage() {
               </tfoot>
             </table>
           </div>
-          <div className="flex justify-end border-t p-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex justify-end border-t p-4" style={{ borderColor: 'var(--border-main)' }}>
             <button
               onClick={handleSave}
               disabled={saving}
               className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary)' }}
             >
               {saving ? 'Saving...' : 'Save'}
             </button>

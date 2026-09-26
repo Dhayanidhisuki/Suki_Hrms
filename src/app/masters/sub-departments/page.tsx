@@ -22,7 +22,7 @@ const extraColumns: Column<SimpleMaster>[] = [
 
 export default function SubDepartmentsPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}>
+    <Suspense fallback={<div className="p-6 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>}>
       <SubDepartmentsPageInner />
     </Suspense>
   );
@@ -70,7 +70,7 @@ function SubDepartmentsPageInner() {
           departmentIdFilter && (
             <>
               Showing sub departments under <strong>{filteredDeptName ?? `department #${departmentIdFilter}`}</strong> &mdash;{' '}
-              <button onClick={() => router.push('/masters/sub-departments')} className="hover:underline" style={{ color: 'var(--accent)' }}>
+              <button onClick={() => router.push('/masters/sub-departments')} className="hover:underline" style={{ color: 'var(--primary)' }}>
                 clear filter
               </button>
             </>

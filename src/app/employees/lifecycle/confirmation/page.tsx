@@ -264,7 +264,7 @@ export default function ConfirmationPendingPage() {
       label: 'Days Overdue',
       render: (row) => {
         const days = daysOverdue(row.probationEndDate);
-        const color = days > 90 ? 'var(--danger)' : days > 0 ? 'var(--warning)' : 'var(--text-muted)';
+        const color = days > 90 ? 'var(--color-danger)' : days > 0 ? 'var(--color-warning)' : 'var(--text-muted)';
         return (
           <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium" style={{ color }}>
             <Icon name="clock" size={13} />
@@ -285,7 +285,7 @@ export default function ConfirmationPendingPage() {
             variant="secondary"
             size="xs"
             onClick={() => setExtendTarget(row)}
-            style={{ backgroundColor: 'var(--warning-soft)', color: 'var(--color-warning-text, var(--warning))', borderColor: 'color-mix(in srgb, var(--warning) 40%, transparent)' }}
+            style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text, var(--color-warning))', borderColor: 'color-mix(in srgb, var(--color-warning) 40%, transparent)' }}
           >
             Extend
           </Button>

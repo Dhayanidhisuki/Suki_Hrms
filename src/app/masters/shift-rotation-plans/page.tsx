@@ -227,10 +227,10 @@ export default function ShiftRotationPlansPage() {
         layout="two-column"
       >
         <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Weekly Cycle * (in order)</label>
+          <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Weekly Cycle * (in order)</label>
           {cycle.map((shiftId, idx) => (
             <div key={idx} className="flex items-center gap-2">
-              <span className="text-xs w-14" style={{ color: 'var(--foreground-muted)' }}>Week {idx + 1}</span>
+              <span className="text-xs w-14" style={{ color: 'var(--text-muted)' }}>Week {idx + 1}</span>
               <div className="flex-1">
                 <SearchableSelect
                   value={shiftId}
@@ -242,7 +242,7 @@ export default function ShiftRotationPlansPage() {
                 type="button"
                 onClick={() => setCycle((prev) => prev.filter((_, i) => i !== idx))}
                 className="p-1.5 rounded"
-                style={{ color: 'var(--danger)' }}
+                style={{ color: 'var(--color-danger)' }}
                 aria-label={`Remove week ${idx + 1}`}
               >
                 <Icon name="delete" size={14} />
@@ -254,12 +254,12 @@ export default function ShiftRotationPlansPage() {
             onClick={() => setCycle((prev) => [...prev, shiftOptions[0]?.id ?? 0])}
             disabled={shiftOptions.length === 0}
             className="rounded-lg border px-3 py-2 text-sm font-medium self-start disabled:opacity-50"
-            style={{ borderColor: 'var(--border-main)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
             + Add week to cycle
           </button>
           {cycle.length > 0 && (
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Preview: {cycle.map(shiftLabel).join(' → ')} → (repeats)
             </span>
           )}

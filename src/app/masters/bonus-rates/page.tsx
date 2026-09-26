@@ -123,7 +123,7 @@ export default function BonusRatesPage() {
           }}
           title={row.isActive ? 'Deactivate' : 'Activate'}
           className="hover:opacity-70"
-          style={{ color: row.isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}
+          style={{ color: row.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
         >
           <EyeIcon open={row.isActive} />
         </button>

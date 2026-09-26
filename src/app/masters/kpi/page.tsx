@@ -39,7 +39,7 @@ interface Kpi {
 interface KraOption { id: number; code: string; name: string }
 
 const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputStyle = { backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 const TYPE_LABEL = new Map(MEASUREMENT_TYPE_OPTIONS.map((o) => [o.value, o.label]));
 
@@ -198,7 +198,7 @@ function KpiMasterInner() {
       render: (row) => (
         <div className="leading-tight">
           <div className="font-medium">{row.name}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{row.kra.code} — {row.kra.name}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{row.kra.code} — {row.kra.name}</div>
         </div>
       ),
     },

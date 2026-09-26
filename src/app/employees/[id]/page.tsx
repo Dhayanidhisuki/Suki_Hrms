@@ -300,7 +300,7 @@ function ProfileTabForm({
   return (
     <SectionCard title={title} icon={icon} action={action}>
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="text-sm" style={{ color: 'var(--text-muted)' }}>
           Loading...
         </div>
       ) : editing ? (
@@ -1823,43 +1823,43 @@ function KycRevealPanel({ employeeId }: { employeeId: string }) {
       title="Legacy file list"
       icon={<SectionIcon.Shield />}
       action={
-        <Link href="?tab=documents" className="text-sm font-medium" style={{ color: 'var(--accent)' }}>
+        <Link href="?tab=documents" className="text-sm font-medium" style={{ color: 'var(--primary)' }}>
           Open Documents tab
         </Link>
       }
     >
       <div className="space-y-5">
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           Upload identity scans (Aadhaar, PAN, passport) on the Documents tab. This list is older files only, if any remain.
         </p>
         <div className="space-y-3">
-          <h4 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+          <h4 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
             Older files (read-only)
           </h4>
           {docsLoading ? (
-            <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading documents...</p>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading documents...</p>
           ) : docsError ? (
-            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
               {docsError}
             </div>
           ) : docs.length === 0 ? (
-            <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No older files on this tab. Use Documents for new uploads.</p>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No older files on this tab. Use Documents for new uploads.</p>
           ) : (
-            <div className="divide-y rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+            <div className="divide-y rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
               {docs.map((d) => (
                 <div key={d.id} className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium" style={{ color: 'var(--foreground)' }}>
+                      <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
                         {DOC_TYPE_LABELS[d.docType] ?? d.docType}
                       </span>
                       {d.isExpired && (
-                        <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+                        <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
                           Expired
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                    <div className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
                       {d.fileName ?? '—'}
                       {d.docNumber ? ` · ${d.docNumber}` : ''}
                     </div>
@@ -1869,7 +1869,7 @@ function KycRevealPanel({ employeeId }: { employeeId: string }) {
                       <button
                         onClick={() => setPreviewDoc(d)}
                         className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
-                        style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
                       >
                         View
                       </button>
@@ -1890,17 +1890,17 @@ function KycRevealPanel({ employeeId }: { employeeId: string }) {
         >
           <div
             className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl shadow-2xl"
-            style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: 'var(--border)' }}>
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+            <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {previewDoc.fileName ?? DOC_TYPE_LABELS[previewDoc.docType] ?? 'Document'}
               </h3>
               <button
                 onClick={() => setPreviewDoc(null)}
                 className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 Close
               </button>
@@ -1911,14 +1911,14 @@ function KycRevealPanel({ employeeId }: { employeeId: string }) {
                   src={previewDoc.filePath}
                   title={previewDoc.fileName ?? 'Document'}
                   className="h-[70vh] w-full rounded-lg"
-                  style={{ border: '1px solid var(--border)' }}
+                  style={{ border: '1px solid var(--border-main)' }}
                 />
               ) : (
                 <img
                   src={previewDoc.filePath}
                   alt={previewDoc.fileName ?? 'Document'}
                   className="mx-auto max-h-[70vh] max-w-full rounded-lg"
-                  style={{ border: '1px solid var(--border)' }}
+                  style={{ border: '1px solid var(--border-main)' }}
                 />
               )}
             </div>
@@ -2422,7 +2422,7 @@ export default function EmployeeProfilePage() {
 
   if (loadingHeader) {
     return (
-      <div className="p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
         Loading employee profile...
       </div>
     );
@@ -2676,7 +2676,7 @@ export default function EmployeeProfilePage() {
               {
                 key: 'isPrimary',
                 label: 'Primary',
-                render: (r) => (r.isPrimary ? <span style={{ color: 'var(--accent)' }}>Primary</span> : '—'),
+                render: (r) => (r.isPrimary ? <span style={{ color: 'var(--primary)' }}>Primary</span> : '—'),
               },
             ]}
           />
@@ -2820,7 +2820,7 @@ export default function EmployeeProfilePage() {
                 r.returnedDate ? (
                   `Returned ${r.returnedDate.slice(0, 10)}`
                 ) : (
-                  <span style={{ color: 'var(--accent)' }}>Active</span>
+                  <span style={{ color: 'var(--primary)' }}>Active</span>
                 ),
             },
           ]}
@@ -2838,7 +2838,7 @@ export default function EmployeeProfilePage() {
             onDirtyChange={setActiveTabDirty}
           />
           <KycRevealPanel employeeId={employeeId} />
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Identity file scans (Aadhaar, PAN, passport) should be uploaded on the Documents tab. This tab keeps the numbers on file.
           </p>
         </div>

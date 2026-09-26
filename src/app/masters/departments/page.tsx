@@ -30,7 +30,7 @@ const extraColumns: Column<SimpleMaster>[] = [
         <Link
           href={`/masters/sub-departments?departmentId=${row.id}`}
           className="hover:underline"
-          style={{ color: 'var(--accent)' }}
+          style={{ color: 'var(--primary)' }}
           title="View / add sub departments under this department"
         >
           {count} {count === 1 ? 'sub dept' : 'sub depts'}

@@ -133,27 +133,27 @@ export default function DesignationJdUploadPage() {
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
             Designation JD Upload
           </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Bulk-fill Job Descriptions by Designation Code. Matches existing designations only — it never creates one.
           </p>
         </div>
         <Link
           href="/masters/designations"
           className="shrink-0 rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+          style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
         >
           Back to Designations
         </Link>
       </div>
 
       <div className="card space-y-3 p-5">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           Step 1 — Download template
         </h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Pre-filled with every current Designation Code (and its existing JD, if any) — edit the Job Description column and re-upload.
         </p>
         <button
@@ -161,14 +161,14 @@ export default function DesignationJdUploadPage() {
           onClick={downloadTemplate}
           disabled={downloading}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)' }}
+          style={{ backgroundColor: 'var(--primary)' }}
         >
           {downloading ? 'Preparing...' : 'Download Excel Template'}
         </button>
       </div>
 
       <div className="card space-y-3 p-5">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           Step 2 — Upload filled template
         </h2>
         <input
@@ -181,12 +181,12 @@ export default function DesignationJdUploadPage() {
           className="text-sm"
         />
         {parsing && (
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Reading file...
           </p>
         )}
         {fileError && (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+          <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
             {fileError}
           </div>
         )}
@@ -195,7 +195,7 @@ export default function DesignationJdUploadPage() {
       {rows.length > 0 && (
         <div className="card space-y-3 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               Step 3 — Review &amp; import ({rows.length} row{rows.length !== 1 ? 's' : ''} ready)
             </h2>
             <button
@@ -203,19 +203,19 @@ export default function DesignationJdUploadPage() {
               onClick={handleImport}
               disabled={importing}
               className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary)' }}
             >
               {importing ? 'Importing...' : `Import ${rows.length} JD${rows.length !== 1 ? 's' : ''}`}
             </button>
           </div>
 
           {importError && (
-            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
               {importError}
             </div>
           )}
           {results && (
-            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
+            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
               {updatedCount} designation{updatedCount !== 1 ? 's' : ''} updated
               {notFoundCount > 0 ? `, ${notFoundCount} code${notFoundCount !== 1 ? 's' : ''} not found (see below)` : ''}.
             </div>
@@ -224,7 +224,7 @@ export default function DesignationJdUploadPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
+                <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
                   <th className="py-2 pr-4">Row</th>
                   <th className="py-2 pr-4">Designation Code</th>
                   <th className="py-2 pr-4">Job Description</th>
@@ -235,16 +235,16 @@ export default function DesignationJdUploadPage() {
                 {rows.map((r) => {
                   const result = results?.find((res) => res.row === r.row);
                   return (
-                    <tr key={r.row} style={{ borderTop: '1px solid var(--border)' }}>
+                    <tr key={r.row} style={{ borderTop: '1px solid var(--border-main)' }}>
                       <td className="py-2 pr-4">{r.row}</td>
                       <td className="py-2 pr-4 font-medium">{r.code}</td>
-                      <td className="max-w-md truncate py-2 pr-4" style={{ color: 'var(--foreground-muted)' }} title={r.jobDescription}>
+                      <td className="max-w-md truncate py-2 pr-4" style={{ color: 'var(--text-muted)' }} title={r.jobDescription}>
                         {r.jobDescription}
                       </td>
                       {results && (
                         <td
                           className="py-2 pr-4"
-                          style={{ color: result?.status === 'updated' ? 'var(--success)' : 'var(--danger)' }}
+                          style={{ color: result?.status === 'updated' ? 'var(--color-success)' : 'var(--color-danger)' }}
                         >
                           {result?.status === 'updated' ? 'Updated' : 'Code not found'}
                         </td>

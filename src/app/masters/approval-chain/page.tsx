@@ -113,19 +113,19 @@ export default function ApprovalChainConfigPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
           Approval Chain Configuration
         </h1>
         <button
           onClick={() => setCreateOpen(true)}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white"
-          style={{ backgroundColor: 'var(--accent)' }}
+          style={{ backgroundColor: 'var(--primary)' }}
         >
           Add Stage
         </button>
       </div>
 
-      <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+      <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
         Configure who approves each type of request. Stages are executed in order — stage 1 first, then stage 2, etc.
         A request is fully approved only when all stages approve it.
       </p>

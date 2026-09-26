@@ -262,13 +262,13 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
         const d = new Date(row.date);
         return (
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md leading-none" style={{ backgroundColor: 'var(--surface-muted)' }}>
-              <span className="text-[9px] font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>{d.toLocaleDateString(undefined, { month: 'short' })}</span>
-              <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--foreground)' }}>{d.getUTCDate()}</span>
+            <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md leading-none" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <span className="text-[9px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { month: 'short' })}</span>
+              <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.getUTCDate()}</span>
             </div>
             <div className="leading-tight">
               <div className="text-xs tabular-nums">{d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' })}</div>
-              <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
             </div>
           </div>
         );
@@ -294,13 +294,13 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
         </StatusBadge>
       ),
     },
-    { key: 'description', label: 'Description', render: (row) => <span style={{ color: row.description ? undefined : 'var(--foreground-muted)' }}>{row.description ?? '—'}</span> },
+    { key: 'description', label: 'Description', render: (row) => <span style={{ color: row.description ? undefined : 'var(--text-muted)' }}>{row.description ?? '—'}</span> },
     {
       key: 'isActive',
       label: 'Status',
       render: (row) =>
         row.source === 'yearly' ? (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
         ) : (
           <StatusBadge tone={row.isActive ? 'success' : 'danger'} dot>{row.isActive ? 'Active' : 'Inactive'}</StatusBadge>
         ),
@@ -318,7 +318,7 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             className="rounded-lg border px-2 py-1.5 text-xs focus:outline-none focus:ring-2"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           >
             {Array.from({ length: 5 }, (_, i) => new Date().getUTCFullYear() - 2 + i).map((y) => (
               <option key={y} value={y}>{y}</option>
@@ -350,11 +350,11 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
           renderRowActions={(row) =>
             row.source === 'holiday' && row.holiday ? (
               <>
-                <button onClick={() => handleEdit(row.holiday!)} className="text-xs font-medium mr-3 hover:underline" style={{ color: 'var(--accent)' }}>Edit</button>
+                <button onClick={() => handleEdit(row.holiday!)} className="text-xs font-medium mr-3 hover:underline" style={{ color: 'var(--primary)' }}>Edit</button>
                 <button onClick={() => setDeleteId(row.holiday!.id)} className="text-xs font-medium hover:underline text-red-500">Delete</button>
               </>
             ) : (
-              <button onClick={onGoToYearlyCalendar} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+              <button onClick={onGoToYearlyCalendar} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
                 Managed on Yearly Leave Calendar →
               </button>
             )
@@ -478,13 +478,13 @@ function DepartmentWeeklyOffTab() {
         flush
         actions={
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+            <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
               <input
                 type="checkbox"
                 checked={onlyNonDefault}
                 onChange={(e) => setOnlyNonDefault(e.target.checked)}
                 className="h-3.5 w-3.5 rounded"
-                style={{ accentColor: 'var(--accent)' }}
+                style={{ accentColor: 'var(--primary)' }}
               />
               Non-default only
             </label>
@@ -494,7 +494,7 @@ function DepartmentWeeklyOffTab() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter departments…"
               className="w-48 rounded-lg border px-3 py-1.5 text-xs focus:outline-none focus:ring-2"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
             />
           </div>
         }
@@ -509,30 +509,30 @@ function DepartmentWeeklyOffTab() {
         ) : (
         <>
         {/* Column headers */}
-        <div className="hidden items-center gap-3 border-b px-4 py-2 lg:flex" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-hover)' }}>
-          <div className="w-64 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Department</div>
+        <div className="hidden items-center gap-3 border-b px-4 py-2 lg:flex" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+          <div className="w-64 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Department</div>
           <div className="grid flex-1 grid-cols-7 gap-1.5">
             {DAY_ORDER.map((d) => (
-              <div key={d} className="text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: d === 0 || d === 6 ? 'var(--foreground-muted)' : 'var(--foreground-muted)' }}>{DAYS_OF_WEEK[d]}</div>
+              <div key={d} className="text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: d === 0 || d === 6 ? 'var(--text-muted)' : 'var(--text-muted)' }}>{DAYS_OF_WEEK[d]}</div>
             ))}
           </div>
-          <div className="w-48 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Effective weekly off</div>
+          <div className="w-48 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Effective weekly off</div>
         </div>
 
         {loading ? (
-          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>
         ) : filteredDepts.length === 0 ? (
           <EmptyState title="No departments" description={search ? 'No department matches your filter.' : 'Create departments in the Department master first.'} />
         ) : (
-          <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
             {filteredDepts.map((dept) => {
               const deptConfigs = configByDept.get(dept.id) ?? [];
               const daysSet = new Set(deptConfigs.map((c) => c.weekOffDay));
               return (
-                <li key={dept.id} className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center" style={{ borderColor: 'var(--border)' }}>
+                <li key={dept.id} className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="lg:w-64 min-w-0 leading-tight">
-                    <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{dept.name}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{dept.code}</div>
+                    <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{dept.name}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{dept.code}</div>
                   </div>
 
                   <div className="grid flex-1 grid-cols-7 gap-1.5">
@@ -548,9 +548,9 @@ function DepartmentWeeklyOffTab() {
                           onClick={() => (active ? removeDay(cfg!.id, dept.id, day) : toggleDay(dept.id, day))}
                           className="flex h-9 flex-col items-center justify-center rounded-md border text-[11px] font-semibold transition hover:brightness-95 disabled:opacity-50"
                           style={{
-                            backgroundColor: active ? 'var(--warning)' : 'var(--surface)',
-                            color: active ? '#1f1400' : 'var(--foreground)',
-                            borderColor: active ? 'var(--warning)' : 'var(--border)',
+                            backgroundColor: active ? 'var(--color-warning)' : 'var(--bg-card)',
+                            color: active ? '#1f1400' : 'var(--text-primary)',
+                            borderColor: active ? 'var(--color-warning)' : 'var(--border-main)',
                           }}
                           title={active ? `Frozen — click to remove ${FULL_DAYS[day]} as weekly off` : `Click to set ${FULL_DAYS[day]} as weekly off`}
                           aria-pressed={active}
@@ -726,13 +726,13 @@ function YearlyLeaveCalendarTab() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_320px]">
         {/* Calendar */}
         <SectionCard flush>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-center gap-2">
-              <button onClick={() => setYear(year - 1)} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous year">«</button>
-              <button onClick={goPrevMonth} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous month">‹</button>
-              <span className="min-w-[170px] text-center text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{MONTH_NAMES[month]} {year}</span>
-              <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next month">›</button>
-              <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next year">»</button>
+              <button onClick={() => setYear(year - 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous year">«</button>
+              <button onClick={goPrevMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous month">‹</button>
+              <span className="min-w-[170px] text-center text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{MONTH_NAMES[month]} {year}</span>
+              <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next month">›</button>
+              <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next year">»</button>
               <Button size="sm" onClick={() => { const n = new Date(); setYear(n.getUTCFullYear()); setMonth(n.getUTCMonth()); }}>Today</Button>
             </div>
             <div className="flex items-center gap-2">
@@ -749,15 +749,15 @@ function YearlyLeaveCalendarTab() {
               </div>
             </Alert>
           ) : loading ? (
-            <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading calendar…</div>
+            <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading calendar…</div>
           ) : (
             <div className="p-3">
               <div className="grid grid-cols-7 gap-1.5">
                 {DAYS_OF_WEEK.map((d, i) => (
-                  <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--danger)' : 'var(--foreground-muted)' }}>{d}</div>
+                  <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--color-danger)' : 'var(--text-muted)' }}>{d}</div>
                 ))}
                 {calendarDays.map((day, idx) => {
-                  if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--surface-muted)', opacity: 0.5 }} />;
+                  if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--bg-subtle)', opacity: 0.5 }} />;
                   const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                   const entry = entryMap.get(dateStr);
                   const isToday = dateStr === todayStr;
@@ -772,16 +772,16 @@ function YearlyLeaveCalendarTab() {
                       title={entry ? `${entry.name} · ${entry.leaveTypeMaster.name}` : 'Click to mark as yearly leave'}
                       className="group relative flex h-20 flex-col rounded-lg border p-1.5 text-left transition hover:shadow-md"
                       style={{
-                        backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--surface-muted)' : 'var(--surface)',
-                        borderColor: isToday ? 'var(--accent)' : color ? `${color}66` : 'var(--border)',
-                        boxShadow: isToday ? '0 0 0 1px var(--accent) inset' : undefined,
+                        backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-card)',
+                        borderColor: isToday ? 'var(--primary)' : color ? `${color}66` : 'var(--border-main)',
+                        boxShadow: isToday ? '0 0 0 1px var(--primary) inset' : undefined,
                       }}
                     >
                       <span
                         className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
                         style={{
-                          backgroundColor: isToday ? 'var(--accent)' : 'transparent',
-                          color: isToday ? '#fff' : isWeekend && !color ? 'var(--danger)' : 'var(--foreground)',
+                          backgroundColor: isToday ? 'var(--primary)' : 'transparent',
+                          color: isToday ? '#fff' : isWeekend && !color ? 'var(--color-danger)' : 'var(--text-primary)',
                         }}
                       >
                         {day}
@@ -792,7 +792,7 @@ function YearlyLeaveCalendarTab() {
                         </span>
                       )}
                       {!entry && (
-                        <span className="mt-auto hidden text-[10px] group-hover:block" style={{ color: 'var(--foreground-muted)' }}>+ add</span>
+                        <span className="mt-auto hidden text-[10px] group-hover:block" style={{ color: 'var(--text-muted)' }}>+ add</span>
                       )}
                     </button>
                   );
@@ -810,12 +810,12 @@ function YearlyLeaveCalendarTab() {
             ) : (
               <ul className="space-y-2">
                 {leaveTypes.map((lt) => (
-                  <li key={lt.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                  <li key={lt.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className="h-3.5 w-3.5 shrink-0 rounded-sm" style={{ backgroundColor: lt.color }} />
                       <div className="min-w-0 leading-tight">
-                        <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{lt.name}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{lt.code}{lt.description ? ` · ${lt.description}` : ''}</div>
+                        <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{lt.name}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{lt.code}{lt.description ? ` · ${lt.description}` : ''}</div>
                       </div>
                     </div>
                     <StatusBadge color={lt.color}>{countByType.get(lt.id) ?? 0} days</StatusBadge>
@@ -829,22 +829,22 @@ function YearlyLeaveCalendarTab() {
             {monthEntries.length === 0 ? (
               <EmptyState compact title="No leave this month" description="Click a date on the calendar to add one." />
             ) : (
-              <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+              <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
                 {monthEntries.map((e) => {
                   const d = new Date(e.date);
                   return (
-                    <li key={e.id} className="flex items-center justify-between gap-2 px-4 py-2.5" style={{ borderColor: 'var(--border)' }}>
+                    <li key={e.id} className="flex items-center justify-between gap-2 px-4 py-2.5" style={{ borderColor: 'var(--border-main)' }}>
                       <div className="flex min-w-0 items-center gap-2.5">
                         <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md text-white leading-none" style={{ backgroundColor: e.leaveTypeMaster.color }}>
                           <span className="text-[9px] font-semibold uppercase opacity-90">{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
                           <span className="text-sm font-bold tabular-nums">{d.getUTCDate()}</span>
                         </div>
                         <div className="min-w-0 leading-tight">
-                          <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{e.name}</div>
-                          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{e.leaveTypeMaster.name}</div>
+                          <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{e.name}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{e.leaveTypeMaster.name}</div>
                         </div>
                       </div>
-                      <Button variant="ghost" size="xs" onClick={() => handleDeleteEntry(e.id)} style={{ color: 'var(--danger)' }}>Delete</Button>
+                      <Button variant="ghost" size="xs" onClick={() => handleDeleteEntry(e.id)} style={{ color: 'var(--color-danger)' }}>Delete</Button>
                     </li>
                   );
                 })}
@@ -878,7 +878,7 @@ function YearlyLeaveCalendarTab() {
             type="button"
             onClick={() => handleDeleteEntry(selectedEntry.id)}
             className="text-xs font-medium hover:underline"
-            style={{ color: 'var(--danger)' }}
+            style={{ color: 'var(--color-danger)' }}
           >
             Remove this leave day
           </button>
@@ -934,7 +934,7 @@ export default function HolidaysPage() {
         active={tab}
         onChange={setTab}
       />
-      <p className="-mt-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>{TAB_DESCRIPTION[tab]}</p>
+      <p className="-mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>{TAB_DESCRIPTION[tab]}</p>
 
       {tab === 'holidays' && <DeclaredHolidaysTab onGoToYearlyCalendar={() => setTab('leaveCalendar')} />}
       {tab === 'weeklyOff' && <DepartmentWeeklyOffTab />}

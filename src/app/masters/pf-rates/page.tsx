@@ -94,7 +94,7 @@ const columns: Column<PfRateRecord>[] = [
             <span
               key={i}
               className="mr-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium"
-              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
             >
               {c.salaryComponent?.code ?? '?'}
             </span>

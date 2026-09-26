@@ -324,7 +324,7 @@ export default function SalaryComponentsPage() {
           value={r.grossTier}
           onChange={(e) => setGrossTier(r, e.target.value as 'FIXED' | 'ADDITIONAL' | 'NON_PAYROLL' | 'PAYROLL_HIDDEN')}
           className="rounded border px-1 py-0.5 text-xs"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)', opacity: r.grossTier === 'NON_PAYROLL' || r.includeInGross ? 1 : 0.4 }}
+          style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', opacity: r.grossTier === 'NON_PAYROLL' || r.includeInGross ? 1 : 0.4 }}
           title={
             r.grossTier === 'NON_PAYROLL'
               ? 'Never touched by payroll'
@@ -356,10 +356,10 @@ export default function SalaryComponentsPage() {
             }}
             placeholder="—"
             className="w-16 rounded border px-1 py-0.5 text-xs"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           />
         ) : (
-          <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
         ),
     },
     {
@@ -395,7 +395,7 @@ export default function SalaryComponentsPage() {
               onClick={() => toggleActive(r)}
               title={r.isActive ? 'Deactivate' : 'Activate'}
               className="hover:opacity-70"
-              style={{ color: r.isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}
+              style={{ color: r.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
             >
               {r.isActive ? (
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -409,7 +409,7 @@ export default function SalaryComponentsPage() {
                 </svg>
               )}
             </button>
-            <button onClick={() => handleEdit(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+            <button onClick={() => handleEdit(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
               Edit
             </button>
             <button onClick={() => setDeleteId(r.id)} className="text-xs font-medium hover:underline text-red-500">
@@ -423,13 +423,13 @@ export default function SalaryComponentsPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
           Salary Components
         </h1>
         <button
           onClick={handleAdd}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
+          style={{ backgroundColor: 'var(--primary)' }}
         >
           + Add Component
         </button>

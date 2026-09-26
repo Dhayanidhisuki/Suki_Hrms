@@ -197,7 +197,7 @@ export default function LeaveApprovalPage() {
         actions={
           <>
             {selectedIds.size > 0 && (
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {selectedIds.size} selected
               </span>
             )}
@@ -232,12 +232,12 @@ export default function LeaveApprovalPage() {
           title="Last bulk action"
           actions={<Button variant="ghost" size="xs" onClick={() => setBulkResults(null)}>Dismiss</Button>}
         >
-          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             <table className="w-full text-xs">
               <thead>
-                <tr style={{ backgroundColor: 'var(--surface-muted)' }}>
+                <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
                   {['Employee', 'Stage', 'Result', 'Detail'].map((h) => (
-                    <th key={h} className="px-2 py-1.5 text-left font-semibold" style={{ color: 'var(--foreground-muted)' }}>{h}</th>
+                    <th key={h} className="px-2 py-1.5 text-left font-semibold" style={{ color: 'var(--text-muted)' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -246,15 +246,15 @@ export default function LeaveApprovalPage() {
                 {[...bulkResults]
                   .sort((a, b) => (a.status === b.status ? 0 : a.status === 'ok' ? 1 : -1))
                   .map((r, i) => {
-                    const rowBg = i % 2 === 1 ? 'var(--surface-muted)' : 'transparent';
+                    const rowBg = i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
                     return (
-                    <tr key={r.id} style={{ borderTop: '1px solid var(--border)', backgroundColor: rowBg }}>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{r.employeeCode ?? r.id}</td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>{r.stage ?? '—'}</td>
+                    <tr key={r.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: rowBg }}>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.employeeCode ?? r.id}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-muted)' }}>{r.stage ?? '—'}</td>
                       <td className="px-2 py-1.5">
                         <StatusBadge tone={bulkResultTone(r.status)} size="sm">{r.status}</StatusBadge>
                       </td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>{r.message ?? ''}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-muted)' }}>{r.message ?? ''}</td>
                     </tr>
                     );
                   })}

@@ -633,9 +633,9 @@ function JdForm({
         <div
           className="rounded-xl px-3 py-2 text-sm"
           style={{
-            backgroundColor: 'var(--warning-soft)',
-            color: 'var(--color-warning-text, var(--warning))',
-            border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)',
+            backgroundColor: 'var(--color-warning-bg)',
+            color: 'var(--color-warning-text, var(--color-warning))',
+            border: '1px solid color-mix(in srgb, var(--color-warning) 35%, transparent)',
           }}
         >
           <p>{pendingDuplicate}</p>
@@ -727,9 +727,9 @@ function ViewDrawer({
               <div
                 className="rounded-xl px-3 py-2 text-xs"
                 style={{
-                  backgroundColor: 'var(--info-soft)',
-                  color: 'var(--color-info-text, var(--info))',
-                  border: '1px solid color-mix(in srgb, var(--info) 35%, transparent)',
+                  backgroundColor: 'var(--color-info-bg)',
+                  color: 'var(--color-info-text, var(--color-info))',
+                  border: '1px solid color-mix(in srgb, var(--color-info) 35%, transparent)',
                 }}
               >
                 Viewing the snapshot saved on {formatDate(snapshot.editedAt)}. Switch to Details to see the current version.

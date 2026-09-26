@@ -47,45 +47,45 @@ export default function AttendancePolicyPage() {
     setSaving(false);
   };
 
-  if (loading) return <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>;
+  if (loading) return <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>;
 
   return (
     <div className="space-y-6">
       <MasterGroupTabs groupLabel="Workforce" />
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Attendance Policy</h1>
-      <form onSubmit={handleSave} className="max-w-md space-y-4 rounded-lg border p-6" style={{ borderColor: 'var(--border)' }}>
+      <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Attendance Policy</h1>
+      <form onSubmit={handleSave} className="max-w-md space-y-4 rounded-lg border p-6" style={{ borderColor: 'var(--border-main)' }}>
         <div>
-          <label className="block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Break Minutes Per Day</label>
-          <input type="number" name="breakMinutesPerDay" defaultValue={config?.breakMinutesPerDay as number ?? 30} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }} />
+          <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Break Minutes Per Day</label>
+          <input type="number" name="breakMinutesPerDay" defaultValue={config?.breakMinutesPerDay as number ?? 30} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }} />
         </div>
         <div>
-          <label className="flex items-center gap-2 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+          <label className="flex items-center gap-2 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             <input type="checkbox" name="breakDeductible" defaultChecked={config?.breakDeductible as boolean ?? false} />
             Break is deductible from pay
           </label>
         </div>
         <div>
-          <label className="block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Late Grace Minutes</label>
-          <input type="number" name="lateGraceMinutes" defaultValue={config?.lateGraceMinutes as number ?? 0} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }} />
+          <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Late Grace Minutes</label>
+          <input type="number" name="lateGraceMinutes" defaultValue={config?.lateGraceMinutes as number ?? 0} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }} />
         </div>
         <div>
-          <label className="block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Early Out Grace Minutes</label>
-          <input type="number" name="earlyOutGraceMinutes" defaultValue={config?.earlyOutGraceMinutes as number ?? 0} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }} />
+          <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Early Out Grace Minutes</label>
+          <input type="number" name="earlyOutGraceMinutes" defaultValue={config?.earlyOutGraceMinutes as number ?? 0} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }} />
         </div>
         <div>
-          <label className="block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Half-Day Min Hours (blank = no rule)</label>
-          <input type="number" name="halfDayMinHours" defaultValue={config?.halfDayMinHours as number ?? ''} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }} />
+          <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Half-Day Min Hours (blank = no rule)</label>
+          <input type="number" name="halfDayMinHours" defaultValue={config?.halfDayMinHours as number ?? ''} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }} />
         </div>
         <div>
-          <label className="block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Half-Day Max Hours (blank = no rule)</label>
-          <input type="number" name="halfDayMaxHours" defaultValue={config?.halfDayMaxHours as number ?? ''} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }} />
+          <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Half-Day Max Hours (blank = no rule)</label>
+          <input type="number" name="halfDayMaxHours" defaultValue={config?.halfDayMaxHours as number ?? ''} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }} />
         </div>
         <div>
-          <label className="block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Min Full Day Hours</label>
-          <input type="number" name="minFullDayHours" defaultValue={config?.minFullDayHours as number ?? 8} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }} />
+          <label className="block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Min Full Day Hours</label>
+          <input type="number" name="minFullDayHours" defaultValue={config?.minFullDayHours as number ?? 8} className="mt-1 block w-full rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }} />
         </div>
         <div>
-          <label className="flex items-center gap-2 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+          <label className="flex items-center gap-2 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             <input type="checkbox" name="autoAbsentIfNoPunch" defaultChecked={config?.autoAbsentIfNoPunch as boolean ?? false} />
             Auto-absent if no punch
           </label>

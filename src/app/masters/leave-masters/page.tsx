@@ -275,7 +275,7 @@ export default function LeaveMastersPage() {
             value={accrualYear}
             onChange={(e) => setAccrualYear(Number(e.target.value))}
             className="w-28 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           />
           <Button variant="primary" onClick={() => setConfirmAccrualOpen(true)} disabled={accrualRunning}>
             {accrualRunning ? 'Running…' : `Run Credit for ${accrualYear}`}

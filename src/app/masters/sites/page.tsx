@@ -217,17 +217,17 @@ export default function SitesPage() {
       <MasterGroupTabs groupLabel="Organization" />
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
             Site Master
           </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Physical locations. Distinct from Branch / Unit (the legal/organisational entity).
           </p>
         </div>
         <button
           onClick={handleAdd}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
+          style={{ backgroundColor: 'var(--primary)' }}
         >
           + Add Site
         </button>
