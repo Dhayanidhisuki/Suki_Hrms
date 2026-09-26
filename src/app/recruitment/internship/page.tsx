@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ConfirmDialog, DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 
 interface InternshipRow {
@@ -46,17 +46,19 @@ interface PolicyOption {
   policyName: string;
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  Applied: '#3b82f6',
-  Accepted: '#8b5cf6',
-  Active: '#16a34a',
-  Completed: '#059669',
-  Terminated: '#dc2626',
-  Converted: '#ea580c',
-  Closed: '#6b7280',
+const STATUS_TONE: Record<string, BadgeTone> = {
+  Applied: 'info',
+  Accepted: 'accent',
+  Active: 'success',
+  Completed: 'success',
+  Terminated: 'danger',
+  Converted: 'warning',
+  Closed: 'neutral',
 };
 
 const STATUS_OPTIONS = ['Applied', 'Accepted', 'Active', 'Completed', 'Terminated', 'Converted', 'Closed'];
+
+const labelClass = 'mb-1 block text-xs font-medium';
 
 export default function InternshipPage() {
   const toast = useToast();
@@ -127,61 +129,44 @@ export default function InternshipPage() {
       key: 'status',
       label: 'Status',
       render: (row) => (
-        <span
-          className="rounded-full px-2.5 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: `${STATUS_COLORS[row.status] ?? '#6b7280'}18`,
-            color: STATUS_COLORS[row.status] ?? '#6b7280',
-          }}
-        >
+        <StatusBadge tone={STATUS_TONE[row.status] ?? 'neutral'} dot>
           {row.status}
-        </span>
-      ),
-    },
-    {
-      key: 'actions',
-      label: 'Actions',
-      render: (row) => (
-        <div className="flex gap-1">
-          <button
-            type="button"
-            onClick={() => { setStatusEdit({ id: row.id, status: row.status }); setStatusRemarks(''); }}
-            className="rounded-md px-2 py-1 text-xs font-medium transition hover:opacity-80"
-            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-          >
-            Status
-          </button>
-        </div>
+        </StatusBadge>
       ),
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Internship
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Intern lifecycle — acceptance letter, completion certificate, conversion to employee (BRD §6.2).
-          </p>
-        </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + New Internship
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Recruitment"
+        title="Internship"
+        description="Intern lifecycle — acceptance letter, completion certificate, conversion to employee (BRD §6.2)."
+        actions={
+          <Button type="button" variant="primary" onClick={() => setModalOpen(true)}>
+            + New Internship
+          </Button>
+        }
+      />
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         loading={loading}
         searchValue={search}
         onSearchChange={(v) => setSearch(v)}
         onDelete={(row) => setDeleteId(row.id)}
+        renderRowActions={(row) => (
+          <button
+            type="button"
+            onClick={() => { setStatusEdit({ id: row.id, status: row.status }); setStatusRemarks(''); }}
+            className="text-xs font-medium hover:underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            Status
+          </button>
+        )}
+        emptyMessage="No internships yet."
       />
       {modalOpen && (
         <CreateInternshipModal
@@ -191,43 +176,20 @@ export default function InternshipPage() {
       )}
       {/* Status change modal */}
       {statusEdit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setStatusEdit(null)}>
-          <div
-            className="w-full max-w-sm rounded-xl p-5 space-y-4"
-            style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-              Update Status
-            </h2>
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Status
-              <SearchableSelect
-                value={statusEdit.status}
-                options={STATUS_OPTIONS.map((s) => ({ label: s, value: s }))}
-                onChange={(v) => setStatusEdit({ ...statusEdit, status: String(v) })}
-                placeholder="Select status"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Remarks
-              <textarea
-                className="rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-                rows={2}
-                value={statusRemarks}
-                onChange={(e) => setStatusRemarks(e.target.value)}
-              />
-            </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStatusEdit(null)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
+        <OverlayModal
+          open
+          title="Update Status"
+          onClose={() => setStatusEdit(null)}
+          size="md"
+          footer={
+            <div className="flex w-full justify-end gap-2">
+              <Button type="button" onClick={() => setStatusEdit(null)}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="primary"
                 disabled={!statusEdit.status}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
                 onClick={async () => {
                   await fetch(`/api/recruitment/internships/${statusEdit.id}`, {
                     method: 'PATCH',
@@ -239,10 +201,37 @@ export default function InternshipPage() {
                 }}
               >
                 Update
-              </button>
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4 pb-2">
+            <div>
+              <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                Status
+              </label>
+              <SearchableSelect
+                value={statusEdit.status}
+                options={STATUS_OPTIONS.map((s) => ({ label: s, value: s }))}
+                onChange={(v) => {
+                  if (v !== '') setStatusEdit({ ...statusEdit, status: String(v) });
+                }}
+                placeholder="Select status"
+              />
+            </div>
+            <div>
+              <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                Remarks
+              </label>
+              <textarea
+                className="form-control"
+                rows={2}
+                value={statusRemarks}
+                onChange={(e) => setStatusRemarks(e.target.value)}
+              />
             </div>
           </div>
-        </div>
+        </OverlayModal>
       )}
       <ConfirmDialog
         title="Delete Internship"
@@ -320,99 +309,103 @@ function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSa
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl p-5 space-y-4"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-          New Internship
-        </h2>
-
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Candidate *
+    <OverlayModal
+      open
+      title="New Internship"
+      onClose={onClose}
+      size="lg"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" variant="primary" loading={submitting} onClick={() => void submit()}>
+            {submitting ? 'Saving...' : 'Create'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4 pb-2">
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Candidate <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
           <SearchableSelect
             value={candidateId}
             options={candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }))}
             onChange={setCandidateId}
             placeholder="Select candidate"
           />
-        </label>
-
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            College
-            <input className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} value={college} onChange={(e) => setCollege(e.target.value)} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Reg No
-            <input className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} value={regNo} onChange={(e) => setRegNo(e.target.value)} />
-          </label>
         </div>
 
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Course
-          <input className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} value={course} onChange={(e) => setCourse(e.target.value)} />
-        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>College</label>
+            <input className="form-control" value={college} onChange={(e) => setCollege(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Reg No</label>
+            <input className="form-control" value={regNo} onChange={(e) => setRegNo(e.target.value)} />
+          </div>
+        </div>
+
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Course</label>
+          <input className="form-control" value={course} onChange={(e) => setCourse(e.target.value)} />
+        </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Department
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Department</label>
             <SearchableSelect
               value={departmentId}
               options={[{ label: 'None', value: '' }, ...departments.map((d) => ({ label: d.name, value: d.id }))]}
               onChange={setDepartmentId}
               placeholder="Select department"
             />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Mentor
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Mentor</label>
             <SearchableSelect
               value={mentorId}
               options={[{ label: 'None', value: '' }, ...employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id }))]}
               onChange={setMentorId}
               placeholder="Select mentor"
             />
-          </label>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Training Start *
-            <input type="date" className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} value={trainingStart} onChange={(e) => setTrainingStart(e.target.value)} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Training End *
-            <input type="date" className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} value={trainingEnd} onChange={(e) => setTrainingEnd(e.target.value)} />
-          </label>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              Training Start <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </label>
+            <input type="date" className="form-control" value={trainingStart} onChange={(e) => setTrainingStart(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              Training End <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </label>
+            <input type="date" className="form-control" value={trainingEnd} onChange={(e) => setTrainingEnd(e.target.value)} />
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Stipend (₹)
-            <input type="number" className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} value={stipend} onChange={(e) => setStipend(e.target.value)} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Policy
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Stipend (₹)</label>
+            <input type="number" className="form-control" value={stipend} onChange={(e) => setStipend(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Policy</label>
             <SearchableSelect
               value={policyId}
               options={[{ label: 'None', value: '' }, ...policies.map((p) => ({ label: p.policyName, value: p.id }))]}
               onChange={setPolicyId}
               placeholder="Select policy"
             />
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
-            Cancel
-          </button>
-          <button type="button" onClick={submit} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ backgroundColor: 'var(--accent)' }}>
-            {submitting ? 'Saving...' : 'Create'}
-          </button>
+          </div>
         </div>
       </div>
-    </div>
+    </OverlayModal>
   );
 }

@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/ui';
 import DashboardClient from '@/components/recruitment/DashboardClient';
 
 /**
@@ -7,14 +8,11 @@ import DashboardClient from '@/components/recruitment/DashboardClient';
 export default function RecruitmentDashboardPage() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Recruitment Dashboard
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Pipeline visibility and hiring velocity metrics (BRD §5.1, §10.5).
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Recruitment"
+        title="Recruitment Dashboard"
+        description="Pipeline visibility and hiring velocity metrics (BRD §5.1, §10.5)."
+      />
       <DashboardClient />
     </div>
   );

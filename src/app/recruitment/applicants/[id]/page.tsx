@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Button, PageHeader } from '@/components/ui';
+import { Alert, Button, PageHeader, SearchableSelect, SectionCard, Spinner } from '@/components/ui';
 import DocumentUploadModal from '@/components/documents/DocumentUploadModal';
 import DocumentPreviewDrawer from '@/components/documents/DocumentPreviewDrawer';
 import { type PlatformDocument } from '@/components/documents/types';
@@ -21,6 +21,8 @@ type Applicant = {
   employeeId: number | null;
   offerNo: string | null;
 };
+
+const labelClass = 'mb-1 block text-xs font-medium';
 
 export default function Applicant360Page() {
   const params = useParams();
@@ -113,7 +115,15 @@ export default function Applicant360Page() {
     else await load();
   };
 
-  if (!row) return <p className="text-sm">{error ?? 'Loading…'}</p>;
+  if (!row) {
+    return error ? (
+      <Alert tone="danger">{error}</Alert>
+    ) : (
+      <div className="flex min-h-[240px] items-center justify-center">
+        <Spinner label="Loading applicant" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -122,121 +132,166 @@ export default function Applicant360Page() {
         title={`${row.firstName} ${row.lastName}`}
         description={`${row.applicationNo} · ${row.mobile} · ${row.email}`}
         actions={
-          <Link href="/recruitment/applicants" className="text-sm" style={{ color: 'var(--accent)' }}>
+          <Link href="/recruitment/applicants" className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
             Back to pipeline
           </Link>
         }
       />
-      {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-sm">
-          Stage
-          <select className="ml-2 rounded border px-2 py-1" value={status} onChange={(e) => setStatus(e.target.value)}>
-            {PIPELINE.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button type="button" variant="secondary" onClick={saveStatus}>
-          Save stage
-        </Button>
-        {row.employeeId && (
-          <Link href={`/employees/${row.employeeId}?tab=documents`} style={{ color: 'var(--accent)' }}>
-            Employee documents
-          </Link>
-        )}
-        {!row.employeeId && (
-          <Button type="button" variant="primary" onClick={() => setConvertOpen((v) => !v)}>
-            Push to employee
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <SectionCard
+        title="Pipeline stage"
+        description="Move the candidate through the recruitment pipeline."
+        actions={
+          !row.employeeId ? (
+            <Button type="button" variant="primary" onClick={() => setConvertOpen((v) => !v)}>
+              Push to employee
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-64">
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              Stage
+            </label>
+            <SearchableSelect
+              value={status}
+              options={PIPELINE.map((s) => ({ label: s, value: s }))}
+              onChange={(v) => {
+                if (v !== '') setStatus(String(v));
+              }}
+              placeholder="Select stage"
+            />
+          </div>
+          <Button type="button" variant="secondary" onClick={saveStatus}>
+            Save stage
           </Button>
-        )}
-      </div>
+          {row.employeeId && (
+            <Link
+              href={`/employees/${row.employeeId}?tab=documents`}
+              className="pb-2 text-sm font-medium hover:underline"
+              style={{ color: 'var(--primary)' }}
+            >
+              Employee documents
+            </Link>
+          )}
+        </div>
+      </SectionCard>
 
       {convertOpen && !row.employeeId && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border p-4 text-sm" style={{ borderColor: 'var(--border)' }}>
-          {(
-            [
-              ['offerNo', 'Offer no'],
-              ['dateOfBirth', 'DOB', 'date'],
-              ['pan', 'PAN'],
-              ['aadhaar', 'Aadhaar (12 digits)'],
-              ['departmentCode', 'Department code'],
-              ['designationCode', 'Designation code'],
-              ['gradeCode', 'Grade code'],
-              ['employeeTypeCode', 'Employee type code'],
-              ['reportingManagerCode', 'Manager emp code'],
-              ['dateOfJoining', 'DOJ', 'date'],
-              ['annualCtc', 'Annual CTC'],
-              ['permanentLine1', 'Address line 1'],
-              ['permanentCity', 'City'],
-              ['permanentState', 'State'],
-              ['permanentPincode', 'Pincode'],
-            ] as Array<[string, string, string?]>
-          ).map(([key, label, type]) => (
-            <label key={key} className="block">
-              {label}
-              <input
-                type={type ?? 'text'}
-                className="mt-1 w-full rounded border px-2 py-1"
-                value={(convert as Record<string, string>)[key]}
-                onChange={(e) => setConvert((c) => ({ ...c, [key]: e.target.value }))}
+        <SectionCard title="Push to employee" description="Create the employee record from this applicant and move the documents across.">
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            {(
+              [
+                ['offerNo', 'Offer no'],
+                ['dateOfBirth', 'DOB', 'date'],
+                ['pan', 'PAN'],
+                ['aadhaar', 'Aadhaar (12 digits)'],
+                ['departmentCode', 'Department code'],
+                ['designationCode', 'Designation code'],
+                ['gradeCode', 'Grade code'],
+                ['employeeTypeCode', 'Employee type code'],
+                ['reportingManagerCode', 'Manager emp code'],
+                ['dateOfJoining', 'DOJ', 'date'],
+                ['annualCtc', 'Annual CTC'],
+                ['permanentLine1', 'Address line 1'],
+                ['permanentCity', 'City'],
+                ['permanentState', 'State'],
+                ['permanentPincode', 'Pincode'],
+              ] as Array<[string, string, string?]>
+            ).map(([key, label, type]) => (
+              <div key={key}>
+                <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  {label}
+                </label>
+                <input
+                  type={type ?? 'text'}
+                  className="form-control"
+                  value={(convert as Record<string, string>)[key]}
+                  onChange={(e) => setConvert((c) => ({ ...c, [key]: e.target.value }))}
+                />
+              </div>
+            ))}
+            <div>
+              <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                Gender
+              </label>
+              <SearchableSelect
+                value={convert.gender}
+                options={[
+                  { label: 'Male', value: 'Male' },
+                  { label: 'Female', value: 'Female' },
+                  { label: 'Other', value: 'Other' },
+                ]}
+                onChange={(v) => {
+                  if (v !== '') setConvert((c) => ({ ...c, gender: String(v) }));
+                }}
+                placeholder="Select gender"
               />
-            </label>
-          ))}
-          <label className="block">
-            Gender
-            <select className="mt-1 w-full rounded border px-2 py-1" value={convert.gender} onChange={(e) => setConvert((c) => ({ ...c, gender: e.target.value }))}>
-              <option>Male</option>
-              <option>Female</option>
-              <option>Other</option>
-            </select>
-          </label>
-          <div className="col-span-2">
-            <Button type="button" variant="primary" onClick={() => void pushToEmployee()}>
-              Create employee and move documents
-            </Button>
+            </div>
+            <div className="col-span-2 pt-1">
+              <Button type="button" variant="primary" onClick={() => void pushToEmployee()}>
+                Create employee and move documents
+              </Button>
+            </div>
           </div>
-        </div>
+        </SectionCard>
       )}
 
-      <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Candidate documents</h2>
+      <SectionCard
+        title="Candidate documents"
+        description="Verify here before offer. On push-to-employee these files stay in the same store under the new emp ID."
+        actions={
           <Button type="button" variant="primary" onClick={() => setUploadOpen(true)}>
             Upload
           </Button>
-        </div>
-        <p className="mb-3 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Verify here before offer. On push-to-employee these files stay in the same store under the new emp ID.
-        </p>
-        <table className="w-full text-sm">
+        }
+        flush
+      >
+        <table className="min-w-full text-sm">
           <thead>
-            <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
-              <th className="py-2">Type</th>
-              <th>Status</th>
-              <th>Ref</th>
+            <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <th className="px-4 py-3 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Type
+              </th>
+              <th className="px-4 py-3 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Status
+              </th>
+              <th className="px-4 py-3 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Ref
+              </th>
             </tr>
           </thead>
           <tbody>
             {docs.map((d) => (
-              <tr key={d.id} className="cursor-pointer" onClick={() => setPreview(d)}>
-                <td className="py-2">{d.documentTypeName ?? d.documentTypeCode}</td>
-                <td>{d.verificationStatus}</td>
-                <td>{d.documentRef}</td>
+              <tr
+                key={d.id}
+                className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ borderTop: '1px solid var(--border-main)' }}
+                onClick={() => setPreview(d)}
+              >
+                <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
+                  {d.documentTypeName ?? d.documentTypeCode}
+                </td>
+                <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
+                  {d.verificationStatus}
+                </td>
+                <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
+                  {d.documentRef}
+                </td>
               </tr>
             ))}
             {docs.length === 0 && (
-              <tr>
-                <td colSpan={3} className="py-4" style={{ color: 'var(--foreground-muted)' }}>
+              <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                <td colSpan={3} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>
                   No files yet. Upload Aadhaar, PAN, certificates, resume.
                 </td>
               </tr>
             )}
           </tbody>
         </table>
-      </div>
+      </SectionCard>
 
       <DocumentUploadModal
         isOpen={uploadOpen}
