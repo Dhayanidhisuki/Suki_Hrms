@@ -18,8 +18,14 @@ is complete too (all 18 pages, Batches Q-A–Q-B —
 [docs/REPORTS_INVENTORY_2026-09-26.md](docs/REPORTS_INVENTORY_2026-09-26.md)).
 **ESS** is complete too (all 22 pages, Batches E-A–E-D —
 [docs/ESS_INVENTORY_2026-09-26.md](docs/ESS_INVENTORY_2026-09-26.md)).
-The UI redesign project is complete — all seven modules on the shared
-design system.
+A follow-on pass swept the remaining surface — **Learning** (~30 pages,
+batches X-A–X-E), **Dashboard** analytics (9), **Recruitment** (6),
+**Admin** (6), **Performance** (4), **Visitor** (3), and misc
+(`portal`, `documents/types`, `superadmin/companies`, `[...slug]`) —
+plus a residual token sweep over early-pass Masters/Employees/Workforce
+files. **Every `page.tsx` in `src/app` is now on the shared design
+system; zero legacy tokens and zero native confirm/prompt/alert
+remain app-wide.**
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
