@@ -223,5 +223,24 @@ Aadhaar masking in particular is a common compliance expectation in India.
 This pass didn't add masking anywhere — logged here as a product decision,
 not implemented.
 
+### (m) Monthly Attendance fetches the whole company's month in one call — paginate when headcount grows?
+
+**Context:** `GET /api/workforce/attendance/monthly?year&month` returns
+every employee's full month (one row per employee, 30+ day-columns each)
+with no limit/offset, and the page renders all of it in a custom
+sticky-column grid. At KUN's current size (22 employees) this is fine —
+verified during the 2026-09-25/26 restyle — but at hundreds of employees
+the single fetch and the un-paged render both become a scaling problem.
+The CLAUDE.md UI-redesign exception covers `sortBy`/`sortDir`/filter
+params only; real pagination (limit/offset + a pager on the grid) is a
+bigger change than the exception authorizes, so it was deliberately left
+out of the Batch E restyle.
+
+**Ask:** Approve adding `limit`/`offset` (or cursor) pagination to that
+endpoint plus a pager row on the grid when headcount makes it necessary?
+Not urgent at current scale — logging so the constraint is on record.
+If approved later: same rules as the existing exception (default behavior
+unchanged when params are absent, no write-endpoint changes).
+
 <!-- Add new questions below, in the same format: page/module heading,
 one-paragraph context, and a direct "Ask:" line. -->
