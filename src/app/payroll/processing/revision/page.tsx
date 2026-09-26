@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, ConfirmDialog, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, statusTone, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface EmployeeOption {
   id: number;
@@ -49,14 +49,10 @@ interface RevisionRow {
   arrear: { id: number; status: string; netArrearTotal: string } | null;
 }
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#f3f4f6', fg: '#4b5563' },
-  SUBMITTED: { bg: '#fef9c3', fg: '#854d0e' },
-  APPROVED: { bg: '#dcfce7', fg: '#166534' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
-  HOLD: { bg: '#ffedd5', fg: '#9a3412' },
-  CANCELLED: { bg: '#f3f4f6', fg: '#6b7280' },
-};
+function revisionTone(status: string): BadgeTone {
+  if (status === 'DRAFT' || status === 'CANCELLED') return 'neutral';
+  return statusTone(status);
+}
 
 function round(n: number) {
   return Math.round(n);
@@ -267,220 +263,185 @@ function AddRevisionModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div
-        className="w-full max-w-2xl rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Add Revision</h2>
-          <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
+    <OverlayModal
+      open={isOpen}
+      title="Add Revision"
+      onClose={onClose}
+      size="lg"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={submitting || !current} onClick={() => submit(false)}>
+            Save Draft
+          </Button>
+          <Button variant="primary" loading={submitting} disabled={submitting || !current} onClick={() => submit(true)}>
+            Submit for Approval
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4 pb-4">
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Employee <span className="text-red-500">*</span></label>
+          <SearchableSelect
+            value={employeeId}
+            options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
+            onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
+            placeholder="— Select —"
+          />
         </div>
 
-        <div className="px-5 py-4 space-y-4">
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Employee <span className="text-red-500">*</span></label>
-            <SearchableSelect
-              value={employeeId}
-              options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
-              onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
-            />
-          </div>
+        {loadingSalary && <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading current salary...</p>}
+        {employeeId && !loadingSalary && !current && (
+          <Alert tone="danger">This employee has no current salary structure to revise.</Alert>
+        )}
 
-          {loadingSalary && <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading current salary...</p>}
-          {employeeId && !loadingSalary && !current && (
-            <p className="text-sm" style={{ color: '#dc2626' }}>This employee has no current salary structure to revise.</p>
-          )}
+        {current && (
+          <>
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Current Gross: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>₹{currentGross}</span></p>
 
-          {current && (
-            <>
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Current Gross: <span className="font-medium" style={{ color: 'var(--foreground)' }}>₹{currentGross}</span></p>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Revision Type</label>
-                  <select
-                    value={revisionType}
-                    onChange={(e) => setRevisionType(e.target.value)}
-                    className="rounded-lg border px-3 py-2 text-sm"
-                    style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                  >
-                    <option value="ANNUAL_INCREMENT">Annual Increment</option>
-                    <option value="PROMOTION">Promotion</option>
-                    <option value="SPECIAL">Special</option>
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Revision Method</label>
-                  <select
-                    value={revisionMethod}
-                    onChange={(e) => setRevisionMethod(e.target.value as typeof revisionMethod)}
-                    className="rounded-lg border px-3 py-2 text-sm"
-                    style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                  >
-                    <option value="PERCENTAGE">Percentage</option>
-                    <option value="FIXED_AMOUNT">Fixed Amount</option>
-                    <option value="REVISED_GROSS">Revised Gross (direct)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                {revisionMethod === 'PERCENTAGE' && (
-                  <div className="flex flex-col gap-1">
-                    <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Increment % <span className="text-red-500">*</span></label>
-                    <input
-                      type="number"
-                      value={incrementPercent}
-                      onChange={(e) => setIncrementPercent(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                    />
-                  </div>
-                )}
-                {revisionMethod === 'FIXED_AMOUNT' && (
-                  <div className="flex flex-col gap-1">
-                    <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Increment Amount <span className="text-red-500">*</span></label>
-                    <input
-                      type="number"
-                      value={incrementAmount}
-                      onChange={(e) => setIncrementAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                    />
-                  </div>
-                )}
-                {revisionMethod === 'REVISED_GROSS' && (
-                  <div className="flex flex-col gap-1">
-                    <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Revised Gross <span className="text-red-500">*</span></label>
-                    <input
-                      type="number"
-                      value={revisedGrossInput}
-                      onChange={(e) => setRevisedGrossInput(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                    />
-                  </div>
-                )}
-                <div className="flex flex-col gap-1">
-                  <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Effective Date <span className="text-red-500">*</span></label>
-                  <input
-                    type="date"
-                    value={effectiveFrom}
-                    onChange={(e) => setEffectiveFrom(e.target.value)}
-                    className="rounded-lg border px-3 py-2 text-sm"
-                    style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-lg px-3 py-2 text-sm flex justify-between" style={{ backgroundColor: 'var(--surface-hover)' }}>
-                <span style={{ color: 'var(--foreground-muted)' }}>Increment Amount: ₹{incrementAmountComputed} ({incrementPercentComputed}%)</span>
-                <span className="font-semibold" style={{ color: 'var(--foreground)' }}>Revised Gross: ₹{revisedGross}</span>
-              </div>
-
-              {componentRows.length > 0 && (
-                <div>
-                  <h3 className="mb-1 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>Salary Components</h3>
-                  {Object.keys(splitPercents).length > 0 && (
-                    <p className="mb-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                      Components marked{' '}
-                      <span className="rounded-full px-1.5 py-0.5 font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
-                        %
-                      </span>{' '}
-                      are auto-filled from Masters &gt; Common Logic&apos;s Gross % Split; the remaining earning components split whatever of the revised Gross is left over, proportional to their current amounts, so the row totals always add back up to Revised Gross. Any value is still editable.
-                    </p>
-                  )}
-                  <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                          <th className="px-3 py-2 text-left" style={{ color: 'var(--foreground-muted)' }}>Component</th>
-                          <th className="px-3 py-2 text-right" style={{ color: 'var(--foreground-muted)' }}>Existing</th>
-                          <th className="px-3 py-2 text-right" style={{ color: 'var(--foreground-muted)' }}>Revised</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {componentRows.map((c, idx) => (
-                          <tr key={c.salaryComponentId} style={{ borderTop: '1px solid var(--border)' }}>
-                            <td className="px-3 py-1.5" style={{ color: 'var(--foreground)' }}>
-                              <span className="inline-flex items-center gap-1.5">
-                                {c.name}
-                                {c.splitPercent != null && (
-                                  <span
-                                    className="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-                                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                                    title={`Auto-filled at ${c.splitPercent}% of revised Gross`}
-                                  >
-                                    {c.splitPercent}%
-                                  </span>
-                                )}
-                              </span>
-                            </td>
-                            <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground-muted)' }}>{c.currentAmount}</td>
-                            <td className="px-3 py-1.5 text-right">
-                              <input
-                                type="number"
-                                value={c.revisedAmount}
-                                onChange={(e) => {
-                                  const v = Number(e.target.value) || 0;
-                                  setComponentRows((prev) => prev.map((r, i) => (i === idx ? { ...r, revisedAmount: v } : r)));
-                                }}
-                                className="w-24 rounded border px-2 py-1 text-right text-sm"
-                                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-1">
-                <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Remarks</label>
-                <textarea
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  rows={2}
-                  className="rounded-lg border px-3 py-2 text-sm"
-                  style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Revision Type</label>
+                <SearchableSelect
+                  value={revisionType}
+                  options={[
+                    { value: 'ANNUAL_INCREMENT', label: 'Annual Increment' },
+                    { value: 'PROMOTION', label: 'Promotion' },
+                    { value: 'SPECIAL', label: 'Special' },
+                  ]}
+                  onChange={(v) => setRevisionType(String(v))}
                 />
               </div>
-            </>
-          )}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Revision Method</label>
+                <SearchableSelect
+                  value={revisionMethod}
+                  options={[
+                    { value: 'PERCENTAGE', label: 'Percentage' },
+                    { value: 'FIXED_AMOUNT', label: 'Fixed Amount' },
+                    { value: 'REVISED_GROSS', label: 'Revised Gross (direct)' },
+                  ]}
+                  onChange={(v) => setRevisionMethod(v as typeof revisionMethod)}
+                />
+              </div>
+            </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={submitting || !current}
-              onClick={() => submit(false)}
-              className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-50"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Save Draft
-            </button>
-            <button
-              type="button"
-              disabled={submitting || !current}
-              onClick={() => submit(true)}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Saving...' : 'Submit for Approval'}
-            </button>
-          </div>
-        </div>
+            <div className="grid grid-cols-2 gap-3">
+              {revisionMethod === 'PERCENTAGE' && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Increment % <span className="text-red-500">*</span></label>
+                  <input
+                    type="number"
+                    value={incrementPercent}
+                    onChange={(e) => setIncrementPercent(e.target.value === '' ? '' : Number(e.target.value))}
+                    className="form-control"
+                  />
+                </div>
+              )}
+              {revisionMethod === 'FIXED_AMOUNT' && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Increment Amount <span className="text-red-500">*</span></label>
+                  <input
+                    type="number"
+                    value={incrementAmount}
+                    onChange={(e) => setIncrementAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                    className="form-control"
+                  />
+                </div>
+              )}
+              {revisionMethod === 'REVISED_GROSS' && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Revised Gross <span className="text-red-500">*</span></label>
+                  <input
+                    type="number"
+                    value={revisedGrossInput}
+                    onChange={(e) => setRevisedGrossInput(e.target.value === '' ? '' : Number(e.target.value))}
+                    className="form-control"
+                  />
+                </div>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Effective Date <span className="text-red-500">*</span></label>
+                <input
+                  type="date"
+                  value={effectiveFrom}
+                  onChange={(e) => setEffectiveFrom(e.target.value)}
+                  className="form-control"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg px-3 py-2 text-sm flex justify-between" style={{ backgroundColor: 'var(--bg-hover)' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Increment Amount: ₹{incrementAmountComputed} ({incrementPercentComputed}%)</span>
+              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>Revised Gross: ₹{revisedGross}</span>
+            </div>
+
+            {componentRows.length > 0 && (
+              <div>
+                <h3 className="mb-1 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Salary Components</h3>
+                {Object.keys(splitPercents).length > 0 && (
+                  <p className="mb-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    Components marked <StatusBadge tone="accent">%</StatusBadge> are auto-filled from Masters &gt; Common Logic&apos;s Gross % Split; the remaining earning components split whatever of the revised Gross is left over, proportional to their current amounts, so the row totals always add back up to Revised Gross. Any value is still editable.
+                  </p>
+                )}
+                <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border-main)' }}>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                        <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Component</th>
+                        <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Existing</th>
+                        <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Revised</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {componentRows.map((c, idx) => (
+                        <tr key={c.salaryComponentId} style={{ borderTop: '1px solid var(--border-main)' }}>
+                          <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>
+                            <span className="inline-flex items-center gap-1.5">
+                              {c.name}
+                              {c.splitPercent != null && (
+                                <StatusBadge tone="accent" title={`Auto-filled at ${c.splitPercent}% of revised Gross`}>
+                                  {c.splitPercent}%
+                                </StatusBadge>
+                              )}
+                            </span>
+                          </td>
+                          <td className="px-3 py-1.5 text-right" style={{ color: 'var(--text-secondary)' }}>{c.currentAmount}</td>
+                          <td className="px-3 py-1.5 text-right">
+                            <input
+                              type="number"
+                              value={c.revisedAmount}
+                              onChange={(e) => {
+                                const v = Number(e.target.value) || 0;
+                                setComponentRows((prev) => prev.map((r, i) => (i === idx ? { ...r, revisedAmount: v } : r)));
+                              }}
+                              className="w-24 rounded border px-2 py-1 text-right text-sm"
+                              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Remarks</label>
+              <textarea
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                rows={2}
+                className="form-control"
+              />
+            </div>
+          </>
+        )}
       </div>
-    </div>
+    </OverlayModal>
   );
 }
 
@@ -507,53 +468,49 @@ function ReasonModal({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 space-y-3">
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{label} <span className="text-red-500">*</span></label>
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              rows={3}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <button onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Cancel
-            </button>
-            <button
-              disabled={submitting}
-              onClick={async () => {
-                if (!reason.trim()) {
-                  toast.warning(`${label} is required`);
-                  return;
-                }
-                setSubmitting(true);
-                try {
-                  await onSubmit(reason.trim());
-                  onClose();
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed');
-                } finally {
-                  setSubmitting(false);
-                }
-              }}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: '#991b1b' }}
-            >
-              {submitting ? 'Saving...' : 'Confirm'}
-            </button>
-          </div>
+    <OverlayModal
+      open={isOpen}
+      title={title}
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="danger"
+            loading={submitting}
+            onClick={async () => {
+              if (!reason.trim()) {
+                toast.warning(`${label} is required`);
+                return;
+              }
+              setSubmitting(true);
+              try {
+                await onSubmit(reason.trim());
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed');
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+          >
+            Confirm
+          </Button>
         </div>
+      }
+    >
+      <div className="flex flex-col gap-1.5 pb-4">
+        <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{label} <span className="text-red-500">*</span></label>
+        <textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          className="form-control"
+        />
       </div>
-    </div>
+    </OverlayModal>
   );
 }
 
@@ -627,13 +584,13 @@ export default function SalaryRevisionPage() {
       key: 'status',
       label: 'Status',
       render: (r) => (
-        <span
+        <StatusBadge
+          tone={revisionTone(r.status)}
+          dot
           title={r.status === 'HOLD' ? (r.holdReason ?? undefined) : r.status === 'REJECTED' ? (r.rejectReason ?? undefined) : undefined}
-          className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{ backgroundColor: STATUS_COLORS[r.status].bg, color: STATUS_COLORS[r.status].fg }}
         >
           {r.status}
-        </span>
+        </StatusBadge>
       ),
     },
     {
@@ -641,9 +598,7 @@ export default function SalaryRevisionPage() {
       label: 'Arrear',
       render: (r) =>
         r.arrear ? (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#dbeafe', color: '#1e40af' }}>
-            ₹{r.arrear.netArrearTotal} ({r.arrear.status})
-          </span>
+          <StatusBadge tone="info">₹{r.arrear.netArrearTotal} ({r.arrear.status})</StatusBadge>
         ) : (
           '—'
         ),
@@ -655,35 +610,35 @@ export default function SalaryRevisionPage() {
         <div className="flex gap-2 justify-end">
           {r.status === 'DRAFT' && (
             <>
-              <button onClick={() => callAction(r.id, 'submit').catch((e) => toast.error(e.message))} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--primary)' }} onClick={() => callAction(r.id, 'submit').catch((e) => toast.error(e.message))}>
                 Submit
-              </button>
-              <button onClick={() => setConfirm({ row: r, action: 'cancel' })} className="text-xs font-medium hover:underline text-red-500">
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setConfirm({ row: r, action: 'cancel' })}>
                 Cancel
-              </button>
+              </Button>
             </>
           )}
           {r.status === 'SUBMITTED' && (
             <>
-              <button onClick={() => setConfirm({ row: r, action: 'approve' })} className="text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setConfirm({ row: r, action: 'approve' })}>
                 Approve
-              </button>
-              <button onClick={() => setReasonModal({ row: r, action: 'reject' })} className="text-xs font-medium hover:underline text-red-500">
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setReasonModal({ row: r, action: 'reject' })}>
                 Reject
-              </button>
-              <button onClick={() => setReasonModal({ row: r, action: 'hold' })} className="text-xs font-medium hover:underline" style={{ color: '#9a3412' }}>
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-warning)' }} onClick={() => setReasonModal({ row: r, action: 'hold' })}>
                 Hold
-              </button>
+              </Button>
             </>
           )}
           {r.status === 'HOLD' && (
             <>
-              <button onClick={() => setConfirm({ row: r, action: 'release-hold' })} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--primary)' }} onClick={() => setConfirm({ row: r, action: 'release-hold' })}>
                 Release Hold
-              </button>
-              <button onClick={() => setConfirm({ row: r, action: 'cancel' })} className="text-xs font-medium hover:underline text-red-500">
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setConfirm({ row: r, action: 'cancel' })}>
                 Cancel
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -693,39 +648,38 @@ export default function SalaryRevisionPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Salary Revision</h1>
-        <div className="flex items-center gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Statuses</option>
-            <option value="DRAFT">Draft</option>
-            <option value="SUBMITTED">Submitted</option>
-            <option value="APPROVED">Approved</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="HOLD">Hold</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
-          <button
-            onClick={() => setAddOpen(true)}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            Add Revision
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Payroll"
+        title="Salary Revision"
+        description="Employee-wise salary revision requests — draft or submit for approval; approving versions the employee's salary and can generate an arrear."
+        actions={
+          <>
+            <div className="w-44">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(String(v))}
+                placeholder="All Statuses"
+                options={[
+                  { value: 'DRAFT', label: 'Draft' },
+                  { value: 'SUBMITTED', label: 'Submitted' },
+                  { value: 'APPROVED', label: 'Approved' },
+                  { value: 'REJECTED', label: 'Rejected' },
+                  { value: 'HOLD', label: 'Hold' },
+                  { value: 'CANCELLED', label: 'Cancelled' },
+                ]}
+              />
+            </div>
+            <Button variant="primary" onClick={() => setAddOpen(true)}>
+              Add Revision
+            </Button>
+          </>
+        }
+      />
 
       {error ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-          {error}
-        </div>
+        <Alert tone="danger">{error}</Alert>
       ) : (
-        <DataTable columns={columns} data={records} loading={loading} emptyMessage="No salary revisions yet." />
+        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No salary revisions yet." />
       )}
 
       <AddRevisionModal isOpen={addOpen} onClose={() => setAddOpen(false)} onCreated={fetchData} employees={employees} />

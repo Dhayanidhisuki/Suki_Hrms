@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, ConfirmDialog, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface BonusRow {
   id: number;
@@ -49,15 +49,25 @@ interface RunOption {
   status: string;
 }
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  PENDING: { bg: '#f3f4f6', fg: '#4b5563' },
-  NOT_ELIGIBLE: { bg: '#f3f4f6', fg: '#6b7280' },
-  CALCULATED: { bg: '#fef9c3', fg: '#854d0e' },
-  APPROVED: { bg: '#dbeafe', fg: '#1e40af' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
-  HOLD: { bg: '#ffedd5', fg: '#9a3412' },
-  PROCESSED: { bg: '#dcfce7', fg: '#166534' },
+const STATUS_TONES: Record<string, BadgeTone> = {
+  PENDING: 'neutral',
+  NOT_ELIGIBLE: 'neutral',
+  CALCULATED: 'warning',
+  APPROVED: 'info',
+  REJECTED: 'danger',
+  HOLD: 'warning',
+  PROCESSED: 'success',
 };
+
+const STATUS_OPTIONS = [
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'NOT_ELIGIBLE', label: 'Not Eligible' },
+  { value: 'CALCULATED', label: 'Calculated' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'REJECTED', label: 'Rejected' },
+  { value: 'HOLD', label: 'Hold' },
+  { value: 'PROCESSED', label: 'Processed' },
+];
 
 const now = new Date();
 const defaultAcYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
@@ -85,53 +95,52 @@ function ReasonModal({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 space-y-3">
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{label} <span className="text-red-500">*</span></label>
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              rows={3}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <button onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Cancel
-            </button>
-            <button
-              disabled={submitting}
-              onClick={async () => {
-                if (!reason.trim()) {
-                  toast.warning(`${label} is required`);
-                  return;
-                }
-                setSubmitting(true);
-                try {
-                  await onSubmit(reason.trim());
-                  onClose();
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed');
-                } finally {
-                  setSubmitting(false);
-                }
-              }}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: '#991b1b' }}
-            >
-              {submitting ? 'Saving...' : 'Confirm'}
-            </button>
-          </div>
+    <OverlayModal
+      open={isOpen}
+      title={title}
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="danger"
+            loading={submitting}
+            onClick={async () => {
+              if (!reason.trim()) {
+                toast.warning(`${label} is required`);
+                return;
+              }
+              setSubmitting(true);
+              try {
+                await onSubmit(reason.trim());
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed');
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+          >
+            Confirm
+          </Button>
         </div>
+      }
+    >
+      <div className="flex flex-col gap-1.5 pb-4">
+        <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+          {label} <span className="text-red-500">*</span>
+        </label>
+        <textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          className="rounded-lg border px-3 py-2 text-sm"
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+        />
       </div>
-    </div>
+    </OverlayModal>
   );
 }
 
@@ -158,58 +167,57 @@ function PercentModal({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 space-y-3">
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-          {count > 1 && <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Applies to {count} selected employees.</p>}
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Bonus % <span className="text-red-500">*</span></label>
-            <input
-              type="number"
-              step="0.01"
-              min={8.33}
-              value={percent}
-              onChange={(e) => setPercent(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Cannot be below the statutory minimum, 8.33%.</span>
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <button onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Cancel
-            </button>
-            <button
-              disabled={submitting}
-              onClick={async () => {
-                const value = Number(percent);
-                if (!percent || Number.isNaN(value) || value < 8.33) {
-                  toast.warning('Enter a value of at least 8.33');
-                  return;
-                }
-                setSubmitting(true);
-                try {
-                  await onSubmit(value);
-                  onClose();
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed');
-                } finally {
-                  setSubmitting(false);
-                }
-              }}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Saving...' : 'Apply'}
-            </button>
-          </div>
+    <OverlayModal
+      open={isOpen}
+      title={title}
+      subtitle={count > 1 ? `Applies to ${count} selected employees.` : undefined}
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={submitting}
+            onClick={async () => {
+              const value = Number(percent);
+              if (!percent || Number.isNaN(value) || value < 8.33) {
+                toast.warning('Enter a value of at least 8.33');
+                return;
+              }
+              setSubmitting(true);
+              try {
+                await onSubmit(value);
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed');
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+          >
+            Apply
+          </Button>
         </div>
+      }
+    >
+      <div className="flex flex-col gap-1.5 pb-4">
+        <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+          Bonus % <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="number"
+          step="0.01"
+          min={8.33}
+          value={percent}
+          onChange={(e) => setPercent(e.target.value)}
+          className="rounded-lg border px-3 py-2 text-sm"
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+        />
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Cannot be below the statutory minimum, 8.33%.</span>
       </div>
-    </div>
+    </OverlayModal>
   );
 }
 
@@ -235,60 +243,55 @@ function ApplyModal({
       .then((json: { data: RunOption[] }) => setRuns((json.data ?? []).filter((r) => r.status === 'DRAFT' || r.status === 'CALCULATED')));
   }, [row]);
 
-  if (!row) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 space-y-3">
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Apply to Payroll</h2>
-          {runs.length === 0 ? (
-            <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No editable payroll run exists yet — create one on Salary Processing first.</p>
-          ) : (
-            <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Target Payroll Run <span className="text-red-500">*</span></label>
-              <select
-                value={runId}
-                onChange={(e) => setRunId(e.target.value === '' ? '' : Number(e.target.value))}
-                className="rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-              >
-                <option value="">— Select —</option>
-                {runs.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.year}-{String(r.month).padStart(2, '0')} ({r.status})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-1">
-            <button onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Cancel
-            </button>
-            <button
-              disabled={submitting || !runId}
-              onClick={async () => {
-                if (!runId) return;
-                setSubmitting(true);
-                try {
-                  await onApply(runId);
-                  onClose();
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed');
-                } finally {
-                  setSubmitting(false);
-                }
-              }}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Applying...' : 'Apply'}
-            </button>
-          </div>
+    <OverlayModal
+      open={row !== null}
+      title="Apply to Payroll"
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={submitting}
+            disabled={!runId}
+            onClick={async () => {
+              if (!runId) return;
+              setSubmitting(true);
+              try {
+                await onApply(runId);
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed');
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+          >
+            Apply
+          </Button>
         </div>
+      }
+    >
+      <div className="pb-4">
+        {runs.length === 0 ? (
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No editable payroll run exists yet — create one on Salary Processing first.</p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Target Payroll Run <span className="text-red-500">*</span>
+            </label>
+            <SearchableSelect
+              value={runId}
+              options={runs.map((r) => ({ value: r.id, label: `${r.year}-${String(r.month).padStart(2, '0')} (${r.status})` }))}
+              onChange={(v) => setRunId(v === '' ? '' : Number(v))}
+              placeholder="— Select —"
+            />
+          </div>
+        )}
       </div>
-    </div>
+    </OverlayModal>
   );
 }
 
@@ -435,15 +438,14 @@ export default function BonusPage() {
       key: 'status',
       label: 'Status',
       render: (r) => (
-        <span
+        <StatusBadge
+          tone={STATUS_TONES[r.status] ?? 'neutral'}
           title={
             r.eligibilityReason ?? (r.status === 'HOLD' ? (r.holdReason ?? undefined) : r.status === 'REJECTED' ? (r.rejectReason ?? undefined) : undefined)
           }
-          className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{ backgroundColor: STATUS_COLORS[r.status]?.bg ?? '#f3f4f6', color: STATUS_COLORS[r.status]?.fg ?? '#4b5563' }}
         >
           {r.status}
-        </span>
+        </StatusBadge>
       ),
     },
     { key: 'remarks', label: 'Remark', render: (r) => r.remarks ?? '—' },
@@ -451,32 +453,32 @@ export default function BonusPage() {
       key: 'actions',
       label: '',
       render: (r) => (
-        <div className="flex gap-2 justify-end">
+        <div className="flex items-center gap-1 justify-end">
           {r.status === 'CALCULATED' && (
             <>
-              <button onClick={() => setPercentTargetIds([r.id])} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--primary)' }} onClick={() => setPercentTargetIds([r.id])}>
                 Edit %
-              </button>
-              <button onClick={() => setConfirm({ row: r, action: 'approve' })} className="text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setConfirm({ row: r, action: 'approve' })}>
                 Approve
-              </button>
-              <button onClick={() => setReasonModal({ row: r, action: 'reject' })} className="text-xs font-medium hover:underline text-red-500">
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-danger)' }} onClick={() => setReasonModal({ row: r, action: 'reject' })}>
                 Reject
-              </button>
-              <button onClick={() => setReasonModal({ row: r, action: 'hold' })} className="text-xs font-medium hover:underline" style={{ color: '#9a3412' }}>
+              </Button>
+              <Button size="xs" variant="ghost" style={{ color: 'var(--color-warning)' }} onClick={() => setReasonModal({ row: r, action: 'hold' })}>
                 Hold
-              </button>
+              </Button>
             </>
           )}
           {r.status === 'HOLD' && (
-            <button onClick={() => setConfirm({ row: r, action: 'release-hold' })} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+            <Button size="xs" variant="ghost" style={{ color: 'var(--primary)' }} onClick={() => setConfirm({ row: r, action: 'release-hold' })}>
               Release Hold
-            </button>
+            </Button>
           )}
           {r.status === 'APPROVED' && (
-            <button onClick={() => setApplyRow(r)} className="text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+            <Button size="xs" variant="success" onClick={() => setApplyRow(r)}>
               Apply to Payroll
-            </button>
+            </Button>
           )}
         </div>
       ),
@@ -485,53 +487,45 @@ export default function BonusPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Bonus</h1>
-        <div className="flex items-center gap-2">
-          <input
-            type="number"
-            value={acYear}
-            onChange={(e) => setAcYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Statuses</option>
-            <option value="PENDING">Pending</option>
-            <option value="NOT_ELIGIBLE">Not Eligible</option>
-            <option value="CALCULATED">Calculated</option>
-            <option value="APPROVED">Approved</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="HOLD">Hold</option>
-            <option value="PROCESSED">Processed</option>
-          </select>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search employee..."
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <button
-            disabled={calculating}
-            onClick={calculate}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            {calculating ? 'Calculating...' : 'Calculate'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Payroll"
+        title="Bonus"
+        description="Batch-calculate bonus for an AC year, approve records, then apply them to a payroll run."
+        actions={
+          <>
+            <input
+              type="number"
+              value={acYear}
+              onChange={(e) => setAcYear(Number(e.target.value))}
+              className="w-24 rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <div className="w-44">
+              <SearchableSelect
+                value={statusFilter}
+                options={STATUS_OPTIONS}
+                onChange={(v) => setStatusFilter(String(v))}
+                placeholder="All Statuses"
+              />
+            </div>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search employee..."
+              className="rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <Button variant="primary" loading={calculating} onClick={calculate}>
+              Calculate
+            </Button>
+          </>
+        }
+      />
 
       {selectableIds.length > 0 && (
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)' }}>
+          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
             <input
               type="checkbox"
               checked={allSelectableChecked}
@@ -539,23 +533,21 @@ export default function BonusPage() {
             />
             Select all calculated
           </label>
-          <button
+          <Button
+            variant="primary"
+            size="sm"
             disabled={selectedIds.size === 0}
             onClick={() => setPercentTargetIds(Array.from(selectedIds))}
-            className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
           >
             Set Bonus % ({selectedIds.size} selected)
-          </button>
+          </Button>
         </div>
       )}
 
       {error ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-          {error}
-        </div>
+        <Alert tone="danger">{error}</Alert>
       ) : (
-        <DataTable columns={columns} data={filtered} loading={loading} emptyMessage="No bonus records — click Calculate." />
+        <DataTable variant="card" columns={columns} data={filtered} loading={loading} emptyMessage="No bonus records — click Calculate." />
       )}
 
       <ConfirmDialog

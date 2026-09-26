@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { DataTable, PageHeader, StatusBadge, SectionCard, Button, KPICard, KPIGrid, Stepper, ConfirmDialog, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, StatusBadge, SectionCard, Button, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, useToast, type Column } from '@/components/ui';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 
 interface LineComponent {
@@ -147,7 +147,7 @@ function EditableCell({
           }
         }}
         className="w-24 rounded border px-2 py-1 text-sm tabular-nums focus:outline-none focus:ring-2"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--accent)', color: 'var(--foreground)' }}
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--primary)', color: 'var(--text-primary)' }}
       />
     );
   }
@@ -458,7 +458,7 @@ export default function PayrollSalaryPage() {
           checked={filteredLines.length > 0 && selectedIds.size === filteredLines.length}
           onChange={toggleSelectAll}
           className="h-4 w-4"
-          style={{ accentColor: 'var(--accent)' }}
+          style={{ accentColor: 'var(--primary)' }}
         />
       ) as unknown as string,
       render: (r) => (
@@ -467,7 +467,7 @@ export default function PayrollSalaryPage() {
           checked={selectedIds.has(r.id)}
           onChange={() => toggleSelect(r.id)}
           className="h-4 w-4"
-          style={{ accentColor: 'var(--accent)' }}
+          style={{ accentColor: 'var(--primary)' }}
         />
       ),
       className: 'w-10',
@@ -478,7 +478,7 @@ export default function PayrollSalaryPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{r.employee.employeeCode}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{r.employee.employeeCode}</div>
         </div>
       ),
     },
@@ -487,27 +487,27 @@ export default function PayrollSalaryPage() {
       label: 'Payable Days',
       render: (r) => (
         <span className="tabular-nums">
-          {r.payableDays}<span style={{ color: 'var(--foreground-muted)' }}>/{r.totalWorkingDays}</span>
+          {r.payableDays}<span style={{ color: 'var(--text-secondary)' }}>/{r.totalWorkingDays}</span>
         </span>
       ),
     },
     {
       key: 'lopDays',
       label: 'LOP',
-      render: (r) => (r.lopDays > 0 ? <StatusBadge tone="danger">{r.lopDays}</StatusBadge> : <span style={{ color: 'var(--foreground-muted)' }}>0</span>),
+      render: (r) => (r.lopDays > 0 ? <StatusBadge tone="danger">{r.lopDays}</StatusBadge> : <span style={{ color: 'var(--text-secondary)' }}>0</span>),
     },
-    { key: 'grossEarnings', label: 'Gross', className: 'text-right', render: editableCell('grossEarnings', 'var(--success, #22b573)', grossTooltip) },
-    { key: 'otAmount', label: 'OT', className: 'text-right', render: editableCell('otAmount', 'var(--success, #22b573)') },
-    { key: 'pfEmployee', label: 'PF', className: 'text-right', render: editableCell('pfEmployee', 'var(--warning, #f0b429)', deductionTooltip) },
-    { key: 'esiEmployee', label: 'ESI', className: 'text-right', render: editableCell('esiEmployee', 'var(--warning, #f0b429)', deductionTooltip) },
-    { key: 'professionalTax', label: 'PT', className: 'text-right', render: editableCell('professionalTax', 'var(--warning, #f0b429)', deductionTooltip) },
-    { key: 'tds', label: 'TDS', className: 'text-right', render: editableCell('tds', 'var(--warning, #f0b429)', deductionTooltip) },
+    { key: 'grossEarnings', label: 'Gross', className: 'text-right', render: editableCell('grossEarnings', 'var(--color-success)', grossTooltip) },
+    { key: 'otAmount', label: 'OT', className: 'text-right', render: editableCell('otAmount', 'var(--color-success)') },
+    { key: 'pfEmployee', label: 'PF', className: 'text-right', render: editableCell('pfEmployee', 'var(--color-warning)', deductionTooltip) },
+    { key: 'esiEmployee', label: 'ESI', className: 'text-right', render: editableCell('esiEmployee', 'var(--color-warning)', deductionTooltip) },
+    { key: 'professionalTax', label: 'PT', className: 'text-right', render: editableCell('professionalTax', 'var(--color-warning)', deductionTooltip) },
+    { key: 'tds', label: 'TDS', className: 'text-right', render: editableCell('tds', 'var(--color-warning)', deductionTooltip) },
     {
       key: 'totalDeductions',
       label: 'Deductions',
       className: 'text-right',
       render: (r) => (
-        <span className="tabular-nums font-medium" style={{ color: 'var(--warning, #f0b429)' }} title={deductionTooltip(r)}>
+        <span className="tabular-nums font-medium" style={{ color: 'var(--color-warning)' }} title={deductionTooltip(r)}>
           -{fmt(totalDeductions(r))}
         </span>
       ),
@@ -516,7 +516,7 @@ export default function PayrollSalaryPage() {
       key: 'netSalary',
       label: 'Net Salary',
       className: 'text-right',
-      render: (r) => <span className="font-semibold tabular-nums" style={{ color: 'var(--success, #22b573)' }}>{fmt(r.netSalary)}</span>,
+      render: (r) => <span className="font-semibold tabular-nums" style={{ color: 'var(--color-success)' }}>{fmt(r.netSalary)}</span>,
     },
     {
       key: 'status',
@@ -535,7 +535,7 @@ export default function PayrollSalaryPage() {
           <button
             onClick={() => setDialogLine({ runId: run?.id ?? 0, lineId: r.id })}
             className="text-xs font-medium hover:underline"
-            style={{ color: 'var(--accent)' }}
+            style={{ color: 'var(--primary)' }}
           >
             View
           </button>
@@ -543,7 +543,7 @@ export default function PayrollSalaryPage() {
             href={`/payroll/outputs/payslip?runId=${run?.id}&lineId=${r.id}`}
             target="_blank"
             className="text-xs font-medium hover:underline"
-            style={{ color: 'var(--foreground-muted)' }}
+            style={{ color: 'var(--text-secondary)' }}
           >
             Print / PDF
           </Link>
@@ -553,25 +553,25 @@ export default function PayrollSalaryPage() {
   ];
 
   const periodPicker = (
-    <div className="inline-flex items-center overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+    <div className="inline-flex items-center overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
       <select
         value={month}
         onChange={(e) => setMonth(Number(e.target.value))}
         className="bg-transparent px-3 py-2 text-sm focus:outline-none"
-        style={{ color: 'var(--foreground)' }}
+        style={{ color: 'var(--text-primary)' }}
         aria-label="Month"
       >
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
           <option key={m} value={m}>{monthName(m)}</option>
         ))}
       </select>
-      <span className="h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
+      <span className="h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
       <input
         type="number"
         value={year}
         onChange={(e) => setYear(Number(e.target.value))}
         className="w-20 bg-transparent px-3 py-2 text-sm tabular-nums focus:outline-none"
-        style={{ color: 'var(--foreground)' }}
+        style={{ color: 'var(--text-primary)' }}
         aria-label="Year"
       />
     </div>
@@ -598,8 +598,8 @@ export default function PayrollSalaryPage() {
             <div className="overflow-x-auto pb-1">
               <Stepper steps={stepperSteps} activeKey={run.status} completedKeys={completedKeys} />
             </div>
-            <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
-              <span className="mr-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Actions</span>
+            <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
+              <span className="mr-1 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Actions</span>
               {canEdit && (
                 <Button variant="primary" size="sm" loading={busy} onClick={() => setConfirm({
                   title: 'Recalculate Payroll',
@@ -621,12 +621,12 @@ export default function PayrollSalaryPage() {
                 </Button>
               )}
               {canEdit && (
-                <Link href={`/payroll/processing/additions-deductions?runId=${run.id}`} className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--surface)' }}>
+                <Link href={`/payroll/processing/additions-deductions?runId=${run.id}`} className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}>
                   Additions / Deductions
                 </Link>
               )}
               {canEdit && (
-                <Link href={`/payroll/processing/salary/bulk-adhoc?runId=${run.id}`} className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--surface)' }}>
+                <Link href={`/payroll/processing/salary/bulk-adhoc?runId=${run.id}`} className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}>
                   Bulk Upload Benefits
                 </Link>
               )}
@@ -637,7 +637,7 @@ export default function PayrollSalaryPage() {
               {/* Auto Payroll button */}
               {canAutoPayroll && (
                 <>
-                  <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
+                  <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="success" size="sm" loading={busy} onClick={() => setConfirm({
                     title: 'Run Auto Payroll',
                     message: `Generate payroll lines for every eligible employee in the ${monthName(run.month)} ${run.year} run — calculates, approves, and marks lines processed in one step.`,
@@ -654,7 +654,7 @@ export default function PayrollSalaryPage() {
 
               {run.status === 'CALCULATED' && (
                 <>
-                  <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
+                  <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="success" size="sm" disabled={busy} onClick={() => setConfirm({
                     title: 'Approve Payroll Run',
                     message: `Approve the ${monthName(run.month)} ${run.year} run? The pay figures are finalised — you can still lock the run afterwards.`,
@@ -667,7 +667,7 @@ export default function PayrollSalaryPage() {
               )}
               {run.status === 'APPROVED' && (
                 <>
-                  <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
+                  <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
                   <Button variant="danger" size="sm" disabled={busy} onClick={() => setConfirm({
                     title: 'Lock Payroll Run',
                     message: `Lock the ${monthName(run.month)} ${run.year} run? A locked run can't be edited — this is the point of no return before posting.`,
@@ -679,14 +679,14 @@ export default function PayrollSalaryPage() {
                 </>
               )}
               {(run.status === 'LOCKED' || run.status === 'POSTED') && (
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>This run is {STAGE_LABEL[run.status].toLowerCase()} — no further changes can be made.</span>
+                <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>This run is {STAGE_LABEL[run.status].toLowerCase()} — no further changes can be made.</span>
               )}
             </div>
 
             {/* Bulk actions for selected rows */}
             {selectedIds.size > 0 && canEdit && (
-              <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
-                <span className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
+                <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   {selectedIds.size} selected:
                 </span>
                 <Button size="sm" disabled={busy} onClick={() => setConfirm({
@@ -710,7 +710,7 @@ export default function PayrollSalaryPage() {
                 </Button>
                 <button
                   className="text-xs hover:underline"
-                  style={{ color: 'var(--foreground-muted)' }}
+                  style={{ color: 'var(--text-secondary)' }}
                   onClick={() => setSelectedIds(new Set())}
                 >
                   Clear selection
@@ -733,16 +733,14 @@ export default function PayrollSalaryPage() {
 
       {/* Employee grid */}
       {error ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-          {error}
-        </div>
+        <Alert tone="danger">{error}</Alert>
       ) : !run && !loading ? (
         <SectionCard>
           <div className="flex flex-col items-center py-8 text-center">
-            <p className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+            <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
               No payroll run for {monthName(month)} {year} yet
             </p>
-            <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
               Create the run to start calculating salaries for this period.
             </p>
             <Button variant="primary" className="mt-4" loading={busy} onClick={() => runAction('/api/payroll/runs', 'POST', { year, month })}>
@@ -767,7 +765,7 @@ export default function PayrollSalaryPage() {
           }) : undefined}
           filters={
             lines.length > 0 ? (
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                 {filteredLines.length} of {lines.length} employees
               </span>
             ) : undefined
@@ -786,65 +784,63 @@ export default function PayrollSalaryPage() {
       )}
 
       {/* On-hold comment dialog */}
-      {holdDialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="rounded-xl border p-6 shadow-lg" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', minWidth: 400 }}>
-            <h3 className="mb-4 text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Put On Hold</h3>
-            <p className="mb-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-              {selectedIds.size} employee(s) will be put on hold. Enter a reason:
-            </p>
-            <textarea
-              value={holdReason}
-              onChange={(e) => setHoldReason(e.target.value)}
-              placeholder="e.g. Attendance not finalized, salary discrepancy…"
-              className="mb-4 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
-              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)', minHeight: 80 }}
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              <Button size="sm" onClick={() => setHoldDialogOpen(false)}>Cancel</Button>
-              <Button size="sm" variant="danger" disabled={!holdReason.trim() || busy} loading={busy} onClick={() => { handleBulkStatus('HOLD', holdReason); setHoldDialogOpen(false); }}>
-                Confirm Hold
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <OverlayModal
+        open={holdDialogOpen}
+        title="Put On Hold"
+        subtitle={`${selectedIds.size} employee(s) will be put on hold. Enter a reason:`}
+        onClose={() => setHoldDialogOpen(false)}
+        size="md"
+        footer={
+          <>
+            <Button size="sm" onClick={() => setHoldDialogOpen(false)}>Cancel</Button>
+            <Button size="sm" variant="danger" disabled={!holdReason.trim() || busy} loading={busy} onClick={() => { handleBulkStatus('HOLD', holdReason); setHoldDialogOpen(false); }}>
+              Confirm Hold
+            </Button>
+          </>
+        }
+      >
+        <textarea
+          value={holdReason}
+          onChange={(e) => setHoldReason(e.target.value)}
+          placeholder="e.g. Attendance not finalized, salary discrepancy…"
+          className="mb-4 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)', minHeight: 80 }}
+          autoFocus
+        />
+      </OverlayModal>
 
       {/* Summary dialog */}
-      {summaryOpen && run && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="rounded-xl border shadow-lg" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', minWidth: 500, maxWidth: 700, maxHeight: '80vh', overflow: 'auto' }}>
-            <div className="flex items-center justify-between border-b px-6 py-4" style={{ borderColor: 'var(--border)' }}>
-              <h3 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>
-                Payroll Summary — {monthName(run.month)} {run.year}
-              </h3>
-              <button onClick={() => setSummaryOpen(false)} className="text-sm hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>✕</button>
-            </div>
-            <div className="p-6 space-y-4">
+      <OverlayModal
+        open={summaryOpen && run !== null}
+        title={run ? `Payroll Summary — ${monthName(run.month)} ${run.year}` : 'Payroll Summary'}
+        onClose={() => setSummaryOpen(false)}
+        size="lg"
+      >
+        {run && (
+            <div className="space-y-4 pb-4">
               {/* Status counts */}
               <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--success, #22b573)' }}>{totals.processed}</div>
-                  <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Processed</div>
+                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="text-2xl font-bold" style={{ color: 'var(--color-success)' }}>{totals.processed}</div>
+                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Processed</div>
                 </div>
-                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--warning, #f0b429)' }}>{totals.pending}</div>
-                  <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Pending (OK)</div>
+                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="text-2xl font-bold" style={{ color: 'var(--color-warning)' }}>{totals.pending}</div>
+                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Pending (OK)</div>
                 </div>
-                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--danger, #ef4444)' }}>{totals.hold}</div>
-                  <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>On Hold</div>
+                <div className="rounded-lg border p-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="text-2xl font-bold" style={{ color: 'var(--color-danger)' }}>{totals.hold}</div>
+                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>On Hold</div>
                 </div>
               </div>
 
               {/* Processed list */}
               {lines.filter((l) => l.status === 'PROCESSED').length > 0 && (
                 <div>
-                  <h4 className="mb-2 text-sm font-medium" style={{ color: 'var(--success, #22b573)' }}>Processed ({lines.filter((l) => l.status === 'PROCESSED').length})</h4>
+                  <h4 className="mb-2 text-sm font-medium" style={{ color: 'var(--color-success)' }}>Processed ({lines.filter((l) => l.status === 'PROCESSED').length})</h4>
                   <div className="space-y-1">
                     {lines.filter((l) => l.status === 'PROCESSED').map((l) => (
-                      <div key={l.id} className="flex justify-between text-xs" style={{ color: 'var(--foreground)' }}>
+                      <div key={l.id} className="flex justify-between text-xs" style={{ color: 'var(--text-primary)' }}>
                         <span>{l.employee.firstName} {l.employee.lastName} ({l.employee.employeeCode})</span>
                         <span className="tabular-nums">{fmt(l.netSalary)}</span>
                       </div>
@@ -856,12 +852,12 @@ export default function PayrollSalaryPage() {
               {/* On hold list */}
               {lines.filter((l) => l.status === 'HOLD').length > 0 && (
                 <div>
-                  <h4 className="mb-2 text-sm font-medium" style={{ color: 'var(--danger, #ef4444)' }}>On Hold ({lines.filter((l) => l.status === 'HOLD').length})</h4>
+                  <h4 className="mb-2 text-sm font-medium" style={{ color: 'var(--color-danger)' }}>On Hold ({lines.filter((l) => l.status === 'HOLD').length})</h4>
                   <div className="space-y-1">
                     {lines.filter((l) => l.status === 'HOLD').map((l) => (
-                      <div key={l.id} className="flex justify-between text-xs" style={{ color: 'var(--foreground)' }}>
+                      <div key={l.id} className="flex justify-between text-xs" style={{ color: 'var(--text-primary)' }}>
                         <span>{l.employee.firstName} {l.employee.lastName} ({l.employee.employeeCode})</span>
-                        <span className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{l.holdReason ?? 'No reason'}</span>
+                        <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{l.holdReason ?? 'No reason'}</span>
                       </div>
                     ))}
                   </div>
@@ -871,10 +867,10 @@ export default function PayrollSalaryPage() {
               {/* Pending list */}
               {lines.filter((l) => l.status === 'OK').length > 0 && (
                 <div>
-                  <h4 className="mb-2 text-sm font-medium" style={{ color: 'var(--warning, #f0b429)' }}>Pending ({lines.filter((l) => l.status === 'OK').length})</h4>
+                  <h4 className="mb-2 text-sm font-medium" style={{ color: 'var(--color-warning)' }}>Pending ({lines.filter((l) => l.status === 'OK').length})</h4>
                   <div className="space-y-1">
                     {lines.filter((l) => l.status === 'OK').map((l) => (
-                      <div key={l.id} className="flex justify-between text-xs" style={{ color: 'var(--foreground)' }}>
+                      <div key={l.id} className="flex justify-between text-xs" style={{ color: 'var(--text-primary)' }}>
                         <span>{l.employee.firstName} {l.employee.lastName} ({l.employee.employeeCode})</span>
                         <span className="tabular-nums">{fmt(l.netSalary)}</span>
                       </div>
@@ -883,43 +879,39 @@ export default function PayrollSalaryPage() {
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+        )}
+      </OverlayModal>
 
       {/* Add employee dialog */}
-      {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="rounded-xl border p-6 shadow-lg" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', minWidth: 400 }}>
-            <h3 className="mb-4 text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Add Employee to Run</h3>
-            {availableEmployees.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>All active employees are already in this run.</p>
-            ) : (
-              <>
-                <select
-                  value={addEmployeeId}
-                  onChange={(e) => setAddEmployeeId(e.target.value)}
-                  className="mb-4 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                >
-                  <option value="">Select employee…</option>
-                  {availableEmployees.map((e) => (
-                    <option key={e.id} value={e.id}>{e.firstName} {e.lastName} ({e.employeeCode})</option>
-                  ))}
-                </select>
-              </>
+      <OverlayModal
+        open={addOpen}
+        title="Add Employee to Run"
+        onClose={() => setAddOpen(false)}
+        size="md"
+        footer={
+          <>
+            <Button size="sm" onClick={() => setAddOpen(false)}>Cancel</Button>
+            {availableEmployees.length > 0 && (
+              <Button size="sm" variant="primary" disabled={!addEmployeeId || busy} loading={busy} onClick={handleAddEmployee}>
+                Add & Calculate
+              </Button>
             )}
-            <div className="flex justify-end gap-2">
-              <Button size="sm" onClick={() => setAddOpen(false)}>Cancel</Button>
-              {availableEmployees.length > 0 && (
-                <Button size="sm" variant="primary" disabled={!addEmployeeId || busy} loading={busy} onClick={handleAddEmployee}>
-                  Add & Calculate
-                </Button>
-              )}
-            </div>
-          </div>
+          </>
+        }
+      >
+        <div className="pb-4">
+          {availableEmployees.length === 0 ? (
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>All active employees are already in this run.</p>
+          ) : (
+            <SearchableSelect
+              value={addEmployeeId}
+              options={availableEmployees.map((e) => ({ value: e.id, label: `${e.firstName} ${e.lastName} (${e.employeeCode})` }))}
+              onChange={(v) => setAddEmployeeId(String(v))}
+              placeholder="Select employee…"
+            />
+          )}
         </div>
-      )}
+      </OverlayModal>
 
       <ConfirmDialog
         isOpen={confirm !== null}

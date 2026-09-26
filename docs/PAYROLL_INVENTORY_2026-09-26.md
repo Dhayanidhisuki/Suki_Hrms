@@ -146,9 +146,22 @@ hand-rolled pages last and separate:
   **Every `window.confirm`/`window.prompt` in `src/app/payroll` is gone.**
   eslint module total unchanged at 43; tsc clean. Writes gate only
   *when* they fire — same endpoints, bodies, and refetches.
-- **P-C — `salary` (885) + `revision` (768) + `bonus` (611) +
-  `gratuity` (453) + `fnf` (560):** finish tokens/selects/buttons and
-  consistency on the partially-migrated mid-size pages.
+- **P-C — `salary` + `revision` + `bonus` + `gratuity` + `fnf`. Done.**
+  `salary`: hold/summary/add-employee dialogs → `OverlayModal`
+  (add-employee's select → `SearchableSelect`), error banner → `Alert`,
+  full token sweep; the month|year segmented picker kept as-is (a
+  compact pill, not a form-field select). `revision`: `STATUS_COLORS`
+  hex table → `revisionTone()` + `StatusBadge`, AddRevision +
+  ReasonModals → `OverlayModal` (selects → `SearchableSelect`, inputs
+  → `form-control`), row actions → ghost `Button`s, `PageHeader`.
+  `bonus` + `gratuity`: same treatment — `STATUS_TONES`, all dialogs →
+  `OverlayModal`, filters → `SearchableSelect`, `PageHeader`/`Alert`/
+  `variant="card"`; bonus' conditional checkboxes kept (converting to
+  DataTable's selectedKeys would change logic). `fnf`: token sweep on
+  the detail overlay's shell — it stays hand-rolled deliberately:
+  OverlayModal renders at z-[60] and the P-B ConfirmDialog/FormModal
+  dialogs fire from inside it at z-50, so converting it would bury the
+  confirms. Module lint unchanged at 43; tsc clean.
 - **P-D — `pms-incentive` (1,391) + `double-machine` (1,390):** restyle
   only — the exceljs export pipeline and `fetchSeqRef` guard already
   landed; don't touch export/calculation/write paths beyond the

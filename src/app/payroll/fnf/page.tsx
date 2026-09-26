@@ -255,7 +255,7 @@ export default function FnFPage() {
         <KPICard label="Paid / completed" value={kpis.paid} tone="success" />
       </KPIGrid>
 
-      <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <h2 className="text-sm font-semibold">Open settlement</h2>
         <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
           Only employees with a recorded separation and no existing F&F appear here (search by code or name).
@@ -277,7 +277,7 @@ export default function FnFPage() {
           <a
             href="/api/payroll/fnf/bank-file"
             className="rounded-lg px-3 py-2 text-sm font-medium"
-            style={{ color: 'var(--accent)' }}
+            style={{ color: 'var(--primary)' }}
           >
             Payment file (verified)
           </a>
@@ -300,7 +300,7 @@ export default function FnFPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setSelected(null)}>
           <div
             className="flex w-full max-w-[1100px] max-h-[94vh] flex-col overflow-hidden rounded-xl border"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex-1 overflow-y-auto p-5">
@@ -330,7 +330,7 @@ export default function FnFPage() {
                 </div>
               )}
             </div>
-            <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-3" style={{ borderColor: 'var(--border-main)' }}>
               {canEdit && (
                 <>
                   <Button
@@ -570,7 +570,7 @@ export default function FnFPage() {
                 </Button>
               )}
               {['calculated', 'submitted', 'pending_manager', 'approved', 'finance_verified', 'paid', 'completed'].includes(selected.status) && (
-                <a href={`/api/payroll/fnf/${selected.id}/pdf`} className="rounded-lg px-3 py-1.5 text-xs font-medium" style={{ color: 'var(--accent)' }}>
+                <a href={`/api/payroll/fnf/${selected.id}/pdf`} className="rounded-lg px-3 py-1.5 text-xs font-medium" style={{ color: 'var(--primary)' }}>
                   PDF
                 </a>
               )}
