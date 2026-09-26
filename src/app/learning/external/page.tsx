@@ -6,8 +6,8 @@
  */
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -62,41 +62,41 @@ const baseFields: FieldDef[] = [
   { name: 'status', label: 'Status', type: 'select', options: ['PLANNED', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map((v) => ({ value: v, label: v })), defaultValue: 'PLANNED' },
 ];
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  PLANNED: { bg: '#dbeafe', fg: '#1e40af' },
-  SUBMITTED: { bg: '#fef9c3', fg: '#854d0e' },
-  UNDER_REVIEW: { bg: '#fef9c3', fg: '#854d0e' },
-  RETURNED: { bg: '#ffedd5', fg: '#9a3412' },
-  APPROVED: { bg: '#dcfce7', fg: '#166534' },
-  IN_PROGRESS: { bg: '#fef9c3', fg: '#854d0e' },
-  COMPLETED: { bg: '#dcfce7', fg: '#166534' },
-  CANCELLED: { bg: '#f1f5f9', fg: '#475569' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
-  PAID: { bg: '#dcfce7', fg: '#166534' },
-  PARTIAL: { bg: '#fef9c3', fg: '#854d0e' },
-  UNPAID: { bg: '#fee2e2', fg: '#991b1b' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  PLANNED: 'info',
+  SUBMITTED: 'warning',
+  UNDER_REVIEW: 'warning',
+  RETURNED: 'warning',
+  APPROVED: 'success',
+  IN_PROGRESS: 'warning',
+  COMPLETED: 'success',
+  CANCELLED: 'neutral',
+  REJECTED: 'danger',
+  PAID: 'success',
+  PARTIAL: 'warning',
+  UNPAID: 'danger',
 };
 
 // §21 workflow actions offered per status.
-const ACTIONS: Record<string, { action: string; label: string; color: string }[]> = {
-  PLANNED: [{ action: 'SUBMIT', label: 'Submit', color: 'var(--accent)' }],
-  RETURNED: [{ action: 'RESUBMIT', label: 'Resubmit', color: 'var(--accent)' }],
+const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVariant }[]> = {
+  PLANNED: [{ action: 'SUBMIT', label: 'Submit', variant: 'primary' }],
+  RETURNED: [{ action: 'RESUBMIT', label: 'Resubmit', variant: 'primary' }],
   SUBMITTED: [
-    { action: 'APPROVE', label: 'Approve', color: '#16a34a' },
-    { action: 'RETURN', label: 'Return', color: '#d97706' },
-    { action: 'REJECT', label: 'Reject', color: '#dc2626' },
+    { action: 'APPROVE', label: 'Approve', variant: 'success' },
+    { action: 'RETURN', label: 'Return', variant: 'secondary' },
+    { action: 'REJECT', label: 'Reject', variant: 'danger' },
   ],
   UNDER_REVIEW: [
-    { action: 'APPROVE', label: 'Approve', color: '#16a34a' },
-    { action: 'RETURN', label: 'Return', color: '#d97706' },
-    { action: 'REJECT', label: 'Reject', color: '#dc2626' },
+    { action: 'APPROVE', label: 'Approve', variant: 'success' },
+    { action: 'RETURN', label: 'Return', variant: 'secondary' },
+    { action: 'REJECT', label: 'Reject', variant: 'danger' },
   ],
   APPROVED: [
-    { action: 'START', label: 'Start', color: 'var(--accent)' },
-    { action: 'COMPLETE', label: 'Complete', color: '#16a34a' },
-    { action: 'CANCEL', label: 'Cancel', color: '#dc2626' },
+    { action: 'START', label: 'Start', variant: 'primary' },
+    { action: 'COMPLETE', label: 'Complete', variant: 'success' },
+    { action: 'CANCEL', label: 'Cancel', variant: 'danger' },
   ],
-  IN_PROGRESS: [{ action: 'COMPLETE', label: 'Complete', color: '#16a34a' }],
+  IN_PROGRESS: [{ action: 'COMPLETE', label: 'Complete', variant: 'success' }],
 };
 
 export default function ExternalTrainingsPage() {
@@ -112,6 +112,10 @@ export default function ExternalTrainingsPage() {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [partForId, setPartForId] = useState<number | null>(null);
   const [partEmployeeId, setPartEmployeeId] = useState('');
+  // REJECT/RETURN/CANCEL collect an optional reason — gated by ConfirmDialog
+  // instead of window.prompt.
+  const [actionConfirm, setActionConfirm] = useState<{ id: number; action: string; label: string } | null>(null);
+  const [actionReason, setActionReason] = useState('');
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -153,13 +157,11 @@ export default function ExternalTrainingsPage() {
     setRefresh((n) => n + 1);
   };
 
-  const badge = (v: string) => {
-    const t = STATUS_TONE[v] ?? STATUS_TONE.PLANNED;
-    return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: t.bg, color: t.fg }}>{v.replace('_', ' ')}</span>;
-  };
+  const badge = (v: string) => (
+    <StatusBadge tone={STATUS_TONE[v] ?? 'info'}>{v.replace('_', ' ')}</StatusBadge>
+  );
 
-  const handleAction = async (id: number, action: string) => {
-    const reason = ['REJECT', 'RETURN', 'CANCEL'].includes(action) ? window.prompt(`${action} reason (optional)`) ?? null : null;
+  const handleAction = async (id: number, action: string, reason: string | null = null) => {
     const res = await fetch(`/api/external-trainings/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -172,6 +174,17 @@ export default function ExternalTrainingsPage() {
     setRefresh((n) => n + 1);
   };
 
+  // REJECT/RETURN/CANCEL were the actions that asked for a reason — the same
+  // ones now gated by the reason ConfirmDialog; everything else fires directly.
+  const runAction = (id: number, a: { action: string; label: string }) => {
+    if (['REJECT', 'RETURN', 'CANCEL'].includes(a.action)) {
+      setActionReason('');
+      setActionConfirm({ id, action: a.action, label: a.label });
+    } else {
+      void handleAction(id, a.action);
+    }
+  };
+
   const columns: Column<ExtTraining>[] = [
     { key: 'title', label: 'Training', sortable: true },
     { key: 'providerName', label: 'Provider' },
@@ -182,16 +195,22 @@ export default function ExternalTrainingsPage() {
     { key: 'paymentStatus', label: 'Payment', render: (r) => badge(r.paymentStatus) },
     { key: 'status', label: 'Status', render: (r) => badge(r.status) },
     { key: 'participants', label: 'Participants', render: (r) => (
-      <button onClick={() => setPartForId(r.id)} className="rounded px-2 py-0.5 text-xs font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>
+      <Button size="xs" variant="secondary" onClick={() => setPartForId(r.id)}>
         {r.participants?.length ?? 0} people
-      </button>
+      </Button>
     ) },
     { key: 'id', label: 'Workflow', render: (r) => (
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1.5">
         {(ACTIONS[r.status] ?? []).map((a) => (
-          <button key={a.action} onClick={() => void handleAction(r.id, a.action)} className="rounded px-2 py-0.5 text-xs font-medium text-white" style={{ backgroundColor: a.color }}>
+          <Button
+            key={a.action}
+            size="xs"
+            variant={a.variant}
+            onClick={() => runAction(r.id, a)}
+            style={a.action === 'RETURN' ? { color: 'var(--color-warning)' } : undefined}
+          >
             {a.label}
-          </button>
+          </Button>
         ))}
       </div>
     ) },
@@ -234,23 +253,30 @@ export default function ExternalTrainingsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>External Trainings</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => exportCsv('external-trainings.csv', rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('external-trainings.xlsx', rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status })), 'External Trainings')}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('External Trainings', [
+      <PageHeader
+        eyebrow="Learning"
+        title="External Trainings"
+        description="Provider-managed trainings with commercial tracking: PO → invoice → payment → certificate."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportCsv('external-trainings.csv', rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportXlsx('external-trainings.xlsx', rows.map((r) => ({ Title: r.title, Provider: r.providerName, Trainer: r.trainerName ?? '', PO: r.poNumber ?? '', Invoice: r.invoiceNumber ?? '', Amount: r.invoiceAmount ?? r.poAmount ?? '', Paid: r.paidAmount ?? '', Payment: r.paymentStatus, Status: r.status })), 'External Trainings')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => printTable('External Trainings', [
               { label: 'Title', value: (r: ExtTraining) => r.title },
               { label: 'Provider', value: (r) => r.providerName },
               { label: 'Dates', value: (r) => (r.startDate ? `${r.startDate.slice(0, 10)} → ${r.endDate?.slice(0, 10) ?? ''}` : '') },
@@ -261,16 +287,16 @@ export default function ExternalTrainingsPage() {
               { label: 'Payment', value: (r) => r.paymentStatus },
               { label: 'Status', value: (r) => r.status },
             ], rows)}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-          <button onClick={() => { setEditing(null); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>
-            + External Training
-          </button>
-        </div>
-      </div>
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => { setEditing(null); setModalOpen(true); }}>
+              + External Training
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Trainings" value={rows.length} tone="info" />
@@ -279,9 +305,10 @@ export default function ExternalTrainingsPage() {
         <KPICard label="Unpaid" value={rows.filter((r) => r.paymentStatus !== 'PAID').length} tone="warning" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={rows}
         loading={loading}
@@ -302,6 +329,7 @@ export default function ExternalTrainingsPage() {
         onClose={() => { setModalOpen(false); setEditing(null); }}
         onSubmit={handleSubmit}
         submitLabel={editing ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog
@@ -319,75 +347,106 @@ export default function ExternalTrainingsPage() {
         onClose={() => setDeleteId(null)}
       />
 
-      {/* §35 Participants modal — real records with status/certificate/feedback/effectiveness. */}
-      {partFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-xl p-6 shadow-xl" style={{ backgroundColor: 'var(--card)' }}>
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Participants — {partFor.title}</h2>
-              <button onClick={() => setPartForId(null)} className="text-sm" style={{ color: 'var(--foreground)' }}>✕</button>
-            </div>
+      <ConfirmDialog
+        title={actionConfirm ? `${actionConfirm.label} External Training` : ''}
+        message={
+          <span className="block">
+            {actionConfirm?.label} this external training? You can note a reason below (optional).
+            <textarea
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              rows={2}
+              placeholder="Reason (optional)"
+              className="form-control mt-2"
+            />
+          </span>
+        }
+        confirmLabel={actionConfirm?.label ?? 'Confirm'}
+        isOpen={actionConfirm !== null}
+        onConfirm={() => { if (actionConfirm) void handleAction(actionConfirm.id, actionConfirm.action, actionReason); }}
+        onClose={() => setActionConfirm(null)}
+      />
 
+      {/* §35 Participants modal — real records with status/certificate/feedback/effectiveness. */}
+      <OverlayModal
+        open={partFor !== null}
+        title={`Participants — ${partFor?.title ?? ''}`}
+        onClose={() => setPartForId(null)}
+        size="xl"
+      >
+        {partFor && (
+          <>
             <div className="mb-4 flex items-end gap-2">
               <div className="flex-1">
-                <label className="mb-1 block text-xs" style={{ color: 'var(--foreground)' }}>Add employee</label>
-                <select value={partEmployeeId} onChange={(e) => setPartEmployeeId(e.target.value)} className="w-full rounded-lg px-3 py-2 text-sm" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
-                  <option value="">Select employee…</option>
-                  {employees.filter((e) => !(partFor.participants ?? []).some((p) => p.employeeId === e.id)).map((e) => (
-                    <option key={e.id} value={e.id}>{empLabel(e)}</option>
-                  ))}
-                </select>
+                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Add employee</label>
+                <SearchableSelect
+                  value={partEmployeeId}
+                  options={employees
+                    .filter((e) => !(partFor.participants ?? []).some((p) => p.employeeId === e.id))
+                    .map((e) => ({ value: e.id, label: empLabel(e) }))}
+                  onChange={(v) => setPartEmployeeId(String(v))}
+                  placeholder="Select employee…"
+                />
               </div>
-              <button onClick={() => void addParticipant()} disabled={!partEmployeeId} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>Add</button>
+              <Button variant="primary" size="sm" onClick={() => void addParticipant()} disabled={!partEmployeeId}>Add</Button>
             </div>
 
-            <table className="w-full text-sm" style={{ color: 'var(--foreground)' }}>
+            <table className="w-full text-sm" style={{ color: 'var(--text-primary)' }}>
               <thead>
-                <tr className="text-left text-xs" style={{ color: 'var(--foreground)', opacity: 0.7 }}>
-                  <th className="pb-2">Employee</th><th className="pb-2">Status</th><th className="pb-2">Certificate</th>
-                  <th className="pb-2">Feedback (1-5)</th><th className="pb-2">Effectiveness</th><th className="pb-2"></th>
+                <tr className="text-left text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <th className="pb-2 font-medium">Employee</th><th className="pb-2 font-medium">Status</th><th className="pb-2 font-medium">Certificate</th>
+                  <th className="pb-2 font-medium">Feedback (1-5)</th><th className="pb-2 font-medium">Effectiveness</th><th className="pb-2"></th>
                 </tr>
               </thead>
               <tbody>
                 {(partFor.participants ?? []).map((p) => (
-                  <tr key={p.id} style={{ borderTop: '1px solid var(--border)' }}>
-                    <td className="py-2">{empName(p.employeeId)}</td>
-                    <td className="py-2">
-                      <select value={p.status} onChange={(e) => void updateParticipant(p.id, { status: e.target.value })} className="rounded px-1 py-0.5 text-xs" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
-                        {['NOMINATED', 'COMPLETED', 'CANCELLED'].map((s) => <option key={s} value={s}>{s}</option>)}
-                      </select>
+                  <tr key={p.id} style={{ borderTop: '1px solid var(--border-main)' }}>
+                    <td className="py-2 pr-2">{empName(p.employeeId)}</td>
+                    <td className="py-2 pr-2">
+                      <SearchableSelect
+                        value={p.status}
+                        options={['NOMINATED', 'COMPLETED', 'CANCELLED'].map((s) => ({ value: s, label: s }))}
+                        onChange={(v) => { if (v !== '') void updateParticipant(p.id, { status: String(v) }); }}
+                        placeholder="—"
+                      />
                     </td>
-                    <td className="py-2">
-                      <select value={p.certificateId ?? ''} onChange={(e) => void updateParticipant(p.id, { certificateId: e.target.value ? Number(e.target.value) : null })} className="max-w-[140px] rounded px-1 py-0.5 text-xs" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
-                        <option value="">—</option>
-                        {certificates.filter((c) => c.employeeId === p.employeeId).map((c) => <option key={c.id} value={c.id}>{c.certificateNumber ?? `#${c.id}`}</option>)}
-                      </select>
+                    <td className="py-2 pr-2">
+                      <SearchableSelect
+                        value={p.certificateId ?? ''}
+                        options={certificates.filter((c) => c.employeeId === p.employeeId).map((c) => ({ value: c.id, label: c.certificateNumber ?? `#${c.id}` }))}
+                        onChange={(v) => void updateParticipant(p.id, { certificateId: v === '' ? null : Number(v) })}
+                        placeholder="—"
+                      />
                     </td>
-                    <td className="py-2">
-                      <select value={p.feedbackRating ?? ''} onChange={(e) => void updateParticipant(p.id, { feedbackRating: e.target.value ? Number(e.target.value) : null })} className="rounded px-1 py-0.5 text-xs" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
-                        <option value="">—</option>
-                        {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                      </select>
+                    <td className="py-2 pr-2">
+                      <SearchableSelect
+                        value={p.feedbackRating ?? ''}
+                        options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))}
+                        onChange={(v) => void updateParticipant(p.id, { feedbackRating: v === '' ? null : Number(v) })}
+                        placeholder="—"
+                      />
                     </td>
-                    <td className="py-2">
-                      <select value={p.effectivenessRating ?? ''} onChange={(e) => void updateParticipant(p.id, { effectivenessRating: e.target.value || null })} className="rounded px-1 py-0.5 text-xs" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}>
-                        <option value="">—</option>
-                        {['EXCELLENT', 'GOOD', 'AVERAGE', 'POOR'].map((s) => <option key={s} value={s}>{s}</option>)}
-                      </select>
+                    <td className="py-2 pr-2">
+                      <SearchableSelect
+                        value={p.effectivenessRating ?? ''}
+                        options={['EXCELLENT', 'GOOD', 'AVERAGE', 'POOR'].map((s) => ({ value: s, label: s }))}
+                        onChange={(v) => void updateParticipant(p.id, { effectivenessRating: v === '' ? null : String(v) })}
+                        placeholder="—"
+                      />
                     </td>
                     <td className="py-2 text-right">
-                      <button onClick={() => void removeParticipant(p.id)} className="text-xs" style={{ color: '#dc2626' }}>Remove</button>
+                      <Button size="xs" variant="ghost" onClick={() => void removeParticipant(p.id)} style={{ color: 'var(--color-danger)' }}>Remove</Button>
                     </td>
                   </tr>
                 ))}
                 {(partFor.participants ?? []).length === 0 && (
-                  <tr><td colSpan={6} className="py-4 text-center text-xs" style={{ opacity: 0.6 }}>No participants yet.</td></tr>
+                  <tr><td colSpan={6} className="py-4 text-center text-xs" style={{ color: 'var(--text-muted)' }}>No participants yet.</td></tr>
                 )}
               </tbody>
             </table>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </OverlayModal>
     </div>
   );
 }

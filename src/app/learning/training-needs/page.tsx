@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface TrainingNeed {
   id: number;
@@ -34,6 +34,13 @@ interface ApiResponse {
   data: TrainingNeed[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  APPROVED: 'success',
+  RESOLVED: 'success',
+  REJECTED: 'danger',
+  RETURNED: 'warning',
+};
 
 const fields: FieldDef[] = [
   { name: 'employeeId', label: 'Employee ID', type: 'number', required: true, placeholder: 'e.g. 101' },
@@ -209,13 +216,7 @@ export default function TrainingNeedsPage() {
       key: 'status',
       label: 'Status',
       render: (row) => (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: row.status === 'APPROVED' || row.status === 'RESOLVED' ? '#dcfce7' : row.status === 'REJECTED' ? '#fee2e2' : row.status === 'RETURNED' ? '#ffedd5' : '#fef9c3',
-            color: row.status === 'APPROVED' || row.status === 'RESOLVED' ? '#166534' : row.status === 'REJECTED' ? '#991b1b' : row.status === 'RETURNED' ? '#9a3412' : '#854d0e',
-          }}>
-          {row.status}
-        </span>
+        <StatusBadge tone={STATUS_TONE[row.status] ?? 'warning'}>{row.status}</StatusBadge>
       ),
     },
     {
@@ -223,13 +224,13 @@ export default function TrainingNeedsPage() {
       label: 'Approve',
       render: (row) =>
         row.status === 'SUBMITTED' || row.status === 'DRAFT' || row.status === 'PENDING' ? (
-          <div className="flex gap-1">
-            <button onClick={() => handleApprove(row.id, 'APPROVE')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#16a34a' }}>Approve</button>
-            <button onClick={() => handleApprove(row.id, 'RETURN')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#d97706' }}>Return</button>
-            <button onClick={() => handleApprove(row.id, 'REJECT')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#dc2626' }}>Reject</button>
+          <div className="flex gap-1.5">
+            <Button size="xs" variant="success" onClick={() => handleApprove(row.id, 'APPROVE')}>Approve</Button>
+            <Button size="xs" variant="secondary" onClick={() => handleApprove(row.id, 'RETURN')} style={{ color: 'var(--color-warning)' }}>Return</Button>
+            <Button size="xs" variant="danger" onClick={() => handleApprove(row.id, 'REJECT')}>Reject</Button>
           </div>
         ) : row.status === 'RETURNED' ? (
-          <button onClick={() => handleApprove(row.id, 'RESUBMIT')} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: 'var(--accent)' }}>Resubmit</button>
+          <Button size="xs" variant="primary" onClick={() => handleApprove(row.id, 'RESUBMIT')}>Resubmit</Button>
         ) : '—',
     },
   ];
@@ -239,12 +240,16 @@ export default function TrainingNeedsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Need Analysis (TNA)</h1>
-        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Raise Training Need
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Need Analysis (TNA)"
+        description="Raise and approve training needs captured from skill gaps, reviews and manager inputs."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Raise Training Need
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Total Needs" value={pagination.total} tone="info" />
@@ -252,22 +257,10 @@ export default function TrainingNeedsPage() {
         <KPICard label="Approved" value={approved} tone="success" />
       </KPIGrid>
 
-      <div className="flex gap-2">
-        <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search reason..." className="flex-1 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }} />
-        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <option value="">All Status</option>
-          <option value="DRAFT">Draft</option>
-          <option value="SUBMITTED">Submitted</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
-          <option value="PLANNED">Planned</option>
-          <option value="RESOLVED">Resolved</option>
-        </select>
-      </div>
-
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
@@ -275,6 +268,27 @@ export default function TrainingNeedsPage() {
         onPageChange={setPage}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
+        searchValue={search}
+        searchPlaceholder="Search reason..."
+        onSearchChange={(v) => { setSearch(v); setPage(1); }}
+        emptyMessage="No training needs yet."
+        filters={
+          <div className="w-44">
+            <SearchableSelect
+              value={statusFilter}
+              options={[
+                { value: 'DRAFT', label: 'Draft' },
+                { value: 'SUBMITTED', label: 'Submitted' },
+                { value: 'APPROVED', label: 'Approved' },
+                { value: 'REJECTED', label: 'Rejected' },
+                { value: 'PLANNED', label: 'Planned' },
+                { value: 'RESOLVED', label: 'Resolved' },
+              ]}
+              onChange={(v) => { setStatusFilter(String(v)); setPage(1); }}
+              placeholder="All Status"
+            />
+          </div>
+        }
       />
 
       <FormModal
@@ -285,6 +299,7 @@ export default function TrainingNeedsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog
