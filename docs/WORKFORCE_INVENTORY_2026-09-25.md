@@ -195,9 +195,26 @@ pagination (limit/offset) is a bigger change than what the CLAUDE.md
 exception text authorizes ("sortBy/sortDir and filter query
 parameters") — asking before building it.
 
-**Batch F — `attendance/biometric`.** Largest file, device-integration
-logic mixed with UI — full pass, most care taken not to touch the
-sync/import write paths themselves, restyle only.
+**Batch F — `attendance/biometric`. Done.** The page's own hand-rolled
+`Icon` map (8 inline SVGs), `Pill`, and `Card` components removed:
+`PageHeader` for the header strip (date picker, month-status
+`StatusBadge`, Reopen `Button` in `actions`); `SectionCard` for the three
+cards (Device Sync, Bulk Upload, Latest Updated); `StatusBadge` for every
+pill including the two hex-coloured table badges (Unmatched → `danger`,
+BIOMETRIC source → `info`); `ui/Button` for all six hand-rolled buttons
+(Test Connection / Sync Now / Reopen / View All / Download Template /
+Parse & Import — `loading` spinners replace the "…ing" text swaps);
+choose-file label → shared `FilePicker`; Source Tag `<select>` →
+`SearchableSelect`; full token sweep (`--foreground`/`--surface`/
+`--border`/`--accent`/`--success(-soft)`/`--danger(-soft)` → current
+tokens). 969 → 844 lines.
+
+The three write paths are untouched: `POST /api/biometric/import` (device
+push + bulk-upload reshape, including the per-month `intime`/`outtime`
+call split), the connection test `GET`, and the reopen `POST` (still
+gated behind its `FormModal` reason field — unchanged). `eslint`/`tsc`
+unchanged from baseline (2 pre-existing `set-state-in-effect` findings —
+the two fetch effects, neither touched).
 
 **Batch G — `shift-plan`'s grid restyle.** The calendar-grid cells
 themselves (beyond the Batch B delete-confirm fix) — a different pattern

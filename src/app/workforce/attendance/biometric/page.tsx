@@ -25,112 +25,16 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
+import FilePicker from '@/components/ui/FilePicker';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-
-/* ── Icons (inline; no icon library in this project) ──────────────────── */
-const Icon = {
-  Calendar: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-    </svg>
-  ),
-  Refresh: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />
-      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" />
-    </svg>
-  ),
-  Download: () => (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" />
-    </svg>
-  ),
-  File: () => (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" />
-    </svg>
-  ),
-  Upload: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" />
-    </svg>
-  ),
-  Check: () => (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  ),
-  X: () => (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-    </svg>
-  ),
-  Clock: () => (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />
-    </svg>
-  ),
-  User: () => (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="7" r="4" />
-    </svg>
-  ),
-};
+import Icon from '@/components/layout/NavIcons';
 
 /** Distinguishes the automated 8-hourly job from a person clicking "Sync Now" — same icon language as the rest of the page, no new visual system. */
 const TRIGGER_ICON: Record<string, ReactNode> = {
-  scheduled: <Icon.Clock />,
-  manual: <Icon.User />,
+  scheduled: <Icon name="clock" size={13} />,
+  manual: <Icon name="profile" size={13} />,
 };
-
-/** Small rounded pill — used for status/result/count badges throughout this page. */
-function Pill({ tone, icon, children }: { tone: 'success' | 'danger' | 'warning' | 'neutral'; icon?: ReactNode; children: ReactNode }) {
-  const map = {
-    success: { bg: 'var(--success-soft)', fg: 'var(--success)' },
-    danger: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-    warning: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-    neutral: { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' },
-  }[tone];
-  return (
-    <span
-      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium"
-      style={{ backgroundColor: map.bg, color: map.fg }}
-    >
-      {icon}
-      {children}
-    </span>
-  );
-}
-
-/** Card wrapper matching the mockup — white rounded card, optional header row. */
-function Card({ title, subtitle, headerExtra, action, children }: { title?: string; subtitle?: ReactNode; headerExtra?: ReactNode; action?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-      {(title || action) && (
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4" style={{ borderColor: 'var(--border)' }}>
-          <div>
-            <div className="flex items-center gap-2">
-              {title && (
-                <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-                  {title}
-                </h2>
-              )}
-              {headerExtra}
-            </div>
-            {subtitle && (
-              <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                {subtitle}
-              </p>
-            )}
-          </div>
-          {action}
-        </div>
-      )}
-      <div className="p-4">{children}</div>
-    </div>
-  );
-}
 
 interface ImportRow {
   id: number;
@@ -464,9 +368,7 @@ export default function BiometricAttendancePage() {
         r.matchedEmployee ? (
           `${r.matchedEmployee.employeeCode} — ${r.matchedEmployee.firstName} ${r.matchedEmployee.lastName}`
         ) : (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
-            Unmatched
-          </span>
+          <StatusBadge tone="danger">Unmatched</StatusBadge>
         ),
     },
     { key: 'attForMonth', label: 'Wage Period' },
@@ -477,15 +379,7 @@ export default function BiometricAttendancePage() {
       key: 'fromWhere',
       label: 'Source',
       render: (r) => (
-        <span
-          className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: r.fromWhere === 'BIOMETRIC' ? '#dbeafe' : '#f3f4f6',
-            color: r.fromWhere === 'BIOMETRIC' ? '#1e40af' : '#374151',
-          }}
-        >
-          {r.fromWhere}
-        </span>
+        <StatusBadge tone={r.fromWhere === 'BIOMETRIC' ? 'info' : 'neutral'}>{r.fromWhere}</StatusBadge>
       ),
     },
   ];
@@ -576,74 +470,49 @@ export default function BiometricAttendancePage() {
     const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
     return `${d}/${m}/${y}`;
   };
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
+  const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
   const th = 'whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium';
   const td = 'px-3 py-2.5 text-sm';
 
   return (
     <div className="space-y-5">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
-      {/* ── Page header ─────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>
-            Biometric Attendance
-          </h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Manage device sync and attendance records
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label
-            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-            style={inputStyle}
-          >
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="bg-transparent outline-none"
-              style={{ color: 'var(--foreground)' }}
-            />
-            <span style={{ color: 'var(--foreground-muted)' }}>
-              <Icon.Calendar />
-            </span>
-          </label>
-          <span
-            className="rounded-lg px-4 py-2 text-sm font-medium"
-            style={{
-              backgroundColor: monthTone === 'danger' ? 'var(--danger-soft)' : monthTone === 'success' ? 'var(--success-soft)' : 'var(--surface-muted)',
-              color: monthTone === 'danger' ? 'var(--danger)' : monthTone === 'success' ? 'var(--success)' : 'var(--foreground-muted)',
-            }}
-          >
-            {monthStatus === 'FROZEN' ? '🔒 ' : ''}
-            {monthLabel} {monthText}
-          </span>
-          {monthStatus === 'FROZEN' && (
-            <button
-              onClick={() => setReopenModalOpen(true)}
-              className="rounded-lg border px-3 py-2 text-sm font-medium"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+      <PageHeader
+        title="Biometric Attendance"
+        description="Manage device sync and attendance records"
+        actions={
+          <>
+            <label
+              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+              style={inputStyle}
             >
-              Reopen this period
-            </button>
-          )}
-        </div>
-      </div>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="bg-transparent outline-none"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              <span style={{ color: 'var(--text-muted)' }}>
+                <Icon name="calendar" size={16} />
+              </span>
+            </label>
+            <StatusBadge tone={monthTone} size="sm" dot>
+              {monthLabel} {monthText}
+            </StatusBadge>
+            {monthStatus === 'FROZEN' && (
+              <Button variant="secondary" size="sm" onClick={() => setReopenModalOpen(true)}>
+                Reopen this period
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* ── Device Sync ─────────────────────────────────────────────────── */}
-      <Card
+      <SectionCard
         title="Device Sync"
-        headerExtra={
-          latestRun ? (
-            latestRun.status === 'success' ? (
-              <Pill tone="success" icon={<Icon.Check />}>Last sync successful</Pill>
-            ) : (
-              <Pill tone="danger" icon={<Icon.X />}>Last sync failed</Pill>
-            )
-          ) : null
-        }
-        subtitle={
+        description={
           sync === null
             ? 'Loading status…'
             : !sync.configured
@@ -659,64 +528,71 @@ export default function BiometricAttendancePage() {
                     : '')
                 : `Device API ${sync.apiUrl} configured; scheduler starts with the server.`
         }
-        action={
-          <div className="flex flex-wrap items-center gap-2">
+        actions={
+          <>
+            {latestRun ? (
+              latestRun.status === 'success' ? (
+                <StatusBadge tone="success" size="sm"><Icon name="check" size={11} /> Last sync successful</StatusBadge>
+              ) : (
+                <StatusBadge tone="danger" size="sm"><Icon name="close" size={11} /> Last sync failed</StatusBadge>
+              )
+            ) : null}
             <div className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
               <input
                 type="date"
                 value={syncRange.start}
                 onChange={(e) => setSyncRange((r) => ({ ...r, start: e.target.value }))}
                 className="bg-transparent outline-none"
-                style={{ color: 'var(--foreground)' }}
+                style={{ color: 'var(--text-primary)' }}
               />
-              <span style={{ color: 'var(--foreground-muted)' }}>→</span>
+              <span style={{ color: 'var(--text-muted)' }}>→</span>
               <input
                 type="date"
                 value={syncRange.end}
                 onChange={(e) => setSyncRange((r) => ({ ...r, end: e.target.value }))}
                 className="bg-transparent outline-none"
-                style={{ color: 'var(--foreground)' }}
+                style={{ color: 'var(--text-primary)' }}
               />
-              <span style={{ color: 'var(--foreground-muted)' }}>
-                <Icon.Calendar />
+              <span style={{ color: 'var(--text-muted)' }}>
+                <Icon name="calendar" size={16} />
               </span>
             </div>
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={testConnection}
-              disabled={testBusy || sync?.configured === false}
+              loading={testBusy}
+              disabled={sync?.configured === false}
               title="Send one request to the device API and report whether it answers"
-              className="rounded-lg border px-3 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-              style={{ borderColor: 'var(--accent)', color: 'var(--accent)', backgroundColor: 'var(--surface)' }}
             >
-              {testBusy ? 'Testing…' : 'Test Connection'}
-            </button>
-            <button
+              Test Connection
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               onClick={runSyncNow}
-              disabled={syncBusy || sync?.configured === false}
-              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              loading={syncBusy}
+              disabled={sync?.configured === false}
+              leftIcon={<Icon name="refresh" size={14} />}
             >
-              <span className={syncBusy ? 'animate-spin' : ''}>
-                <Icon.Refresh />
-              </span>
-              {syncBusy ? 'Syncing…' : 'Sync Now'}
-            </button>
-          </div>
+              Sync Now
+            </Button>
+          </>
         }
       >
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
           {/* Sync history */}
-          <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
+          <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-center gap-2 px-4 py-3">
-              <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+              <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
                 Sync History
               </h3>
-              {sync && <Pill tone="success">Recent {sync.runs.length} records</Pill>}
+              {sync && <StatusBadge tone="success">Recent {sync.runs.length} records</StatusBadge>}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-hover)', color: 'var(--foreground-muted)' }}>
+                  <tr style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                     {['S.No', 'When', 'Trigger', 'Range', 'Result', 'Rows', 'New', 'Upd', 'Same', 'Frozen'].map((h) => (
                       <th key={h} className={th}>
                         {h}
@@ -727,19 +603,19 @@ export default function BiometricAttendancePage() {
                 <tbody>
                   {!sync || sync.runs.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-4 py-8 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>
+                      <td colSpan={10} className="px-4 py-8 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
                         {sync === null ? 'Loading…' : 'No sync runs yet.'}
                       </td>
                     </tr>
                   ) : (
                     sync.runs.map((r, i) => (
-                      <tr key={r.id} style={{ borderTop: '1px solid var(--border)', color: 'var(--foreground)' }} title={r.error ?? undefined}>
+                      <tr key={r.id} style={{ borderTop: '1px solid var(--border-main)', color: 'var(--text-primary)' }} title={r.error ?? undefined}>
                         <td className={td}>{i + 1}</td>
                         <td className={`${td} whitespace-nowrap`}>{new Date(r.startedAt).toLocaleString()}</td>
                         <td className={`${td} capitalize`}>
-                          <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                          <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
                             {TRIGGER_ICON[r.trigger] ?? null}
-                            <span style={{ color: 'var(--foreground)' }}>{r.trigger}</span>
+                            <span style={{ color: 'var(--text-primary)' }}>{r.trigger}</span>
                           </span>
                         </td>
                         <td className={`${td} whitespace-nowrap`}>
@@ -747,11 +623,11 @@ export default function BiometricAttendancePage() {
                         </td>
                         <td className={td}>
                           {r.status === 'success' ? (
-                            <Pill tone="success" icon={<Icon.Check />}>Success</Pill>
+                            <StatusBadge tone="success"><Icon name="check" size={11} /> Success</StatusBadge>
                           ) : r.status === 'failed' ? (
-                            <Pill tone="danger" icon={<Icon.X />}>Failed</Pill>
+                            <StatusBadge tone="danger"><Icon name="close" size={11} /> Failed</StatusBadge>
                           ) : (
-                            <Pill tone="warning">{r.status}</Pill>
+                            <StatusBadge tone="warning">{r.status}</StatusBadge>
                           )}
                         </td>
                         <td className={`${td} tabular-nums`}>{r.rowsFetched}</td>
@@ -768,33 +644,29 @@ export default function BiometricAttendancePage() {
           </div>
 
           {/* Unmatched device IDs */}
-          <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
+          <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
               <div>
-                <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-                  Unmatched Device IDs <span style={{ color: 'var(--accent)' }}>(Latest Run)</span>
+                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Unmatched Device IDs <span style={{ color: 'var(--primary)' }}>(Latest Run)</span>
                 </h3>
-                <p className="mt-0.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
                   {!sync || sync.unmatched.length === 0
                     ? 'Every device user matched an employee.'
                     : "Enter the device ID as the employee's Employee Code to map them; the next sync picks it up."}
                 </p>
               </div>
               {sync && sync.unmatched.length > UNMATCHED_PREVIEW && (
-                <button
-                  onClick={() => setShowAllUnmatched((v) => !v)}
-                  className="rounded-lg border px-3 py-1.5 text-xs font-medium"
-                  style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                >
+                <Button variant="secondary" size="xs" onClick={() => setShowAllUnmatched((v) => !v)}>
                   {showAllUnmatched ? 'Show Less' : 'View All'}
-                </button>
+                </Button>
               )}
             </div>
             {sync && sync.unmatched.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr style={{ backgroundColor: 'var(--surface-hover)', color: 'var(--foreground-muted)' }}>
+                    <tr style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                       {['S.No', 'Device ID', 'Name', 'Status', 'Days'].map((h) => (
                         <th key={h} className={th}>
                           {h}
@@ -804,12 +676,12 @@ export default function BiometricAttendancePage() {
                   </thead>
                   <tbody>
                     {unmatchedShown.map((u, i) => (
-                      <tr key={u.userid} style={{ borderTop: '1px solid var(--border)', color: 'var(--foreground)' }}>
+                      <tr key={u.userid} style={{ borderTop: '1px solid var(--border-main)', color: 'var(--text-primary)' }}>
                         <td className={td}>{i + 1}</td>
                         <td className={`${td} font-mono`}>{u.userid}</td>
                         <td className={td}>{u.username || '—'}</td>
                         <td className={td}>
-                          <Pill tone="danger" icon={<Icon.X />}>Unmatched</Pill>
+                          <StatusBadge tone="danger"><Icon name="close" size={11} /> Unmatched</StatusBadge>
                         </td>
                         <td className={`${td} tabular-nums`}>{u.days}</td>
                       </tr>
@@ -820,93 +692,96 @@ export default function BiometricAttendancePage() {
             )}
           </div>
         </div>
-      </Card>
+      </SectionCard>
 
       {/* ── Bulk Upload ─────────────────────────────────────────────────── */}
-      <Card
+      <SectionCard
         title="Bulk Upload"
-        subtitle="Download the template, fill in attendance details (EMP_ID, Name, Date, In-Time, Out-Time) one row per employee per day, then upload it back. Working hours and overtime are calculated automatically. Use this for manual entries when the automated device sync is not available."
+        description="Download the template, fill in attendance details (EMP_ID, Name, Date, In-Time, Out-Time) one row per employee per day, then upload it back. Working hours and overtime are calculated automatically. Use this for manual entries when the automated device sync is not available."
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* Step 1 */}
-          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
-                <Icon.Download />
+              <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
+                <Icon name="download" size={20} />
               </span>
               <div>
-                <div className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Download Template</div>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Get the latest template file</div>
+                <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Download Template</div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Get the latest template file</div>
               </div>
             </div>
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={downloadTemplate}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--accent)', color: 'var(--accent)', backgroundColor: 'var(--success-soft)' }}
+              leftIcon={<Icon name="download" size={14} />}
+              className="mt-4 w-full"
             >
-              <Icon.Upload />
               Download Template
-            </button>
+            </Button>
           </div>
 
           {/* Step 2 */}
-          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
-                <Icon.File />
+              <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
+                <Icon name="document" size={20} />
               </span>
               <div>
-                <div className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Choose File</div>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Select the filled template file</div>
+                <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Choose File</div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Select the filled template file</div>
               </div>
             </div>
-            <label
-              className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-2 text-xs font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-            >
-              <Icon.Upload />
-              <span className="truncate">{uploadedFile ? uploadedFile.name : 'Choose File'}</span>
-              <input type="file" accept=".csv" className="hidden" onChange={(e) => setUploadedFile(e.target.files?.[0] ?? null)} />
-            </label>
+            <div className="mt-4">
+              <FilePicker
+                accept=".csv"
+                fileName={uploadedFile?.name}
+                hint=".csv — filled biometric template"
+                onChange={setUploadedFile}
+              />
+            </div>
           </div>
 
           {/* Step 3 */}
-          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
-                <Icon.File />
+              <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
+                <Icon name="upload" size={20} />
               </span>
               <div>
-                <div className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Parse &amp; Import</div>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Validate and import data</div>
+                <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Parse &amp; Import</div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Validate and import data</div>
               </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <label className="text-xs" style={{ color: 'var(--foreground)' }}>Source Tag</label>
-              <select
-                value={fromWhere}
-                onChange={(e) => setFromWhere(e.target.value as 'MANUAL' | 'BIOMETRIC')}
-                className="rounded-lg border px-2 py-1.5 text-xs"
-                style={inputStyle}
-              >
-                <option value="MANUAL">Manual</option>
-                <option value="BIOMETRIC">Biometric</option>
-              </select>
-              <button
+              <label className="text-xs" style={{ color: 'var(--text-primary)' }}>Source Tag</label>
+              <div className="min-w-32 flex-1">
+                <SearchableSelect
+                  value={fromWhere}
+                  options={[
+                    { value: 'MANUAL', label: 'Manual' },
+                    { value: 'BIOMETRIC', label: 'Biometric' },
+                  ]}
+                  onChange={(v) => setFromWhere(v === 'BIOMETRIC' ? 'BIOMETRIC' : 'MANUAL')}
+                />
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={handleImport}
-                disabled={importing}
-                className="ml-auto inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+                loading={importing}
+                leftIcon={<Icon name="upload" size={14} />}
+                className="ml-auto"
               >
-                <Icon.Upload />
-                {importing ? 'Importing…' : 'Parse & Import'}
-              </button>
+                Parse &amp; Import
+              </Button>
             </div>
           </div>
         </div>
 
         {importResult && (
-          <div className="mt-4 space-y-1 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
+          <div className="mt-4 space-y-1 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>
             <div>
               Processed {importResult.monthsProcessed} month{importResult.monthsProcessed === 1 ? '' : 's'}, {importResult.imported} employee-period
               row(s) imported.
@@ -927,16 +802,16 @@ export default function BiometricAttendancePage() {
                 </ul>
               </div>
             )}
-            {importResult.apiErrors.length > 0 && <div style={{ color: 'var(--danger)' }}>Errors: {importResult.apiErrors.join('; ')}</div>}
+            {importResult.apiErrors.length > 0 && <div style={{ color: 'var(--color-danger)' }}>Errors: {importResult.apiErrors.join('; ')}</div>}
           </div>
         )}
-      </Card>
+      </SectionCard>
 
       {/* ── Latest Updated Attendance Details ─────────────────────────────── */}
-      <Card
+      <SectionCard
         title="Latest Updated Attendance Details"
-        subtitle="Overview of the latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
-        action={<Pill tone="success">{rows.length} records Found</Pill>}
+        description="Overview of the latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
+        actions={<StatusBadge tone="success">{rows.length} records found</StatusBadge>}
       >
         <DataTable
           columns={sNoColumns}
@@ -944,7 +819,7 @@ export default function BiometricAttendancePage() {
           loading={loading}
           emptyMessage="No attendance data available for this date. Sync the device or upload a file."
         />
-      </Card>
+      </SectionCard>
 
       <FormModal
         title="Reopen Period"
