@@ -70,22 +70,33 @@ so; do not add endpoint params without asking.
 
 ## Batch plan
 
-- **R-A — small pages (6):** `headcount` (75), `exceptions` (83),
-  `attendance-summary` (101), `leave` (127), `payroll-summary` (132),
-  `payroll/payslip` (206). Standard conversion: `PageHeader`,
-  `SectionCard`/`variant="card"`, `<select>` → `SearchableSelect`,
-  `StatusBadge`, `Alert`, `Button`, token sweep.
-- **R-B — mid pages (7):** `payroll/full-and-final` (236 — polish),
-  `attendance/statement` (291), `statutory/professional-tax` (312),
-  `performance/goal-coverage` (340 — polish), `attendance/leave-summary`
-  (349), `payroll/performance-incentive` (364), `attendance/overtime`
-  (365).
-- **R-C — large pages (4):** `payroll/double-machine` (391),
-  `payroll/ot` (410), `attendance/comp-off` (443), `payroll/detail`
-  (538).
-- **R-D — `payroll/ot-other-incentive` (1,018):** own batch — largest
-  remaining page, 4 selects, likely import/export modals.
+- **R-A — small pages (6). Done.** `PageHeader`, `SearchableSelect`
+  filters, `SectionCard` panels, `KPICard` tiles, `StatusBadge`,
+  `Alert`, `Button` exports; per-file eslint at baseline.
+- **R-B — mid pages (7). Done.** Same treatment; fnf + goal-coverage
+  needed only selects/form-control/token sweeps; complex report tables
+  retokened in place (unkeyed fragments → keyed `Fragment`s fixed
+  along the way); statement's dead `onMouseEnter` handlers →
+  `hover:bg-[var(--bg-hover)]`.
+- **R-C — large pages (4). Done.** `double-machine`, `ot`, `comp-off`,
+  `detail` — same pattern; expandable tables kept hand-rolled
+  (tfoot/expandable rows don't map to `Column<T>`), hex maps →
+  `BadgeTone` + `StatusBadge`, chevrons → `Icon`.
+- **R-D — `payroll/ot-other-incentive` (1,018). Done.** Filter card →
+  `SearchableSelect` ×4 + `form-control`, ExplainPanel modal →
+  `OverlayModal lg` (z-order safe — nothing opens inside), the
+  21-column register with 3 sticky pinned columns + tfoot kept
+  hand-rolled (`Column<T>` can't express it — `stickyStyle` gained a
+  `backgroundColor` param so pinned cells match zebra stripes),
+  dept-summary + 12-month trend → `SectionCard` retokened tables,
+  3 notice banners → `Alert`.
 - Visitor wrappers: nothing to do.
+- **Reports module complete — all 18 real pages on the shared
+  pattern; module eslint 23 (baseline, all pre-existing); tsc clean;
+  zero old tokens / `<select>` / `<h1>` / hex status colors remain.**
+  Noted not fixed: ot-other-incentive's "How this report works" copy
+  says figures are marked "\*" but renders a dot — cosmetic mismatch
+  at HEAD.
 
 Common work on every page: `PageHeader` (eyebrow "Reports"),
 filter bar → `SearchableSelect` + `form-control`, hand-rolled tables →
