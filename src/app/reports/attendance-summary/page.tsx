@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -37,7 +38,7 @@ export default function AttendanceSummaryReportPage() {
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-  const handleExport = () => { window.open(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`, '_blank'); };
+  const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`); };
 
   return (
     <div className="space-y-6">

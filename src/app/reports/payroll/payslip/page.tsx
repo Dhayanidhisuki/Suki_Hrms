@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -64,7 +65,7 @@ export default function PayslipReportPage() {
 
   const downloadPdf = (employeeId: number) => {
     const qs = new URLSearchParams({ year: String(year), month: String(month), employeeId: String(employeeId), format: 'pdf' });
-    window.open(`/api/reports/payroll/payslip?${qs.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/payslip?${qs.toString()}`);
   };
 
   const displayRows = rows.filter((r) => {

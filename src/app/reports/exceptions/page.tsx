@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -38,7 +39,7 @@ export default function ExceptionReportPage() {
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-  const handleExport = () => { window.open(`/api/reports/exceptions?year=${year}&month=${month}&format=csv`, '_blank'); };
+  const handleExport = () => { downloadUrl(`/api/reports/exceptions?year=${year}&month=${month}&format=csv`); };
 
   return (
     <div className="space-y-6">

@@ -20,6 +20,7 @@
 
 import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
 import * as XLSX from 'xlsx';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -381,7 +382,7 @@ export default function OtOtherIncentiveReportPage() {
     else if (view === 'department') qs.set('view', 'department');
     if (department !== '') qs.set('department', department);
     if (search.trim() !== '') qs.set('search', search.trim());
-    window.open(`/api/reports/payroll/ot-other-incentive?${qs.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/ot-other-incentive?${qs.toString()}`);
   };
 
   const downloadExcel = () => {

@@ -127,22 +127,41 @@ describe('computeOtherAutoDeductions', () => {
  */
 describe('column-mirrored components', () => {
   const comp = (code: string, type: string, amount = '100') => ({ amount, salaryComponent: { code, type } });
+  const eLine = (o: Partial<Record<'performanceIncentive' | 'otAmount' | 'otIncentiveAmount', number>> = {}) => line(o);
+  const dLine = (o: Partial<Record<'pfEmployee' | 'esiEmployee' | 'lomAmount' | 'lwfAmount' | 'healthInsurance' | 'licAmount', number>> = {}) => ({
+    pfEmployee: String(o.pfEmployee ?? 0), esiEmployee: String(o.esiEmployee ?? 0),
+    lomAmount: String(o.lomAmount ?? 0), lwfAmount: String(o.lwfAmount ?? 0),
+    healthInsurance: String(o.healthInsurance ?? 0), licAmount: String(o.licAmount ?? 0),
+  });
 
   it('drops an earning component that mirrors a PayrollLine column', () => {
     const rows = [comp('BASIC', 'earning'), comp('OT_PAY', 'earning'), comp('PERFORMANCE_INS', 'earning'), comp('OT_INCENTIVE', 'earning')];
-    expect(displayableEarningComponents(rows).map((c) => c.salaryComponent.code)).toEqual(['BASIC']);
+    const l = eLine({ otAmount: 100, otIncentiveAmount: 100, performanceIncentive: 100 });
+    expect(displayableEarningComponents(rows, l).map((c) => c.salaryComponent.code)).toEqual(['BASIC']);
+  });
+
+  it('keeps a same-code earning component whose amount does NOT match the column', () => {
+    // Real data (line 169, EMP027 Aug 2026): a salary-structure PERFORMANCE_INS
+    // earning of 4,919 sits inside Additional Gross while a second
+    // PERFORMANCE_INS row of 194 mirrors line.performanceIncentive. Code-only
+    // suppression hid the 4,919 — the itemised rows stopped adding up to the
+    // 16,234 Additional subtotal.
+    const rows = [comp('PERFORMANCE_INS', 'earning', '4919'), comp('PERFORMANCE_INS', 'earning', '194')];
+    const displayed = displayableEarningComponents(rows, eLine({ performanceIncentive: 194 }));
+    expect(displayed.map((c) => c.amount)).toEqual(['4919']);
   });
 
   it('drops PF and ESI, which the pfEmployee/esiEmployee columns already show', () => {
     const rows = [comp('PF', 'deduction'), comp('ESI', 'deduction'), comp('DED-2', 'deduction')];
-    expect(displayableDeductionComponents(rows).map((c) => c.salaryComponent.code)).toEqual(['DED-2']);
+    const l = dLine({ pfEmployee: 100, esiEmployee: 100 });
+    expect(displayableDeductionComponents(rows, l).map((c) => c.salaryComponent.code)).toEqual(['DED-2']);
   });
 
   it('no longer hides ARREAR_PF / ARREAR_ESI, which the old substring match caught', () => {
     // The previous filter tested `code.includes('pf') || name.includes('pf')`,
     // so a legitimate PF-arrear deduction was silently omitted from the payslip.
     const rows = [comp('ARREAR_PF', 'deduction'), comp('ARREAR_ESI', 'deduction')];
-    expect(displayableDeductionComponents(rows).map((c) => c.salaryComponent.code))
+    expect(displayableDeductionComponents(rows, dLine()).map((c) => c.salaryComponent.code))
       .toEqual(['ARREAR_PF', 'ARREAR_ESI']);
   });
 
@@ -150,11 +169,11 @@ describe('column-mirrored components', () => {
     // gross 10,000; otherEarningsTotal 3,000 = OT 2,000 + a 1,000 incentive
     // component. An OT_PAY mirror of 2,000 is also present.
     const all = [comp('BASIC', 'earning', '10000'), comp('DM_INCENTIVE', 'earning', '1000'), comp('OT_PAY', 'earning', '2000')];
-    const displayed = displayableEarningComponents(all);
     const l = {
       grossEarnings: '10000', otherEarningsTotal: '3000',
       otAmount: '2000', otIncentiveAmount: '0', performanceIncentive: '0',
     };
+    const displayed = displayableEarningComponents(all, l);
     // Displayed components beyond gross = the 1,000 incentive. Residual is 0:
     // 3,000 − 2,000 (OT column) − 1,000 (incentive component) = 0.
     expect(computeOtherAutoEarnings(l, displayed)).toBe(0);
@@ -164,7 +183,7 @@ describe('column-mirrored components', () => {
 
   it('leaves a payslip with no mirrors completely unchanged', () => {
     const rows = [comp('BASIC', 'earning'), comp('HRA', 'earning'), comp('DED-2', 'deduction')];
-    expect(displayableEarningComponents(rows)).toHaveLength(2);
-    expect(displayableDeductionComponents(rows)).toHaveLength(1);
+    expect(displayableEarningComponents(rows, eLine())).toHaveLength(2);
+    expect(displayableDeductionComponents(rows, dLine())).toHaveLength(1);
   });
 });

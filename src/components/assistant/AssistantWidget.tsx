@@ -18,9 +18,19 @@ interface ChatMessage {
 }
 
 const PAGE_QUESTION = /what can i do here|explain this page|explain here|help.*this page/;
+const GREETING_TEXT = 'Hi! Ask me things like "how do I apply leave" or "what can I do here".';
+const GREETING = /^(hi+|hello+|hey+|good (morning|afternoon|evening)|namaste)[.! ]*$/;
+const POLITE = /^(thanks?|thank you|thx|bye|goodbye|ok|okay)[.! ]*$/;
 
 function answerFor(query: string, registry: RegistryEntry[], pathname: string): ChatMessage {
   const norm = query.toLowerCase();
+
+  if (GREETING.test(norm)) {
+    return { id: Date.now(), from: 'assistant', text: GREETING_TEXT };
+  }
+  if (POLITE.test(norm)) {
+    return { id: Date.now(), from: 'assistant', text: "Happy to help! Ask me anything about navigating the app." };
+  }
 
   if (PAGE_QUESTION.test(norm)) {
     const ctx = findPageContext(pathname, registry);
@@ -73,7 +83,7 @@ export default function AssistantWidget() {
   const [input, setInput] = useState('');
   const [speaking, setSpeaking] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: 0, from: 'assistant', text: "Hi! Ask me things like \"how do I apply leave\" or \"what can I do here\"." },
+    { id: 0, from: 'assistant', text: GREETING_TEXT },
   ]);
   const scrollRef = useRef<HTMLDivElement>(null);
 

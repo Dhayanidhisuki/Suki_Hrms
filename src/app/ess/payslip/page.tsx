@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { PayslipView, fmt, type PayrollLineDetail } from '@/components/payroll/PayslipView';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface PayslipListRow {
   id: number;
@@ -136,7 +137,7 @@ export default function EssPayslipPage() {
                           View
                         </button>
                         <button
-                          onClick={() => window.open(`/api/workforce/my-payslips/${row.id}/pdf`, '_blank')}
+                          onClick={() => downloadUrl(`/api/workforce/my-payslips/${row.id}/pdf`)}
                           className="rounded-lg border px-3 py-1 text-xs font-medium"
                           style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
                           title="Download payslip PDF (FORM-25B format)"

@@ -143,8 +143,29 @@ export async function getPayslipData(companyId: number, year: number, month: num
   // PayrollLineComponent rows. The earlier bug here was dropping those
   // fields entirely, so the payslip's own printed Total never matched its
   // own printed Net Pay.
+  // Column mirrors: payroll also writes PERFORMANCE_INS / OT_PAY /
+  // OT_INCENTIVE component rows duplicating the hardcoded column rows pushed
+  // below. Drop the one row whose amount equals the column — same rule as
+  // PayslipView's withoutColumnMirrors. A same-code row with a different
+  // amount is a separate salary-structure earning (e.g. PERFORMANCE_INS paid
+  // via Additional Gross) and must still print.
+  const MIRROR_COLUMN: Record<string, 'performanceIncentive' | 'otAmount' | 'otIncentiveAmount'> = {
+    PERFORMANCE_INS: 'performanceIncentive',
+    OT_PAY: 'otAmount',
+    OT_INCENTIVE: 'otIncentiveAmount',
+  };
+  const mirroredSeen = new Set<string>();
   const earnings: PayslipLine[] = line.components
     .filter((c) => c.salaryComponent.type === 'earning')
+    .filter((c) => {
+      const col = MIRROR_COLUMN[c.salaryComponent.code];
+      if (!col || mirroredSeen.has(c.salaryComponent.code)) return true;
+      if (Number(c.amount) === Number(line[col])) {
+        mirroredSeen.add(c.salaryComponent.code);
+        return false;
+      }
+      return true;
+    })
     .map((c) => ({ name: c.salaryComponent.name, amount: Number(c.amount), code: c.salaryComponent.code }));
   if (Number(line.performanceIncentive) > 0) earnings.push({ name: 'Performance Incentive (PMS)', amount: Number(line.performanceIncentive) });
   if (Number(line.otAmount) > 0) earnings.push({ name: 'Overtime', amount: Number(line.otAmount) });

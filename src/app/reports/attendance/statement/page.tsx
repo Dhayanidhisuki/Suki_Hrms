@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DailyRow {
   id: number;
@@ -142,7 +143,7 @@ export default function AttendanceStatementReportPage() {
   const collapseAll = () => setExpandedRows(new Set());
 
   const handleExport = () => {
-    window.open(`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`, '_blank');
+    downloadUrl(`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`);
   };
 
   return (

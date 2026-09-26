@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DailyOtRow {
   id: number;
@@ -159,7 +160,7 @@ export default function AttendanceOtReportPage() {
   const handleExport = (detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (detail) params.set('detail', '1');
-    window.open(`/api/reports/attendance/overtime?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/attendance/overtime?${params.toString()}`);
   };
 
   return (

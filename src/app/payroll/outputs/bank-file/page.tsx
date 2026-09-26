@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface BankFileTemplate {
   id: number;
@@ -68,7 +69,7 @@ function BankFileContent() {
 
   const handleDownload = () => {
     if (!selectedRun || !selectedTemplate) return;
-    window.open(`/api/payroll/runs/${selectedRun}/bank-file?templateId=${selectedTemplate}`, '_blank');
+    downloadUrl(`/api/payroll/runs/${selectedRun}/bank-file?templateId=${selectedTemplate}`);
   };
 
   if (loading) {

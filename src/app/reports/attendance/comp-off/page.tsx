@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface TxnRow {
   id: number;
@@ -155,7 +156,7 @@ export default function CompOffReportPage() {
   const openExport = (format: 'csv' | 'pdf', detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format });
     if (detail) params.set('detail', '1');
-    window.open(`/api/reports/attendance/comp-off?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/attendance/comp-off?${params.toString()}`);
   };
   const handleExport = (detail: boolean) => openExport('csv', detail);
 

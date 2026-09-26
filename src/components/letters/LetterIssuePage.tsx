@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, PageHeader } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 type LetterRow = {
   id: number;
@@ -120,7 +121,7 @@ export default function LetterIssuePage({
       if (!res.ok) throw new Error(json.error ?? 'Issue failed');
       await load();
       if (json.platformDocumentId) {
-        window.open(`/api/platform/document/${json.platformDocumentId}/download`, '_blank');
+        downloadUrl(`/api/platform/document/${json.platformDocumentId}/download`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Issue failed');

@@ -89,27 +89,58 @@ export interface PayrollLineDetail {
  * the one guaranteed to reconcile; the mirroring component is suppressed here.
  * That generalises what this file already did for PF/ESI — which it did by
  * substring-matching the code and NAME for "pf"/"esi", quietly hiding
- * legitimate rows like ARREAR_PF and ARREAR_ESI too. Matching exact codes
- * fixes that as a side effect.
+ * legitimate rows like ARREAR_PF and ARREAR_ESI too.
  *
- * Nothing changes for existing data: none of these components exist yet (see
- * COLUMN_BACKED_DO_NOT_SEED in tests/unit/string-key-consistency.test.ts, which
- * stops them being seeded). This makes the payslip correct if one ever is.
+ * These components DO exist in practice (PERFORMANCE_INS is seeded and reused
+ * for both salary-structure earnings and the PMS auto mirror), so suppression
+ * matches on amount, not just code — see withoutColumnMirrors below.
  */
-const COLUMN_MIRRORED_EARNINGS = new Set([
-  'PERFORMANCE_INS', // line.performanceIncentive
-  'OT_PAY',          // line.otAmount
-  'OT_INCENTIVE',    // line.otIncentiveAmount
-]);
+const COLUMN_MIRRORED_EARNINGS: Record<string, 'performanceIncentive' | 'otAmount' | 'otIncentiveAmount'> = {
+  PERFORMANCE_INS: 'performanceIncentive',
+  OT_PAY: 'otAmount',
+  OT_INCENTIVE: 'otIncentiveAmount',
+};
 
-const COLUMN_MIRRORED_DEDUCTIONS = new Set([
-  'PF',          // line.pfEmployee
-  'ESI',         // line.esiEmployee
-  'LOM',         // line.lomAmount
-  'LWF',         // line.lwfAmount
-  'HEALTH_INS',  // line.healthInsurance
-  'LIC',         // line.licAmount
-]);
+const COLUMN_MIRRORED_DEDUCTIONS: Record<string, 'pfEmployee' | 'esiEmployee' | 'lomAmount' | 'lwfAmount' | 'healthInsurance' | 'licAmount'> = {
+  PF: 'pfEmployee',
+  ESI: 'esiEmployee',
+  LOM: 'lomAmount',
+  LWF: 'lwfAmount',
+  HEALTH_INS: 'healthInsurance',
+  LIC: 'licAmount',
+};
+
+/**
+ * The mirror is only ONE row — the one payroll wrote with the column's amount.
+ * The same component code can also appear as a real salary-structure earning
+ * (e.g. PERFORMANCE_INS 4,919 sitting inside Additional Gross alongside a
+ * 194 PMS mirror of line.performanceIncentive). Suppressing by code alone hid
+ * the 4,919 while the Additional subtotal still counted it — the rows stopped
+ * adding up. So a row is suppressed only when its amount equals the column,
+ * and at most one row per code; any other same-code rows are distinct stored
+ * money and must render.
+ */
+function withoutColumnMirrors<T extends { amount: string | number; salaryComponent: { type: string; code: string } }>(
+  components: T[],
+  type: 'earning' | 'deduction',
+  mirrors: Record<string, string>,
+  line: Record<string, string | number>,
+): T[] {
+  const suppressed = new Set<string>();
+  return components.filter((c) => {
+    if (c.salaryComponent.type !== type) return false;
+    const col = mirrors[c.salaryComponent.code];
+    if (!col || suppressed.has(c.salaryComponent.code)) return true;
+    if (Number(c.amount) === Number(line[col])) {
+      suppressed.add(c.salaryComponent.code);
+      return false;
+    }
+    return true;
+  });
+}
+
+type EarningColumnLine = Pick<PayrollLineDetail, 'performanceIncentive' | 'otAmount' | 'otIncentiveAmount'>;
+type DeductionColumnLine = Pick<PayrollLineDetail, 'pfEmployee' | 'esiEmployee' | 'lomAmount' | 'lwfAmount' | 'healthInsurance' | 'licAmount'>;
 
 /**
  * The earning/deduction components the payslip actually lists — everything
@@ -117,16 +148,18 @@ const COLUMN_MIRRORED_DEDUCTIONS = new Set([
  * helpers must be given, so a mirrored amount is never counted as both a
  * component and a column.
  */
-export function displayableEarningComponents<T extends { salaryComponent: { type: string; code: string } }>(components: T[]): T[] {
-  return components.filter(
-    (c) => c.salaryComponent.type === 'earning' && !COLUMN_MIRRORED_EARNINGS.has(c.salaryComponent.code)
-  );
+export function displayableEarningComponents<T extends { amount: string | number; salaryComponent: { type: string; code: string } }>(
+  components: T[],
+  line: EarningColumnLine,
+): T[] {
+  return withoutColumnMirrors(components, 'earning', COLUMN_MIRRORED_EARNINGS, line);
 }
 
-export function displayableDeductionComponents<T extends { salaryComponent: { type: string; code: string } }>(components: T[]): T[] {
-  return components.filter(
-    (c) => c.salaryComponent.type === 'deduction' && !COLUMN_MIRRORED_DEDUCTIONS.has(c.salaryComponent.code)
-  );
+export function displayableDeductionComponents<T extends { amount: string | number; salaryComponent: { type: string; code: string } }>(
+  components: T[],
+  line: DeductionColumnLine,
+): T[] {
+  return withoutColumnMirrors(components, 'deduction', COLUMN_MIRRORED_DEDUCTIONS, line);
 }
 
 export function computeOtherAutoEarnings(
@@ -203,8 +236,8 @@ export function PayslipView({
   // Only components that do NOT mirror a column. Both the rendered rows and the
   // residual calculations work from these, so a mirror can never be counted
   // once as a component and again as a column.
-  const rawEarnings = displayableEarningComponents(line.components);
-  const rawDeductions = displayableDeductionComponents(line.components);
+  const rawEarnings = displayableEarningComponents(line.components, line);
+  const rawDeductions = displayableDeductionComponents(line.components, line);
 
   // Earnings rows (+ green) — grouped by Gross tier for subtotal display.
   // Driven by each component's own grossTier/includeInGross metadata (set

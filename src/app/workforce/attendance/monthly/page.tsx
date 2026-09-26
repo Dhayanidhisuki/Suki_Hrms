@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { FormModal, useToast, type FieldDef, KPICard } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DayRecord {
   id: number;
@@ -276,7 +277,7 @@ export default function MonthlyAttendancePage() {
   const reopenFields: FieldDef[] = [{ name: 'reason', label: 'Reopen Reason', type: 'textarea', required: true }];
 
   const handleExport = () => {
-    window.open(`/api/biometric/export?year=${year}&month=${month}`, '_blank');
+    downloadUrl(`/api/biometric/export?year=${year}&month=${month}`);
   };
 
   return (

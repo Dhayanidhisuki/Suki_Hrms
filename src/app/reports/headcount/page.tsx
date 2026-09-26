@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   asOfDate: string;
@@ -33,7 +34,7 @@ export default function HeadcountReportPage() {
   }, [toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-  const handleExport = () => { window.open('/api/reports/headcount?format=csv', '_blank'); };
+  const handleExport = () => { downloadUrl('/api/reports/headcount?format=csv'); };
 
   const renderBreakdown = (title: string, data: Array<{ [key: string]: string | number }>, labelKey: string) => (
     <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>

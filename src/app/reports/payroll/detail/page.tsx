@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface SourceSalaryComponent {
   code: string;
@@ -145,7 +146,7 @@ export default function PayrollDetailReportPage() {
   const handleExport = (full: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (full) params.set('view', 'full');
-    window.open(`/api/reports/payroll/detail?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/detail?${params.toString()}`);
   };
 
   return (
