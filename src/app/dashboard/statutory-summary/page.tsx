@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard, Spinner } from '@/components/ui';
+import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, EmptyState } from '@/components/ui';
 
 interface StatData {
   pfEmployee: number; pfEmployer: number;
@@ -40,9 +40,15 @@ export default function StatutorySummaryPage() {
   const fmt = (v: number) => `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Statutory Summary</h1>
-      {loading ? <Spinner /> : data ? (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Statutory Summary"
+        description="PF, ESI, PT, TDS and LWF totals from the latest payroll run."
+      />
+      {loading ? (
+        <div className="flex items-center justify-center py-16"><Spinner /></div>
+      ) : data ? (
         <>
           <KPIGrid>
             <KPICard label="PF (Employee)" value={fmt(data.pfEmployee)} tone="info" />
@@ -57,7 +63,11 @@ export default function StatutorySummaryPage() {
             <KPICard label="Total Statutory" value={fmt(data.pfEmployee + data.pfEmployer + data.esiEmployee + data.esiEmployer + data.professionalTax + data.tds + data.lwf)} tone="success" />
           </KPIGrid>
         </>
-      ) : <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No payroll data for the current month.</div>}
+      ) : (
+        <SectionCard>
+          <EmptyState title="No payroll data for the current month." />
+        </SectionCard>
+      )}
     </div>
   );
 }

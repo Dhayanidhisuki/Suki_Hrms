@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard, Spinner } from '@/components/ui';
+import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, EmptyState } from '@/components/ui';
 
 interface SummaryData {
   totalGross: number;
@@ -44,9 +44,15 @@ export default function SalaryCostPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Salary Cost</h1>
-      {loading ? <Spinner /> : data ? (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Salary Cost"
+        description="Total salary cost breakdown from the latest payroll run."
+      />
+      {loading ? (
+        <div className="flex items-center justify-center py-16"><Spinner /></div>
+      ) : data ? (
         <>
           <KPIGrid>
             <KPICard label="Total Gross" value={`₹${data.totalGross.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="info" />
@@ -54,12 +60,15 @@ export default function SalaryCostPage() {
             <KPICard label="Total Deductions" value={`₹${data.totalDeductions.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="danger" />
             <KPICard label="OT Amount" value={`₹${data.totalOT.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="info" />
           </KPIGrid>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Employees Processed</div>
-            <div className="text-3xl font-bold" style={{ color: 'var(--foreground)' }}>{data.employeeCount}</div>
-          </div>
+          <SectionCard title="Employees Processed">
+            <div className="text-3xl font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.employeeCount}</div>
+          </SectionCard>
         </>
-      ) : <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No payroll data for the current month.</div>}
+      ) : (
+        <SectionCard>
+          <EmptyState title="No payroll data for the current month." />
+        </SectionCard>
+      )}
     </div>
   );
 }

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard, Spinner } from '@/components/ui';
+import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, EmptyState } from '@/components/ui';
 
 interface LeaveData {
   totalApplications: number;
@@ -34,9 +34,15 @@ export default function LeaveSummaryDashboardPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Leave Summary</h1>
-      {loading ? <Spinner /> : data ? (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Leave Summary"
+        description="Leave application KPIs for the current month."
+      />
+      {loading ? (
+        <div className="flex items-center justify-center py-16"><Spinner /></div>
+      ) : data ? (
         <>
           <KPIGrid>
             <KPICard label="Total Applications" value={data.totalApplications} tone="info" />
@@ -45,26 +51,35 @@ export default function LeaveSummaryDashboardPage() {
             <KPICard label="Rejected" value={data.rejected} tone="danger" />
           </KPIGrid>
           {data.byLeaveType.length > 0 && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>By Leave Type</h2>
-              <table className="w-full text-sm">
-                <thead><tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                  <th className="py-2 text-left">Leave Type</th><th className="py-2 text-right">Count</th><th className="py-2 text-right">Days</th>
-                </tr></thead>
-                <tbody>
-                  {data.byLeaveType.map((t, i) => (
-                    <tr key={i} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{t.leaveType}</td>
-                      <td className="py-2 text-right">{t.count}</td>
-                      <td className="py-2 text-right">{t.days}</td>
+            <SectionCard title="By Leave Type" flush>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
+                      <th className="px-4 py-3">Leave Type</th>
+                      <th className="px-4 py-3 text-right">Count</th>
+                      <th className="px-4 py-3 text-right">Days</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {data.byLeaveType.map((t, i) => (
+                      <tr key={i} className="border-b transition-colors hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-main)' }}>
+                        <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{t.leaveType}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.days}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
           )}
         </>
-      ) : <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No leave data for the current month.</div>}
+      ) : (
+        <SectionCard>
+          <EmptyState title="No leave data for the current month." />
+        </SectionCard>
+      )}
     </div>
   );
 }

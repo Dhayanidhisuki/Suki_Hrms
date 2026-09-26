@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard, Spinner } from '@/components/ui';
+import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, EmptyState } from '@/components/ui';
 
 interface HeadcountData {
   totalHeadcount: number;
@@ -32,30 +32,39 @@ export default function HeadcountDashboardPage() {
   const maxCount = data ? Math.max(...data.byDepartment.map((d) => d.count), 1) : 1;
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Headcount (Department-wise)</h1>
-      {loading ? <Spinner /> : data ? (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Headcount (Department-wise)"
+        description="Headcount breakdown by department."
+      />
+      {loading ? (
+        <div className="flex items-center justify-center py-16"><Spinner /></div>
+      ) : data ? (
         <>
           <KPIGrid>
             <KPICard label="Total Headcount" value={data.totalHeadcount} tone="info" />
             <KPICard label="Departments" value={data.byDepartment.length} tone="info" />
           </KPIGrid>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>By Department</h2>
+          <SectionCard title="By Department">
             <div className="space-y-2">
               {data.byDepartment.map((d) => (
                 <div key={d.department} className="flex items-center gap-3">
-                  <span className="w-40 text-sm truncate" style={{ color: 'var(--foreground)' }}>{d.department}</span>
-                  <div className="flex-1 rounded-full" style={{ backgroundColor: 'var(--surface)', height: 24 }}>
+                  <span className="w-40 truncate text-sm" style={{ color: 'var(--text-primary)' }}>{d.department}</span>
+                  <div className="flex-1 rounded-full" style={{ backgroundColor: 'var(--bg-subtle)', height: 24 }}>
                     <div className="h-full rounded-full" style={{ width: `${(d.count / maxCount) * 100}%`, backgroundColor: 'var(--primary)' }} />
                   </div>
-                  <span className="w-10 text-right text-sm font-medium" style={{ color: 'var(--foreground)' }}>{d.count}</span>
+                  <span className="w-10 text-right text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.count}</span>
                 </div>
               ))}
             </div>
-          </div>
+          </SectionCard>
         </>
-      ) : <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No data available.</div>}
+      ) : (
+        <SectionCard>
+          <EmptyState title="No data available." />
+        </SectionCard>
+      )}
     </div>
   );
 }

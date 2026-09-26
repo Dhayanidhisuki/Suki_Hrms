@@ -9,7 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { KPIGrid, KPICard, DataTable, Spinner, useToast } from '@/components/ui';
+import { KPIGrid, KPICard, DataTable, Spinner, PageHeader, StatusBadge, statusTone, useToast } from '@/components/ui';
 import type { Column } from '@/components/ui';
 
 interface PayrollRunRow {
@@ -38,11 +38,6 @@ export default function PayrollProcessingStatusPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const statusColors: Record<string, string> = {
-    DRAFT: '#9ca3af', CALCULATED: '#3b82f6', VALIDATED: '#8b5cf6',
-    SUBMITTED: '#f59e0b', APPROVED: '#10b981', LOCKED: '#ef4444', POSTED: '#6366f1',
-  };
-
   const counts = {
     draft: runs.filter((r) => r.status === 'DRAFT').length,
     calculated: runs.filter((r) => r.status === 'CALCULATED').length,
@@ -54,22 +49,26 @@ export default function PayrollProcessingStatusPage() {
     { key: 'year', label: 'Year', sortable: true },
     { key: 'month', label: 'Month', render: (r) => new Date(2000, r.month - 1, 1).toLocaleString('default', { month: 'long' }) },
     { key: 'status', label: 'Status', render: (r) => (
-      <span className="rounded-full px-2 py-0.5 text-xs font-medium text-white" style={{ backgroundColor: statusColors[r.status] ?? '#9ca3af' }}>
-        {r.status}
-      </span>
+      <StatusBadge tone={statusTone(r.status)}>{r.status}</StatusBadge>
     )},
     { key: '_count', label: 'Employees', render: (r) => r._count.lines },
     { key: 'id', label: 'Action', render: (r) => (
-      <Link href={`/payroll/processing/salary?runId=${r.id}`} className="text-xs font-medium text-blue-600 hover:underline">
+      <Link href={`/payroll/processing/salary?runId=${r.id}`} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
         Open →
       </Link>
     )},
   ];
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payroll Processing Status</h1>
-      {loading ? <Spinner /> : (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Payroll Processing Status"
+        description="Status of all payroll runs for the current company, by period."
+      />
+      {loading ? (
+        <div className="flex items-center justify-center py-16"><Spinner /></div>
+      ) : (
         <>
           <KPIGrid>
             <KPICard label="Draft" value={counts.draft} tone="info" />
@@ -77,7 +76,7 @@ export default function PayrollProcessingStatusPage() {
             <KPICard label="Approved" value={counts.approved} tone="success" />
             <KPICard label="Posted" value={counts.posted} tone="info" />
           </KPIGrid>
-          <DataTable columns={columns} data={runs} loading={loading} emptyMessage="No payroll runs found." />
+          <DataTable variant="card" columns={columns} data={runs} loading={loading} emptyMessage="No payroll runs found." />
         </>
       )}
     </div>

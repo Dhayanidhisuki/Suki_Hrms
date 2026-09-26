@@ -14,7 +14,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface Company {
   id: number;
@@ -286,15 +286,9 @@ export default function SuperadminCompaniesPage() {
       key: 'isActive',
       label: 'Status',
       render: (row) => (
-        <span
-          className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
+        <StatusBadge tone={row.isActive ? 'success' : 'danger'}>
           {row.isActive ? 'Active' : 'Inactive'}
-        </span>
+        </StatusBadge>
       ),
     },
     {
@@ -303,10 +297,10 @@ export default function SuperadminCompaniesPage() {
       render: (row) => (
         <div className="flex flex-col gap-0.5">
           {row.admin && (
-            <span className="text-xs" style={{ color: 'var(--foreground)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-primary)' }}>
               {row.admin.email}
               {!row.admin.isActive && (
-                <span className="ml-1" style={{ color: '#991b1b' }}>
+                <span className="ml-1" style={{ color: 'var(--color-danger-text)' }}>
                   (inactive)
                 </span>
               )}
@@ -314,8 +308,8 @@ export default function SuperadminCompaniesPage() {
           )}
           <button
             onClick={() => setPasswordModalRow(row)}
-            className="text-left text-xs font-medium hover:underline"
-            style={{ color: 'var(--accent)' }}
+            className="cursor-pointer text-left text-xs font-medium hover:underline"
+            style={{ color: 'var(--primary)' }}
           >
             {row.admin ? 'Reset Password' : 'Create Login'}
           </button>
@@ -326,20 +320,19 @@ export default function SuperadminCompaniesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Companies
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Company
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Platform"
+        title="Companies"
+        description="Tenant companies on this HRMS instance — each gets a company-admin login at creation."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Company
+          </Button>
+        }
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
@@ -357,8 +350,8 @@ export default function SuperadminCompaniesPage() {
             onClick={() => handleToggleActive(row)}
             disabled={toggleBusyId === row.id}
             title={row.isActive ? 'Deactivate — blocks this company\'s logins' : 'Activate'}
-            className="hover:opacity-70 disabled:opacity-40"
-            style={{ color: row.isActive ? '#166534' : '#991b1b' }}
+            className="cursor-pointer hover:opacity-70 disabled:opacity-40"
+            style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
           >
             {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
           </button>
