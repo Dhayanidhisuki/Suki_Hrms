@@ -7,7 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import { useToast } from '@/components/ui';
+import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 
 interface LoanType {
@@ -41,13 +42,13 @@ interface Loan {
   installments: Installment[];
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending: { bg: '#fef3c7', fg: '#92400e' },
-  approved: { bg: '#dbeafe', fg: '#1e40af' },
-  active: { bg: '#dcfce7', fg: '#166534' },
-  closed: { bg: '#f1f5f9', fg: '#475569' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  written_off: { bg: '#f1f5f9', fg: '#475569' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  pending: 'warning',
+  approved: 'info',
+  active: 'success',
+  closed: 'neutral',
+  rejected: 'danger',
+  written_off: 'neutral',
 };
 
 function money(v: string | number) {
@@ -141,191 +142,188 @@ export default function EssLoansPage() {
   const totalOutstanding = activeLoans.reduce((sum, l) => sum + Number(l.outstandingBalance), 0);
   const selectedType = types.find((t) => String(t.id) === form.loanTypeId);
 
-  const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm';
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Loans</h1>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => exportLoansData('csv')}
-            disabled={loans.length === 0}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            title="Download as CSV"
-          >
-            CSV
-          </button>
-          <button
-            onClick={() => exportLoansData('excel')}
-            disabled={loans.length === 0}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            title="Download as Excel"
-          >
-            Excel
-          </button>
-          <button
-            onClick={() => exportLoansData('pdf')}
-            disabled={loans.length === 0}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            title="Download as PDF"
-          >
-            PDF
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Loans"
+        description="Apply for a loan or advance, then track its status, outstanding balance and repayment schedule."
+        actions={
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => exportLoansData('csv')}
+              disabled={loans.length === 0}
+              title="Download as CSV"
+              leftIcon={<Icon name="download" size={14} />}
+            >
+              CSV
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => exportLoansData('excel')}
+              disabled={loans.length === 0}
+              title="Download as Excel"
+              leftIcon={<Icon name="download" size={14} />}
+            >
+              Excel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => exportLoansData('pdf')}
+              disabled={loans.length === 0}
+              title="Download as PDF"
+              leftIcon={<Icon name="download" size={14} />}
+            >
+              PDF
+            </Button>
+          </>
+        }
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Active Loans</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{activeLoans.length}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Outstanding Balance</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{money(totalOutstanding)}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total Applications</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{loans.length}</div>
-            </div>
-          </div>
+          <KPIGrid columns={3}>
+            <KPICard label="Active Loans" value={activeLoans.length} tone="info" icon={<Icon name="loan" size={16} />} />
+            <KPICard label="Outstanding Balance" value={money(totalOutstanding)} tone="warning" icon={<Icon name="payroll" size={16} />} />
+            <KPICard label="Total Applications" value={loans.length} tone="accent" icon={<Icon name="document" size={16} />} />
+          </KPIGrid>
 
-          <form onSubmit={applyForLoan} className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Apply for a Loan / Advance</div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-              <select
-                className={inputClass}
-                style={inputStyle}
-                value={form.loanTypeId}
-                onChange={(e) => setForm({ ...form, loanTypeId: e.target.value })}
-                required
-              >
-                <option value="">Select loan type</option>
-                {types.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-              <input
-                className={inputClass}
-                style={inputStyle}
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Amount"
-                value={form.principal}
-                onChange={(e) => setForm({ ...form, principal: e.target.value })}
-                required
-              />
-              <input
-                className={inputClass}
-                style={inputStyle}
-                type="number"
-                min="1"
-                placeholder="No. of months"
-                value={form.tenureMonths}
-                onChange={(e) => setForm({ ...form, tenureMonths: e.target.value })}
-                required
-              />
-              <input
-                className={inputClass}
-                style={inputStyle}
-                placeholder="Remarks (optional)"
-                value={form.remarks}
-                onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-              />
-            </div>
-            {selectedType && (selectedType.minAmount || selectedType.maxAmount) && (
-              <div className="mt-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                Permissible range: {selectedType.minAmount ? money(selectedType.minAmount) : 'No min'} – {selectedType.maxAmount ? money(selectedType.maxAmount) : 'No max'}
+          <SectionCard title="Apply for a Loan / Advance">
+            <form onSubmit={applyForLoan}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <SearchableSelect
+                  value={form.loanTypeId}
+                  options={types.map((t) => ({ value: t.id, label: t.name }))}
+                  onChange={(v) => setForm({ ...form, loanTypeId: String(v) })}
+                  placeholder="Select loan type"
+                />
+                <input
+                  className="form-control"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Amount"
+                  value={form.principal}
+                  onChange={(e) => setForm({ ...form, principal: e.target.value })}
+                  required
+                />
+                <input
+                  className="form-control"
+                  type="number"
+                  min="1"
+                  placeholder="No. of months"
+                  value={form.tenureMonths}
+                  onChange={(e) => setForm({ ...form, tenureMonths: e.target.value })}
+                  required
+                />
+                <input
+                  className="form-control"
+                  placeholder="Remarks (optional)"
+                  value={form.remarks}
+                  onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+                />
               </div>
-            )}
-            <button type="submit" disabled={submitting} className="mt-4 rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary, #2563eb)' }}>
-              {submitting ? 'Submitting…' : 'Submit Application'}
-            </button>
-          </form>
+              {selectedType && (selectedType.minAmount || selectedType.maxAmount) && (
+                <div className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Permissible range: {selectedType.minAmount ? money(selectedType.minAmount) : 'No min'} – {selectedType.maxAmount ? money(selectedType.maxAmount) : 'No max'}
+                </div>
+              )}
+              <div className="mt-4">
+                <Button type="submit" variant="primary" loading={submitting}>
+                  {submitting ? 'Submitting…' : 'Submit Application'}
+                </Button>
+              </div>
+            </form>
+          </SectionCard>
 
-          <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            <div className="border-b px-4 py-2 text-sm font-semibold" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>My Applications &amp; Loans</div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                  <th className="px-4 py-2">Code</th>
-                  <th className="px-4 py-2">Type</th>
-                  <th className="px-4 py-2">Amount</th>
-                  <th className="px-4 py-2">Tenure</th>
-                  <th className="px-4 py-2">EMI</th>
-                  <th className="px-4 py-2">Outstanding</th>
-                  <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {loans.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-6 text-center" style={{ color: 'var(--foreground-muted)' }}>No loan applications yet.</td></tr>
-                )}
-                {loans.map((l) => {
-                  const tone = STATUS_TONE[l.status] ?? STATUS_TONE.pending;
-                  const expanded = expandedId === l.id;
-                  return (
-                    <Fragment key={l.id}>
-                      <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                        <td className="px-4 py-2 font-medium">{l.code}</td>
-                        <td className="px-4 py-2">{l.loanType.name}</td>
-                        <td className="px-4 py-2">{money(l.principal)}</td>
-                        <td className="px-4 py-2">{l.tenureMonths} mo</td>
-                        <td className="px-4 py-2">{money(l.installmentAmount)}</td>
-                        <td className="px-4 py-2">{money(l.outstandingBalance)}</td>
-                        <td className="px-4 py-2">
-                          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{l.status}</span>
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          {l.installments.length > 0 && (
-                            <button onClick={() => setExpandedId(expanded ? null : l.id)} className="text-xs text-blue-600 hover:underline">
-                              {expanded ? 'Hide schedule' : 'View schedule'}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                      {expanded && (
-                        <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                          <td colSpan={8} className="px-4 py-3" style={{ backgroundColor: 'var(--surface-muted, rgba(0,0,0,0.02))' }}>
-                            <table className="w-full text-xs">
-                              <thead>
-                                <tr className="text-left uppercase" style={{ color: 'var(--foreground-muted)' }}>
-                                  <th className="py-1 pr-4">#</th>
-                                  <th className="py-1 pr-4">Due Date</th>
-                                  <th className="py-1 pr-4">Amount</th>
-                                  <th className="py-1 pr-4">Status</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {l.installments.map((i) => (
-                                  <tr key={i.id}>
-                                    <td className="py-1 pr-4">{i.installmentNumber}</td>
-                                    <td className="py-1 pr-4">{new Date(i.dueDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</td>
-                                    <td className="py-1 pr-4">{money(i.totalAmount)}</td>
-                                    <td className="py-1 pr-4">{i.status}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+          <SectionCard title="My Applications &amp; Loans" count={loans.length} flush>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-4 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                    <th className="px-4 py-2.5 text-right text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Amount</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Tenure</th>
+                    <th className="px-4 py-2.5 text-right text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>EMI</th>
+                    <th className="px-4 py-2.5 text-right text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Outstanding</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                    <th className="px-4 py-2.5 text-right text-xs font-medium" style={{ color: 'var(--text-secondary)' }} />
+                  </tr>
+                </thead>
+                <tbody>
+                  {loans.length === 0 && (
+                    <tr><td colSpan={8} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No loan applications yet.</td></tr>
+                  )}
+                  {loans.map((l, idx) => {
+                    const expanded = expandedId === l.id;
+                    return (
+                      <Fragment key={l.id}>
+                        <tr style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                          <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{l.code}</td>
+                          <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{l.loanType.name}</td>
+                          <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(l.principal)}</td>
+                          <td className="px-4 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{l.tenureMonths} mo</td>
+                          <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(l.installmentAmount)}</td>
+                          <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(l.outstandingBalance)}</td>
+                          <td className="px-4 py-2">
+                            <StatusBadge tone={STATUS_TONE[l.status] ?? 'neutral'}>{l.status}</StatusBadge>
+                          </td>
+                          <td className="px-4 py-2 text-right">
+                            {l.installments.length > 0 && (
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => setExpandedId(expanded ? null : l.id)}
+                                leftIcon={<Icon name={expanded ? 'chevron-down' : 'chevron'} size={14} />}
+                                style={{ color: 'var(--primary)' }}
+                              >
+                                {expanded ? 'Hide schedule' : 'View schedule'}
+                              </Button>
+                            )}
                           </td>
                         </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {expanded && (
+                          <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                            <td colSpan={8} className="px-4 py-3" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                              <table className="w-full text-xs">
+                                <thead>
+                                  <tr className="text-left uppercase" style={{ color: 'var(--text-muted)' }}>
+                                    <th className="py-1 pr-4">#</th>
+                                    <th className="py-1 pr-4">Due Date</th>
+                                    <th className="py-1 pr-4">Amount</th>
+                                    <th className="py-1 pr-4">Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {l.installments.map((i) => (
+                                    <tr key={i.id}>
+                                      <td className="py-1 pr-4 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{i.installmentNumber}</td>
+                                      <td className="py-1 pr-4" style={{ color: 'var(--text-secondary)' }}>{new Date(i.dueDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</td>
+                                      <td className="py-1 pr-4 tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(i.totalAmount)}</td>
+                                      <td className="py-1 pr-4"><StatusBadge tone={statusTone(i.status)}>{i.status}</StatusBadge></td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
         </>
       )}
     </div>

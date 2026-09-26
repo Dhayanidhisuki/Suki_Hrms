@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { ConfirmDialog, useToast } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -72,8 +72,8 @@ const EMPTY_EMERGENCY = { contactName: '', relationship: '', phoneNumber: '', is
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <div>
-      <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{label}</div>
-      <div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{value || '—'}</div>
+      <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{label}</div>
+      <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{value || '—'}</div>
     </div>
   );
 }
@@ -175,23 +175,23 @@ export default function EssProfilePage() {
     }
   }
 
-  const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm';
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Profile</h1>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Profile"
+        description="Your record as held by HR — address, contact and emergency contacts can be updated here."
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : loadError || !profile ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-          {loadError ?? 'Could not load your profile.'}
+        <div className="flex justify-center py-10">
+          <Spinner />
         </div>
+      ) : loadError || !profile ? (
+        <Alert tone="danger">{loadError ?? 'Could not load your profile.'}</Alert>
       ) : (
         <>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Basic Details</div>
+          <SectionCard title="Basic Details">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Field label="Employee Code" value={profile.employeeCode} />
               <Field label="Name" value={[profile.firstName, profile.middleName, profile.lastName].filter(Boolean).join(' ')} />
@@ -201,16 +201,15 @@ export default function EssProfilePage() {
               <Field label="Designation" value={profile.designation} />
               <Field label="Join Date" value={profile.joinDate ? new Date(profile.joinDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : null} />
             </div>
-          </div>
+          </SectionCard>
 
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Bank &amp; Statutory (view only — contact HR to change)</div>
+          <SectionCard title="Bank &amp; Statutory" description="View only — contact HR to change these.">
             {!profile.bank && !profile.pan && !profile.aadhaar ? (
               // All five fields rendering as "—" reads like a failed load. Say
               // plainly that nothing is on record, and who can add it.
-              <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'rgba(59,130,246,0.06)', color: 'var(--foreground-muted)' }}>
+              <Alert tone="info">
                 No bank or statutory details are on record for you yet. Contact HR to have them added — they cannot be entered from Self Service.
-              </div>
+              </Alert>
             ) : (
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Field label="Bank Name" value={profile.bank?.bankName} />
@@ -220,84 +219,90 @@ export default function EssProfilePage() {
               <Field label="Aadhaar" value={profile.aadhaar} />
             </div>
             )}
-          </div>
+          </SectionCard>
 
-          <form onSubmit={saveContact} className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Address &amp; Contact</div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2 text-xs font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>Permanent Address</div>
-              <input className={inputClass} style={inputStyle} placeholder="Address line 1" value={contactForm.permanentAddressLine1 ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentAddressLine1: e.target.value })} required />
-              <input className={inputClass} style={inputStyle} placeholder="Address line 2" value={contactForm.permanentAddressLine2 ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentAddressLine2: e.target.value })} />
-              <input className={inputClass} style={inputStyle} placeholder="City" value={contactForm.permanentCity ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentCity: e.target.value })} required />
-              <input className={inputClass} style={inputStyle} placeholder="State" value={contactForm.permanentState ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentState: e.target.value })} required />
-              <input className={inputClass} style={inputStyle} placeholder="Pincode" value={contactForm.permanentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentPincode: e.target.value })} required />
-              <input className={inputClass} style={inputStyle} placeholder="Mobile" value={contactForm.permanentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentMobile: e.target.value })} required />
+          <SectionCard title="Address &amp; Contact">
+            <form onSubmit={saveContact}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2 text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Permanent Address</div>
+                <input className="form-control" placeholder="Address line 1" value={contactForm.permanentAddressLine1 ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentAddressLine1: e.target.value })} required />
+                <input className="form-control" placeholder="Address line 2" value={contactForm.permanentAddressLine2 ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentAddressLine2: e.target.value })} />
+                <input className="form-control" placeholder="City" value={contactForm.permanentCity ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentCity: e.target.value })} required />
+                <input className="form-control" placeholder="State" value={contactForm.permanentState ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentState: e.target.value })} required />
+                <input className="form-control" placeholder="Pincode" value={contactForm.permanentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentPincode: e.target.value })} required />
+                <input className="form-control" placeholder="Mobile" value={contactForm.permanentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentMobile: e.target.value })} required />
 
-              <label className="sm:col-span-2 flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-                <input type="checkbox" checked={contactForm.sameAsPermanent} onChange={(e) => setContactForm({ ...contactForm, sameAsPermanent: e.target.checked })} />
-                Present address same as permanent
-              </label>
+                <label className="sm:col-span-2 flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+                  <input type="checkbox" checked={contactForm.sameAsPermanent} onChange={(e) => setContactForm({ ...contactForm, sameAsPermanent: e.target.checked })} />
+                  Present address same as permanent
+                </label>
 
-              {!contactForm.sameAsPermanent && (
-                <>
-                  <div className="sm:col-span-2 text-xs font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>Present Address</div>
-                  <input className={inputClass} style={inputStyle} placeholder="Address line 1" value={contactForm.presentAddressLine1 ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentAddressLine1: e.target.value })} />
-                  <input className={inputClass} style={inputStyle} placeholder="Address line 2" value={contactForm.presentAddressLine2 ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentAddressLine2: e.target.value })} />
-                  <input className={inputClass} style={inputStyle} placeholder="City" value={contactForm.presentCity ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentCity: e.target.value })} />
-                  <input className={inputClass} style={inputStyle} placeholder="State" value={contactForm.presentState ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentState: e.target.value })} />
-                  <input className={inputClass} style={inputStyle} placeholder="Pincode" value={contactForm.presentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentPincode: e.target.value })} />
-                  <input className={inputClass} style={inputStyle} placeholder="Mobile" value={contactForm.presentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentMobile: e.target.value })} />
-                </>
-              )}
-            </div>
-            <button type="submit" disabled={saving} className="mt-4 rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary, #2563eb)' }}>
-              {saving ? 'Saving…' : 'Save Address'}
-            </button>
-          </form>
-
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Emergency Contacts</div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                  <th className="px-2 py-2">Name</th>
-                  <th className="px-2 py-2">Relationship</th>
-                  <th className="px-2 py-2">Phone</th>
-                  <th className="px-2 py-2">Primary</th>
-                  <th className="px-2 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {profile.emergencyContacts.length === 0 && (
-                  <tr><td colSpan={5} className="px-2 py-4 text-center" style={{ color: 'var(--foreground-muted)' }}>No emergency contacts added.</td></tr>
+                {!contactForm.sameAsPermanent && (
+                  <>
+                    <div className="sm:col-span-2 text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Present Address</div>
+                    <input className="form-control" placeholder="Address line 1" value={contactForm.presentAddressLine1 ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentAddressLine1: e.target.value })} />
+                    <input className="form-control" placeholder="Address line 2" value={contactForm.presentAddressLine2 ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentAddressLine2: e.target.value })} />
+                    <input className="form-control" placeholder="City" value={contactForm.presentCity ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentCity: e.target.value })} />
+                    <input className="form-control" placeholder="State" value={contactForm.presentState ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentState: e.target.value })} />
+                    <input className="form-control" placeholder="Pincode" value={contactForm.presentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentPincode: e.target.value })} />
+                    <input className="form-control" placeholder="Mobile" value={contactForm.presentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentMobile: e.target.value })} />
+                  </>
                 )}
-                {profile.emergencyContacts.map((c) => (
-                  <tr key={c.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-2 py-2">{c.contactName}</td>
-                    <td className="px-2 py-2">{c.relationship}</td>
-                    <td className="px-2 py-2">{c.phoneNumber}</td>
-                    <td className="px-2 py-2">{c.isPrimary ? 'Yes' : ''}</td>
-                    <td className="px-2 py-2 text-right">
-                      <button onClick={() => setDeleteContact(c)} disabled={saving} className="text-xs hover:underline" style={{ color: 'var(--color-danger)' }}>Remove</button>
-                    </td>
+              </div>
+              <div className="mt-4">
+                <Button type="submit" variant="primary" loading={saving}>
+                  {saving ? 'Saving…' : 'Save Address'}
+                </Button>
+              </div>
+            </form>
+          </SectionCard>
+
+          <SectionCard title="Emergency Contacts" count={profile.emergencyContacts.length}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-3 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Relationship</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Phone</th>
+                    <th className="px-3 py-2.5 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Primary</th>
+                    <th className="px-3 py-2.5 text-right text-xs font-medium" style={{ color: 'var(--text-secondary)' }} />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {profile.emergencyContacts.length === 0 && (
+                    <tr><td colSpan={5} className="px-3 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No emergency contacts added.</td></tr>
+                  )}
+                  {profile.emergencyContacts.map((c, i) => (
+                    <tr key={c.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{c.contactName}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{c.relationship}</td>
+                      <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{c.phoneNumber}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{c.isPrimary ? 'Yes' : ''}</td>
+                      <td className="px-3 py-2 text-right">
+                        <Button variant="ghost" size="xs" onClick={() => setDeleteContact(c)} disabled={saving} style={{ color: 'var(--color-danger)' }}>
+                          Remove
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <form onSubmit={addEmergencyContact} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-5 sm:items-end">
-              <input className={inputClass} style={inputStyle} placeholder="Name" value={newContact.contactName} onChange={(e) => setNewContact({ ...newContact, contactName: e.target.value })} required />
-              <input className={inputClass} style={inputStyle} placeholder="Relationship" value={newContact.relationship} onChange={(e) => setNewContact({ ...newContact, relationship: e.target.value })} required />
-              <input className={inputClass} style={inputStyle} placeholder="Phone" value={newContact.phoneNumber} onChange={(e) => setNewContact({ ...newContact, phoneNumber: e.target.value })} required />
-              <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
+              <input className="form-control" placeholder="Name" value={newContact.contactName} onChange={(e) => setNewContact({ ...newContact, contactName: e.target.value })} required />
+              <input className="form-control" placeholder="Relationship" value={newContact.relationship} onChange={(e) => setNewContact({ ...newContact, relationship: e.target.value })} required />
+              <input className="form-control" placeholder="Phone" value={newContact.phoneNumber} onChange={(e) => setNewContact({ ...newContact, phoneNumber: e.target.value })} required />
+              <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
                 <input type="checkbox" checked={newContact.isPrimary} onChange={(e) => setNewContact({ ...newContact, isPrimary: e.target.checked })} />
                 Primary
               </label>
-              <button type="submit" disabled={saving} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary, #2563eb)' }}>
+              <Button type="submit" variant="primary" loading={saving}>
                 Add Contact
-              </button>
+              </Button>
             </form>
-          </div>
+          </SectionCard>
         </>
       )}
 

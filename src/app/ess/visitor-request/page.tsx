@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useToast } from '@/components/ui';
+import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface VisitorPass {
   id: number;
@@ -17,20 +17,12 @@ interface VisitorPass {
   createdAt: string;
 }
 
-function getStatusColor(status: string) {
-  switch (status) {
-    case 'APPROVED':
-      return '#10b981';
-    case 'PENDING_APPROVAL':
-      return '#f59e0b';
-    case 'REJECTED':
-      return '#ef4444';
-    case 'COMPLETED':
-      return '#6b7280';
-    default:
-      return '#6b7280';
-  }
-}
+const STATUS_TONE: Record<string, BadgeTone> = {
+  PENDING_APPROVAL: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+  COMPLETED: 'neutral',
+};
 
 function formatStatus(status: string) {
   return status.replace(/_/g, ' ').charAt(0).toUpperCase() + status.slice(1).toLowerCase().replace(/_/g, ' ');
@@ -123,213 +115,149 @@ export default function VisitorPassRequestPage() {
     }
   };
 
+  const columns: Column<VisitorPass>[] = [
+    { key: 'gatePassNo', label: 'Pass No.', className: 'font-medium' },
+    {
+      key: 'visitorName',
+      label: 'Visitor Name',
+      render: (pass) => (
+        <div>
+          <div>{pass.visitorName}</div>
+          <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{pass.mobileNo}</div>
+        </div>
+      ),
+    },
+    { key: 'visitorTypeValue', label: 'Type' },
+    { key: 'purposeValue', label: 'Purpose' },
+    { key: 'visitDate', label: 'Visit Date', render: (pass) => new Date(pass.visitDate).toLocaleDateString('en-IN') },
+    { key: 'createdAt', label: 'Requested', render: (pass) => new Date(pass.createdAt).toLocaleDateString('en-IN') },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (pass) => <StatusBadge tone={STATUS_TONE[pass.status] ?? 'neutral'}>{formatStatus(pass.status)}</StatusBadge>,
+    },
+  ];
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          My Visitor Pass Requests
-        </h1>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="rounded-lg border px-4 py-2 text-sm font-medium"
-          style={{
-            borderColor: 'var(--border)',
-            backgroundColor: 'var(--primary)',
-            color: 'white',
-          }}
-        >
-          {showForm ? 'Cancel' : '+ Request Visitor Pass'}
-        </button>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Visitor Pass Requests"
+        description="Request a gate pass for visitors coming to meet you."
+        actions={
+          <Button variant="primary" onClick={() => setShowForm(!showForm)}>
+            {showForm ? 'Cancel' : '+ Request Visitor Pass'}
+          </Button>
+        }
+      />
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border p-6" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="font-semibold" style={{ color: 'var(--foreground)' }}>
-            New Visitor Pass Request
-          </h2>
+        <SectionCard title="New Visitor Pass Request">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Visitor Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.visitorName}
+                  onChange={(e) => setFormData({ ...formData, visitorName: e.target.value })}
+                  className="form-control"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Mobile Number <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  required
+                  maxLength={10}
+                  value={formData.mobileNo}
+                  onChange={(e) => setFormData({ ...formData, mobileNo: e.target.value.replace(/\D/g, '') })}
+                  className="form-control"
+                  placeholder="10-digit mobile number"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Visit Date <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formData.visitDate}
+                  onChange={(e) => setFormData({ ...formData, visitDate: e.target.value })}
+                  className="form-control"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Valid From <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formData.validFrom}
+                  onChange={(e) => setFormData({ ...formData, validFrom: e.target.value })}
+                  className="form-control"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Valid To <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formData.validTo}
+                  onChange={(e) => setFormData({ ...formData, validTo: e.target.value })}
+                  className="form-control"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Number of Persons
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={formData.noOfPersons}
+                  onChange={(e) => setFormData({ ...formData, noOfPersons: parseInt(e.target.value) })}
+                  className="form-control"
+                />
+              </div>
+            </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                Visitor Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.visitorName}
-                onChange={(e) => setFormData({ ...formData, visitorName: e.target.value })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-              />
+            <div className="flex gap-2">
+              <Button type="submit" variant="primary" loading={submitting}>
+                Request Visitor Pass
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>
+                Cancel
+              </Button>
             </div>
-            <div>
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                Mobile Number *
-              </label>
-              <input
-                type="tel"
-                required
-                maxLength={10}
-                value={formData.mobileNo}
-                onChange={(e) => setFormData({ ...formData, mobileNo: e.target.value.replace(/\D/g, '') })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-                placeholder="10-digit mobile number"
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                Visit Date *
-              </label>
-              <input
-                type="date"
-                required
-                value={formData.visitDate}
-                onChange={(e) => setFormData({ ...formData, visitDate: e.target.value })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                Valid From *
-              </label>
-              <input
-                type="date"
-                required
-                value={formData.validFrom}
-                onChange={(e) => setFormData({ ...formData, validFrom: e.target.value })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                Valid To *
-              </label>
-              <input
-                type="date"
-                required
-                value={formData.validTo}
-                onChange={(e) => setFormData({ ...formData, validTo: e.target.value })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                Number of Persons
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={formData.noOfPersons}
-                onChange={(e) => setFormData({ ...formData, noOfPersons: parseInt(e.target.value) })}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-              />
-            </div>
-          </div>
 
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg border px-4 py-2 text-sm font-medium"
-              style={{
-                borderColor: 'var(--border)',
-                backgroundColor: 'var(--primary)',
-                color: 'white',
-                opacity: submitting ? 0.5 : 1,
-                cursor: submitting ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {submitting ? 'Submitting...' : 'Request Visitor Pass'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="rounded-lg border px-4 py-2 text-sm font-medium"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Cancel
-            </button>
-          </div>
-
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-            Your visitor pass request will be reviewed and approved by HR. Check back here for status updates.
-          </p>
-        </form>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Your visitor pass request will be reviewed and approved by HR. Check back here for status updates.
+            </p>
+          </form>
+        </SectionCard>
       )}
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Loading…
-        </div>
-      ) : passes.length === 0 ? (
-        <div className="rounded-lg border p-6 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-          No visitor pass requests yet. Request one to allow visitors access.
+        <div className="flex justify-center p-8">
+          <Spinner />
         </div>
       ) : (
-        <div className="space-y-3">
-          {passes.map((pass) => (
-            <div key={pass.id} className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3">
-                    <h3 className="font-semibold" style={{ color: 'var(--foreground)' }}>
-                      {pass.visitorName}
-                    </h3>
-                    <span
-                      className="inline-block rounded px-2 py-1 text-xs font-medium text-white"
-                      style={{ backgroundColor: getStatusColor(pass.status) }}
-                    >
-                      {formatStatus(pass.status)}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-                    {pass.mobileNo} • {pass.gatePassNo}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div>
-                  <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
-                    Visit Date
-                  </div>
-                  <div className="mt-1" style={{ color: 'var(--foreground)' }}>
-                    {new Date(pass.visitDate).toLocaleDateString('en-IN')}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
-                    Type
-                  </div>
-                  <div className="mt-1" style={{ color: 'var(--foreground)' }}>
-                    {pass.visitorTypeValue || 'N/A'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
-                    Purpose
-                  </div>
-                  <div className="mt-1" style={{ color: 'var(--foreground)' }}>
-                    {pass.purposeValue || 'N/A'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
-                    Requested
-                  </div>
-                  <div className="mt-1" style={{ color: 'var(--foreground)' }}>
-                    {new Date(pass.createdAt).toLocaleDateString('en-IN')}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={passes}
+          emptyMessage="No visitor pass requests yet. Request one to allow visitors access."
+        />
       )}
     </div>
   );

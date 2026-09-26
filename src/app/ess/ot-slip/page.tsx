@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { Button, DataTable, EmptyState, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface OTRecord {
   id: number;
@@ -14,6 +14,22 @@ interface OTRecord {
   amount: string;
   remarks: string | null;
 }
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  APPROVED: 'success',
+  PENDING: 'warning',
+  REJECTED: 'danger',
+};
+
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
+
+const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => {
+  const y = new Date().getFullYear() - 2 + i;
+  return { value: y, label: String(y) };
+});
 
 function monthLabel(year: number, month: number) {
   return `${new Date(2000, month - 1, 1).toLocaleString('default', { month: 'long' })} ${year}`;
@@ -57,27 +73,14 @@ export default function OTSlipPage() {
     }
   }, [selectedId, records]);
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'APPROVED':
-        return '#10b981'; // green
-      case 'PENDING':
-        return '#f59e0b'; // amber
-      case 'REJECTED':
-        return '#ef4444'; // red
-      default:
-        return '#6b7280'; // gray
-    }
-  };
-
   const getOTTypeLabel = (type: string) => {
     switch (type) {
       case 'REGULAR':
-        return '📅 Regular OT';
+        return 'Regular OT';
       case 'HOLIDAY':
-        return '🎉 Holiday OT';
+        return 'Holiday OT';
       case 'WEEKEND':
-        return '🏖️ Weekend OT';
+        return 'Weekend OT';
       default:
         return type;
     }
@@ -86,54 +89,53 @@ export default function OTSlipPage() {
   if (selectedId && selectedRecord) {
     return (
       <div className="space-y-4">
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setSelectedId(null)}
-          className="text-sm font-medium"
           style={{ color: 'var(--primary)' }}
         >
           ← Back to OT Slips
-        </button>
+        </Button>
 
-        <div className="rounded-lg border p-6" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-xl font-semibold mb-4" style={{ color: 'var(--foreground)' }}>
-            OT Slip Details
-          </h2>
-
+        <SectionCard title="OT Slip Details">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 Date
               </div>
-              <div className="mt-1 font-semibold" style={{ color: 'var(--foreground)' }}>
+              <div className="mt-1 font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {new Date(selectedRecord.date).toLocaleDateString('en-IN')}
               </div>
             </div>
             <div>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 OT Type
               </div>
-              <div className="mt-1 font-semibold" style={{ color: 'var(--foreground)' }}>
+              <div className="mt-1 font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {getOTTypeLabel(selectedRecord.otType)}
               </div>
             </div>
             <div>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 Status
               </div>
-              <div className="mt-1 font-semibold" style={{ color: getStatusColor(selectedRecord.status) }}>
-                {selectedRecord.status}
+              <div className="mt-1">
+                <StatusBadge tone={STATUS_TONE[selectedRecord.status] ?? 'neutral'}>
+                  {selectedRecord.status}
+                </StatusBadge>
               </div>
             </div>
             <div>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 Hours Worked
               </div>
-              <div className="mt-1 font-semibold" style={{ color: 'var(--foreground)' }}>
+              <div className="mt-1 font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {selectedRecord.hoursWorked}h
               </div>
             </div>
             <div>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 OT Hours
               </div>
               <div className="mt-1 font-semibold" style={{ color: 'var(--primary)' }}>
@@ -141,108 +143,98 @@ export default function OTSlipPage() {
               </div>
             </div>
             <div>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 Amount
               </div>
-              <div className="mt-1 font-semibold" style={{ color: 'var(--foreground)' }}>
+              <div className="mt-1 font-semibold" style={{ color: 'var(--text-primary)' }}>
                 ₹{selectedRecord.amount}
               </div>
             </div>
           </div>
 
           {selectedRecord.remarks && (
-            <div className="mt-4 p-3 rounded-lg" style={{ backgroundColor: 'var(--surface)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>
+            <div className="mt-4 rounded-lg p-3" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>
                 Remarks
               </div>
-              <div className="mt-1" style={{ color: 'var(--foreground)' }}>
+              <div className="mt-1" style={{ color: 'var(--text-primary)' }}>
                 {selectedRecord.remarks}
               </div>
             </div>
           )}
-        </div>
+        </SectionCard>
       </div>
     );
   }
 
+  const columns: Column<OTRecord>[] = [
+    {
+      key: 'date',
+      label: 'Date',
+      render: (r) => new Date(r.date).toLocaleDateString('en-IN'),
+    },
+    { key: 'otType', label: 'Type', render: (r) => getOTTypeLabel(r.otType) },
+    { key: 'otHours', label: 'Hours', numeric: true, render: (r) => `${r.otHours}h` },
+    { key: 'amount', label: 'Amount', numeric: true, render: (r) => `₹${r.amount}` },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge>,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My OT Slips</h1>
-
-      {/* Month/Year Filter */}
-      <div className="flex gap-3">
-        <select
-          value={month}
-          onChange={(e) => setMonth(Number(e.target.value))}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-        >
-          {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
-            <option key={m} value={m}>
-              {new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}
-            </option>
-          ))}
-        </select>
-        <select
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-        >
-          {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map(y => (
-            <option key={y} value={y}>{y}</option>
-          ))}
-        </select>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My OT Slips"
+        description="Overtime slips and their approval status for the selected month."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => {
+                  if (v !== '') setMonth(Number(v));
+                }}
+                placeholder="Month"
+              />
+            </div>
+            <div className="w-28">
+              <SearchableSelect
+                value={year}
+                options={YEAR_OPTIONS}
+                onChange={(v) => {
+                  if (v !== '') setYear(Number(v));
+                }}
+                placeholder="Year"
+              />
+            </div>
+          </>
+        }
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : records.length === 0 ? (
-        <div className="rounded-lg border p-6 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-          No OT records for {monthLabel(year, month)}.
-        </div>
+        <SectionCard>
+          <EmptyState title={`No OT records for ${monthLabel(year, month)}.`} />
+        </SectionCard>
       ) : (
-        <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                <th className="px-4 py-2">Date</th>
-                <th className="px-4 py-2">Type</th>
-                <th className="px-4 py-2 text-right">Hours</th>
-                <th className="px-4 py-2 text-right">Amount</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((row) => (
-                <tr key={row.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                  <td className="px-4 py-2">{new Date(row.date).toLocaleDateString('en-IN')}</td>
-                  <td className="px-4 py-2">{getOTTypeLabel(row.otType)}</td>
-                  <td className="px-4 py-2 text-right font-medium">{row.otHours}h</td>
-                  <td className="px-4 py-2 text-right font-medium">₹{row.amount}</td>
-                  <td className="px-4 py-2">
-                    <span
-                      className="inline-block px-2 py-1 rounded text-xs font-medium text-white"
-                      style={{ backgroundColor: getStatusColor(row.status) }}
-                    >
-                      {row.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    <button
-                      onClick={() => setSelectedId(row.id)}
-                      className="rounded-lg border px-3 py-1 text-xs font-medium"
-                      style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                    >
-                      View
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={records}
+          emptyMessage="No OT records."
+          renderRowActions={(row) => (
+            <Button size="xs" variant="secondary" onClick={() => setSelectedId(row.id)}>
+              View
+            </Button>
+          )}
+        />
       )}
     </div>
   );

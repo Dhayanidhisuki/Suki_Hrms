@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { attendanceStatusTone, Button, DataTable, KPICard, PageHeader, SearchableSelect, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 
 interface DayRow {
@@ -38,16 +38,10 @@ interface Summary {
   status: string;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  Present: { bg: '#dcfce7', fg: '#166534' },
-  Absent: { bg: '#fee2e2', fg: '#991b1b' },
-  WeeklyOff: { bg: '#f1f5f9', fg: '#475569' },
-  Holiday: { bg: '#e0e7ff', fg: '#3730a3' },
-  HalfDay: { bg: '#fef9c3', fg: '#854d0e' },
-  LOP: { bg: '#fee2e2', fg: '#991b1b' },
-  OnDuty: { bg: '#dbeafe', fg: '#1e40af' },
-  MissingPunch: { bg: '#fef9c3', fg: '#854d0e' },
-};
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
 
 function hm(minutes: number) {
   const h = Math.floor(minutes / 60);
@@ -112,132 +106,124 @@ export default function EssAttendancePage() {
     });
   }
 
+  const columns: Column<DayRow>[] = [
+    {
+      key: 'date',
+      label: 'Date',
+      render: (d) => new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' }),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (d) => <StatusBadge tone={attendanceStatusTone(d.status)}>{d.status}</StatusBadge>,
+    },
+    {
+      key: 'shift',
+      label: 'Shift',
+      render: (d) => <span style={{ color: 'var(--text-muted)' }}>{d.shiftMaster?.code ?? '—'}</span>,
+    },
+    { key: 'inTime', label: 'In', render: (d) => wallClock(d.inTime) },
+    { key: 'outTime', label: 'Out', render: (d) => wallClock(d.outTime) },
+    {
+      key: 'workingMinutes',
+      label: 'Working Hrs',
+      render: (d) => (d.workingMinutes > 0 ? hm(d.workingMinutes) : '—'),
+    },
+    {
+      key: 'lateMinutes',
+      label: 'Late',
+      render: (d) =>
+        d.lateMinutes > 0 ? (
+          <span style={{ color: 'var(--color-danger)' }}>{d.lateMinutes}m</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'earlyOutMinutes',
+      label: 'Early Out',
+      render: (d) =>
+        d.earlyOutMinutes > 0 ? (
+          <span style={{ color: 'var(--color-danger)' }}>{d.earlyOutMinutes}m</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'ot',
+      label: 'OT',
+      render: (d) => {
+        const otMinutes = d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated;
+        return otMinutes > 0 ? hm(otMinutes) : '—';
+      },
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Attendance</h1>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => exportAttendanceData('csv')}
-            disabled={days.length === 0}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            title="Download as CSV"
-          >
-            CSV
-          </button>
-          <button
-            onClick={() => exportAttendanceData('excel')}
-            disabled={days.length === 0}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            title="Download as Excel"
-          >
-            Excel
-          </button>
-          <button
-            onClick={() => exportAttendanceData('pdf')}
-            disabled={days.length === 0}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            title="Download as PDF"
-          >
-            PDF
-          </button>
-          <select
-            value={month}
-            onChange={(e) => setMonth(Number(e.target.value))}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-              <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Attendance"
+        description="Your daily attendance for the selected month."
+        actions={
+          <>
+            {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
+              <Button
+                key={fmt}
+                variant="primary"
+                size="sm"
+                onClick={() => exportAttendanceData(fmt)}
+                disabled={days.length === 0}
+                title={`Download as ${fmt.toUpperCase()}`}
+              >
+                {fmt.toUpperCase()}
+              </Button>
             ))}
-          </select>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-        </div>
-      </div>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => {
+                  if (v !== '') setMonth(Number(v));
+                }}
+                placeholder="Month"
+              />
+            </div>
+            <div className="w-24">
+              <input
+                type="number"
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                className="form-control"
+              />
+            </div>
+          </>
+        }
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : (
         <>
           {summary && (
-            <div className="grid grid-cols-6 gap-3">
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Present</div>
-                <div className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{summary.presentDays}</div>
-              </div>
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Absent</div>
-                <div className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{summary.absentDays}</div>
-              </div>
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Leave</div>
-                <div className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{summary.leaveDays}</div>
-              </div>
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>LOP</div>
-                <div className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{summary.lopDays}</div>
-              </div>
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Late</div>
-                <div className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{hm(summary.lateMinutesTotal)}</div>
-              </div>
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>OT</div>
-                <div className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{hm(summary.otMinutesTotal)}</div>
-              </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+              <KPICard label="Present" value={summary.presentDays} tone="success" />
+              <KPICard label="Absent" value={summary.absentDays} tone={Number(summary.absentDays) > 0 ? 'danger' : 'success'} />
+              <KPICard label="Leave" value={summary.leaveDays} tone="info" />
+              <KPICard label="LOP" value={summary.lopDays} tone={Number(summary.lopDays) > 0 ? 'danger' : 'success'} />
+              <KPICard label="Late" value={hm(summary.lateMinutesTotal)} tone={summary.lateMinutesTotal > 0 ? 'warning' : 'success'} />
+              <KPICard label="OT" value={hm(summary.otMinutesTotal)} tone="accent" />
             </div>
           )}
 
-          <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                  <th className="px-4 py-2">Date</th>
-                  <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2">Shift</th>
-                  <th className="px-4 py-2">In</th>
-                  <th className="px-4 py-2">Out</th>
-                  <th className="px-4 py-2">Working Hrs</th>
-                  <th className="px-4 py-2">Late</th>
-                  <th className="px-4 py-2">Early Out</th>
-                  <th className="px-4 py-2">OT</th>
-                </tr>
-              </thead>
-              <tbody>
-                {days.length === 0 && (
-                  <tr><td colSpan={9} className="px-4 py-6 text-center" style={{ color: 'var(--foreground-muted)' }}>No attendance records for this month.</td></tr>
-                )}
-                {days.map((d) => {
-                  const tone = STATUS_TONE[d.status] ?? { bg: '#f1f5f9', fg: '#475569' };
-                  const otMinutes = d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated;
-                  return (
-                    <tr key={d.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-4 py-2">{new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' })}</td>
-                      <td className="px-4 py-2">
-                        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{d.status}</span>
-                      </td>
-                      <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>{d.shiftMaster?.code ?? '—'}</td>
-                      <td className="px-4 py-2">{wallClock(d.inTime)}</td>
-                      <td className="px-4 py-2">{wallClock(d.outTime)}</td>
-                      <td className="px-4 py-2">{d.workingMinutes > 0 ? hm(d.workingMinutes) : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: d.lateMinutes > 0 ? '#991b1b' : 'var(--foreground-muted)' }}>{d.lateMinutes > 0 ? `${d.lateMinutes}m` : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: d.earlyOutMinutes > 0 ? '#991b1b' : 'var(--foreground-muted)' }}>{d.earlyOutMinutes > 0 ? `${d.earlyOutMinutes}m` : '—'}</td>
-                      <td className="px-4 py-2">{otMinutes > 0 ? hm(otMinutes) : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={days}
+            emptyMessage="No attendance records for this month."
+          />
         </>
       )}
     </div>

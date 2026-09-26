@@ -8,7 +8,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { ConfirmDialog, useToast } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 
 interface DocType {
   code: string;
@@ -35,16 +36,16 @@ interface DocRow {
   uploadedAt: string;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  Uploaded: { bg: '#fef9c3', fg: '#854d0e' },
-  UnderVerification: { bg: '#dbeafe', fg: '#1e40af' },
-  Verified: { bg: '#dcfce7', fg: '#166534' },
-  Rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  ReuploadRequired: { bg: '#fee2e2', fg: '#991b1b' },
-  Expired: { bg: '#fee2e2', fg: '#991b1b' },
-  Superseded: { bg: '#f1f5f9', fg: '#475569' },
-  Withdrawn: { bg: '#f1f5f9', fg: '#475569' },
-  Revoked: { bg: '#f1f5f9', fg: '#475569' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  Uploaded: 'warning',
+  UnderVerification: 'info',
+  Verified: 'success',
+  Rejected: 'danger',
+  ReuploadRequired: 'danger',
+  Expired: 'danger',
+  Superseded: 'neutral',
+  Withdrawn: 'neutral',
+  Revoked: 'neutral',
 };
 
 // EMPLOYEE_ID is the current employee — resolved server-side; the client
@@ -149,116 +150,123 @@ export default function EssDocumentsPage() {
     await fetchAll();
   };
 
+  const columns: Column<DocRow>[] = [
+    { key: 'documentTypeName', label: 'Type' },
+    {
+      key: 'originalFileName',
+      label: 'File',
+      render: (d) => (
+        <>
+          {d.originalFileName}{' '}
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>({fileSize(d.fileSizeBytes)})</span>
+        </>
+      ),
+    },
+    { key: 'uploadedAt', label: 'Uploaded', render: (d) => new Date(d.uploadedAt).toLocaleDateString('en-IN') },
+    {
+      key: 'expiryDate',
+      label: 'Expiry',
+      render: (d) => (d.expiryDate ? new Date(d.expiryDate).toLocaleDateString('en-IN') : '—'),
+    },
+    {
+      key: 'verificationStatus',
+      label: 'Status',
+      render: (d) => (
+        <>
+          <StatusBadge tone={STATUS_TONE[d.verificationStatus] ?? 'neutral'}>{d.verificationStatus}</StatusBadge>
+          {d.rejectionReasonCode && (
+            <span className="ml-2 text-xs" style={{ color: 'var(--color-danger)' }}>({d.rejectionReasonCode})</span>
+          )}
+        </>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Documents</h1>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Documents"
+        description="Upload a document for your record and track its verification status."
+      />
 
-      <div className="rounded-lg border p-5" style={{ borderColor: 'var(--border)' }}>
-        <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Upload a document</h2>
-        <div className="grid grid-cols-3 gap-4">
+      <SectionCard title="Upload a document" description="Pick the document type and attach the file — HR verifies it after upload.">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Document Type</label>
-            <select
+            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Document Type</label>
+            <SearchableSelect
               value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            >
-              <option value="">Select…</option>
-              {types.map((t) => (
-                <option key={t.code} value={t.code}>{t.name}{t.mandatoryFlag ? ' *' : ''}</option>
-              ))}
-            </select>
+              options={types.map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
+              onChange={(v) => setSelectedType(String(v))}
+              placeholder="Select…"
+            />
             {selectedTypeDef && (
-              <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {selectedTypeDef.allowedFileTypes.toUpperCase()} · max {selectedTypeDef.maxFileSizeMb}MB
               </p>
             )}
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--foreground)' }}>File</label>
+            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>File</label>
             <input
               ref={fileInputRef}
               type="file"
               accept={selectedTypeDef ? selectedTypeDef.allowedFileTypes.split(',').map((e) => `.${e.trim()}`).join(',') : undefined}
-              className="w-full rounded-lg border px-3 py-1.5 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              className="form-control"
             />
           </div>
           {selectedTypeDef?.expiryRequired && (
             <div>
-              <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Expiry Date</label>
+              <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Expiry Date</label>
               <input
                 type="date"
                 value={expiryDate}
                 onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                className="form-control"
               />
             </div>
           )}
         </div>
-        <button
-          onClick={handleUpload}
-          disabled={uploading || !selectedType}
-          className="mt-4 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          style={{ backgroundColor: 'var(--primary)' }}
-        >
-          {uploading ? 'Uploading…' : 'Upload'}
-        </button>
-      </div>
+        <div className="mt-4">
+          <Button
+            variant="primary"
+            onClick={handleUpload}
+            loading={uploading}
+            disabled={!selectedType}
+            leftIcon={<Icon name="upload" size={16} />}
+          >
+            {uploading ? 'Uploading…' : 'Upload'}
+          </Button>
+        </div>
+      </SectionCard>
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : (
-        <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                <th className="px-4 py-2">Type</th>
-                <th className="px-4 py-2">File</th>
-                <th className="px-4 py-2">Uploaded</th>
-                <th className="px-4 py-2">Expiry</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {docs.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-6 text-center" style={{ color: 'var(--foreground-muted)' }}>No documents uploaded yet.</td></tr>
-              )}
-              {docs.map((d) => {
-                const tone = STATUS_TONE[d.verificationStatus] ?? { bg: '#f1f5f9', fg: '#475569' };
-                return (
-                  <tr key={d.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-4 py-2">{d.documentTypeName}</td>
-                    <td className="px-4 py-2">{d.originalFileName} <span style={{ color: 'var(--foreground-muted)' }}>({fileSize(d.fileSizeBytes)})</span></td>
-                    <td className="px-4 py-2">{new Date(d.uploadedAt).toLocaleDateString('en-IN')}</td>
-                    <td className="px-4 py-2">{d.expiryDate ? new Date(d.expiryDate).toLocaleDateString('en-IN') : '—'}</td>
-                    <td className="px-4 py-2">
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{d.verificationStatus}</span>
-                      {d.rejectionReasonCode && <span className="ml-2 text-xs" style={{ color: '#991b1b' }}>({d.rejectionReasonCode})</span>}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <a
-                        href={`/api/platform/document/${d.id}/download`}
-                        className="mr-3 text-xs font-medium"
-                        style={{ color: 'var(--primary)' }}
-                      >
-                        Download
-                      </a>
-                      {d.verificationStatus === 'Uploaded' && (
-                        <button onClick={() => setWithdrawDoc(d)} className="text-xs font-medium" style={{ color: 'var(--color-danger)' }}>
-                          Withdraw
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="flex justify-center py-10">
+          <Spinner />
         </div>
+      ) : (
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={docs}
+          emptyMessage="No documents uploaded yet."
+          renderRowActions={(d) => (
+            <>
+              <a
+                href={`/api/platform/document/${d.id}/download`}
+                className="mr-3 text-xs font-medium hover:underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                Download
+              </a>
+              {d.verificationStatus === 'Uploaded' && (
+                <Button size="xs" variant="danger" onClick={() => setWithdrawDoc(d)}>
+                  Withdraw
+                </Button>
+              )}
+            </>
+          )}
+        />
       )}
 
       <ConfirmDialog
