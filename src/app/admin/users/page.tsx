@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 
 interface User {
   id: number;
@@ -148,36 +148,25 @@ export default function UsersPage() {
     {
       key: 'isActive',
       label: 'Status',
-      render: (row) => (
-        <span
-          className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
-          {row.isActive ? 'Active' : 'Inactive'}
-        </span>
-      ),
+      render: (row) => <StatusBadge tone={row.isActive ? 'success' : 'danger'}>{row.isActive ? 'Active' : 'Inactive'}</StatusBadge>,
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Users
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add User
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Admin"
+        title="Users"
+        description="Login accounts and the role each one holds. Editing without a new password leaves the stored hash untouched."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add User
+          </Button>
+        }
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}

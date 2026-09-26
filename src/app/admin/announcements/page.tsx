@@ -9,7 +9,18 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  PageHeader,
+  SearchableSelect,
+  SectionCard,
+  StatusBadge,
+  useToast,
+  type BadgeTone,
+  type Column,
+} from '@/components/ui';
 
 interface Announcement {
   id: number;
@@ -27,10 +38,10 @@ interface Announcement {
 const CATEGORIES = ['GENERAL', 'POLICY', 'CIRCULAR'] as const;
 const PRIORITIES = ['NORMAL', 'IMPORTANT'] as const;
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#f1f5f9', fg: '#475569' },
-  PUBLISHED: { bg: '#dcfce7', fg: '#166534' },
-  ARCHIVED: { bg: '#fee2e2', fg: '#b91c1c' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  DRAFT: 'neutral',
+  PUBLISHED: 'success',
+  ARCHIVED: 'danger',
 };
 
 const EMPTY_FORM = { title: '', body: '', category: 'GENERAL', priority: 'NORMAL', expiresAt: '' };
@@ -38,6 +49,13 @@ const EMPTY_FORM = { title: '', body: '', category: 'GENERAL', priority: 'NORMAL
 function fullDate(iso: string | null) {
   if (!iso) return '—';
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+interface PendingConfirm {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  run: () => void;
 }
 
 export default function AdminAnnouncementsPage() {
@@ -49,6 +67,7 @@ export default function AdminAnnouncementsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -110,8 +129,7 @@ export default function AdminAnnouncementsPage() {
     }
   };
 
-  const publish = async (a: Announcement) => {
-    if (!confirm(`Publish "${a.title}" to all ${audienceSize} employees? It cannot be edited afterwards.`)) return;
+  const doPublish = async (a: Announcement) => {
     setBusy(true);
     try {
       const res = await fetch(`/api/platform/announcement/${a.id}/publish`, { method: 'POST' });
@@ -127,9 +145,16 @@ export default function AdminAnnouncementsPage() {
     }
   };
 
-  const remove = async (a: Announcement) => {
-    const isDraft = a.status === 'DRAFT';
-    if (!confirm(isDraft ? `Delete draft "${a.title}"?` : `Archive "${a.title}"? Employees will stop seeing it.`)) return;
+  const publish = (a: Announcement) => {
+    setConfirm({
+      title: 'Publish announcement',
+      message: `Publish "${a.title}" to all ${audienceSize} employees? It cannot be edited afterwards.`,
+      confirmLabel: 'Publish',
+      run: () => void doPublish(a),
+    });
+  };
+
+  const doRemove = async (a: Announcement) => {
     setBusy(true);
     try {
       const res = await fetch(`/api/platform/announcement/${a.id}`, { method: 'DELETE' });
@@ -145,6 +170,16 @@ export default function AdminAnnouncementsPage() {
     }
   };
 
+  const remove = (a: Announcement) => {
+    const isDraft = a.status === 'DRAFT';
+    setConfirm({
+      title: isDraft ? 'Delete draft' : 'Archive announcement',
+      message: isDraft ? `Delete draft "${a.title}"?` : `Archive "${a.title}"? Employees will stop seeing it.`,
+      confirmLabel: isDraft ? 'Delete' : 'Archive',
+      run: () => void doRemove(a),
+    });
+  };
+
   const startEdit = (a: Announcement) => {
     setEditingId(a.id);
     setForm({
@@ -157,163 +192,169 @@ export default function AdminAnnouncementsPage() {
     setShowForm(true);
   };
 
-  const inputStyle = {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-    borderColor: 'var(--border)',
-  };
+  const labelClass = 'mb-1 block text-xs font-medium';
+
+  const columns: Column<Announcement>[] = [
+    {
+      key: 'title',
+      label: 'Title',
+      render: (a) => (
+        <span className="inline-flex items-center gap-2 font-medium">
+          {a.title}
+          {a.priority === 'IMPORTANT' && <StatusBadge tone="danger">IMPORTANT</StatusBadge>}
+        </span>
+      ),
+    },
+    { key: 'category', label: 'Category' },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (a) => <StatusBadge tone={STATUS_TONE[a.status] ?? 'neutral'}>{a.status}</StatusBadge>,
+    },
+    { key: 'published', label: 'Published', render: (a) => fullDate(a.publishedAt) },
+    {
+      key: 'read',
+      label: 'Read',
+      render: (a) => (a.status === 'DRAFT' ? '—' : `${a.readCount} of ${audienceSize}`),
+    },
+  ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Announcements &amp; Circulars
-        </h1>
-        <button
-          type="button"
-          onClick={() => (showForm ? resetForm() : setShowForm(true))}
-          className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          {showForm ? 'Cancel' : '+ New Announcement'}
-        </button>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Admin"
+        title="Announcements & Circulars"
+        description="Drafts stay editable until published — publishing freezes the text employees already saw."
+        actions={
+          <Button variant="primary" onClick={() => (showForm ? resetForm() : setShowForm(true))}>
+            {showForm ? 'Cancel' : '+ New Announcement'}
+          </Button>
+        }
+      />
 
       {showForm && (
-        <div className="space-y-3 rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-          <input
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder="Title"
-            className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={inputStyle}
-          />
-          <textarea
-            value={form.body}
-            onChange={(e) => setForm({ ...form, body: e.target.value })}
-            placeholder="Announcement text…"
-            rows={6}
-            className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={inputStyle}
-          />
-          <div className="flex flex-wrap gap-3">
-            <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Category
-              <select
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-            <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Priority
-              <select
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                {PRIORITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-            <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Valid until (optional)
-              <input
-                type="date"
-                value={form.expiresAt}
-                onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              />
-            </label>
+        <SectionCard title={editingId ? 'Edit Draft' : 'New Announcement'}>
+          <div className="space-y-3">
+            <input
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="Title"
+              className="form-control"
+            />
+            <textarea
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              placeholder="Announcement text…"
+              rows={6}
+              className="form-control"
+            />
+            <div className="flex flex-wrap gap-4">
+              <div>
+                <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  Category
+                </span>
+                <SearchableSelect
+                  value={form.category}
+                  options={CATEGORIES.map((c) => ({ label: c, value: c }))}
+                  onChange={(v) => {
+                    if (v !== '') setForm({ ...form, category: String(v) });
+                  }}
+                />
+              </div>
+              <div>
+                <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  Priority
+                </span>
+                <SearchableSelect
+                  value={form.priority}
+                  options={PRIORITIES.map((c) => ({ label: c, value: c }))}
+                  onChange={(v) => {
+                    if (v !== '') setForm({ ...form, priority: String(v) });
+                  }}
+                />
+              </div>
+              <div>
+                <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  Valid until (optional)
+                </span>
+                <input
+                  type="date"
+                  value={form.expiresAt}
+                  onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
+                  className="form-control"
+                />
+              </div>
+            </div>
+            <Button
+              variant="primary"
+              disabled={busy || form.title.trim().length < 3 || !form.body.trim()}
+              onClick={() => void save()}
+            >
+              {editingId ? 'Save Draft' : 'Create Draft'}
+            </Button>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Saved as a draft. Nothing reaches employees until you publish it.
+            </p>
           </div>
-          <button
-            type="button"
-            disabled={busy || form.title.trim().length < 3 || !form.body.trim()}
-            onClick={() => void save()}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-            style={{ background: 'var(--accent)' }}
-          >
-            {editingId ? 'Save Draft' : 'Create Draft'}
-          </button>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-            Saved as a draft. Nothing reaches employees until you publish it.
-          </p>
-        </div>
+        </SectionCard>
       )}
 
-      {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : items.length === 0 ? (
-        <div
-          className="rounded-lg border p-6 text-center text-sm"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
-        >
-          No announcements yet.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                <th className="px-4 py-2">Title</th>
-                <th className="px-4 py-2">Category</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2">Published</th>
-                <th className="px-4 py-2">Read</th>
-                <th className="px-4 py-2">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((a) => {
-                const tone = STATUS_TONE[a.status] ?? STATUS_TONE.DRAFT;
-                return (
-                  <tr key={a.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-4 py-2 font-medium" style={{ color: 'var(--foreground)' }}>
-                      {a.title}
-                      {a.priority === 'IMPORTANT' && (
-                        <span className="ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#fee2e2', color: '#b91c1c' }}>
-                          IMPORTANT
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>{a.category}</td>
-                    <td className="px-4 py-2">
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-                        {a.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>{fullDate(a.publishedAt)}</td>
-                    <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>
-                      {a.status === 'DRAFT' ? '—' : `${a.readCount} of ${audienceSize}`}
-                    </td>
-                    <td className="space-x-3 px-4 py-2 whitespace-nowrap">
-                      {a.status === 'DRAFT' && (
-                        <>
-                          <button type="button" disabled={busy} onClick={() => startEdit(a)} className="text-xs font-semibold" style={{ color: 'var(--info)' }}>
-                            Edit
-                          </button>
-                          <button type="button" disabled={busy} onClick={() => void publish(a)} className="text-xs font-semibold" style={{ color: 'var(--success)' }}>
-                            Publish
-                          </button>
-                        </>
-                      )}
-                      {a.status !== 'ARCHIVED' && (
-                        <button type="button" disabled={busy} onClick={() => void remove(a)} className="text-xs font-semibold text-red-600">
-                          {a.status === 'DRAFT' ? 'Delete' : 'Archive'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={items}
+        loading={loading}
+        emptyMessage="No announcements yet."
+        renderRowActions={(a) => (
+          <>
+            {a.status === 'DRAFT' && (
+              <>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => startEdit(a)}
+                  className="hover:underline"
+                  style={{ color: 'var(--color-info)' }}
+                >
+                  Edit
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => publish(a)}
+                  className="hover:underline"
+                  style={{ color: 'var(--color-success)' }}
+                >
+                  Publish
+                </Button>
+              </>
+            )}
+            {a.status !== 'ARCHIVED' && (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => remove(a)}
+                className="hover:underline"
+                style={{ color: 'var(--color-danger)' }}
+              >
+                {a.status === 'DRAFT' ? 'Delete' : 'Archive'}
+              </Button>
+            )}
+          </>
+        )}
+      />
+
+      <ConfirmDialog
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+        isOpen={confirm !== null}
+        onConfirm={() => confirm?.run()}
+        onClose={() => setConfirm(null)}
+      />
     </div>
   );
 }

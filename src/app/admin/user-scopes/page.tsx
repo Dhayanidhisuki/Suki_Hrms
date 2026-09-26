@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 
 // BUSINESS_UNIT and LOCATION exist in the data-scope model but have no
 // master screen in this UI (Unit already covers that role) — left out of
@@ -41,8 +41,6 @@ interface ScopeRow {
   user: { id: number; email: string; role: { code: string; name: string } | null } | null;
 }
 interface CodeOption { code: string; label: string }
-
-const inputStyle = { borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' };
 
 export default function UserScopesPage() {
   const toast = useToast();
@@ -161,6 +159,8 @@ export default function UserScopesPage() {
 
   const scopeHint = useMemo(() => SCOPE_TYPES.find((s) => s.value === scopeType)?.hint ?? '', [scopeType]);
 
+  const fieldLabelClass = 'block text-sm font-medium';
+
   const columns: Column<ScopeRow>[] = [
     { key: 'user', label: 'User', render: (r) => r.user?.email ?? `User #${r.userId}` },
     { key: 'role', label: 'Role', render: (r) => r.user?.role?.name ?? '—' },
@@ -177,112 +177,126 @@ export default function UserScopesPage() {
       render: (r) =>
         r.scopeType === 'REPORTING_TREE' ? `Depth: ${r.treeDepth ?? 'DIRECT'}` : r.scopeValues.length ? r.scopeValues.join(', ') : '—',
     },
-    {
-      key: 'actions',
-      label: '',
-      render: (r) => (
-        <button
-          type="button"
-          onClick={() => setDeleteId(r.id)}
-          className="rounded-md border px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
-          style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}
-        >
-          Revoke
-        </button>
-      ),
-    },
   ];
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          User Scopes
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Access = role (what actions) × data scope (whose records). A user with no scope sees only their own record.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Admin"
+        title="User Scopes"
+        description="Access = role (what actions) × data scope (whose records). A user with no scope sees only their own record."
+      />
 
-      <div className="card space-y-4 p-5">
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-          Assign a scope
-        </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <label className="block text-sm" style={{ color: 'var(--foreground)' }}>
-            User
-            <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              <option value="">Select a user…</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.email}
-                  {u.role ? ` — ${u.role.name}` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm" style={{ color: 'var(--foreground)' }}>
-            Scope type
-            <select value={scopeType} onChange={(e) => setScopeType(e.target.value as ScopeType)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {SCOPE_TYPES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              {scopeHint}
-            </span>
-          </label>
-          {NEEDS_VALUES.has(scopeType) && (
-            <label className="block text-sm" style={{ color: 'var(--foreground)' }}>
-              Values ({values.length} selected)
-              <select
-                multiple
-                size={6}
-                value={values}
-                onChange={(e) => setValues(Array.from(e.target.selectedOptions).map((o) => o.value))}
-                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                {options.map((o) => (
-                  <option key={o.code} value={o.code}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              <span className="mt-1 block text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                Hold Ctrl / Cmd to pick several
+      <SectionCard title="Assign a scope">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <span className={fieldLabelClass} style={{ color: 'var(--text-primary)' }}>
+                User
               </span>
-            </label>
-          )}
-          {scopeType === 'REPORTING_TREE' && (
-            <label className="block text-sm" style={{ color: 'var(--foreground)' }}>
-              Tree depth
-              <select value={treeDepth} onChange={(e) => setTreeDepth(e.target.value as 'DIRECT' | 'ALL')} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-                <option value="DIRECT">DIRECT — direct reportees only</option>
-                <option value="ALL">ALL — whole downward tree</option>
-              </select>
-              <span className="mt-1 block text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                Resolved from the user&apos;s linked employee record
+              <div className="mt-1">
+                <SearchableSelect
+                  value={userId}
+                  options={users.map((u) => ({ label: `${u.email}${u.role ? ` — ${u.role.name}` : ''}`, value: u.id }))}
+                  onChange={(v) => setUserId(v === '' ? '' : String(v))}
+                  placeholder="Select a user…"
+                />
+              </div>
+            </div>
+            <div>
+              <span className={fieldLabelClass} style={{ color: 'var(--text-primary)' }}>
+                Scope type
               </span>
-            </label>
-          )}
+              <div className="mt-1">
+                <SearchableSelect
+                  value={scopeType}
+                  options={SCOPE_TYPES.map((s) => ({ label: s.label, value: s.value }))}
+                  onChange={(v) => {
+                    if (v !== '') setScopeType(v as ScopeType);
+                  }}
+                />
+              </div>
+              <span className="mt-1 block text-xs" style={{ color: 'var(--text-muted)' }}>
+                {scopeHint}
+              </span>
+            </div>
+            {NEEDS_VALUES.has(scopeType) && (
+              <div>
+                <span className={fieldLabelClass} style={{ color: 'var(--text-primary)' }}>
+                  Values ({values.length} selected)
+                </span>
+                <select
+                  multiple
+                  size={6}
+                  value={values}
+                  onChange={(e) => setValues(Array.from(e.target.selectedOptions).map((o) => o.value))}
+                  className="form-control mt-1"
+                  style={{ height: 'auto' }}
+                >
+                  {options.map((o) => (
+                    <option key={o.code} value={o.code}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Hold Ctrl / Cmd to pick several
+                </span>
+              </div>
+            )}
+            {scopeType === 'REPORTING_TREE' && (
+              <div>
+                <span className={fieldLabelClass} style={{ color: 'var(--text-primary)' }}>
+                  Tree depth
+                </span>
+                <div className="mt-1">
+                  <SearchableSelect
+                    value={treeDepth}
+                    options={[
+                      { label: 'DIRECT — direct reportees only', value: 'DIRECT' },
+                      { label: 'ALL — whole downward tree', value: 'ALL' },
+                    ]}
+                    onChange={(v) => {
+                      if (v !== '') setTreeDepth(v as 'DIRECT' | 'ALL');
+                    }}
+                  />
+                </div>
+                <span className="mt-1 block text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Resolved from the user&apos;s linked employee record
+                </span>
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <Button
+              variant="primary"
+              onClick={handleAssign}
+              loading={saving}
+              disabled={!userId || (NEEDS_VALUES.has(scopeType) && values.length === 0)}
+            >
+              {saving ? 'Assigning…' : 'Assign scope'}
+            </Button>
+          </div>
         </div>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={handleAssign}
-            disabled={saving || !userId || (NEEDS_VALUES.has(scopeType) && values.length === 0)}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
+      </SectionCard>
+
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={rows}
+        loading={loading}
+        emptyMessage="No scope assignments yet — every user sees only their own record."
+        renderRowActions={(r) => (
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => setDeleteId(r.id)}
+            style={{ borderColor: 'var(--color-danger)', color: 'var(--color-danger)' }}
           >
-            {saving ? 'Assigning…' : 'Assign scope'}
-          </button>
-        </div>
-      </div>
-
-      <DataTable columns={columns} data={rows} loading={loading} emptyMessage="No scope assignments yet — every user sees only their own record." />
+            Revoke
+          </Button>
+        )}
+      />
 
       <ConfirmDialog
         title="Revoke scope"

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
 import RolePermissionsModal from './RolePermissionsModal';
 
 interface Role {
@@ -126,49 +126,25 @@ export default function RolesPage() {
     {
       key: 'isActive',
       label: 'Status',
-      render: (row) => (
-        <span
-          className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
-          {row.isActive ? 'Active' : 'Inactive'}
-        </span>
-      ),
-    },
-    {
-      key: 'permissionsAction',
-      label: '',
-      render: (row) => (
-        <button
-          onClick={() => setPermissionsRole(row)}
-          className="text-xs font-medium hover:underline"
-          style={{ color: 'var(--accent)' }}
-        >
-          Permissions
-        </button>
-      ),
+      render: (row) => <StatusBadge tone={row.isActive ? 'success' : 'danger'}>{row.isActive ? 'Active' : 'Inactive'}</StatusBadge>,
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Roles
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Role
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Admin"
+        title="Roles"
+        description="Roles bundle permissions; assign one to each user, then scope the records it can touch from User Scopes."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Role
+          </Button>
+        }
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
@@ -181,6 +157,17 @@ export default function RolesPage() {
         onPageChange={setPage}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
+        renderRowActions={(row) => (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => setPermissionsRole(row)}
+            className="hover:underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            Permissions
+          </Button>
+        )}
       />
 
       <FormModal
