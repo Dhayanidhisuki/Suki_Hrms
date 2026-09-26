@@ -7,10 +7,23 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
-import { ConfirmDialog, useToast } from '@/components/ui';
+import {
+  Alert,
+  Button,
+  ConfirmDialog,
+  OverlayModal,
+  PageHeader,
+  SearchableSelect,
+  SectionCard,
+  StatusBadge,
+  useToast,
+  type BadgeTone,
+} from '@/components/ui';
+import FilePicker from '@/components/ui/FilePicker';
+import Icon from '@/components/layout/NavIcons';
 import {
   buildDoubleMachineTemplateWorkbook,
   monthName,
@@ -78,11 +91,11 @@ const STATUS_FILTERS = [
   { value: 'complete', label: 'Complete' },
 ];
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  draft: { bg: '#f3f4f6', fg: '#4b5563' },
-  process: { bg: '#fef9c3', fg: '#854d0e' },
-  hold: { bg: '#ffedd5', fg: '#9a3412' },
-  complete: { bg: '#dcfce7', fg: '#166534' },
+const STATUS_TONES: Record<string, BadgeTone> = {
+  draft: 'neutral',
+  process: 'warning',
+  hold: 'danger',
+  complete: 'success',
 };
 
 const BULK_CONFIRM: Record<'approve' | 'hold' | 'return', { title: string; message: (n: number) => string; confirmLabel: string }> = {
@@ -135,8 +148,8 @@ const FIELD_TO_COMPONENT: Record<AmountKey, string> = {
 function StatusPipeline({ status }: { status: string }) {
   if (status === 'hold') {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: '#b45309' }}>
-        <span aria-hidden>⏸</span> On hold — pays ₹0
+      <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: 'var(--color-warning)' }}>
+        <Icon name="clock" size={11} /> On hold — pays ₹0
       </span>
     );
   }
@@ -149,15 +162,15 @@ function StatusPipeline({ status }: { status: string }) {
             className="rounded px-1 py-px"
             style={
               i < at
-                ? { backgroundColor: 'var(--surface-hover)', color: 'var(--foreground-muted)' }
+                ? { backgroundColor: 'var(--bg-hover)', color: 'var(--text-muted)' }
                 : i === at
-                  ? { backgroundColor: step === 'complete' ? '#166534' : 'var(--accent)', color: '#fff', fontWeight: 600 }
-                  : { color: 'var(--foreground-muted)', opacity: 0.5 }
+                  ? { backgroundColor: step === 'complete' ? 'var(--color-success)' : 'var(--primary)', color: '#fff', fontWeight: 600 }
+                  : { color: 'var(--text-muted)', opacity: 0.5 }
             }
           >
             {step}
           </span>
-          {i < WORKFLOW_STEPS.length - 1 && <span aria-hidden style={{ color: 'var(--foreground-muted)', opacity: 0.5 }}>›</span>}
+          {i < WORKFLOW_STEPS.length - 1 && <span aria-hidden style={{ color: 'var(--text-muted)', opacity: 0.5 }}>›</span>}
         </span>
       ))}
     </span>
@@ -250,7 +263,7 @@ export default function DoubleMachineIncentivePage() {
   const [parsing, setParsing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [importConfirmOpen, setImportConfirmOpen] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+
 
   const yearOptions = useMemo(() => {
     const y = new Date().getFullYear();
@@ -621,68 +634,58 @@ export default function DoubleMachineIncentivePage() {
     }
   };
 
-  const inputStyle: CSSProperties = {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-    borderColor: 'var(--border)',
-  };
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Double Machine &amp; Other Incentives
-        </h1>
-        <button
-          onClick={exportCsv}
-          disabled={records.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-        >
-          Export CSV
-        </button>
-        <button
-          onClick={exportExcel}
-          disabled={records.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-          style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-        >
-          <ExportIcon />
-          Export Excel
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Payroll"
+        title="Double Machine & Other Incentives"
+        description="Period-wise incentive records — approve rows so payroll pays them, or hold them to pay ₹0."
+        actions={
+          <>
+            <Button size="sm" variant="secondary" onClick={exportCsv} disabled={records.length === 0} leftIcon={<Icon name="download" size={14} />}>
+              Export CSV
+            </Button>
+            <Button size="sm" variant="primary" onClick={exportExcel} disabled={records.length === 0} leftIcon={<Icon name="export" size={14} />}>
+              Export Excel
+            </Button>
+          </>
+        }
+      />
 
       {/* Filters */}
-      <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <SectionCard>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
           <Field label="Year">
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={year}
+              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+              onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+              placeholder="Year"
+            />
           </Field>
           <Field label="Month">
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {MONTH_OPTIONS.map((m) => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={month}
+              options={MONTH_OPTIONS}
+              onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+              placeholder="Month"
+            />
           </Field>
           <Field label="Department">
-            <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              <option value="">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={departmentId}
+              options={departments.map((d) => ({ value: d.id, label: d.name }))}
+              onChange={(v) => setDepartmentId(String(v))}
+              placeholder="All Departments"
+            />
           </Field>
           <Field label="Status">
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {STATUS_FILTERS.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={statusFilter}
+              options={STATUS_FILTERS.filter((s) => s.value !== '')}
+              onChange={(v) => setStatusFilter(String(v))}
+              placeholder="All Statuses"
+            />
           </Field>
           <Field label="Search By">
             <input
@@ -692,27 +695,26 @@ export default function DoubleMachineIncentivePage() {
                 if (e.key === 'Enter') setSearch(searchInput.trim());
               }}
               placeholder="Employee Code / Name"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
+              className="form-control"
             />
           </Field>
         </div>
-      </section>
+      </SectionCard>
 
       {/* Records grid */}
       {Object.keys(statusCounts).length > 0 && (
         <section className="flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <span style={{ color: 'var(--foreground-muted)' }}>
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <span style={{ color: 'var(--text-secondary)' }}>
             This period{filtersActive ? ' (all rows — ignores the filters below)' : ''}:
           </span>
           {(['draft', 'process', 'hold', 'complete'] as const).map((st) => (
-            <span key={st} className="inline-flex items-center gap-1" style={{ color: 'var(--foreground)' }}>
+            <span key={st} className="inline-flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
               <strong>{statusCounts[st] ?? 0}</strong>
-              <span style={{ color: 'var(--foreground-muted)' }}>{st}</span>
+              <span style={{ color: 'var(--text-muted)' }}>{st}</span>
             </span>
           ))}
-          <span className="ml-auto text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          <span className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
             {(statusCounts.complete ?? 0) === 0
               ? 'Nothing is approved yet — payroll will pay none of this.'
               : `Only the ${statusCounts.complete} complete row(s) will be paid.`}
@@ -721,77 +723,76 @@ export default function DoubleMachineIncentivePage() {
       )}
 
       {periodLocked && (
-        <section className="rounded-xl border p-3" style={{ borderColor: '#b45309', backgroundColor: 'var(--surface)' }}>
-          <p className="text-sm" style={{ color: 'var(--foreground)' }}>
-            Payroll for this period is <strong>{periodRunStatus?.toLowerCase()}</strong> — payslips have already been
-            produced from these figures, so nothing here can be added, edited, approved or deleted. Reopen the payroll
-            run first if a correction is genuinely needed.
-          </p>
-        </section>
+        <Alert tone="warning">
+          Payroll for this period is <strong>{periodRunStatus?.toLowerCase()}</strong> — payslips have already been
+          produced from these figures, so nothing here can be added, edited, approved or deleted. Reopen the payroll
+          run first if a correction is genuinely needed.
+        </Alert>
       )}
 
-      <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-            Employee Incentives — {monthName(month)} {year}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
+      <SectionCard
+        title={`Employee Incentives — ${monthName(month)} ${year}`}
+        count={serverTotals.recordCount}
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={() => {
                 setImportOpen(true);
                 setImportRows([]);
                 setChosenFile(null);
               }}
               disabled={periodLocked}
-              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              leftIcon={<Icon name="upload" size={14} />}
             >
-              <UploadIcon />
               Bulk Upload
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={() => setBulkAction('return')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
               title="Send an approved or held row back to Process for rework"
-              className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
             >
               {busy ? 'Working…' : `Return${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={() => setBulkAction('hold')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
               title="Do not pay this row — payroll and the OT & Other Incentive register both honour it"
-              className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-              style={{ borderColor: '#b45309', color: '#b45309' }}
+              style={{ borderColor: 'var(--color-warning)', color: 'var(--color-warning)' }}
             >
               {busy ? 'Working…' : `On Hold${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
+              variant="success"
               onClick={() => setBulkAction('approve')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
               title="Approve for payment — payroll pays complete rows"
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
-              style={{ backgroundColor: '#166534' }}
             >
               {busy ? 'Working…' : `Approve${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
               onClick={openAdd}
               disabled={busy || periodLocked}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
             >
               Add
-            </button>
-          </div>
-        </div>
-
+            </Button>
+          </>
+        }
+        flush
+      >
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
-              <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
+              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>
                   <input
                     type="checkbox"
                     checked={records.length > 0 && selectedIds.size === records.length}
@@ -818,24 +819,22 @@ export default function DoubleMachineIncentivePage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={14} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                  <td colSpan={14} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                     Loading...
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
                   <td colSpan={14} className="px-3 py-8">
-                    <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-                      {error}
-                    </div>
+                    <Alert tone="danger">{error}</Alert>
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                  <td colSpan={14} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                     {filtersActive && periodRecordCount > 0 ? (
                       <>
-                        <p style={{ color: 'var(--foreground)' }}>
+                        <p style={{ color: 'var(--text-primary)' }}>
                           No records match the current filters.
                         </p>
                         <p className="mt-1 text-xs">
@@ -846,13 +845,14 @@ export default function DoubleMachineIncentivePage() {
                             search.trim() ? `search "${search.trim()}"` : null,
                           ].filter(Boolean).join(' and ')} {' '}excluded them.
                         </p>
-                        <button
+                        <Button
+                          size="xs"
+                          variant="secondary"
                           onClick={clearFilters}
-                          className="mt-2 rounded-lg border px-3 py-1 text-xs font-medium"
-                          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                          className="mt-2"
                         >
                           Clear filters
-                        </button>
+                        </Button>
                       </>
                     ) : (
                       'No records found. Use Add to create one.'
@@ -861,9 +861,15 @@ export default function DoubleMachineIncentivePage() {
                 </tr>
               ) : (
                 records.map((row, idx) => {
-                  const sc = STATUS_COLORS[row.status] ?? STATUS_COLORS.draft;
+                  const zebraBg = idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
                   return (
-                    <tr key={row.recordId} style={{ borderTop: '1px solid var(--border)' }}>
+                    <tr
+                      key={row.recordId}
+                      className="transition-colors"
+                      style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
+                    >
                       <td className="px-3 py-1.5">
                         <input
                           type="checkbox"
@@ -878,15 +884,14 @@ export default function DoubleMachineIncentivePage() {
                       <Td>{row.department?.name ?? ''}</Td>
                       <Td>{row.designation?.name ?? ''}</Td>
                       <Td>{monthName(row.month)}</Td>
-                      <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.doubleMachine)}</td>
-                      <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.attendanceBonus)}</td>
-                      <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.shiftIncentive)}</td>
-                      <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.otWeeklyInc)}</td>
-                      <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(row.employeeR)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(row.doubleMachine)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(row.attendanceBonus)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(row.shiftIncentive)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(row.otWeeklyInc)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(row.employeeR)}</td>
                       <td className="px-3 py-1.5 align-top whitespace-nowrap">
-                        <span
-                          className="rounded-full px-2 py-0.5 text-xs font-medium"
-                          style={{ backgroundColor: sc.bg, color: sc.fg }}
+                        <StatusBadge
+                          tone={STATUS_TONES[row.status] ?? 'neutral'}
                           title={
                             row.status === 'complete' && row.approvedBy
                               ? `Approved by ${row.approvedBy}${row.approvedAt ? ` on ${row.approvedAt.slice(0, 10)}` : ''} — payroll pays this`
@@ -898,9 +903,9 @@ export default function DoubleMachineIncentivePage() {
                           }
                         >
                           {row.status}
-                        </span>
+                        </StatusBadge>
                         {(row.approvedBy || row.updatedBy) && (
-                          <div className="mt-0.5 text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+                          <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                             {row.status === 'complete' && row.approvedBy
                               ? `✓ ${row.approvedBy}`
                               : row.updatedBy}
@@ -908,19 +913,21 @@ export default function DoubleMachineIncentivePage() {
                         )}
                         <div className="mt-1"><StatusPipeline status={row.status} /></div>
                         {row.recordId && (
-                          <button
+                          <Button
+                            variant="ghost"
+                            size="xs"
                             onClick={() => { setAuditRow(row); setAuditEntries(null); }}
-                            className="mt-1 text-[11px] underline"
-                            style={{ color: 'var(--foreground-muted)' }}
+                            className="mt-1 underline"
+                            style={{ color: 'var(--text-muted)' }}
                           >
                             audit trail
-                          </button>
+                          </Button>
                         )}
                       </td>
                       <td className="px-3 py-1.5 align-top">
                         {(() => {
                           const im = payrollImpact(row);
-                          const tone = im.tone === 'paid' ? '#166534' : im.tone === 'blocked' ? '#b45309' : 'var(--foreground-muted)';
+                          const tone = im.tone === 'paid' ? 'var(--color-success)' : im.tone === 'blocked' ? 'var(--color-warning)' : 'var(--text-muted)';
                           return (
                             // Constrain an inner block, not the <td>: this table is
                             // layout:auto, where max-width on a cell does not size the
@@ -928,29 +935,31 @@ export default function DoubleMachineIncentivePage() {
                             // instead of wrapping.
                             <div className="w-[260px] whitespace-normal break-words">
                               <div className="text-xs font-medium" style={{ color: tone }}>{im.headline}</div>
-                              <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{im.detail}</div>
+                              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{im.detail}</div>
                             </div>
                           );
                         })()}
                       </td>
                       <td className="px-3 py-1.5 align-top whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <button
+                          <Button
+                            size="xs"
+                            variant="ghost"
                             onClick={() => openEdit(row)}
                             disabled={busy || periodLocked}
-                            className="rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
-                            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                            style={{ color: 'var(--primary)' }}
                           >
                             Edit
-                          </button>
-                          <button
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
                             onClick={() => setDeleteTarget(row)}
                             disabled={busy || periodLocked}
-                            className="rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
-                            style={{ borderColor: '#dc2626', color: '#dc2626' }}
+                            style={{ color: 'var(--color-danger)' }}
                           >
                             Delete
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -960,16 +969,16 @@ export default function DoubleMachineIncentivePage() {
             </tbody>
             {!loading && serverTotals.recordCount > 0 && (
               <tfoot>
-                <tr style={{ borderTop: '2px solid var(--border)', fontWeight: 600 }}>
-                  <td className="px-3 py-2" colSpan={7} style={{ color: 'var(--foreground)' }}>
+                <tr style={{ borderTop: '2px solid var(--border-main)', fontWeight: 600 }}>
+                  <td className="px-3 py-2" colSpan={7} style={{ color: 'var(--text-primary)' }}>
                     Total — {serverTotals.recordCount} record(s) matching the current filters
                   </td>
                   {AMOUNT_KEYS.map((k) => (
-                    <td key={k} className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--foreground)' }}>
+                    <td key={k} className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
                       {fmtAmt(columnTotals[k])}
                     </td>
                   ))}
-                  <td className="px-3 py-2 text-right tabular-nums" colSpan={3} style={{ color: 'var(--foreground)' }}>
+                  <td className="px-3 py-2 text-right tabular-nums" colSpan={3} style={{ color: 'var(--text-primary)' }}>
                     {fmtAmt(grandTotal)}
                   </td>
                 </tr>
@@ -978,230 +987,196 @@ export default function DoubleMachineIncentivePage() {
           </table>
         </div>
         {pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between gap-2 border-t px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          <div className="flex items-center justify-between gap-2 border-t px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Showing {(pagination.page - 1) * pagination.limit + 1}–
               {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
             </span>
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                size="xs"
+                variant="secondary"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={loading || pagination.page <= 1}
-                className="rounded-lg border px-3 py-1 text-xs font-medium disabled:opacity-40"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
               >
                 Previous
-              </button>
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              </Button>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Page {pagination.page} of {pagination.totalPages}
               </span>
-              <button
+              <Button
+                size="xs"
+                variant="secondary"
                 onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
                 disabled={loading || pagination.page >= pagination.totalPages}
-                className="rounded-lg border px-3 py-1 text-xs font-medium disabled:opacity-40"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
               >
                 Next
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </section>
+      </SectionCard>
 
       {/* Add / Edit modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border shadow-2xl"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-                {editingId ? 'Edit' : 'Add'} Double Machine Incentive
-              </h2>
-              <button onClick={() => setModalOpen(false)} className="text-xl leading-none" style={{ color: 'var(--foreground-muted)' }}>
-                ×
-              </button>
+      <OverlayModal
+        open={modalOpen}
+        title={`${editingId ? 'Edit' : 'Add'} Double Machine Incentive`}
+        onClose={() => setModalOpen(false)}
+        size="lg"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setModalAmounts({ ...EMPTY_AMOUNTS });
+                setModalRemarks('');
+                setModalEmployeeId('');
+              }}
+            >
+              Clear
+            </Button>
+            <Button
+              variant="primary"
+              onClick={saveModal}
+              loading={modalSaving}
+            >
+              Save
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 pb-4">
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+              Control Plan Parameters
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Employee Name">
+                <SearchableSelect
+                  value={modalEmployeeId}
+                  disabled={editingId !== null}
+                  options={allEmployees.map((e) => ({ value: e.employeeId, label: `${e.employeeCode} — ${e.employeeName}` }))}
+                  onChange={(v) => setModalEmployeeId(v === '' ? '' : Number(v))}
+                  placeholder="Select Employee"
+                />
+              </Field>
+              <Field label="Employee Code">
+                <input value={modalEmployee?.employeeCode ?? ''} disabled className="form-control" />
+              </Field>
+              <Field label="Department">
+                <input value={modalEmployee?.department?.name ?? ''} disabled className="form-control" />
+              </Field>
+              <Field label="Designation">
+                <input value={modalEmployee?.designation?.name ?? ''} disabled className="form-control" />
+              </Field>
+              <Field label="Year">
+                <SearchableSelect
+                  value={modalYear}
+                  options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                  onChange={(v) => { if (v !== '') setModalYear(Number(v)); }}
+                  placeholder="Year"
+                />
+              </Field>
+              <Field label="Month">
+                <SearchableSelect
+                  value={modalMonth}
+                  options={MONTH_OPTIONS}
+                  onChange={(v) => { if (v !== '') setModalMonth(Number(v)); }}
+                  placeholder="Month"
+                />
+              </Field>
             </div>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
-                  Control Plan Parameters
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="Employee Name">
-                    <select
-                      value={modalEmployeeId}
-                      disabled={editingId !== null}
-                      onChange={(e) => setModalEmployeeId(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="w-full rounded-lg border px-3 py-2 text-sm"
-                      style={inputStyle}
-                    >
-                      <option value="">Select Employee</option>
-                      {allEmployees.map((e) => (
-                        <option key={e.employeeId} value={e.employeeId}>
-                          {e.employeeCode} — {e.employeeName}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Employee Code">
-                    <input value={modalEmployee?.employeeCode ?? ''} disabled className="w-full rounded-lg border px-3 py-2 text-sm opacity-70" style={inputStyle} />
-                  </Field>
-                  <Field label="Department">
-                    <input value={modalEmployee?.department?.name ?? ''} disabled className="w-full rounded-lg border px-3 py-2 text-sm opacity-70" style={inputStyle} />
-                  </Field>
-                  <Field label="Designation">
-                    <input value={modalEmployee?.designation?.name ?? ''} disabled className="w-full rounded-lg border px-3 py-2 text-sm opacity-70" style={inputStyle} />
-                  </Field>
-                  <Field label="Year">
-                    <select value={modalYear} onChange={(e) => setModalYear(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-                      {yearOptions.map((y) => (
-                        <option key={y} value={y}>{y}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Month">
-                    <select value={modalMonth} onChange={(e) => setModalMonth(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-                      {MONTH_OPTIONS.map((m) => (
-                        <option key={m.value} value={m.value}>{m.label}</option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
-                  Incentive Details
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {AMOUNT_FIELDS.map((f) => (
-                    <Field key={f.key} label={f.label}>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        value={modalAmounts[f.key]}
-                        onChange={(e) => setModalAmounts((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                        placeholder="₹ 0.00"
-                        className="w-full rounded-lg border px-3 py-2 text-sm"
-                        style={inputStyle}
-                      />
-                    </Field>
-                  ))}
-                  <Field label="Remarks">
-                    <input
-                      value={modalRemarks}
-                      onChange={(e) => setModalRemarks(e.target.value)}
-                      className="w-full rounded-lg border px-3 py-2 text-sm"
-                      style={inputStyle}
-                    />
-                  </Field>
-                </div>
-              </div>
-
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalAmounts({ ...EMPTY_AMOUNTS });
-                  setModalRemarks('');
-                  setModalEmployeeId('');
-                }}
-                className="rounded-lg border px-4 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Clear
-              </button>
-              <button
-                type="button"
-                onClick={saveModal}
-                disabled={modalSaving}
-                className="rounded-lg px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {modalSaving ? 'Saving…' : 'Save'}
-              </button>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+              Incentive Details
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {AMOUNT_FIELDS.map((f) => (
+                <Field key={f.key} label={f.label}>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={modalAmounts[f.key]}
+                    onChange={(e) => setModalAmounts((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    placeholder="₹ 0.00"
+                    className="form-control"
+                  />
+                </Field>
+              ))}
+              <Field label="Remarks">
+                <input
+                  value={modalRemarks}
+                  onChange={(e) => setModalRemarks(e.target.value)}
+                  className="form-control"
+                />
+              </Field>
             </div>
           </div>
         </div>
-      )}
+      </OverlayModal>
 
       {/* Bulk upload modal */}
       {importOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }} onClick={() => setImportOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setImportOpen(false)}>
           <div
-            className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border shadow-2xl"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl shadow-2xl"
+            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+            <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
                 Double Machine File Upload
               </h2>
-              <button onClick={() => setImportOpen(false)} className="text-xl leading-none" style={{ color: 'var(--foreground-muted)' }}>
-                ×
-              </button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setImportOpen(false)}
+                title="Close"
+                aria-label="Close"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Icon name="close" size={16} />
+              </Button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="rounded-lg border px-3 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Choose File
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".xlsx,.xls"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  setChosenFile(f);
-                  setImportRows([]);
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
+            <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              <div className="w-full sm:w-96">
+                <FilePicker
+                  accept=".xlsx,.xls"
+                  fileName={chosenFile?.name}
+                  hint="Filled Double Machine template (.xlsx / .xls)"
+                  onChange={(f) => {
+                    setChosenFile(f);
+                    setImportRows([]);
+                  }}
+                />
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={handleUploadParse}
-                disabled={parsing}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+                loading={parsing}
+                leftIcon={<Icon name="upload" size={14} />}
               >
-                {parsing ? 'Reading…' : 'Upload'}
-              </button>
-              <button
-                type="button"
+                Upload
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={downloadSample}
-                className="rounded-lg border px-3 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                leftIcon={<Icon name="download" size={14} />}
               >
                 Sample
-              </button>
-              {chosenFile && (
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {chosenFile.name}
-                </span>
-              )}
+              </Button>
             </div>
 
             <div className="min-h-[240px] flex-1 overflow-auto p-4">
               <table className="min-w-full text-sm">
                 <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     <Th>S.No</Th>
                     <Th>Emp Code</Th>
                     <Th>Employee</Th>
@@ -1219,34 +1194,29 @@ export default function DoubleMachineIncentivePage() {
                 <tbody>
                   {importRows.length === 0 ? (
                     <tr>
-                      <td colSpan={12} className="px-3 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>
+                      <td colSpan={12} className="px-3 py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
                         No records found. Choose a filled template and click Upload.
                       </td>
                     </tr>
                   ) : (
                     importRows.map((r, i) => (
-                      <tr key={r.row} style={{ borderTop: '1px solid var(--border)' }}>
+                      <tr key={r.row} style={{ borderTop: '1px solid var(--border-main)' }}>
                         <Td>{i + 1}</Td>
                         <Td>{r.employeeCode}</Td>
                         <Td>{r.employeeName}</Td>
                         <Td>{r.departmentName}</Td>
                         <Td>{r.designationName}</Td>
                         <Td>{r.month || monthName(month)}</Td>
-                        <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(r.doubleMachine)}</td>
-                        <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(r.attendanceBonus)}</td>
-                        <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(r.shiftIncentive)}</td>
-                        <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(r.otWeeklyInc)}</td>
-                        <td className="px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{fmtAmt(r.employeeR)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(r.doubleMachine)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(r.attendanceBonus)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(r.shiftIncentive)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(r.otWeeklyInc)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtAmt(r.employeeR)}</td>
                         <td className="px-3 py-1.5">
                           {r.error ? (
-                            <span className="text-xs font-medium" style={{ color: '#dc2626' }}>{r.error}</span>
+                            <span className="text-xs font-medium" style={{ color: 'var(--color-danger)' }}>{r.error}</span>
                           ) : (
-                            <span
-                              className="rounded-full px-2 py-0.5 text-xs font-medium"
-                              style={{ backgroundColor: STATUS_COLORS.draft.bg, color: STATUS_COLORS.draft.fg }}
-                            >
-                              ready
-                            </span>
+                            <StatusBadge tone="neutral">ready</StatusBadge>
                           )}
                         </td>
                       </tr>
@@ -1256,91 +1226,74 @@ export default function DoubleMachineIncentivePage() {
               </table>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
+            <div className="flex items-center justify-end gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              <Button
+                variant="secondary"
                 onClick={() => setImportOpen(false)}
-                className="rounded-lg border px-4 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
               >
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
                 onClick={() => setImportConfirmOpen(true)}
                 disabled={confirming || importRows.every((r) => r.status !== 'ready')}
-                className="rounded-lg px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+                loading={confirming}
               >
-                {confirming ? 'Saving…' : 'Confirm'}
-              </button>
+                Confirm
+              </Button>
             </div>
           </div>
         </div>
       )}
       {auditRow && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-          onClick={() => setAuditRow(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Audit trail"
-        >
-          <div
-            className="mt-10 w-full max-w-xl rounded-xl border p-4"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Audit trail</h2>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {auditRow.employeeCode} — {auditRow.employeeName} · {monthName(auditRow.month)} {auditRow.year}
-                </p>
-              </div>
-              <button
-                onClick={() => setAuditRow(null)}
-                className="rounded-lg border px-2.5 py-1 text-xs font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
+        <OverlayModal
+          open
+          title="Audit trail"
+          subtitle={`${auditRow.employeeCode} — ${auditRow.employeeName} · ${monthName(auditRow.month)} ${auditRow.year}`}
+          onClose={() => setAuditRow(null)}
+          size="lg"
+          footer={
+            <div className="flex w-full justify-end">
+              <Button variant="secondary" onClick={() => setAuditRow(null)}>
                 Close
-              </button>
+              </Button>
             </div>
-
-            <div className="mt-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-              <div><strong style={{ color: 'var(--foreground)' }}>Current status:</strong> {auditRow.status}</div>
+          }
+        >
+          <div className="pb-4">
+            <div className="rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
+              <div><strong style={{ color: 'var(--text-primary)' }}>Current status:</strong> {auditRow.status}</div>
               {auditRow.approvedBy && (
-                <div><strong style={{ color: 'var(--foreground)' }}>Approved by:</strong> {auditRow.approvedBy}
+                <div><strong style={{ color: 'var(--text-primary)' }}>Approved by:</strong> {auditRow.approvedBy}
                   {auditRow.approvedAt ? ` on ${auditRow.approvedAt.slice(0, 10)}` : ''}</div>
               )}
               {auditRow.rejectionReason && (
-                <div><strong style={{ color: 'var(--foreground)' }}>Hold / return reason:</strong> {auditRow.rejectionReason}</div>
+                <div><strong style={{ color: 'var(--text-primary)' }}>Hold / return reason:</strong> {auditRow.rejectionReason}</div>
               )}
               {auditRow.updatedBy && (
-                <div><strong style={{ color: 'var(--foreground)' }}>Last changed by:</strong> {auditRow.updatedBy}
+                <div><strong style={{ color: 'var(--text-primary)' }}>Last changed by:</strong> {auditRow.updatedBy}
                   {auditRow.updatedAt ? ` on ${auditRow.updatedAt.slice(0, 10)}` : ''}</div>
               )}
             </div>
 
             <div className="mt-3 space-y-2">
               {auditEntries === null && (
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Loading…</p>
               )}
               {auditEntries?.length === 0 && (
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                   No recorded activity. Rows created before the transition routes existed have no trail.
                 </p>
               )}
               {auditEntries?.map((e) => (
-                <div key={e.id} className="rounded-lg border p-2 text-xs" style={{ borderColor: 'var(--border)' }}>
+                <div key={e.id} className="rounded-lg border p-2 text-xs" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-medium" style={{ color: 'var(--foreground)' }}>
+                    <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
                       {e.activityType.replace(/^double_machine_/, '').replace(/_/g, ' ')}
                     </span>
-                    <span style={{ color: 'var(--foreground-muted)' }}>{e.at.slice(0, 19).replace('T', ' ')}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>{e.at.slice(0, 19).replace('T', ' ')}</span>
                   </div>
-                  <div style={{ color: 'var(--foreground-muted)' }}>
+                  <div style={{ color: 'var(--text-muted)' }}>
                     {e.by ?? 'unknown user'}
                     {e.oldValue && e.newValue ? ` · ${e.oldValue} → ${e.newValue}` : ''}
                   </div>
@@ -1348,7 +1301,7 @@ export default function DoubleMachineIncentivePage() {
               ))}
             </div>
           </div>
-        </div>
+        </OverlayModal>
       )}
 
       <ConfirmDialog
@@ -1382,7 +1335,7 @@ export default function DoubleMachineIncentivePage() {
 
 function Th({ children }: { children: ReactNode }) {
   return (
-    <th className="whitespace-nowrap px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
+    <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
       {children}
     </th>
   );
@@ -1390,8 +1343,8 @@ function Th({ children }: { children: ReactNode }) {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
       {children}
@@ -1401,7 +1354,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function ThRight({ children }: { children: ReactNode }) {
   return (
-    <th className="whitespace-nowrap px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>
+    <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
       {children}
     </th>
   );
@@ -1409,28 +1362,8 @@ function ThRight({ children }: { children: ReactNode }) {
 
 function Td({ children }: { children: ReactNode }) {
   return (
-    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground)' }}>
+    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>
       {children}
     </td>
-  );
-}
-
-function ExportIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M14 3h7v7" />
-      <path d="M10 14 21 3" />
-      <path d="M21 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h6" />
-    </svg>
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M12 16V4" />
-      <path d="m7 9 5-5 5 5" />
-      <path d="M5 20h14" />
-    </svg>
   );
 }

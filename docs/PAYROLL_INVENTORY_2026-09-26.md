@@ -162,10 +162,27 @@ hand-rolled pages last and separate:
   OverlayModal renders at z-[60] and the P-B ConfirmDialog/FormModal
   dialogs fire from inside it at z-50, so converting it would bury the
   confirms. Module lint unchanged at 43; tsc clean.
-- **P-D — `pms-incentive` (1,391) + `double-machine` (1,390):** restyle
-  only — the exceljs export pipeline and `fetchSeqRef` guard already
-  landed; don't touch export/calculation/write paths beyond the
-  confirms from P-B.
+- **P-D — `pms-incentive` (1,391→1,264) + `double-machine` (1,390→1,369). Done.**
+  Both pages' last fully-hand-rolled UI brought onto the pattern.
+  `pms-incentive`: `PageHeader` (role pill → `StatusBadge neutral`),
+  config card → `SectionCard` with `SearchableSelect`-backed local
+  Select, the 16-column hand-rolled grid → `DataTable variant="card"`
+  (selection via `selectedKeys`, actions via `renderRowActions`, the
+  `sno` index preserved through a `GridRow` memo), Add/Edit + Import +
+  duplicate popups → `OverlayModal` (nested layer for the popup over
+  the import modal), `FilePicker`, `form-control` inputs, bucket/status
+  hex maps → `STATUS_TONES`/`BUCKET_TONES` + `StatusBadge` with the
+  same color semantics. `double-machine`: `PageHeader` (CSV/Excel
+  exports → `Button` + `Icon`), filter card → `SectionCard` with all
+  `<select>`s → `SearchableSelect`, `STATUS_COLORS` → tones, records
+  table retokened in place (checkbox selection semantics can't map to
+  DataTable's model), all dialogs → `OverlayModal`. Both files: zero
+  fetch-line diffs, `eslint` at baseline (0 and 2), the P-B
+  `ConfirmDialog` gates verbatim.
+  **Payroll module complete — all 18 existing pages on the shared
+  pattern; `window.confirm`/`window.prompt` count in src/app/payroll:
+  0; only deliberate `<select>` left is salary's segmented month|year
+  pill.**
 
 ## Explicitly out of scope
 
