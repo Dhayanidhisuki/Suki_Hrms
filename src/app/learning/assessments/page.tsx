@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Assessment {
@@ -197,16 +197,19 @@ export default function AssessmentsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Assessments</h1>
-        <button
-          onClick={() => { setEditingId(null); setInitialValues({ assessmentType: 'POST', passingScore: 70 }); setSelectedQuestions([]); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Assessment
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Assessments"
+        description="Pre/post-training tests and certifications, plus manual grading for descriptive answers."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => { setEditingId(null); setInitialValues({ assessmentType: 'POST', passingScore: 70 }); setSelectedQuestions([]); setModalOpen(true); }}
+          >
+            + Add Assessment
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Assessments" value={records.length} tone="info" />
@@ -214,54 +217,57 @@ export default function AssessmentsPage() {
         <KPICard label="Post-Training" value={records.filter((r) => r.assessmentType === 'POST').length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       {pendingGrading.length > 0 && (
-        <div className="rounded-xl border p-4" style={{ borderColor: '#f59e0b', backgroundColor: '#fffbeb' }}>
-          <h2 className="text-sm font-semibold mb-2" style={{ color: '#92400e' }}>Awaiting Manual Grading ({pendingGrading.length})</h2>
-          <div className="space-y-1">
+        <section className="rounded-xl border p-4" style={{ borderColor: 'var(--color-warning)', backgroundColor: 'var(--color-warning-bg)' }}>
+          <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--color-warning)' }}>Awaiting Manual Grading ({pendingGrading.length})</h2>
+          <div className="space-y-2">
             {pendingGrading.map((a) => (
-              <div key={a.id} className="flex items-center justify-between text-sm" style={{ color: 'var(--foreground)' }}>
+              <div key={a.id} className="flex items-center justify-between text-sm" style={{ color: 'var(--text-primary)' }}>
                 <span>
                   Attempt #{a.id} — {records.find((r) => r.id === a.assessmentId)?.title ?? `Assessment ${a.assessmentId}`} — Employee #{a.employeeId}
-                  {a.submittedAt && <em className="text-xs ml-2" style={{ color: 'var(--foreground-muted)' }}>{new Date(a.submittedAt).toLocaleDateString()}</em>}
+                  {a.submittedAt && <em className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(a.submittedAt).toLocaleDateString()}</em>}
                 </span>
-                <button
+                <Button
+                  size="xs"
+                  variant="primary"
                   onClick={() => { setGrading(a); setGradeScores({}); }}
-                  className="rounded-lg px-3 py-1 text-xs font-medium text-white"
-                  style={{ backgroundColor: 'var(--accent)' }}
                 >
                   Grade
-                </button>
+                </Button>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      <DataTable
-        columns={columns}
-        data={records}
-        loading={loading}
-        onEdit={(r) => {
-          setEditingId(r.id);
-          setInitialValues({
-            title: r.title,
-            assessmentType: r.assessmentType,
-            trainingProgramId: r.trainingProgramId ?? undefined,
-            trainingScheduleId: r.trainingScheduleId ?? undefined,
-            passingScore: r.passingScore,
-            durationMinutes: r.durationMinutes ?? undefined,
-            maxAttempts: r.maxAttempts ?? 1,
-            promoteOnPass: r.promoteOnPass ?? false,
-            promoteToLevelId: r.promoteToLevelId ?? undefined,
-            description: r.description ?? '',
-          });
-          setSelectedQuestions(parseIds(r.questionIds));
-          setModalOpen(true);
-        }}
-        onDelete={(r) => setDeleteId(r.id)}
-      />
+      <SectionCard title="Assessments" count={loading ? undefined : records.length} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={records}
+          loading={loading}
+          onEdit={(r) => {
+            setEditingId(r.id);
+            setInitialValues({
+              title: r.title,
+              assessmentType: r.assessmentType,
+              trainingProgramId: r.trainingProgramId ?? undefined,
+              trainingScheduleId: r.trainingScheduleId ?? undefined,
+              passingScore: r.passingScore,
+              durationMinutes: r.durationMinutes ?? undefined,
+              maxAttempts: r.maxAttempts ?? 1,
+              promoteOnPass: r.promoteOnPass ?? false,
+              promoteToLevelId: r.promoteToLevelId ?? undefined,
+              description: r.description ?? '',
+            });
+            setSelectedQuestions(parseIds(r.questionIds));
+            setModalOpen(true);
+          }}
+          onDelete={(r) => setDeleteId(r.id)}
+        />
+      </SectionCard>
 
       <FormModal
         title={editingId ? 'Edit Assessment' : 'Add Assessment'}
@@ -273,70 +279,72 @@ export default function AssessmentsPage() {
         submitLabel={editingId ? 'Update' : 'Create'}
       >
         <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             Questions ({selectedQuestions.length} selected)
           </span>
-          <div className="max-h-48 overflow-y-auto rounded-lg border p-2 space-y-1" style={{ borderColor: 'var(--border)' }}>
+          <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2" style={{ borderColor: 'var(--border-main)' }}>
             {questions.length === 0 && (
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No questions in the bank yet.</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>No questions in the bank yet.</span>
             )}
             {questions.map((q) => (
-              <label key={q.id} className="flex items-start gap-2 cursor-pointer text-sm" style={{ color: 'var(--foreground)' }}>
+              <label key={q.id} className="flex cursor-pointer items-start gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
                 <input
                   type="checkbox"
                   checked={selectedQuestions.includes(q.id)}
                   onChange={() => toggleQuestion(q.id)}
                   className="mt-0.5 h-4 w-4"
-                  style={{ accentColor: 'var(--accent)' }}
+                  style={{ accentColor: 'var(--primary)' }}
                 />
-                <span>#{q.id} — {q.question.length > 70 ? `${q.question.slice(0, 70)}…` : q.question} <em className="text-xs" style={{ color: 'var(--foreground-muted)' }}>({q.questionType}, {q.maxScore}pt)</em></span>
+                <span>#{q.id} — {q.question.length > 70 ? `${q.question.slice(0, 70)}…` : q.question} <em className="text-xs" style={{ color: 'var(--text-muted)' }}>({q.questionType}, {q.maxScore}pt)</em></span>
               </label>
             ))}
           </div>
         </div>
       </FormModal>
 
-      {grading && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-lg rounded-xl p-5 space-y-3" style={{ backgroundColor: 'var(--background)' }}>
-            <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>
-              Grade Attempt #{grading.id}
-            </h2>
-            <div className="max-h-80 overflow-y-auto space-y-3">
-              {(() => {
-                let answers: AttemptAnswer[] = [];
-                try { answers = JSON.parse(grading.answersJson ?? '[]'); } catch { /* ignore */ }
-                return answers.filter((a) => a.score == null).map((a) => {
-                  const q = questions.find((x) => x.id === a.questionId);
-                  return (
-                    <div key={a.questionId} className="rounded-lg border p-3 space-y-1" style={{ borderColor: 'var(--border)' }}>
-                      <div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                        {q?.question ?? `Question #${a.questionId}`}
-                        <em className="ml-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>max {q?.maxScore ?? '?'}pt</em>
-                      </div>
-                      <div className="text-xs whitespace-pre-wrap" style={{ color: 'var(--foreground-muted)' }}>
-                        Answer: {a.answer || '—'}
-                      </div>
-                      <input
-                        type="number" min={0} max={q?.maxScore} step="0.5"
-                        value={gradeScores[a.questionId] ?? ''}
-                        onChange={(e) => setGradeScores((p) => ({ ...p, [a.questionId]: e.target.value }))}
-                        placeholder={`Score (0–${q?.maxScore ?? '?'})`}
-                        className="w-32 rounded-lg border px-2 py-1 text-sm"
-                        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)', color: 'var(--foreground)' }}
-                      />
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setGrading(null)} className="rounded-lg px-4 py-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>Cancel</button>
-              <button onClick={submitGrades} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>Submit Grades</button>
-            </div>
+      {/* Manual grading dialog — scores PATCHed per ungraded answer. */}
+      <OverlayModal
+        open={grading !== null}
+        title={grading ? `Grade Attempt #${grading.id}` : 'Grade Attempt'}
+        onClose={() => setGrading(null)}
+        size="md"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button variant="secondary" onClick={() => setGrading(null)}>Cancel</Button>
+            <Button variant="primary" onClick={() => void submitGrades()}>Submit Grades</Button>
           </div>
-        </div>
-      )}
+        }
+      >
+        {grading && (
+          <div className="space-y-3 pb-4">
+            {(() => {
+              let answers: AttemptAnswer[] = [];
+              try { answers = JSON.parse(grading.answersJson ?? '[]'); } catch { /* ignore */ }
+              return answers.filter((a) => a.score == null).map((a) => {
+                const q = questions.find((x) => x.id === a.questionId);
+                return (
+                  <div key={a.questionId} className="space-y-1 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                      {q?.question ?? `Question #${a.questionId}`}
+                      <em className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>max {q?.maxScore ?? '?'}pt</em>
+                    </div>
+                    <div className="whitespace-pre-wrap text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Answer: {a.answer || '—'}
+                    </div>
+                    <input
+                      type="number" min={0} max={q?.maxScore} step="0.5"
+                      value={gradeScores[a.questionId] ?? ''}
+                      onChange={(e) => setGradeScores((p) => ({ ...p, [a.questionId]: e.target.value }))}
+                      placeholder={`Score (0–${q?.maxScore ?? '?'})`}
+                      className="form-control w-32"
+                    />
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        )}
+      </OverlayModal>
 
       <ConfirmDialog
         title="Delete Assessment"
