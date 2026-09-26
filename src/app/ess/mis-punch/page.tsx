@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
   id: number;
@@ -32,12 +32,6 @@ interface RecordedDay {
   outTime: string | null;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#fef9c3', fg: '#854d0e' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
   pending_hr: 'Pending HR',
@@ -122,14 +116,9 @@ export default function MisPunchRequestsPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => (
+        <StatusBadge tone={statusTone(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>
+      ),
     },
     {
       key: 'rejectionReason',
@@ -140,25 +129,18 @@ export default function MisPunchRequestsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Mis-Punch Requests
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Missed or wrong in/out punch? Request a correction — your Reporting Manager reviews it first, then HR gives final approval.
-          </p>
-        </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Request Correction
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Mis-Punch Requests"
+        description="Missed or wrong in/out punch? Request a correction — your Reporting Manager reviews it first, then HR gives final approval."
+        actions={
+          <Button variant="primary" onClick={() => setModalOpen(true)}>
+            + Request Correction
+          </Button>
+        }
+      />
 
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." />
 
       <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} />
     </div>
@@ -256,173 +238,141 @@ function MisPunchModal({
 
   if (!isOpen) return null;
 
-  const inputStyle = {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-    borderColor: 'var(--border)',
-  };
-  const labelClass = 'mb-1 block text-sm font-medium';
+  const labelClass = 'mb-1 block text-xs font-medium';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-      onClick={onClose}
+    <OverlayModal
+      open={isOpen}
+      onClose={onClose}
+      title="Request Mis-Punch Correction"
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="mis-punch-request-form" variant="primary" loading={submitting}>
+            Submit Request
+          </Button>
+        </div>
+      }
     >
-      <div
-        className="w-full max-w-lg overflow-y-auto rounded-xl shadow-2xl max-h-[90vh]"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-            Request Mis-Punch Correction
-          </h2>
-          <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>
-            ×
-          </button>
+      <form id="mis-punch-request-form" onSubmit={handleSubmit} className="space-y-4 pb-2">
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Date <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <input
+            type="date"
+            value={form.date}
+            onChange={(e) => pickDate(e.target.value)}
+            required
+            className="form-control"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+        {(lookingUp || lookedUp) && (
+          <Alert tone="info">
+            {lookingUp ? (
+              'Loading recorded punches…'
+            ) : recorded ? (
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span style={{ color: 'var(--text-muted)' }}>Biometric record:</span>
+                <span>
+                  In <strong>{formatWallClockTime(recorded.inTime)}</strong>
+                </span>
+                <span>
+                  Out <strong>{formatWallClockTime(recorded.outTime)}</strong>
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>({recorded.status})</span>
+              </span>
+            ) : (
+              'No attendance recorded for this date.'
+            )}
+          </Alert>
+        )}
+
+        {/* The device buckets punches by calendar date, so a shift crossing
+            midnight leaves the day unclosed and its exit punch sitting on the
+            next day. The sync only auto-pairs an unambiguous night shift —
+            everything else lands here, and the employee has no way to know
+            which of the two cases they are in unless we say so. */}
+        {lookedUp && recorded && recorded.inTime && !recorded.outTime && (
+          <Alert tone="warning" className="text-xs">
+            <strong>No out-punch was recorded for this day.</strong>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4" style={{ color: 'var(--text-muted)' }}>
+              <li>Enter the time you actually left, then give a reason.</li>
+              <li>If your shift ended the <strong>next morning</strong>, tick “Out time is on the next day” below.</li>
+              <li>
+                If you worked straight through into another shift, file this correction against the day you
+                <strong> started</strong>, and raise a second one for the following day — the device logged your exit
+                there as a fresh entry.
+              </li>
+            </ul>
+            <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
+              Until this is approved the day counts as <strong>zero hours worked</strong>.
+            </div>
+          </Alert>
+        )}
+
+        {lookedUp && recorded && !recorded.inTime && recorded.outTime && (
+          <Alert tone="warning" className="text-xs">
+            <strong>No in-punch was recorded for this day.</strong>
+            <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
+              Enter the time you actually arrived. If this time is really the exit from a night shift that started the
+              previous day, file the correction against <strong>that</strong> day instead.
+            </div>
+          </Alert>
+        )}
+
+        <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Date <span style={{ color: '#dc2626' }}>*</span>
-            </label>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Correct In Time</label>
             <input
-              type="date"
-              value={form.date}
-              onChange={(e) => pickDate(e.target.value)}
-              required
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            />
-          </div>
-
-          {(lookingUp || lookedUp) && (
-            <div className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'rgba(59,130,246,0.06)' }}>
-              {lookingUp ? (
-                <span style={{ color: 'var(--foreground-muted)' }}>Loading recorded punches…</span>
-              ) : recorded ? (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span style={{ color: 'var(--foreground-muted)' }}>Biometric record:</span>
-                  <span style={{ color: 'var(--foreground)' }}>
-                    In <strong>{formatWallClockTime(recorded.inTime)}</strong>
-                  </span>
-                  <span style={{ color: 'var(--foreground)' }}>
-                    Out <strong>{formatWallClockTime(recorded.outTime)}</strong>
-                  </span>
-                  <span style={{ color: 'var(--foreground-muted)' }}>({recorded.status})</span>
-                </div>
-              ) : (
-                <span style={{ color: 'var(--foreground-muted)' }}>No attendance recorded for this date.</span>
-              )}
-            </div>
-          )}
-
-          {/* The device buckets punches by calendar date, so a shift crossing
-              midnight leaves the day unclosed and its exit punch sitting on the
-              next day. The sync only auto-pairs an unambiguous night shift —
-              everything else lands here, and the employee has no way to know
-              which of the two cases they are in unless we say so. */}
-          {lookedUp && recorded && recorded.inTime && !recorded.outTime && (
-            <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: '#fcd34d', backgroundColor: 'rgba(250,204,21,0.10)', color: 'var(--foreground)' }}>
-              <strong>No out-punch was recorded for this day.</strong>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4" style={{ color: 'var(--foreground-muted)' }}>
-                <li>Enter the time you actually left, then give a reason.</li>
-                <li>If your shift ended the <strong>next morning</strong>, tick “Out time is on the next day” below.</li>
-                <li>
-                  If you worked straight through into another shift, file this correction against the day you
-                  <strong> started</strong>, and raise a second one for the following day — the device logged your exit
-                  there as a fresh entry.
-                </li>
-              </ul>
-              <div className="mt-1" style={{ color: 'var(--foreground-muted)' }}>
-                Until this is approved the day counts as <strong>zero hours worked</strong>.
-              </div>
-            </div>
-          )}
-
-          {lookedUp && recorded && !recorded.inTime && recorded.outTime && (
-            <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: '#fcd34d', backgroundColor: 'rgba(250,204,21,0.10)', color: 'var(--foreground)' }}>
-              <strong>No in-punch was recorded for this day.</strong>
-              <div className="mt-1" style={{ color: 'var(--foreground-muted)' }}>
-                Enter the time you actually arrived. If this time is really the exit from a night shift that started the
-                previous day, file the correction against <strong>that</strong> day instead.
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>Correct In Time</label>
-              <input
-                type="time"
-                value={form.inTime}
-                onChange={(e) => setForm({ ...form, inTime: e.target.value })}
-                disabled={!form.date}
-                className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>Correct Out Time</label>
-              <input
-                type="time"
-                value={form.outTime}
-                onChange={(e) => setForm({ ...form, outTime: e.target.value })}
-                disabled={!form.date}
-                className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
-                style={inputStyle}
-              />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-            <input
-              type="checkbox"
-              checked={form.outNextDay}
-              onChange={(e) => setForm({ ...form, outNextDay: e.target.checked })}
+              type="time"
+              value={form.inTime}
+              onChange={(e) => setForm({ ...form, inTime: e.target.value })}
               disabled={!form.date}
+              className="form-control"
             />
-            Out time is on the next day (night shift)
-          </label>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-            Prefilled from the biometric record where available — change only the punch that is wrong.
-          </p>
-
+          </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Reason <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <textarea
-              value={form.reason}
-              onChange={(e) => setForm({ ...form, reason: e.target.value })}
-              required
-              rows={3}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Correct Out Time</label>
+            <input
+              type="time"
+              value={form.outTime}
+              onChange={(e) => setForm({ ...form, outTime: e.target.value })}
+              disabled={!form.date}
+              className="form-control"
             />
           </div>
+        </div>
+        <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+          <input
+            type="checkbox"
+            checked={form.outNextDay}
+            onChange={(e) => setForm({ ...form, outNextDay: e.target.checked })}
+            disabled={!form.date}
+          />
+          Out time is on the next day (night shift)
+        </label>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Prefilled from the biometric record where available — change only the punch that is wrong.
+        </p>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Saving…' : 'Submit Request'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Reason <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <textarea
+            value={form.reason}
+            onChange={(e) => setForm({ ...form, reason: e.target.value })}
+            required
+            rows={3}
+            className="form-control"
+          />
+        </div>
+      </form>
+    </OverlayModal>
   );
 }

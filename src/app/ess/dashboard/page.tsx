@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { Button, KPICard, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 
 // ── Types matching /api/workforce/my-dashboard ────────────────────────────────
@@ -154,8 +156,8 @@ function Donut({ available, total, color }: { available: number; total: number; 
         strokeDasharray={`${pct * c} ${c}`}
         transform="rotate(-90 46 46)"
       />
-      <text x="46" y="40" textAnchor="middle" fontSize="10" fill="var(--foreground-muted)">Available</text>
-      <text x="46" y="58" textAnchor="middle" fontSize="15" fontWeight="700" fill="var(--foreground)">
+      <text x="46" y="40" textAnchor="middle" fontSize="10" fill="var(--text-muted)">Available</text>
+      <text x="46" y="58" textAnchor="middle" fontSize="15" fontWeight="700" fill="var(--text-primary)">
         {available}/{total}
       </text>
     </svg>
@@ -163,19 +165,6 @@ function Donut({ available, total, color }: { available: number; total: number; 
 }
 
 const DONUT_COLORS = ['#4f7df3', '#f5a623', '#22b573', '#a855f7', '#ef5a3c'];
-
-function FingerprintIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <path d="M12 11c1.7 0 3 1.3 3 3 0 2.5-.3 4.5-1 6" />
-      <path d="M9 14c0 3-.3 5.2-1 7" />
-      <path d="M12 8a6 6 0 0 1 6 6c0 2.2-.2 4-.6 5.5" />
-      <path d="M6 14a6 6 0 0 1 1.5-4" />
-      <path d="M4.5 9.5A9 9 0 0 1 12 5a9 9 0 0 1 9 9c0 1.8-.1 3.3-.4 4.7" />
-      <path d="M3 12.5c0 2.4.2 4.4.7 6" />
-    </svg>
-  );
-}
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
@@ -264,73 +253,74 @@ export default function EssDashboardPage() {
   const totalWorkedMin = summary?.totalWorkingMinutes ?? (data?.month.days ?? []).reduce((s, d) => s + (d.workingMinutes ?? 0), 0);
   const totalOtMin = summary?.totalOtMinutes ?? (data?.month.days ?? []).reduce((s, d) => s + (d.otMinutesApproved ?? d.otMinutesCalculated ?? 0), 0);
 
-  const card = 'card p-5';
-  const muted = { color: 'var(--foreground-muted)' };
-  const fg = { color: 'var(--foreground)' };
+  const muted = { color: 'var(--text-muted)' };
+  const fg = { color: 'var(--text-primary)' };
+
+  const prevMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const monthOptions = [
+    { value: `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}`, label: 'Current Month' },
+    { value: `${prevMonth.getUTCFullYear()}-${prevMonth.getUTCMonth() + 1}`, label: 'Last Month' },
+  ];
 
   return (
     <div className="space-y-5">
       {/* Tabs + greeting header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border)' }}>
-          <span
-            className="border-b-2 pb-2 text-sm font-semibold"
-            style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
-          >
-            ESS Dashboard
-          </span>
-          <Link href="/ess/attendance" className="pb-2 text-sm font-medium hover:opacity-80" style={muted}>
-            Attendance Dashboard
-          </Link>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="text-right">
-            <p className="text-lg font-bold" style={fg}>Hello {profile?.firstName || 'there'}!</p>
-            <p className="text-xs" style={muted}>We hope you&apos;re having a great day</p>
-          </div>
-          {profile?.photoPath ? (
+      <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
+        <span
+          className="border-b-2 pb-2 text-sm font-semibold"
+          style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+        >
+          ESS Dashboard
+        </span>
+        <Link href="/ess/attendance" className="pb-2 text-sm font-medium hover:opacity-80" style={muted}>
+          Attendance Dashboard
+        </Link>
+      </div>
+
+      <PageHeader
+        eyebrow="Self Service"
+        title={`Hello ${profile?.firstName || 'there'}!`}
+        description="We hope you're having a great day"
+        actions={
+          profile?.photoPath ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.photoPath} alt={profile.name} className="h-11 w-11 rounded-full object-cover ring-2" style={{ ['--tw-ring-color' as never]: 'var(--accent)' }} />
+            <img src={profile.photoPath} alt={profile.name} className="h-11 w-11 rounded-full object-cover ring-2" style={{ ['--tw-ring-color' as never]: 'var(--primary)' }} />
           ) : (
-            <span className="grid h-11 w-11 place-items-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--accent)' }}>
+            <span className="grid h-11 w-11 place-items-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--primary)' }}>
               {(profile?.firstName ?? 'E')[0]}
             </span>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       {/* Row 1: profile card + attendance flag chart */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Profile card */}
-        <div className={card}>
+        <SectionCard>
           <div className="flex flex-col items-center pt-2">
             <div className="relative">
               {profile?.photoPath ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={profile.photoPath} alt={profile.name} className="h-24 w-24 rounded-full object-cover" style={{ boxShadow: '0 0 0 3px var(--info-soft), 0 0 0 5px var(--info)' }} />
+                <img src={profile.photoPath} alt={profile.name} className="h-24 w-24 rounded-full object-cover" style={{ boxShadow: '0 0 0 3px var(--color-info-bg), 0 0 0 5px var(--color-info)' }} />
               ) : (
-                <span className="grid h-24 w-24 place-items-center rounded-full text-2xl font-bold text-white" style={{ background: 'var(--accent)', boxShadow: '0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent)' }}>
+                <span className="grid h-24 w-24 place-items-center rounded-full text-2xl font-bold text-white" style={{ background: 'var(--primary)', boxShadow: '0 0 0 3px var(--primary-light), 0 0 0 5px var(--primary)' }}>
                   {(profile?.firstName ?? 'E')[0]}
                 </span>
               )}
               <Link
                 href="/ess/profile"
                 title="Edit profile"
-                className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border bg-[color:var(--surface)]"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
+                className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)' }}
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></svg>
+                <Icon name="edit" size={12} />
               </Link>
             </div>
             <h2 className="mt-4 text-lg font-bold" style={fg}>{profile?.name ?? (loading ? 'Loading…' : 'Employee')}</h2>
             <p className="text-xs" style={muted}>{profile?.designation ?? ''}</p>
             <div className="mt-2 flex gap-2">
-              {profile?.employeeType && (
-                <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: 'var(--info-soft)', color: 'var(--info)' }}>{profile.employeeType}</span>
-              )}
-              {profile?.lifecycleState && (
-                <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: 'var(--success-soft)', color: 'var(--success)' }}>{profile.lifecycleState}</span>
-              )}
+              {profile?.employeeType && <StatusBadge tone="info">{profile.employeeType}</StatusBadge>}
+              {profile?.lifecycleState && <StatusBadge tone="success">{profile.lifecycleState}</StatusBadge>}
             </div>
           </div>
           <div className="mt-5 space-y-2.5 text-[13px]">
@@ -347,52 +337,48 @@ export default function EssDashboardPage() {
               },
             ].filter((row) => Boolean(row.text)).map((row, i) => (
               <div key={i} className="flex items-center gap-2.5" style={muted}>
-                {row.icon === 'manager' ? (
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-                ) : (
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 2v4M16 2v4M3 10h18" /></svg>
-                )}
+                <Icon name={row.icon === 'manager' ? 'profile' : 'calendar'} size={13} />
                 <span className="truncate">{row.text}</span>
               </div>
             ))}
           </div>
-        </div>
+        </SectionCard>
 
         {/* Attendance Flag Summary */}
-        <div className={`${card} lg:col-span-2`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info)" strokeWidth="2" strokeLinecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>
-              Attendance Flag Summary
-            </h3>
-            <div className="flex gap-2">
-              <span className="rounded-full border px-3 py-1 text-xs font-medium" style={{ borderColor: 'var(--border)', ...muted }}>
+        <SectionCard
+          className="lg:col-span-2"
+          title="Attendance Flag Summary"
+          actions={
+            <>
+              <span className="rounded-full border px-3 py-1 text-xs font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
                 {profile?.name} {profile?.employeeCode}
               </span>
-              <select
-                value={metric}
-                onChange={(e) => setMetric(e.target.value as 'worked' | 'ot')}
-                className="rounded-full border bg-transparent px-3 py-1 text-xs font-medium outline-none"
-                style={{ borderColor: 'var(--border)', ...fg }}
-              >
-                <option value="worked">Total Worked Hours</option>
-                <option value="ot">OT Hours</option>
-              </select>
-              <select
-                value={`${year}-${month}`}
-                onChange={(e) => {
-                  const [y, m] = e.target.value.split('-').map(Number);
-                  setYear(y); setMonth(m);
-                }}
-                className="rounded-full border bg-transparent px-3 py-1 text-xs font-medium outline-none"
-                style={{ borderColor: 'var(--border)', ...fg }}
-              >
-                <option value={`${now.getUTCFullYear()}-${now.getUTCMonth() + 1}`}>Current Month</option>
-                <option value={`${new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).getUTCFullYear()}-${new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).getUTCMonth() + 1}`}>Last Month</option>
-              </select>
-            </div>
-          </div>
-
+              <div className="w-44">
+                <SearchableSelect
+                  value={metric}
+                  options={[
+                    { value: 'worked', label: 'Total Worked Hours' },
+                    { value: 'ot', label: 'OT Hours' },
+                  ]}
+                  onChange={(v) => { if (v !== '') setMetric(v as 'worked' | 'ot'); }}
+                  placeholder="Metric"
+                />
+              </div>
+              <div className="w-36">
+                <SearchableSelect
+                  value={`${year}-${month}`}
+                  options={monthOptions}
+                  onChange={(v) => {
+                    if (v === '') return;
+                    const [y, m] = String(v).split('-').map(Number);
+                    setYear(y); setMonth(m);
+                  }}
+                  placeholder="Month"
+                />
+              </div>
+            </>
+          }
+        >
           {/* Legend */}
           <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
             {Object.values(FLAG_META).filter((f) => f.label !== 'No Data').map((f) => (
@@ -406,12 +392,12 @@ export default function EssDashboardPage() {
           <div className="mt-2 transition-opacity" style={{ height: 240, opacity: refreshing || loading ? 0.45 : 1 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 4, left: -18, bottom: 0 }} barCategoryGap="25%">
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="day" tick={{ fontSize: 9, fill: 'var(--foreground-muted)' }} interval={0} angle={-45} textAnchor="end" height={48} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 10, fill: 'var(--foreground-muted)' }} axisLine={false} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-main)" vertical={false} />
+                <XAxis dataKey="day" tick={{ fontSize: 9, fill: 'var(--text-muted)' }} interval={0} angle={-45} textAnchor="end" height={48} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 10, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  cursor={{ fill: 'var(--surface-hover)' }}
-                  contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12, color: 'var(--foreground)' }}
+                  cursor={{ fill: 'var(--bg-hover)' }}
+                  contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-main)', borderRadius: 10, fontSize: 12, color: 'var(--text-primary)' }}
                   formatter={(value, _name, item) => [
                     `${value ?? 0} hrs · ${(item?.payload as { status?: string } | undefined)?.status ?? ''}`,
                     metric === 'worked' ? 'Worked' : 'OT',
@@ -425,19 +411,15 @@ export default function EssDashboardPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </SectionCard>
       </div>
 
       {/* Row 2: today attendance | entries tabs | leave donuts | requests */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
         {/* Today attendance */}
-        <div className={card}>
-          <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-            <span style={{ color: 'var(--info)' }}><FingerprintIcon /></span>
-            Attendance
-          </h3>
-          <div className="mt-6 flex flex-col items-center text-center">
-            <span className="rounded-md border px-2.5 py-1 text-[11px]" style={{ borderColor: 'var(--border)', ...muted }}>
+        <SectionCard title="Attendance">
+          <div className="mt-4 flex flex-col items-center text-center">
+            <span className="rounded-md border px-2.5 py-1 text-[11px]" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
               {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
             </span>
             {signedInAt ? (
@@ -455,40 +437,33 @@ export default function EssDashboardPage() {
             {today?.status === 'MissingPunch' ? (
               <Link
                 href="/ess/mis-punch"
-                className="mt-5 w-full rounded-lg py-2.5 text-center text-sm font-semibold text-white"
-                style={{ background: 'var(--info)' }}
+                className="mt-5 w-full rounded-xl py-2.5 text-center text-sm font-semibold text-white"
+                style={{ background: 'var(--color-info)' }}
               >
                 Fix Mis-Punch
               </Link>
             ) : (
               <Link
                 href="/ess/attendance"
-                className="mt-5 w-full rounded-lg py-2.5 text-center text-sm font-semibold text-white"
-                style={{ background: 'var(--info)' }}
+                className="mt-5 w-full rounded-xl py-2.5 text-center text-sm font-semibold text-white"
+                style={{ background: 'var(--color-info)' }}
               >
                 View My Attendance
               </Link>
             )}
           </div>
-        </div>
+        </SectionCard>
 
         {/* Missing / Absent entries */}
-        <div className={card}>
-          <div className="flex gap-4 border-b" style={{ borderColor: 'var(--border)' }}>
-            {([['missing', 'Missing Entry'], ['absent', 'Absent Entry']] as const).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setEntryTab(key)}
-                className="flex items-center gap-1.5 border-b-2 pb-2 text-xs font-semibold"
-                style={{
-                  borderColor: entryTab === key ? 'var(--info)' : 'transparent',
-                  color: entryTab === key ? 'var(--info)' : 'var(--foreground-muted)',
-                }}
-              >
-                {key === 'missing' ? '⚠' : '⊘'} {label}
-              </button>
-            ))}
-          </div>
+        <SectionCard>
+          <Tabs
+            tabs={[
+              { key: 'missing', label: 'Missing Entry', count: missingEntries.length },
+              { key: 'absent', label: 'Absent Entry', count: absentEntries.length },
+            ]}
+            active={entryTab}
+            onChange={setEntryTab}
+          />
           <table className="mt-3 w-full text-[12px]">
             <thead>
               <tr className="text-left" style={muted}>
@@ -501,7 +476,7 @@ export default function EssDashboardPage() {
             </thead>
             <tbody>
               {(entryTab === 'missing' ? missingEntries : absentEntries).map((d, i) => (
-                <tr key={d.id} className="border-t" style={{ borderColor: 'var(--border)', ...fg }}>
+                <tr key={d.id} className="border-t" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                   <td className="py-2">{String(i + 1).padStart(2, '0')}</td>
                   <td className="py-2">{fmtDate(d.date, { year: '2-digit' })}</td>
                   <td className="py-2">{fmtTime(d.inTime)}</td>
@@ -518,14 +493,10 @@ export default function EssDashboardPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </SectionCard>
 
         {/* Leave summary donuts */}
-        <div className={card}>
-          <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info)" strokeWidth="2" strokeLinecap="round"><path d="M6 2v20M6 4h12l-3 4 3 4H6" /></svg>
-            Leave Summary
-          </h3>
+        <SectionCard title="Leave Summary">
           <div className="mt-4 flex flex-wrap items-center justify-around gap-4">
             {data?.leaveBalances.slice(0, 2).map((b, i) => (
               <div key={b.leaveMasterId} className="flex flex-col items-center">
@@ -538,7 +509,7 @@ export default function EssDashboardPage() {
             )}
           </div>
           {data && data.leaveBalances.length > 2 && (
-            <div className="mt-3 space-y-1.5 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="mt-3 space-y-1.5 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
               {data.leaveBalances.slice(2, 5).map((b) => (
                 <div key={b.leaveMasterId} className="flex items-center justify-between text-xs">
                   <span style={muted}>{b.name}</span>
@@ -547,7 +518,7 @@ export default function EssDashboardPage() {
               ))}
             </div>
           )}
-          <Link href="/ess/leave" className="mt-4 block text-center text-xs font-semibold" style={{ color: 'var(--info)' }}>
+          <Link href="/ess/leave" className="mt-4 block text-center text-xs font-semibold" style={{ color: 'var(--color-info)' }}>
             View all leave →
           </Link>
 
@@ -555,23 +526,23 @@ export default function EssDashboardPage() {
               awaiting approval are shown spent — the employee should not plan
               against hours they have already asked for. */}
           {data?.permission && (
-            <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
               <div className="flex items-baseline justify-between">
                 <span className="text-xs font-semibold" style={fg}>Permission Balance</span>
                 <span className="text-xs" style={muted}>this month</span>
               </div>
               <div className="mt-2 flex items-baseline gap-1">
-                <span className="text-2xl font-bold" style={{ color: data.permission.remainingHours > 0 ? 'var(--info)' : '#ef5a3c' }}>
+                <span className="text-2xl font-bold" style={{ color: data.permission.remainingHours > 0 ? 'var(--color-info)' : '#ef5a3c' }}>
                   {hrs(data.permission.remainingHours)}
                 </span>
                 <span className="text-xs" style={muted}>left of {hrs(data.permission.freeHoursPerMonth)}</span>
               </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--border)' }}>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
                 <div
                   className="h-full rounded-full transition-all"
                   style={{
                     width: `${Math.min(100, data.permission.freeHoursPerMonth > 0 ? (data.permission.usedHours / data.permission.freeHoursPerMonth) * 100 : 0)}%`,
-                    backgroundColor: data.permission.usedHours > data.permission.freeHoursPerMonth ? '#ef5a3c' : 'var(--info)',
+                    backgroundColor: data.permission.usedHours > data.permission.freeHoursPerMonth ? '#ef5a3c' : 'var(--color-info)',
                   }}
                 />
               </div>
@@ -579,39 +550,23 @@ export default function EssDashboardPage() {
                 <span>Used {hrs(data.permission.usedHours)}</span>
                 {data.permission.pendingHours > 0 && <span>{hrs(data.permission.pendingHours)} awaiting approval</span>}
               </div>
-              <Link href="/ess/permission" className="mt-3 block text-center text-xs font-semibold" style={{ color: 'var(--info)' }}>
+              <Link href="/ess/permission" className="mt-3 block text-center text-xs font-semibold" style={{ color: 'var(--color-info)' }}>
                 Apply for permission →
               </Link>
             </div>
           )}
-        </div>
+        </SectionCard>
 
         {/* My Requests / My approvals */}
-        <div className={card}>
-          <div className="flex gap-4 border-b" style={{ borderColor: 'var(--border)' }}>
-            <button
-              onClick={() => setReqTab('requests')}
-              className="flex items-center gap-1.5 border-b-2 pb-2 text-xs font-semibold"
-              style={{
-                borderColor: reqTab === 'requests' ? 'var(--info)' : 'transparent',
-                color: reqTab === 'requests' ? 'var(--info)' : 'var(--foreground-muted)',
-              }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16v12H8l-4 4Z" /></svg>
-              My Requests
-            </button>
-            <button
-              onClick={() => setReqTab('approvals')}
-              className="flex items-center gap-1.5 border-b-2 pb-2 text-xs font-semibold"
-              style={{
-                borderColor: reqTab === 'approvals' ? 'var(--info)' : 'transparent',
-                color: reqTab === 'approvals' ? 'var(--info)' : 'var(--foreground-muted)',
-              }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="8" r="3" /><path d="M5 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5" /></svg>
-              My approvals
-            </button>
-          </div>
+        <SectionCard>
+          <Tabs
+            tabs={[
+              { key: 'requests', label: 'My Requests' },
+              { key: 'approvals', label: 'My approvals' },
+            ]}
+            active={reqTab}
+            onChange={setReqTab}
+          />
           <div className="mt-3 space-y-1">
             {(reqTab === 'requests' ? requestItems : approvalItems).map((item) => {
               const count = (reqTab === 'requests' ? data?.requests : data?.approvals)?.[item.key] ?? 0;
@@ -619,15 +574,15 @@ export default function EssDashboardPage() {
                 <Link
                   key={item.key}
                   href={item.href}
-                  className="flex items-center justify-between rounded-lg px-2 py-2 text-[12.5px] transition hover:bg-[color:var(--surface-hover)]"
+                  className="flex items-center justify-between rounded-lg px-2 py-2 text-[12.5px] transition hover:bg-[color:var(--bg-hover)]"
                   style={fg}
                 >
                   <span>List of {item.label}</span>
                   <span
                     className="grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[11px] font-bold"
                     style={{
-                      background: count > 0 ? 'var(--info-soft)' : 'var(--surface-muted)',
-                      color: count > 0 ? 'var(--info)' : 'var(--foreground-muted)',
+                      background: count > 0 ? 'var(--color-info-bg)' : 'var(--bg-subtle)',
+                      color: count > 0 ? 'var(--color-info)' : 'var(--text-muted)',
                     }}
                   >
                     {count}
@@ -639,18 +594,22 @@ export default function EssDashboardPage() {
               <p className="px-2 py-4 text-xs" style={muted}>You don&apos;t have any reportees — nothing to approve.</p>
             )}
           </div>
-        </div>
+        </SectionCard>
       </div>
 
       {/* Leave Balance table — same shape as the My Leave page */}
-      <div className={card}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold" style={fg}>Leave Balance ({year})</h3>
-          <div className="flex items-center gap-2">
+      <SectionCard
+        title={`Leave Balance (${year})`}
+        flush
+        actions={
+          <>
             {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
-              <button
+              <Button
                 key={fmt}
+                variant="primary"
+                size="sm"
                 disabled={!data || data.leaveBalances.length === 0}
+                title={`Download as ${fmt.toUpperCase()}`}
                 onClick={() =>
                   handleExport({
                     filename: `leave-balance_${year}`,
@@ -665,79 +624,63 @@ export default function EssDashboardPage() {
                     })),
                   })
                 }
-                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                style={{ background: 'var(--info)' }}
               >
                 {fmt === 'excel' ? 'Excel' : fmt.toUpperCase()}
-              </button>
+              </Button>
             ))}
-            <span className="rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border)', ...fg }}>
+            <span className="rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
               {year}
             </span>
-          </div>
-        </div>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-sm">
+          </>
+        }
+      >
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
             <thead>
-              <tr className="border-b text-left text-[11px] uppercase tracking-wider" style={{ borderColor: 'var(--border)', ...muted }}>
-                <th className="px-3 py-2 font-medium">Leave Type</th>
-                <th className="px-3 py-2 font-medium">Opening</th>
-                <th className="px-3 py-2 font-medium">Accrued</th>
-                <th className="px-3 py-2 font-medium">Availed</th>
-                <th className="px-3 py-2 font-medium">Closing Balance</th>
+              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
+                <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Opening</th>
+                <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Accrued</th>
+                <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Availed</th>
+                <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Closing Balance</th>
               </tr>
             </thead>
             <tbody>
-              {(data?.leaveBalances ?? []).map((b) => (
-                <tr key={b.leaveMasterId} className="border-b last:border-0" style={{ borderColor: 'var(--border)', ...fg }}>
-                  <td className="px-3 py-2.5 font-medium">{b.name}</td>
-                  <td className="px-3 py-2.5">{b.opening.toFixed(1)}</td>
-                  <td className="px-3 py-2.5">{b.accrued.toFixed(1)}</td>
-                  <td className="px-3 py-2.5">{b.availed.toFixed(1)}</td>
-                  <td className="px-3 py-2.5 font-semibold">{b.closing.toFixed(1)}</td>
+              {(data?.leaveBalances ?? []).map((b, i) => (
+                <tr key={b.leaveMasterId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                  <td className="px-4 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>{b.name}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.opening.toFixed(1)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.accrued.toFixed(1)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.availed.toFixed(1)}</td>
+                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.closing.toFixed(1)}</td>
                 </tr>
               ))}
               {(!data || data.leaveBalances.length === 0) && !loading && (
-                <tr><td colSpan={5} className="px-3 py-6 text-center" style={muted}>No leave balance set up for {year} yet.</td></tr>
+                <tr><td colSpan={5} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No leave balance set up for {year} yet.</td></tr>
               )}
             </tbody>
           </table>
         </div>
-      </div>
+      </SectionCard>
 
       {/* Row 3: attendance summary | payslip | quick access */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {/* Attendance summary */}
-        <div className={card}>
-          <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info)" strokeWidth="2" strokeLinecap="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 2v4M16 2v4M3 10h18" /></svg>
-            Attendance Summary · {MONTH_NAMES[month - 1].slice(0, 3)} {year}
-          </h3>
-          <div className="mt-4 grid grid-cols-3 gap-3">
-            {[
-              { label: 'Present', value: presentDays, color: FLAG_META.present.color },
-              { label: 'Absent', value: absentDays, color: FLAG_META.absent.color },
-              { label: 'Leave', value: leaveDays, color: FLAG_META.leave.color },
-              { label: 'Worked Hrs', value: Math.round(totalWorkedMin / 60), color: 'var(--info)' },
-              { label: 'OT Hrs', value: Math.round(totalOtMin / 60 * 10) / 10, color: 'var(--warning)' },
-              { label: 'Missing', value: missingEntries.length, color: FLAG_META.missing.color },
-            ].map((s) => (
-              <div key={s.label} className="rounded-xl p-3 text-center" style={{ background: 'var(--surface-muted)' }}>
-                <p className="text-lg font-extrabold" style={{ color: s.color }}>{s.value}</p>
-                <p className="text-[11px]" style={muted}>{s.label}</p>
-              </div>
-            ))}
+        <SectionCard title={`Attendance Summary · ${MONTH_NAMES[month - 1].slice(0, 3)} ${year}`}>
+          <div className="grid grid-cols-3 gap-3">
+            <KPICard label="Present" value={presentDays} tone="success" icon={<Icon name="check" />} />
+            <KPICard label="Absent" value={absentDays} tone="danger" icon={<Icon name="close" />} />
+            <KPICard label="Leave" value={leaveDays} tone="info" icon={<Icon name="leave" />} />
+            <KPICard label="Worked Hrs" value={Math.round(totalWorkedMin / 60)} tone="accent" icon={<Icon name="clock" />} />
+            <KPICard label="OT Hrs" value={Math.round((totalOtMin / 60) * 10) / 10} tone="warning" icon={<Icon name="trend-up" />} />
+            <KPICard label="Missing" value={missingEntries.length} tone="danger" icon={<Icon name="alert-circle" />} />
           </div>
-        </div>
+        </SectionCard>
 
         {/* Payslip */}
-        <div className={card}>
-          <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info)" strokeWidth="2" strokeLinecap="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2Z" /><path d="M9 7h6M9 11h6" /></svg>
-            Employee Payslip
-          </h3>
+        <SectionCard title="Employee Payslip">
           {data?.latestPayslip ? (
-            <div className="mt-6 flex flex-col items-center text-center">
+            <div className="mt-4 flex flex-col items-center text-center">
               <p className="text-xs" style={muted}>
                 {MONTH_NAMES[data.latestPayslip.payrollRun.month - 1]} {data.latestPayslip.payrollRun.year} · Net Pay
               </p>
@@ -746,8 +689,8 @@ export default function EssDashboardPage() {
               </p>
               <Link
                 href="/ess/payslip"
-                className="mt-5 w-full rounded-lg py-2.5 text-center text-sm font-semibold text-white"
-                style={{ background: 'var(--info)' }}
+                className="mt-5 w-full rounded-xl py-2.5 text-center text-sm font-semibold text-white"
+                style={{ background: 'var(--color-info)' }}
               >
                 View Payslips
               </Link>
@@ -757,15 +700,11 @@ export default function EssDashboardPage() {
               {loading ? 'Loading…' : 'No published payslip yet'}
             </p>
           )}
-        </div>
+        </SectionCard>
 
         {/* Quick access */}
-        <div className={card}>
-          <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info)" strokeWidth="2" strokeLinecap="round"><path d="M13 2 3 14h7l-1 8 10-12h-7Z" /></svg>
-            Quick Access
-          </h3>
-          <div className="mt-4 grid grid-cols-3 gap-2.5">
+        <SectionCard title="Quick Access">
+          <div className="grid grid-cols-3 gap-2.5">
             {[
               { label: 'Attendance', href: '/ess/attendance' },
               { label: 'Leave', href: '/ess/leave' },
@@ -777,14 +716,14 @@ export default function EssDashboardPage() {
               <Link
                 key={l.href}
                 href={l.href}
-                className="rounded-xl border py-3 text-center text-[11.5px] font-medium transition hover:border-[color:var(--info)]"
-                style={{ borderColor: 'var(--border)', ...fg }}
+                className="rounded-xl border py-3 text-center text-[11.5px] font-medium transition hover:border-[color:var(--color-info)]"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 {l.label}
               </Link>
             ))}
           </div>
-        </div>
+        </SectionCard>
       </div>
     </div>
   );

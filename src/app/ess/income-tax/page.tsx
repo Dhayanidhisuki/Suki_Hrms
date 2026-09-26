@@ -13,8 +13,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useToast } from '@/components/ui';
+import { useState, useEffect, useCallback } from 'react';
+import { Button, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import FilePicker from '@/components/ui/FilePicker';
 
 type Regime = 'OLD' | 'NEW';
 
@@ -36,12 +37,6 @@ interface Declaration {
   remarks: string | null;
   createdAt: string;
 }
-
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_hr: { bg: '#fef9c3', fg: '#854d0e' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 
 const OLD_REGIME_FIELDS: { key: keyof typeof INITIAL_FORM; label: string; help: string; max?: number }[] = [
   { key: 'section80C', label: 'Section 80C', help: 'PF, ELSS, LIC, PPF, etc.', max: 150000 },
@@ -134,26 +129,28 @@ export default function IncomeTaxPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Income Tax — Regime &amp; Investment Declaration</h1>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Income Tax — Regime & Investment Declaration"
+        description="Pick your tax regime for the financial year and declare your investments — submitted for HR approval."
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : (
         <>
           {latestForYear && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-                  Current declaration — FY {currentFinancialYear}-{String((currentFinancialYear ?? 0) + 1).slice(-2)}
-                </h2>
-                <span
-                  className="rounded-full px-2 py-0.5 text-xs font-medium"
-                  style={{ backgroundColor: STATUS_TONE[latestForYear.status]?.bg, color: STATUS_TONE[latestForYear.status]?.fg }}
-                >
+            <SectionCard
+              title={`Current declaration — FY ${currentFinancialYear}-${String((currentFinancialYear ?? 0) + 1).slice(-2)}`}
+              actions={
+                <StatusBadge tone={statusTone(latestForYear.status)} dot>
                   {latestForYear.status.replace('_', ' ')}
-                </span>
-              </div>
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+                </StatusBadge>
+              }
+            >
+              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                 Regime: <strong>{latestForYear.regime}</strong>
                 {latestForYear.regime === 'OLD' && (
                   <> · 80C ₹{fmt(latestForYear.section80C)} · 80D ₹{fmt(latestForYear.section80D)} · HRA ₹{fmt(latestForYear.hraExemption)}</>
@@ -161,9 +158,9 @@ export default function IncomeTaxPage() {
                 {latestForYear.regime === 'NEW' && latestForYear.otherIncome !== '0' && <> · Other income ₹{fmt(latestForYear.otherIncome)}</>}
               </p>
               {latestForYear.status === 'rejected' && latestForYear.rejectionReason && (
-                <p className="mt-1 text-sm text-red-600">Rejected: {latestForYear.rejectionReason}</p>
+                <p className="mt-1 text-sm" style={{ color: 'var(--color-danger)' }}>Rejected: {latestForYear.rejectionReason}</p>
               )}
-              <p className="mt-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 Submitting a new declaration below replaces this one for FY {currentFinancialYear}.
               </p>
 
@@ -174,19 +171,17 @@ export default function IncomeTaxPage() {
               {latestForYear.regime === 'OLD' && (
                 <ProofSection declarationId={latestForYear.id} editable={latestForYear.status === 'pending_hr'} />
               )}
-            </div>
+            </SectionCard>
           )}
 
-          <div className="rounded-lg border p-5" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-              {latestForYear ? 'Amend declaration' : 'New declaration'} — FY {currentFinancialYear}-{String((currentFinancialYear ?? 0) + 1).slice(-2)}
-            </h2>
-
+          <SectionCard
+            title={`${latestForYear ? 'Amend declaration' : 'New declaration'} — FY ${currentFinancialYear}-${String((currentFinancialYear ?? 0) + 1).slice(-2)}`}
+          >
             <div className="mb-5">
-              <label className="mb-2 block text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
+              <label className="mb-2 block text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
                 Tax Regime
               </label>
-              <div className="inline-flex overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+              <div className="inline-flex overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
                 {(['OLD', 'NEW'] as Regime[]).map((r) => (
                   <button
                     key={r}
@@ -194,15 +189,15 @@ export default function IncomeTaxPage() {
                     onClick={() => setRegime(r)}
                     className="px-6 py-2 text-sm font-medium transition-colors"
                     style={{
-                      backgroundColor: regime === r ? 'var(--primary)' : 'var(--surface)',
-                      color: regime === r ? '#fff' : 'var(--foreground)',
+                      backgroundColor: regime === r ? 'var(--primary)' : 'var(--bg-card)',
+                      color: regime === r ? 'var(--primary-foreground, #fff)' : 'var(--text-primary)',
                     }}
                   >
                     {r === 'OLD' ? 'Old Regime' : 'New Regime'}
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {regime === 'OLD'
                   ? 'Old Regime lets you claim deductions (80C, 80D, HRA, etc.) against your taxable income.'
                   : 'New Regime applies a flat standard deduction automatically — no investment proofs needed.'}
@@ -213,7 +208,7 @@ export default function IncomeTaxPage() {
               <div className="grid grid-cols-2 gap-4">
                 {OLD_REGIME_FIELDS.map((f) => (
                   <div key={f.key}>
-                    <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                    <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {f.label}{f.max ? ` (max ₹${f.max.toLocaleString('en-IN')})` : ''}
                     </label>
                     <input
@@ -223,81 +218,75 @@ export default function IncomeTaxPage() {
                       value={form[f.key]}
                       onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))}
                       placeholder="0"
-                      className="w-full rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                      className="form-control"
                     />
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>{f.help}</p>
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>{f.help}</p>
                   </div>
                 ))}
               </div>
             ) : (
               <div className="max-w-sm">
-                <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Other Income</label>
+                <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Other Income</label>
                 <input
                   type="number"
                   min={0}
                   value={form.otherIncome}
                   onChange={(e) => setForm((s) => ({ ...s, otherIncome: e.target.value }))}
                   placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm"
-                  style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                  className="form-control"
                 />
-                <p className="mt-0.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>e.g. interest income — increases taxable income</p>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>e.g. interest income — increases taxable income</p>
               </div>
             )}
 
             <div className="mt-4">
-              <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--foreground)' }}>Remarks (optional)</label>
+              <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Remarks (optional)</label>
               <textarea
                 value={form.remarks}
                 onChange={(e) => setForm((s) => ({ ...s, remarks: e.target.value }))}
                 rows={2}
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                className="form-control"
               />
             </div>
 
-            <button
+            <Button
               onClick={handleSubmit}
-              disabled={submitting || !currentFinancialYear}
-              className="mt-4 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--primary)' }}
+              disabled={!currentFinancialYear}
+              loading={submitting}
+              variant="primary"
+              className="mt-4"
             >
-              {submitting ? 'Submitting…' : 'Submit Declaration'}
-            </button>
-          </div>
+              Submit Declaration
+            </Button>
+          </SectionCard>
 
           {declarations.length > 0 && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Declaration History</h2>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                    <th className="py-2">FY</th>
-                    <th className="py-2">Regime</th>
-                    <th className="py-2">Submitted</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {declarations.map((d) => (
-                    <tr key={d.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{d.financialYear}-{String(d.financialYear + 1).slice(-2)}</td>
-                      <td className="py-2">{d.regime}</td>
-                      <td className="py-2">{new Date(d.createdAt).toLocaleDateString('en-IN')}</td>
-                      <td className="py-2">
-                        <span
-                          className="rounded-full px-2 py-0.5 text-xs font-medium"
-                          style={{ backgroundColor: STATUS_TONE[d.status]?.bg, color: STATUS_TONE[d.status]?.fg }}
-                        >
-                          {d.status.replace('_', ' ')}
-                        </span>
-                      </td>
+            <SectionCard title="Declaration History" count={declarations.length} flush>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>FY</th>
+                      <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Regime</th>
+                      <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Submitted</th>
+                      <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {declarations.map((d, i) => (
+                      <tr key={d.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                        <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{d.financialYear}-{String(d.financialYear + 1).slice(-2)}</td>
+                        <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{d.regime}</td>
+                        <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{new Date(d.createdAt).toLocaleDateString('en-IN')}</td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge tone={statusTone(d.status)} dot>{d.status.replace('_', ' ')}</StatusBadge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
           )}
         </>
       )}
@@ -318,10 +307,10 @@ interface Proof {
   rejectionReason: string | null;
 }
 
-const PROOF_TONE: Record<string, { bg: string; fg: string }> = {
-  pending: { bg: '#fef9c3', fg: '#854d0e' },
-  verified: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
+const PROOF_TONE: Record<string, BadgeTone> = {
+  pending: 'warning',
+  verified: 'success',
+  rejected: 'danger',
 };
 
 function ProofSection({ declarationId, editable }: { declarationId: number; editable: boolean }) {
@@ -329,9 +318,9 @@ function ProofSection({ declarationId, editable }: { declarationId: number; edit
   const [section, setSection] = useState<string>('80C');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     const res = await fetch('/api/workforce/my-tds-proofs');
@@ -354,71 +343,92 @@ function ProofSection({ declarationId, editable }: { declarationId: number; edit
       fd.set('section', section);
       fd.set('amount', amount);
       if (description) fd.set('description', description);
-      const f = fileRef.current?.files?.[0];
-      if (f) fd.set('file', f);
+      if (file) fd.set('file', file);
       const res = await fetch('/api/workforce/my-tds-proofs', { method: 'POST', body: fd });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Upload failed');
-      setAmount(''); setDescription('');
-      if (fileRef.current) fileRef.current.value = '';
+      setAmount(''); setDescription(''); setFile(null);
       await load();
     } catch (e2) {
       toast.error(e2 instanceof Error ? e2.message : 'Upload failed');
     } finally { setBusy(false); }
   };
 
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-
   return (
-    <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
-      <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Investment Proofs</h3>
-      <p className="mb-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+    <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
+      <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Investment Proofs</h3>
+      <p className="mb-2 text-xs" style={{ color: 'var(--text-muted)' }}>
         Old-regime deductions need evidence. HR verifies each proof before approving the declaration.
       </p>
 
       {proofs.length > 0 && (
-        <table className="mb-3 w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-              <th className="py-1 pr-3">Section</th><th className="py-1 pr-3">Amount</th>
-              <th className="py-1 pr-3">Description</th><th className="py-1 pr-3">File</th><th className="py-1">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {proofs.map((p) => {
-              const tone = PROOF_TONE[p.status] ?? { bg: '#f1f5f9', fg: '#475569' };
-              return (
-                <tr key={p.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                  <td className="py-1 pr-3">{p.section}</td>
-                  <td className="py-1 pr-3">₹{p.amount.toLocaleString('en-IN')}</td>
-                  <td className="py-1 pr-3">{p.description ?? '—'}</td>
-                  <td className="py-1 pr-3">
+        <div className="mb-3 overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                <th className="px-4 py-2 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Section</th>
+                <th className="px-4 py-2 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Amount</th>
+                <th className="px-4 py-2 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Description</th>
+                <th className="px-4 py-2 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>File</th>
+                <th className="px-4 py-2 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {proofs.map((p, i) => (
+                <tr key={p.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{p.section}</td>
+                  <td className="px-4 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>₹{p.amount.toLocaleString('en-IN')}</td>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{p.description ?? '—'}</td>
+                  <td className="px-4 py-2">
                     {p.documentUrl ? <a href={p.documentUrl} className="text-xs font-medium" style={{ color: 'var(--primary)' }}>View</a> : '—'}
                   </td>
-                  <td className="py-1">
-                    <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{p.status}</span>
-                    {p.rejectionReason && <span className="ml-2 text-xs" style={{ color: '#991b1b' }}>({p.rejectionReason})</span>}
+                  <td className="px-4 py-2">
+                    <StatusBadge tone={PROOF_TONE[p.status] ?? 'neutral'}>{p.status}</StatusBadge>
+                    {p.rejectionReason && <span className="ml-2 text-xs" style={{ color: 'var(--color-danger)' }}>({p.rejectionReason})</span>}
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {editable ? (
-        <form onSubmit={add} className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-          <select value={section} onChange={(e) => setSection(e.target.value)} className="rounded-lg border px-2 py-1.5 text-sm" style={inputStyle}>
-            {PROOF_SECTIONS.map((sx) => <option key={sx} value={sx}>{sx}</option>)}
-          </select>
-          <input type="number" min="0" step="1" placeholder="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="rounded-lg border px-2 py-1.5 text-sm" style={inputStyle} />
-          <input placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} className="rounded-lg border px-2 py-1.5 text-sm" style={inputStyle} />
-          <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="rounded-lg border px-2 py-1 text-sm" style={inputStyle} />
-          <button type="submit" disabled={busy} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50" style={{ backgroundColor: 'var(--accent)' }}>
-            {busy ? 'Adding…' : 'Add Proof'}
-          </button>
+        <form onSubmit={add} className="space-y-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <SearchableSelect
+              value={section}
+              options={PROOF_SECTIONS.map((sx) => ({ value: sx, label: sx }))}
+              onChange={(v) => { if (v !== '') setSection(String(v)); }}
+              placeholder="Section"
+            />
+            <input
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Amount"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="form-control"
+            />
+            <input
+              placeholder="Description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="form-control"
+            />
+          </div>
+          <FilePicker
+            accept=".pdf,.jpg,.jpeg,.png"
+            fileName={file?.name}
+            hint="PDF, JPG or PNG — the document proving this deduction (optional)"
+            onChange={setFile}
+          />
+          <Button type="submit" variant="primary" size="sm" loading={busy}>
+            Add Proof
+          </Button>
         </form>
       ) : (
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           This declaration has already been reviewed — proofs can no longer be added to it.
         </p>
       )}
