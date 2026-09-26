@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { DataTable, KPICard, KPIGrid } from '@/components/ui';
+import { useState, useEffect, type ReactNode } from 'react';
+import { Alert, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge, statusTone } from '@/components/ui';
 import type { Column } from '@/components/ui';
 
 interface Nomination {
@@ -26,6 +26,7 @@ export default function NominationApprovalsPage() {
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [statusFilter, setStatusFilter] = useState('PENDING');
+  const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
 
   const empName = (id: number) => {
     const e = employees.find((x) => x.id === id);
@@ -86,66 +87,91 @@ export default function NominationApprovalsPage() {
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
     { key: 'priority', label: 'Priority' },
     { key: 'createdAt', label: 'Requested', render: (r) => r.createdAt?.slice(0, 10) ?? '—' },
-    { key: 'status', label: 'Status' },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(r.status)} dot>{r.status}</StatusBadge> },
     {
       key: 'actions', label: 'Action',
       render: (r) => r.status === 'PENDING' ? (
         <div className="flex gap-2">
-          <button
-            onClick={() => act(r.id, 'APPROVE')}
+          <Button
+            variant="success"
+            size="xs"
+            onClick={() => setConfirm({
+              title: 'Approve Nomination',
+              message: `Approve ${empName(r.employeeId)}'s nomination for ${schedName(r.trainingScheduleId)}?`,
+              confirmLabel: 'Approve',
+              run: () => act(r.id, 'APPROVE'),
+            })}
             disabled={acting === r.id}
-            className="rounded px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: '#16a34a' }}
           >
             Approve
-          </button>
-          <button
-            onClick={() => act(r.id, 'RETURN')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => setConfirm({
+              title: 'Return Nomination',
+              message: `Return ${empName(r.employeeId)}'s nomination? It goes back to the requester for rework.`,
+              confirmLabel: 'Return',
+              run: () => act(r.id, 'RETURN'),
+            })}
             disabled={acting === r.id}
-            className="rounded px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: '#d97706' }}
+            style={{ color: 'var(--color-warning)' }}
           >
             Return
-          </button>
-          <button
-            onClick={() => act(r.id, 'REJECT')}
+          </Button>
+          <Button
+            variant="danger"
+            size="xs"
+            onClick={() => setConfirm({
+              title: 'Reject Nomination',
+              message: `Reject ${empName(r.employeeId)}'s nomination for ${schedName(r.trainingScheduleId)}?`,
+              confirmLabel: 'Reject',
+              run: () => act(r.id, 'REJECT'),
+            })}
             disabled={acting === r.id}
-            className="rounded px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: '#dc2626' }}
           >
             Reject
-          </button>
+          </Button>
         </div>
       ) : r.status === 'RETURNED' ? (
-        <button
-          onClick={() => act(r.id, 'RESUBMIT')}
+        <Button
+          variant="primary"
+          size="xs"
+          onClick={() => setConfirm({
+            title: 'Resubmit Nomination',
+            message: `Resubmit ${empName(r.employeeId)}'s nomination for review?`,
+            confirmLabel: 'Resubmit',
+            run: () => act(r.id, 'RESUBMIT'),
+          })}
           disabled={acting === r.id}
-          className="rounded px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)' }}
         >
           Resubmit
-        </button>
+        </Button>
       ) : '—',
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Nomination Approvals</h1>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-        >
-          <option value="PENDING">Pending</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
-          <option value="RETURNED">Returned</option>
-          <option value="">All</option>
-        </select>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Training Nomination Approvals"
+        actions={
+          <div className="w-44">
+            <SearchableSelect
+              value={statusFilter}
+              options={[
+                { value: 'PENDING', label: 'Pending' },
+                { value: 'APPROVED', label: 'Approved' },
+                { value: 'REJECTED', label: 'Rejected' },
+                { value: 'RETURNED', label: 'Returned' },
+              ]}
+              onChange={(v) => setStatusFilter(String(v))}
+              placeholder="All"
+            />
+          </div>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Pending" value={records.filter((r) => r.status === 'PENDING').length} tone="warning" />
@@ -153,9 +179,18 @@ export default function NominationApprovalsPage() {
         <KPICard label="Rejected" value={records.filter((r) => r.status === 'REJECTED').length} tone="danger" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="No nominations in this queue." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No nominations in this queue." />
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+        onConfirm={() => { void confirm?.run(); }}
+        onClose={() => setConfirm(null)}
+      />
     </div>
   );
 }

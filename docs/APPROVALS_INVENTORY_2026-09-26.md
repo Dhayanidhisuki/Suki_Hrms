@@ -72,12 +72,19 @@ endpoints without asking first.
 
 ## Batch plan
 
-- **Q-A — confirm gaps (3 pages):** `payroll/full-and-final`
-  (manager-approve/approve/finance-verify → `ConfirmDialog` naming the
-  employee, same copy as `payroll/fnf`), `learning/nominations`
-  (RETURN/REJECT + approve/resubmit → `ConfirmDialog`),
-  `recruitment/offer` (both status transitions → `ConfirmDialog`).
-  Gates change *when* writes fire, never what they do.
+- **Q-A — confirm gaps (3 pages). Done.** `payroll/full-and-final`:
+  manager-approve/approve/finance-verify → `ConfirmDialog` naming the
+  employee (same copy as `payroll/fnf`'s P-B gates); reject's
+  `promptText` → `FormModal` reason field (same payload).
+  `learning/nominations`: all four bare transitions (APPROVE/RETURN/
+  REJECT/RESUBMIT) → `ConfirmDialog` naming employee + training; hex
+  row buttons → `Button` variants, status → `StatusBadge`, `<select>` →
+  `SearchableSelect`, error → `Alert`, `PageHeader`, `variant="card"`.
+  `recruitment/offer`: both status PATCHes → `ConfirmDialog` ("Close &
+  Enable Joining" names offer + candidate; "Mark Expired" explains the
+  consequence); status pill → `StatusBadge`, `PageHeader`,
+  `variant="card"`. eslint module total unchanged at 24; tsc clean;
+  `window.prompt`/`confirm` in src/app/approvals: 0.
 - **Q-B — light cleanup (~12 pages):** token sweeps on `history` (9),
   `workforce/overtime` (11), `workforce/permission` (5),
   `workforce/{leave,lom,mispunch,on-duty,wfh}` (3 each), `nominations`

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, DataTable, PageHeader, SectionCard, StatusBadge, type Column } from '@/components/ui';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Alert, Button, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, type Column, type FieldDef } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import { formatInr } from '@/lib/fnf/presentation';
 
@@ -12,11 +12,6 @@ type Row = {
   lastWorkingDay: string;
   employee: { employeeCode: string; firstName: string; lastName: string };
 };
-
-function promptText(message: string): string | null {
-  const v = window.prompt(message);
-  return v == null ? null : v.trim();
-}
 
 function useQueue(queue: string) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -50,6 +45,8 @@ export default function FnFApprovalPage() {
   const hr = useQueue('hr');
   const finance = useQueue('finance');
   const [banner, setBanner] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
+  const [rejectRow, setRejectRow] = useState<Row | null>(null);
 
   const act = async (url: string, body?: unknown) => {
     const res = await fetch(url, {
@@ -78,39 +75,53 @@ export default function FnFApprovalPage() {
     },
   ];
 
-  const actions = (row: Row, kind: 'manager' | 'hr' | 'finance') => (
+  const actions = (row: Row, kind: 'manager' | 'hr' | 'finance') => {
+    const name = `${row.employee.firstName} ${row.employee.lastName}`.trim();
+    return (
     <div className="flex flex-wrap gap-1">
       {kind === 'manager' && (
-        <Button size="xs" onClick={() => act(`/api/payroll/fnf/${row.id}/manager-approve`)}>
+        <Button size="xs" onClick={() => setConfirm({
+          title: 'Manager Approve',
+          message: `Manager-approve the settlement for ${name}?`,
+          confirmLabel: 'Approve',
+          run: () => act(`/api/payroll/fnf/${row.id}/manager-approve`),
+        })}>
           Approve
         </Button>
       )}
       {kind === 'hr' && (
-        <Button size="xs" variant="success" onClick={() => act(`/api/payroll/fnf/${row.id}/approve`)}>
+        <Button size="xs" variant="success" onClick={() => setConfirm({
+          title: 'Approve Settlement',
+          message: `Approve the settlement for ${name}?`,
+          confirmLabel: 'Approve',
+          run: () => act(`/api/payroll/fnf/${row.id}/approve`),
+        })}>
           Approve
         </Button>
       )}
       {kind === 'finance' && (
-        <Button size="xs" variant="success" onClick={() => act(`/api/payroll/fnf/${row.id}/finance-verify`)}>
+        <Button size="xs" variant="success" onClick={() => setConfirm({
+          title: 'Finance Verify',
+          message: `Finance-verify the settlement for ${name}?`,
+          confirmLabel: 'Verify',
+          run: () => act(`/api/payroll/fnf/${row.id}/finance-verify`),
+        })}>
           Verify
         </Button>
       )}
       <Button
         size="xs"
         variant="danger"
-        onClick={() => {
-          const reason = promptText('Rejection reason:');
-          if (!reason) return;
-          void act(`/api/payroll/fnf/${row.id}/reject`, { rejectionReason: reason });
-        }}
+        onClick={() => setRejectRow(row)}
       >
         Reject
       </Button>
-      <a href={`/payroll/processing/full-and-final?open=${row.id}`} className="px-2 py-1 text-xs font-medium" style={{ color: 'var(--accent)' }}>
+      <a href={`/payroll/processing/full-and-final?open=${row.id}`} className="px-2 py-1 text-xs font-medium" style={{ color: 'var(--primary)' }}>
         Open
       </a>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -148,6 +159,27 @@ export default function FnFApprovalPage() {
           renderRowActions={(r) => actions(r, 'finance')}
         />
       </SectionCard>
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+        onConfirm={() => { void confirm?.run(); }}
+        onClose={() => setConfirm(null)}
+      />
+      <FormModal
+        isOpen={rejectRow !== null}
+        onClose={() => setRejectRow(null)}
+        title="Reject Settlement"
+        fields={[{ name: 'rejectionReason', label: 'Rejection reason (required)', type: 'textarea', required: true }] as FieldDef[]}
+        onSubmit={async (values) => {
+          const row = rejectRow;
+          setRejectRow(null);
+          if (row) await act(`/api/payroll/fnf/${row.id}/reject`, { rejectionReason: values.rejectionReason });
+        }}
+        submitLabel="Reject"
+      />
     </div>
   );
 }
