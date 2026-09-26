@@ -9,7 +9,10 @@ Employees is complete (profile page Batches A–E, plus the Activity/
 Confirmation/Exit Form pages, list, wizard, and bulk upload). The module
 **Workforce** is complete (all 16 pages, Batches A–G —
 [docs/WORKFORCE_INVENTORY_2026-09-25.md](docs/WORKFORCE_INVENTORY_2026-09-25.md)).
-The module now in progress is **Payroll**.
+**Payroll** is complete (all 18 existing pages, Batches P-A–P-D —
+[docs/PAYROLL_INVENTORY_2026-09-26.md](docs/PAYROLL_INVENTORY_2026-09-26.md)).
+All originally-planned HR Admin modules are now done; the next module
+is to be decided.
 
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
