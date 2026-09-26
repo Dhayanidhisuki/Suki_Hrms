@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, FormModal, KPICard, KPIGrid, PageHeader, StatusBadge, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -22,12 +22,6 @@ interface PermissionRow {
   excessHours: number;
   rejectionReason: string | null;
 }
-
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending: { bg: '#fef9c3', fg: '#854d0e' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 
 function formatWallClockTime(iso: string | null): string {
   if (!iso) return '—';
@@ -105,14 +99,7 @@ export default function PermissionRequestsPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {r.status}
-          </span>
-        );
-      },
+      render: (r) => <StatusBadge tone={statusTone(r.status)}>{r.status}</StatusBadge>,
     },
     {
       key: 'allowance',
@@ -123,60 +110,32 @@ export default function PermissionRequestsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Permission Requests
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Short leave during the day, in hours. Use your monthly allowance in any split you like — 30 minutes one
-            day, an hour another. Hours beyond it are flagged for HR, not deducted automatically.
-          </p>
-        </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Request Permission
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Permission Requests"
+        description="Short leave during the day, in hours. Use your monthly allowance in any split you like — 30 minutes one day, an hour another. Hours beyond it are flagged for HR, not deducted automatically."
+        actions={
+          <Button variant="primary" onClick={() => setModalOpen(true)}>
+            + Request Permission
+          </Button>
+        }
+      />
 
       {allowance && (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Monthly Allowance</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{hrs(allowance.freeHoursPerMonth)}</div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Approved</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{hrs(allowance.approvedHours)}</div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Awaiting Approval</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{hrs(allowance.pendingHours)}</div>
-          </div>
-          <div
-            className="rounded-lg border p-4"
-            style={{ borderColor: allowance.remainingHours > 0 ? 'var(--border)' : '#fcd34d' }}
-          >
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Remaining</div>
-            <div
-              className="mt-1 text-2xl font-bold"
-              style={{ color: allowance.remainingHours > 0 ? 'var(--foreground)' : '#854d0e' }}
-            >
-              {hrs(allowance.remainingHours)}
-            </div>
-            {allowance.remainingHours <= 0 && (
-              <div className="mt-1 text-xs" style={{ color: '#854d0e' }}>
-                Further requests will be flagged as excess.
-              </div>
-            )}
-          </div>
-        </div>
+        <KPIGrid columns={4}>
+          <KPICard label="Monthly Allowance" value={hrs(allowance.freeHoursPerMonth)} tone="info" />
+          <KPICard label="Approved" value={hrs(allowance.approvedHours)} tone="success" />
+          <KPICard label="Awaiting Approval" value={hrs(allowance.pendingHours)} tone="warning" />
+          <KPICard
+            label="Remaining"
+            value={hrs(allowance.remainingHours)}
+            tone={allowance.remainingHours > 0 ? 'accent' : 'warning'}
+            subtitle={allowance.remainingHours <= 0 ? 'Further requests will be flagged as excess.' : undefined}
+          />
+        </KPIGrid>
       )}
 
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="No permission requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No permission requests yet." />
 
       <FormModal
         title="Request Permission"

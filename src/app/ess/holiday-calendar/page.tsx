@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
 
 interface Holiday {
   id: number;
@@ -23,11 +23,11 @@ interface YearlyLeaveEntry {
   description: string | null;
 }
 
-const TYPE_TONE: Record<string, { bg: string; fg: string }> = {
-  COMPANY: { bg: '#dbeafe', fg: '#1e40af' },
-  FESTIVAL: { bg: '#fef3c7', fg: '#92400e' },
-  GOVERNMENT: { bg: '#dcfce7', fg: '#166534' },
-  OTHER: { bg: '#f1f5f9', fg: '#475569' },
+const TYPE_TONE: Record<string, BadgeTone> = {
+  COMPANY: 'info',
+  FESTIVAL: 'warning',
+  GOVERNMENT: 'success',
+  OTHER: 'neutral',
 };
 
 function weekday(iso: string) {
@@ -71,37 +71,36 @@ export default function EssHolidayCalendarPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Holiday Calendar</h1>
-        <input
-          type="number"
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-          className="w-24 rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-        />
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Holiday Calendar"
+        description="Company-declared holidays and the yearly leave calendar."
+        actions={
+          <input
+            type="number"
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            className="form-control w-24"
+            aria-label="Year"
+          />
+        }
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total Holidays ({year})</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{holidays.length}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Upcoming</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{upcomingCount}</div>
-            </div>
-          </div>
+          <KPIGrid columns={2}>
+            <KPICard label={`Total Holidays (${year})`} value={holidays.length} tone="accent" />
+            <KPICard label="Upcoming" value={upcomingCount} tone="info" />
+          </KPIGrid>
 
-          <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            <div className="border-b px-4 py-2 text-sm font-semibold" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Declared Holidays</div>
+          <SectionCard title="Declared Holidays" count={holidays.length} flush>
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                   <th className="px-4 py-2">Date</th>
                   <th className="px-4 py-2">Day</th>
                   <th className="px-4 py-2">Occasion</th>
@@ -110,47 +109,43 @@ export default function EssHolidayCalendarPage() {
               </thead>
               <tbody>
                 {holidays.length === 0 && (
-                  <tr><td colSpan={4} className="px-4 py-6 text-center" style={{ color: 'var(--foreground-muted)' }}>No holidays declared for {year}.</td></tr>
+                  <tr><td colSpan={4} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No holidays declared for {year}.</td></tr>
                 )}
-                {holidays.map((h) => {
-                  const tone = TYPE_TONE[h.holidayType] ?? TYPE_TONE.OTHER;
-                  return (
-                    <tr key={h.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-4 py-2 font-medium">{fullDate(h.date)}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>{weekday(h.date)}</td>
-                      <td className="px-4 py-2">{h.name}</td>
-                      <td className="px-4 py-2">
-                        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{h.holidayType}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {holidays.map((h, i) => (
+                  <tr key={h.id} className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                    <td className="px-4 py-2 font-medium">{fullDate(h.date)}</td>
+                    <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{weekday(h.date)}</td>
+                    <td className="px-4 py-2">{h.name}</td>
+                    <td className="px-4 py-2">
+                      <StatusBadge tone={TYPE_TONE[h.holidayType] ?? 'neutral'}>{h.holidayType}</StatusBadge>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
-          </div>
+          </SectionCard>
 
           {yearlyLeave.length > 0 && (
-            <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-              <div className="border-b px-4 py-2 text-sm font-semibold" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Yearly Leave Calendar</div>
+            <SectionCard title="Yearly Leave Calendar" count={yearlyLeave.length} flush>
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+                  <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                     <th className="px-4 py-2">Date</th>
                     <th className="px-4 py-2">Day</th>
                     <th className="px-4 py-2">Leave</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {yearlyLeave.map((y) => (
-                    <tr key={y.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
+                  {yearlyLeave.map((y, i) => (
+                    <tr key={y.id} className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                       <td className="px-4 py-2 font-medium">{fullDate(y.date)}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>{weekday(y.date)}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{weekday(y.date)}</td>
                       <td className="px-4 py-2">{y.name}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </SectionCard>
           )}
         </>
       )}

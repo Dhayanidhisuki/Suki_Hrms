@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { PageHeader } from '@/components/ui';
-import { StatusBadge } from '@/components/ui';
+import { PageHeader, Spinner, StatusBadge } from '@/components/ui';
 import FnFOverview, { type FnFOverviewSettlement } from '@/components/fnf/FnFOverview';
 import { ESS_VISIBLE_WITH_AMOUNTS, FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 
@@ -45,30 +44,34 @@ export default function EssFnfPage() {
         title="Full & Final settlement"
         description="View your exit settlement. Payroll calculates the statement; you can download the PDF."
       />
-      {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
-      {loading && <p className="text-sm">Loading…</p>}
+      {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
+      {loading && (
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
+      )}
       {!loading && rows.length === 0 && !error && (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No F&F settlement is on file for you.</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No F&F settlement is on file for you.</p>
       )}
       {rows.map((s) => (
-        <div key={s.id ?? s.employee.employeeCode} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+        <div key={s.id ?? s.employee.employeeCode} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           {s.amountsWithheld ? (
             // Payroll is revising the figures. Saying so beats either showing a
             // number that will change or pretending the settlement isn't there.
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <StatusBadge tone={FNF_STATUS_TONE[s.status] ?? 'neutral'} dot>{titleCase(s.status)}</StatusBadge>
-                <span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+                <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
                   Last working day {String(s.lastWorkingDay).slice(0, 10)}
                 </span>
               </div>
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
                 Your settlement is being revised by payroll, so the amounts are not shown yet.
                 You will be notified once it is approved.
               </p>
               {(s.holdReason || s.rejectionReason) && (
                 <p className="text-sm">
-                  <span style={{ color: 'var(--foreground-muted)' }}>Reason: </span>
+                  <span style={{ color: 'var(--text-muted)' }}>Reason: </span>
                   {s.holdReason ?? s.rejectionReason}
                 </p>
               )}
@@ -80,7 +83,7 @@ export default function EssFnfPage() {
             <a
               href={`/api/ess/fnf/pdf?id=${s.id}`}
               className="mt-3 inline-block text-sm font-medium hover:underline"
-              style={{ color: 'var(--accent)' }}
+              style={{ color: 'var(--primary)' }}
             >
               Download statement
             </a>

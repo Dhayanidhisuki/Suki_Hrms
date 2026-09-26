@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useToast } from '@/components/ui';
+import { KPICard, KPIGrid, PageHeader, Spinner, useToast } from '@/components/ui';
 
 interface MyBenefit {
   id: number;
@@ -51,42 +51,41 @@ export default function EssBenefitsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Benefits</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          The benefit components you are currently enrolled in. Enrolment is managed by HR.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Benefits"
+        description="The benefit components you are currently enrolled in. Enrolment is managed by HR."
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading benefits…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : benefits.length === 0 ? (
         <div
           className="rounded-lg border p-6 text-center text-sm"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
         >
           You are not enrolled in any benefits yet. Contact HR if you think this is wrong.
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Enrolled Benefits</div>
-              <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{benefits.length}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Total Value</div>
-              <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{money(total)}</div>
-            </div>
-          </div>
+          <KPIGrid columns={2}>
+            <KPICard label="Enrolled Benefits" value={benefits.length} tone="accent" />
+            <KPICard label="Total Value" value={money(total)} tone="success" />
+          </KPIGrid>
 
           <div className="grid gap-4">
             {benefits.map((b) => (
-              <div key={b.id} className="rounded-lg border p-5" style={{ borderColor: 'var(--border)' }}>
+              <div
+                key={b.id}
+                className="rounded-lg border p-5"
+                style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+              >
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1">
-                    <h3 className="font-semibold" style={{ color: 'var(--foreground)' }}>{b.name}</h3>
-                    <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>{b.code}</p>
+                    <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>{b.name}</h3>
+                    <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>{b.code}</p>
                   </div>
                   <div className="text-right">
                     <div className="text-lg font-semibold" style={{ color: 'var(--primary)' }}>{money(b.amount)}</div>
@@ -95,20 +94,20 @@ export default function EssBenefitsPage() {
 
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div>
-                    <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Applies To</div>
-                    <div className="mt-1 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                    <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Applies To</div>
+                    <div className="mt-1 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {b.employeeType ?? 'All employees'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Paid Via</div>
-                    <div className="mt-1 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                    <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Paid Via</div>
+                    <div className="mt-1 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {b.salaryComponent ?? '—'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Enrolled On</div>
-                    <div className="mt-1 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                    <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Enrolled On</div>
+                    <div className="mt-1 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {new Date(b.enrolledOn).toLocaleDateString('en-IN', { timeZone: 'UTC' })}
                     </div>
                   </div>

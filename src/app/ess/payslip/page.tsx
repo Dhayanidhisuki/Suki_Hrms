@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { PayslipView, fmt, type PayrollLineDetail } from '@/components/payroll/PayslipView';
-import { useToast } from '@/components/ui';
+import { Button, DataTable, PageHeader, StatusBadge, useToast, type Column } from '@/components/ui';
 
 interface PayslipListRow {
   id: number;
@@ -78,82 +78,80 @@ export default function EssPayslipPage() {
   if (selectedId && line) {
     return (
       <div className="space-y-4">
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setSelectedId(null)}
-          className="text-sm font-medium print:hidden"
+          className="print:hidden"
           style={{ color: 'var(--primary)' }}
         >
           ← Back to Payslips
-        </button>
+        </Button>
         <PayslipView line={line} />
       </div>
     );
   }
 
+  const columns: Column<PayslipListRow>[] = [
+    {
+      key: 'month',
+      label: 'Month',
+      render: (row) => monthLabel(row.payrollRun.year, row.payrollRun.month),
+      className: 'font-medium',
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (row) =>
+        row.payrollStatus === 'PUBLISHED' ? (
+          <StatusBadge tone="success">Published</StatusBadge>
+        ) : (
+          <StatusBadge tone="warning">Processing</StatusBadge>
+        ),
+    },
+    {
+      key: 'netSalary',
+      label: 'Net Salary',
+      numeric: true,
+      render: (row) => (row.payslipAvailable ? `₹${fmt(row.netSalary ?? '0')}` : '—'),
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Payslips</h1>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Payslips"
+        description="View and download your published payslips."
+      />
 
-      {loadingList || loadingLine ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : list.length === 0 ? (
-        <div className="rounded-lg border p-6 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-          No payroll has been run for you yet.
-        </div>
-      ) : (
-        <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                <th className="px-4 py-2">Month</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Net Salary</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((row) => (
-                <tr key={row.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                  <td className="px-4 py-2">{monthLabel(row.payrollRun.year, row.payrollRun.month)}</td>
-                  <td className="px-4 py-2">
-                    {row.payrollStatus === 'PUBLISHED' ? (
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>Published</span>
-                    ) : (
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#fef9c3', color: '#854d0e' }}>Processing</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-right font-medium">
-                    {row.payslipAvailable ? `₹${fmt(row.netSalary ?? '0')}` : <span style={{ color: 'var(--foreground-muted)' }}>—</span>}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    {row.payslipAvailable ? (
-                      <span className="inline-flex gap-2">
-                        <button
-                          onClick={() => setSelectedId(row.id)}
-                          className="rounded-lg border px-3 py-1 text-xs font-medium"
-                          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                        >
-                          View
-                        </button>
-                        <button
-                          onClick={() => window.open(`/api/workforce/my-payslips/${row.id}/pdf`, '_blank')}
-                          className="rounded-lg border px-3 py-1 text-xs font-medium"
-                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                          title="Download payslip PDF (FORM-25B format)"
-                        >
-                          Download PDF
-                        </button>
-                      </span>
-                    ) : (
-                      <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Payroll in progress</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={list}
+        loading={loadingList || loadingLine}
+        emptyMessage="No payroll has been run for you yet."
+        renderRowActions={(row) =>
+          row.payslipAvailable ? (
+            <span className="inline-flex gap-2">
+              <Button size="xs" variant="secondary" onClick={() => setSelectedId(row.id)}>
+                View
+              </Button>
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => window.open(`/api/workforce/my-payslips/${row.id}/pdf`, '_blank')}
+                title="Download payslip PDF (FORM-25B format)"
+                style={{ color: 'var(--primary)', borderColor: 'var(--primary)' }}
+              >
+                Download PDF
+              </Button>
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Payroll in progress</span>
+          )
+        }
+      />
     </div>
   );
 }
