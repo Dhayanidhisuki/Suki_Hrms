@@ -216,10 +216,19 @@ gated behind its `FormModal` reason field — unchanged). `eslint`/`tsc`
 unchanged from baseline (2 pre-existing `set-state-in-effect` findings —
 the two fetch effects, neither touched).
 
-**Batch G — `shift-plan`'s grid restyle.** The calendar-grid cells
-themselves (beyond the Batch B delete-confirm fix) — a different pattern
-from every other page in this module (no `DataTable`), so it gets its own
-pass rather than being folded into Batch B.
+**Batch G — `shift-plan`'s grid restyle. Done.** Token sweep across the
+calendar grid, toolbar, KPI strip and modal (`--foreground`/
+`--surface(-muted,-hover)`/`--border`/`--accent(-soft)`/`--warning`/
+`--danger`/`--background` → current tokens); the ‹/› text-glyph nav
+buttons → `Icon name="chevron"` (rotated for prev, same as Batch D's
+overview nav); the override-badge `✕` character → `Icon name="close"`;
+the hand-rolled fixed-overlay edit modal → `ui/OverlayModal` (gains the
+shared backdrop/Escape/close-button + sticky footer). Per-shift-code HSL
+colors and `MoonIcon` kept — the shift-color system is a semantic-color
+pattern (same call as Batch D's day-cell hexes), and there is no moon in
+the icon registry. No write-path changes: the override POST/DELETE and
+the Batch B `ConfirmDialog` are untouched. `eslint`/`tsc` unchanged from
+baseline (1 pre-existing `set-state-in-effect`, the fetch effect).
 
 ## Verification
 
