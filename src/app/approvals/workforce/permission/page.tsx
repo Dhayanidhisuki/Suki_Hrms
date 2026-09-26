@@ -15,7 +15,7 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { DataTable, ConfirmDialog, FormModal, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Alert, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -36,6 +36,9 @@ interface FilteredEmployee {
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+const histTone = (status: string | null | undefined): BadgeTone =>
+  status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
 function formatWallClockTime(iso: string): string {
   const d = new Date(iso);
@@ -91,7 +94,7 @@ function PermissionQueueSection({
   employeeId: number | null;
   onResolvedEmployee?: (e: FilteredEmployee | null) => void;
 }) {
-  const { records, loading, visible, filteredEmployee, refetch } = usePermissionQueue(scope, employeeId);
+  const { records, loading, visible, filteredEmployee } = usePermissionQueue(scope, employeeId);
   const toast = useToast();
 
   useEffect(() => {
@@ -140,39 +143,35 @@ function PermissionQueueSection({
     label: 'Status',
     render: (r) => {
       const moved = actioned[r.id];
-      if (!moved) return <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting your review</span>;
-      const tone = HIST_TONE[moved] ?? { bg: '#dcfce7', fg: '#166534' };
-      return (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-          {HIST_LABEL[moved] ?? moved}
-        </span>
-      );
+      if (!moved) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting your review</span>;
+      return <StatusBadge tone={histTone(moved)}>{HIST_LABEL[moved] ?? moved}</StatusBadge>;
     },
   };
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{description}</p>
-      </div>
-
+    <SectionCard
+      title={title}
+      description={description}
+      count={loading ? undefined : records.length}
+      flush
+    >
       <DataTable
+        variant="card"
         columns={[...columns, outcomeColumn]}
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
         renderRowActions={(row) => actioned[row.id] ? (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Done</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
-          <>
-            <button onClick={() => setApproveId(row.id)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+          <div className="inline-flex items-center gap-1.5">
+            <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>
               Approve
-            </button>
-            <button onClick={() => setRejectId(row.id)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>
+            </Button>
+            <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>
               Reject
-            </button>
-          </>
+            </Button>
+          </div>
         )}
       />
 
@@ -208,16 +207,9 @@ function PermissionQueueSection({
         }}
         submitLabel="Reject"
       />
-    </div>
+    </SectionCard>
   );
 }
-
-const HIST_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 
 const HIST_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -245,21 +237,19 @@ function PermissionHistorySection() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = HIST_TONE[r.status ?? ''] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{HIST_LABEL[r.status ?? ''] ?? r.status}</span>;
-      },
+      render: (r) => <StatusBadge tone={histTone(r.status)}>{HIST_LABEL[r.status ?? ''] ?? r.status}</StatusBadge>,
     },
   ];
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>My Approval History</h2>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Permission requests you have already actioned. Read-only.</p>
-      </div>
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any permission requests yet." />
-    </div>
+    <SectionCard
+      title="My Approval History"
+      description="Permission requests you have already actioned. Read-only."
+      count={loading ? undefined : records.length}
+      flush
+    >
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any permission requests yet." />
+    </SectionCard>
   );
 }
 
@@ -276,23 +266,27 @@ function PermissionApprovalInner() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-        Permission Approval
-      </h1>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Permission Approval"
+        description="Permission requests move from Reporting Manager review to final HR sign-off."
+      />
 
       {viewingEmployeeId && (
-        <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--info)', backgroundColor: 'var(--info-soft)' }}>
-          {resolvedEmployee ? (
-            <span style={{ color: 'var(--foreground)' }}>
-              Viewing: <strong>{resolvedEmployee.employeeCode} — {resolvedEmployee.firstName} {resolvedEmployee.lastName}</strong>
-            </span>
-          ) : (
-            <span style={{ color: 'var(--foreground-muted)' }}>
-              Not authorized to filter to that employee, or nothing of theirs is pending — showing the normal queues below.
-            </span>
-          )}
-          <Button variant="ghost" size="xs" onClick={() => setViewingEmployeeId(null)}>Clear filter</Button>
-        </div>
+        <Alert tone="info">
+          <div className="flex flex-wrap items-center gap-2">
+            {resolvedEmployee ? (
+              <span style={{ color: 'var(--text-primary)' }}>
+                Viewing: <strong>{resolvedEmployee.employeeCode} — {resolvedEmployee.firstName} {resolvedEmployee.lastName}</strong>
+              </span>
+            ) : (
+              <span style={{ color: 'var(--text-muted)' }}>
+                Not authorized to filter to that employee, or nothing of theirs is pending — showing the normal queues below.
+              </span>
+            )}
+            <Button variant="ghost" size="xs" onClick={() => setViewingEmployeeId(null)}>Clear filter</Button>
+          </div>
+        </Alert>
       )}
 
       <PermissionQueueSection

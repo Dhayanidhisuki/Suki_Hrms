@@ -12,7 +12,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface MispunchRow {
   id: number;
@@ -26,12 +26,6 @@ interface MispunchRow {
   employee: { employeeCode: string; firstName: string; lastName: string };
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
   pending_hr: 'Pending HR',
@@ -40,6 +34,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+const histTone = (status: string | null | undefined): BadgeTone =>
+  status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
 function formatWallClockTime(iso: string | null): string {
   if (!iso) return '—';
@@ -118,46 +115,38 @@ function MispunchQueueSection({ title, scope, description }: { title: string; sc
       render: (r) => {
         const moved = actioned[r.id];
         if (!moved) {
-          return <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting your review</span>;
+          return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting your review</span>;
         }
-        const tone = STATUS_TONE[moved] ?? { bg: '#dcfce7', fg: '#166534' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[moved] ?? moved}
-          </span>
-        );
+        return <StatusBadge tone={histTone(moved)}>{STATUS_LABEL[moved] ?? moved}</StatusBadge>;
       },
     },
   ];
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          {title}
-        </h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-          {description}
-        </p>
-      </div>
-
+    <SectionCard
+      title={title}
+      description={description}
+      count={loading ? undefined : records.length}
+      flush
+    >
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
         renderRowActions={(row) =>
           actioned[row.id] ? (
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Done</span>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
           ) : (
-            <>
-              <button onClick={() => setApproveId(row.id)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+            <div className="inline-flex items-center gap-1.5">
+              <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>
                 Approve
-              </button>
-              <button onClick={() => setRejectId(row.id)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>
+              </Button>
+              <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>
                 Reject
-              </button>
-            </>
+              </Button>
+            </div>
           )
         }
       />
@@ -198,7 +187,7 @@ function MispunchQueueSection({ title, scope, description }: { title: string; sc
         }}
         submitLabel="Reject"
       />
-    </div>
+    </SectionCard>
   );
 }
 
@@ -219,14 +208,7 @@ function MispunchHistorySection() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status ?? ''] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status ?? ''] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => <StatusBadge tone={histTone(r.status)}>{STATUS_LABEL[r.status ?? ''] ?? r.status}</StatusBadge>,
     },
     {
       key: 'actionedAt',
@@ -239,24 +221,25 @@ function MispunchHistorySection() {
   ];
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>My Approval History</h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-          Requests you have already actioned, newest first. Read-only.
-        </p>
-      </div>
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
-    </div>
+    <SectionCard
+      title="My Approval History"
+      description="Requests you have already actioned, newest first. Read-only."
+      count={loading ? undefined : records.length}
+      flush
+    >
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
+    </SectionCard>
   );
 }
 
 export default function MispunchApprovalPage() {
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-        Mispunch Approval
-      </h1>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Mispunch Approval"
+        description="Missed-punch corrections are reviewed by the Reporting Manager first, then finalized by HR."
+      />
 
       <MispunchQueueSection
         title="Pending My Approval (Reporting Manager)"

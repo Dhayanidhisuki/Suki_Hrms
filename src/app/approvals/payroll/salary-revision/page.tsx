@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface SalaryRevision {
   id: number;
@@ -19,14 +19,6 @@ interface SalaryRevision {
   effectiveDate: string;
   createdAt: string;
 }
-
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#f1f5f9', fg: '#475569' },
-  SUBMITTED: { bg: '#fef3c7', fg: '#92400e' },
-  APPROVED: { bg: '#dcfce7', fg: '#166534' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
-  HELD: { bg: '#e5e7eb', fg: '#374151' },
-};
 
 const rejectFields: FieldDef[] = [{ name: 'reason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
@@ -127,16 +119,14 @@ export default function SalaryRevisionApprovalPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>
-          Salary Revision Approval
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Review and approve salary revision requests from HR.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Salary Revision Approval"
+        description="Review and approve salary revision requests from HR."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={revisions}
         loading={loading}
@@ -147,7 +137,7 @@ export default function SalaryRevisionApprovalPage() {
               onClick={() => setApproveId(row.id)}
               disabled={approving}
               className="mr-3 text-xs font-medium hover:underline disabled:opacity-50"
-              style={{ color: '#166534' }}
+              style={{ color: 'var(--color-success)' }}
             >
               Approve
             </button>
@@ -155,7 +145,7 @@ export default function SalaryRevisionApprovalPage() {
               onClick={() => setRejectId(row.id)}
               disabled={rejecting}
               className="text-xs font-medium hover:underline disabled:opacity-50"
-              style={{ color: '#991b1b' }}
+              style={{ color: 'var(--color-danger)' }}
             >
               Reject
             </button>

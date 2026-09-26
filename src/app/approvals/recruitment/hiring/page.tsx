@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface JobPostingRow {
   id: number;
@@ -79,20 +79,22 @@ export default function HiringApprovalPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Hiring Approval</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Job postings awaiting approval before being published (BRD §16.3.3).</p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Hiring Approval"
+        description="Job postings awaiting approval before being published (BRD §16.3.3)."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         loading={loading}
         emptyMessage="No job postings pending approval."
         renderRowActions={(row) => (
           <>
-            <button onClick={() => setApproveRow(row)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>Approve</button>
-            <button onClick={() => setRejectRow(row)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>Reject</button>
+            <button onClick={() => setApproveRow(row)} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Approve</button>
+            <button onClick={() => setRejectRow(row)} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Reject</button>
           </>
         )}
       />

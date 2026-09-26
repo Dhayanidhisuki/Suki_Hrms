@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 
 const MODULES = [
@@ -23,12 +23,12 @@ const MODULES = [
 
 const STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  cancelled: { bg: '#f1f5f9', fg: '#475569' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  pending_manager: 'warning',
+  pending_hr: 'info',
+  approved: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
 };
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -112,12 +112,12 @@ export default function ApprovalHistoryPage() {
       render: (r) =>
         r.managerActionAt ? (
           <div className="text-xs">
-            <div style={{ color: 'var(--foreground)' }}>{r.managerActionBy ?? '—'}</div>
-            <div style={{ color: 'var(--foreground-muted)' }}>{stamp(r.managerActionAt)}</div>
-            {r.managerRejectionReason && <div style={{ color: '#991b1b' }}>{r.managerRejectionReason}</div>}
+            <div style={{ color: 'var(--text-primary)' }}>{r.managerActionBy ?? '—'}</div>
+            <div style={{ color: 'var(--text-muted)' }}>{stamp(r.managerActionAt)}</div>
+            {r.managerRejectionReason && <div style={{ color: 'var(--color-danger)' }}>{r.managerRejectionReason}</div>}
           </div>
         ) : (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Not actioned</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Not actioned</span>
         ),
     },
     {
@@ -126,25 +126,20 @@ export default function ApprovalHistoryPage() {
       render: (r) =>
         r.hrActionAt ? (
           <div className="text-xs">
-            <div style={{ color: 'var(--foreground)' }}>{r.hrActionBy ?? '—'}</div>
-            <div style={{ color: 'var(--foreground-muted)' }}>{stamp(r.hrActionAt)}</div>
-            {r.hrRejectionReason && <div style={{ color: '#991b1b' }}>{r.hrRejectionReason}</div>}
+            <div style={{ color: 'var(--text-primary)' }}>{r.hrActionBy ?? '—'}</div>
+            <div style={{ color: 'var(--text-muted)' }}>{stamp(r.hrActionAt)}</div>
+            {r.hrRejectionReason && <div style={{ color: 'var(--color-danger)' }}>{r.hrRejectionReason}</div>}
           </div>
         ) : (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Not actioned</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Not actioned</span>
         ),
     },
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => (
+        <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>
+      ),
     },
   ];
 
@@ -166,78 +161,82 @@ export default function ApprovalHistoryPage() {
       Status: STATUS_LABEL[r.status] ?? r.status,
     }));
 
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
+  const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Approval History</h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Every employee request across modules, with who actioned each stage and when.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
-            <button
-              key={fmt}
-              onClick={() => handleExport({ filename: 'approval-history', data: exportRows(), format: fmt, title: 'Approval History' })}
-              disabled={rows.length === 0}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-            >
-              {fmt.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Approval History"
+        description="Every employee request across modules, with who actioned each stage and when."
+        actions={
+          <>
+            {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
+              <Button
+                key={fmt}
+                variant="primary"
+                size="sm"
+                onClick={() => handleExport({ filename: 'approval-history', data: exportRows(), format: fmt, title: 'Approval History' })}
+                disabled={rows.length === 0}
+              >
+                {fmt.toUpperCase()}
+              </Button>
+            ))}
+          </>
+        }
+      />
 
-      <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
+      <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Type</span>
+          <span className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Type</span>
           {MODULES.map((m) => {
             const on = modules.includes(m.value);
             return (
-              <button
+              <Button
                 key={m.value}
+                variant="secondary"
+                size="xs"
                 onClick={() => toggleModule(m.value)}
-                className="rounded-full border px-3 py-1 text-xs font-medium"
                 style={{
-                  borderColor: on ? 'var(--accent)' : 'var(--border)',
-                  backgroundColor: on ? 'rgba(34,181,115,0.12)' : 'transparent',
-                  color: 'var(--foreground)',
+                  borderRadius: '9999px',
+                  borderColor: on ? 'var(--primary)' : 'var(--border-main)',
+                  backgroundColor: on ? 'var(--primary-light)' : 'transparent',
+                  color: 'var(--text-primary)',
                 }}
               >
                 {m.label}
-              </button>
+              </Button>
             );
           })}
           {modules.length > 0 && (
-            <button onClick={() => setModules([])} className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
+            <Button variant="ghost" size="xs" onClick={() => setModules([])} style={{ color: 'var(--primary)' }}>
               All types
-            </button>
+            </Button>
           )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-            <option value="">All statuses</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s] ?? s}</option>)}
-          </select>
+          <SearchableSelect
+            value={status}
+            options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] ?? s }))}
+            onChange={(v) => setStatus(String(v))}
+            placeholder="All statuses"
+          />
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
             onClick={() => { setModules([]); setStatus(''); setFrom(''); setTo(''); }}
-            className="rounded-lg border px-3 py-2 text-sm font-medium"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
           >
             Clear filters
-          </button>
+          </Button>
         </div>
       </div>
 
       {!loading && (
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Showing {rows.length} of {total}
           {truncated && ' — narrow the filters to see the rest'}
         </p>
@@ -246,6 +245,7 @@ export default function ApprovalHistoryPage() {
       {/* Ids are only unique per module — leave #9 and mis-punch #9 are
           different records — so the key has to include the module. */}
       <DataTable
+        variant="card"
         columns={columns}
         data={rows}
         loading={loading}

@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface JoiningRow {
   id: number;
@@ -67,26 +67,28 @@ export default function EmployeeJoiningApprovalPage() {
     { key: 'department', label: 'Department', render: (r) => r.candidate.department?.name ?? '—' },
     { key: 'designation', label: 'Designation', render: (r) => r.candidate.designation?.name ?? '—' },
     { key: 'joiningDate', label: 'Joining Date', render: (r) => (r.joiningDate ? new Date(r.joiningDate).toLocaleDateString() : '—') },
-    { key: 'joiningStatus', label: 'Status', render: (r) => <span className="px-2 py-0.5 rounded-full text-xs" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>{r.joiningStatus}</span> },
+    { key: 'joiningStatus', label: 'Status', render: (r) => <StatusBadge tone="warning">{r.joiningStatus}</StatusBadge> },
   ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Employee Joining Approval</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Joining records awaiting approval before employee creation (BRD §8).</p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Employee Joining Approval"
+        description="Joining records awaiting approval before employee creation (BRD §8)."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         loading={loading}
         emptyMessage="No joinings pending approval."
         renderRowActions={(row) => (
           <>
-            <button onClick={() => setActionRow({ row, action: 'Approved' })} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>Approve</button>
-            <button onClick={() => setActionRow({ row, action: 'Hold' })} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#92400e' }}>Hold</button>
-            <button onClick={() => setActionRow({ row, action: 'Rejected' })} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>Reject</button>
+            <button onClick={() => setActionRow({ row, action: 'Approved' })} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Approve</button>
+            <button onClick={() => setActionRow({ row, action: 'Hold' })} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-warning)' }}>Hold</button>
+            <button onClick={() => setActionRow({ row, action: 'Rejected' })} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Reject</button>
           </>
         )}
       />

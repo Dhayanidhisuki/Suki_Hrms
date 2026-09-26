@@ -85,12 +85,20 @@ endpoints without asking first.
   consequence); status pill → `StatusBadge`, `PageHeader`,
   `variant="card"`. eslint module total unchanged at 24; tsc clean;
   `window.prompt`/`confirm` in src/app/approvals: 0.
-- **Q-B — light cleanup (~12 pages):** token sweeps on `history` (9),
-  `workforce/overtime` (11), `workforce/permission` (5),
-  `workforce/{leave,lom,mispunch,on-duty,wfh}` (3 each), `nominations`
-  (3), `history` + `nominations` `<select>` → `SearchableSelect`,
-  `PageHeader`/`variant="card"`/`StatusBadge`/`Alert`/`Button` wherever
-  still missing. Verify each file against its own eslint baseline.
+- **Q-B — light cleanup (14 pages). Done.** `PageHeader` on every page
+  missing it (eyebrow "Approvals"); all `DataTable`s `variant="card"`;
+  every `HIST_TONE`/`STATUS_TONE` hex map → `BadgeTone` maps +
+  `StatusBadge` with original color semantics preserved
+  (`pending_hr`→info, `cancelled`→neutral); hex row-action buttons →
+  `Button` variants (or retokened link-style where sibling pages use
+  that pattern); history's `<select>` → `SearchableSelect`; error/
+  filter banners → `Alert`; unused `refetch`/`ConfirmDialog` imports
+  dropped. Overtime's `SettlementPicker` radio-card `<button>` kept
+  deliberately (role="radio"; `Button`'s centered flex would break it).
+  Module eslint 24 → **19** (dead warnings cleared); tsc clean; zero
+  old tokens / `<h1>` / `<select>` remain.
+  **Approvals module complete — all 18 pages on the shared pattern;
+  `window.prompt`/`confirm` count: 0.**
 
 ## Explicitly out of scope
 
