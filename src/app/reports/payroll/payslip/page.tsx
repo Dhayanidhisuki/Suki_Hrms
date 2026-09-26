@@ -8,8 +8,9 @@
 
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { useToast } from '@/components/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -84,123 +85,113 @@ export default function PayslipReportPage() {
     return r.employeeCode.toLowerCase().includes(q) || r.employeeName.toLowerCase().includes(q);
   });
 
-  const inputStyle: CSSProperties = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payslip Report</h1>
-      </div>
+      <PageHeader
+        eyebrow="Reports"
+        title="Payslip Report"
+        description="Every active employee for the selected month — download each FORM-25B payslip as a PDF."
+      />
 
-      <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <SectionCard>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Year</label>
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
-            </select>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Year</label>
+            <SearchableSelect
+              value={year}
+              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+              onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+            />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Month</label>
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {MONTH_OPTIONS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Month</label>
+            <SearchableSelect
+              value={month}
+              options={MONTH_OPTIONS}
+              onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+            />
           </div>
           <div className="flex flex-col gap-1 sm:col-span-2">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Search</label>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Search</label>
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Employee Code / Name"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
+              className="form-control"
             />
           </div>
         </div>
-      </section>
+      </SectionCard>
 
-      <section className="rounded-xl border p-3 overflow-x-auto" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-              <Th>Emp Code</Th>
-              <Th>Employee</Th>
-              <Th>Department</Th>
-              <Th>Designation</Th>
-              <ThRight>Net Pay</ThRight>
-              <Th>Status</Th>
-              <Th>{null}</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={7} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>Loading...</td></tr>
-            ) : error ? (
-              <tr>
-                <td colSpan={7} className="px-3 py-8">
-                  <div className="rounded-lg border p-4 text-sm text-center" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-                    {error}
-                  </div>
-                </td>
+      <SectionCard title="Employees" count={displayRows.length} flush>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                <Th>Emp Code</Th>
+                <Th>Employee</Th>
+                <Th>Department</Th>
+                <Th>Designation</Th>
+                <ThRight>Net Pay</ThRight>
+                <Th>Status</Th>
+                <Th>{null}</Th>
               </tr>
-            ) : displayRows.length === 0 ? (
-              <tr><td colSpan={7} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>No employees found.</td></tr>
-            ) : (
-              displayRows.map((r) => (
-                <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border)' }}>
-                  <Td>{r.employeeCode}</Td>
-                  <Td>{r.employeeName}</Td>
-                  <Td>{r.department ?? ''}</Td>
-                  <Td>{r.designation ?? ''}</Td>
-                  <TdRight>{r.netPay !== null ? r.netPay.toFixed(2) : '—'}</TdRight>
-                  <td className="px-3 py-1.5">
-                    <span
-                      className="rounded-full px-2 py-0.5 text-xs font-medium"
-                      style={r.hasPayslip ? { backgroundColor: '#dcfce7', color: '#166534' } : { backgroundColor: '#f3f4f6', color: '#6b7280' }}
-                    >
-                      {r.hasPayslip ? 'Processed' : 'No Payroll'}
-                    </span>
-                  </td>
-                  <td className="px-3 py-1.5">
-                    <button
-                      onClick={() => downloadPdf(r.employeeId)}
-                      disabled={!r.hasPayslip}
-                      title={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
-                      className="inline-flex items-center justify-center rounded-lg border p-1.5 disabled:opacity-30"
-                      style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                    >
-                      <PdfIcon />
-                    </button>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={7} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>Loading...</td></tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-8">
+                    <Alert tone="danger" className="justify-center">{error}</Alert>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </section>
+              ) : displayRows.length === 0 ? (
+                <tr><td colSpan={7} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No employees found.</td></tr>
+              ) : (
+                displayRows.map((r, i) => (
+                  <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                    <Td>{r.employeeCode}</Td>
+                    <Td>{r.employeeName}</Td>
+                    <Td>{r.department ?? ''}</Td>
+                    <Td>{r.designation ?? ''}</Td>
+                    <TdRight>{r.netPay !== null ? r.netPay.toFixed(2) : '—'}</TdRight>
+                    <td className="px-4 py-1.5">
+                      <StatusBadge tone={r.hasPayslip ? 'success' : 'neutral'}>
+                        {r.hasPayslip ? 'Processed' : 'No Payroll'}
+                      </StatusBadge>
+                    </td>
+                    <td className="px-4 py-1.5">
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => downloadPdf(r.employeeId)}
+                        disabled={!r.hasPayslip}
+                        title={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
+                        aria-label={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
+                        leftIcon={<Icon name="download" size={13} />}
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
     </div>
   );
 }
 
 function Th({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>{children}</th>;
+  return <th className="whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
 }
 function ThRight({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>{children}</th>;
+  return <th className="whitespace-nowrap px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
 }
 function Td({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground)' }}>{children}</td>;
+  return <td className="whitespace-nowrap px-4 py-2" style={{ color: 'var(--text-primary)' }}>{children}</td>;
 }
 function TdRight({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{children}</td>;
-}
-
-function PdfIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-      <path d="M14 3v6h6" />
-      <path d="M9 13h1a1.5 1.5 0 0 1 0 3H9v-3zm0 3v2" />
-    </svg>
-  );
+  return <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{children}</td>;
 }

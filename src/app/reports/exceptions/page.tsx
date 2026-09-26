@@ -6,7 +6,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { Button, EmptyState, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -19,6 +20,11 @@ interface ReportData {
     employeeCode: string; name: string; exceptionType: string; details: string; severity: string;
   }>;
 }
+
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
 
 export default function ExceptionReportPage() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -41,41 +47,66 @@ export default function ExceptionReportPage() {
   const handleExport = () => { window.open(`/api/reports/exceptions?year=${year}&month=${month}&format=csv`, '_blank'); };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Exception Report</h1>
-        <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>)}
-          </select>
-          <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-24 rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-          <button onClick={handleExport} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>Export CSV</button>
-        </div>
-      </div>
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : data ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-4 gap-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total Lines</div><div className="text-2xl font-bold">{data.totalLines}</div></div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Exceptions</div><div className="text-2xl font-bold">{data.totalExceptions}</div></div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm text-red-600">Errors</div><div className="text-2xl font-bold text-red-600">{data.errorCount}</div></div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm text-yellow-600">Warnings</div><div className="text-2xl font-bold text-yellow-600">{data.warningCount}</div></div>
-          </div>
-          {data.exceptions.length > 0 ? (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Exceptions</h2>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Reports"
+        title="Exception Report"
+        description="Employees on HOLD, with negative net, zero gross, or other payroll validation issues."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                placeholder="Month"
+              />
+            </div>
+            <div className="w-24">
+              <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
+            </div>
+            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
+              Export CSV
+            </Button>
+          </>
+        }
+      />
+      {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : data ? (
+        <div className="space-y-4">
+          <KPIGrid columns={4}>
+            <KPICard label="Total Lines" value={data.totalLines} tone="info" />
+            <KPICard label="Exceptions" value={data.totalExceptions} tone="accent" />
+            <KPICard label="Errors" value={data.errorCount} tone="danger" />
+            <KPICard label="Warnings" value={data.warningCount} tone="warning" />
+          </KPIGrid>
+          <SectionCard title="Exceptions" count={data.exceptions.length} flush={data.exceptions.length > 0}>
+            {data.exceptions.length > 0 ? (
               <table className="w-full text-sm">
-                <thead><tr className="border-b" style={{ borderColor: 'var(--border)' }}><th className="py-2 text-left">Code</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Type</th><th className="py-2 text-left">Details</th><th className="py-2 text-left">Severity</th></tr></thead>
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Details</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Severity</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {data.exceptions.map((e, i) => (
-                    <tr key={i} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{e.employeeCode}</td><td className="py-2">{e.name}</td><td className="py-2 font-medium">{e.exceptionType}</td><td className="py-2">{e.details}</td>
-                      <td className="py-2"><span className={e.severity === 'ERROR' ? 'text-red-600' : 'text-yellow-600'}>{e.severity}</span></td>
+                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
+                      <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{e.exceptionType}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{e.details}</td>
+                      <td className="px-4 py-2"><StatusBadge tone={e.severity === 'ERROR' ? 'danger' : 'warning'}>{e.severity}</StatusBadge></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-          ) : <div className="rounded-lg border p-4 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>No exceptions found.</div>}
+            ) : (
+              <EmptyState title="No exceptions found." compact />
+            )}
+          </SectionCard>
         </div>
       ) : null}
     </div>
