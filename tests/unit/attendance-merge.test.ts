@@ -225,7 +225,7 @@ describe('reconcileAttendanceDay — corrections & idempotency', () => {
       workingMinutes: 8 * 60 + 40, // 17:45-09:05 = 520
       lateMinutes: 5,
       earlyOutMinutes: 0,
-      otMinutesCalculated: 10, // 520 - 510
+      otMinutesCalculated: 15, // 17:45 − 17:30; late start is not removed from OT
       otMinutesApproved: null,
       otApprovalStatus: 'pending_manager',
       lomApprovalStatus: 'pending',
@@ -269,7 +269,7 @@ describe('reconcileAttendanceDay — protections', () => {
     workingMinutes: 520,
     lateMinutes: 5,
     earlyOutMinutes: 0,
-    otMinutesCalculated: 10,
+    otMinutesCalculated: 15, // 17:45 − 17:30; late start is not removed from OT
     otMinutesApproved: null,
     otApprovalStatus: null,
     lomApprovalStatus: null,

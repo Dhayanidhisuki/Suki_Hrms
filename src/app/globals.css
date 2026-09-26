@@ -876,6 +876,97 @@ textarea.form-control {
   animation: fade-in 0.15s ease-out;
 }
 
+/* Assistant launcher: the circle stays put; only the inner mark turns. */
+@keyframes assistant-logo-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes assistant-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 8px 22px rgba(15, 23, 42, 0.18),
+      0 0 0 1px rgba(255, 255, 255, 0.06),
+      0 0 14px rgba(176, 137, 116, 0.22);
+  }
+  50% {
+    box-shadow:
+      0 8px 22px rgba(15, 23, 42, 0.18),
+      0 0 0 1px rgba(255, 255, 255, 0.08),
+      0 0 22px rgba(176, 137, 116, 0.4);
+  }
+}
+
+.assistant-launcher {
+  height: 4rem;
+  width: 4rem;
+  border-radius: 9999px;
+  background: #1c1c1c;
+  color: #f5f0ec;
+  animation: assistant-glow 3.6s ease-in-out infinite;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.assistant-launcher:hover,
+.assistant-launcher:focus-visible {
+  transform: scale(1.05);
+  animation: none;
+  box-shadow:
+    0 10px 26px rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 0 28px rgba(176, 137, 116, 0.5);
+}
+
+.assistant-launcher:focus-visible {
+  outline: 2px solid #c4a494;
+  outline-offset: 3px;
+}
+
+.assistant-launcher__logo {
+  height: 3.25rem;
+  width: 3.25rem;
+  transform-origin: center;
+  animation: assistant-logo-rotate 8s linear infinite;
+}
+
+.assistant-launcher::after {
+  content: "Suki Assistant";
+  position: absolute;
+  right: calc(100% + 0.65rem);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.5rem;
+  background: #1c1c1c;
+  color: #f5f0ec;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.assistant-launcher:hover::after,
+.assistant-launcher:focus-visible::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-launcher,
+  .assistant-launcher__logo {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in {
     animation: none;

@@ -258,6 +258,17 @@ function combineDateAndTime(date: Date, time: { hour: number; minute: number }):
 // arrival as excessive early attendance. 120 minutes = 2 hours.
 const EARLY_CHECKIN_SNAP_MINUTES = 120;
 
+/** Minutes the out punch sits past the shift end. Negative means they left early. Null when the day has no shift end (flat 8h fallback). */
+function minutesAfterShiftEnd(inTime: Date, outTime: Date, shift: DailyShift): number | null {
+  if (shift.endMinutes === null || shift.startMinutes === null) return null;
+  let outMin = outTime.getUTCHours() * 60 + outTime.getUTCMinutes();
+  const inDay = inTime.toISOString().slice(0, 10);
+  const outDay = outTime.toISOString().slice(0, 10);
+  if (outDay > inDay || outTime.getTime() < inTime.getTime()) outMin += 24 * 60;
+  const end = shift.endMinutes > shift.startMinutes ? shift.endMinutes : shift.endMinutes + 24 * 60;
+  return outMin - end;
+}
+
 export function deriveStatusAndMinutes(
   hours: number | null,
   inTime: Date | null,
@@ -288,12 +299,17 @@ export function deriveStatusAndMinutes(
     if (minutes < 0) minutes += 24 * 60; // overnight shift crossing midnight
     const workingMinutes = Math.max(minutes, 0);
 
-    // OT only comes from a real punch pair — a guessed hours-only day isn't
-    // a reliable enough basis to bill overtime against. excessMinutes must
-    // clear the OTPlan's applicableAfterMinutes gate before ANY of it
-    // counts (a minimum-to-qualify threshold, not a deduction), then it's
-    // optionally capped at maxOtHoursPerDay.
-    const excessMinutes = Math.max(0, workingMinutes - shift.standardMinutes);
+    // OT is clock time after the shift end, not (worked minutes − shift
+    // length). A late start is not removed from OT; minutes past grace are
+    // loss-of-pay (LOM) on their own. A guessed hours-only day is not a
+    // reliable enough basis to bill overtime against. The excess must clear
+    // the OTPlan's applicableAfterMinutes gate before ANY of it counts (a
+    // minimum-to-qualify threshold, not a deduction), then it's optionally
+    // capped at maxOtHoursPerDay.
+    const clockExcess = minutesAfterShiftEnd(inTime, outTime, shift);
+    const excessMinutes = clockExcess !== null
+      ? Math.max(0, clockExcess)
+      : Math.max(0, workingMinutes - shift.standardMinutes);
     let otMinutes = excessMinutes >= otThresholdMinutes ? excessMinutes : 0;
     if (maxOtMinutesPerDay !== null) otMinutes = Math.min(otMinutes, maxOtMinutesPerDay);
 

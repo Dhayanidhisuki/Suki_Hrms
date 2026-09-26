@@ -124,10 +124,23 @@ export default function AssistantWidget() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Open HRMS assistant"
-        className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-lg transition-transform hover:scale-105"
+        aria-label="Suki Assistant"
+        className="assistant-launcher fixed bottom-6 right-6 z-50 flex items-center justify-center"
       >
-        {open ? <X className="h-6 w-6" /> : <Bot className="h-6 w-6" />}
+        {open ? (
+          <X className="h-6 w-6" />
+        ) : (
+          <svg viewBox="0 0 64 64" className="assistant-launcher__logo" aria-hidden="true">
+            <g fill="#c4a494" transform="translate(32 32)">
+              <ellipse cx="0" cy="0" rx="3.1" ry="26" />
+              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(30)" />
+              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(60)" />
+              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(90)" />
+              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(120)" />
+              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(150)" />
+            </g>
+          </svg>
+        )}
       </button>
 
       {open && (
