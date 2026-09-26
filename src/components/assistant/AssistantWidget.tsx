@@ -225,7 +225,7 @@ export default function AssistantWidget() {
               placeholder="Ask about a page or workflow, or use the mic…"
               className="h-8 flex-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
             />
-            <VoiceSearchButton onTranscript={(text) => send(text, true)} />
+            <VoiceSearchButton onInterim={(text) => setInput(text)} onTranscript={(text) => send(text, true)} />
             <button type="submit" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--primary)] text-white">
               <Send className="h-3.5 w-3.5" />
             </button>

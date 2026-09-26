@@ -66,6 +66,16 @@ const CURATED: Record<string, { purpose: string; actions: string[]; aliases: str
     actions: ['Open a request, choose OT or Comp-Off settlement (where eligible), then approve.'],
     aliases: ['approve overtime', 'ot approval', 'overtime approval'],
   },
+  '/ess/ot-request': {
+    purpose: 'Apply for overtime and track the status of your OT requests.',
+    actions: [],
+    aliases: ['ot request', 'ot requests', 'overtime request', 'apply ot', 'apply overtime'],
+  },
+  '/ess/shift-change': {
+    purpose: 'Request a shift change for a specific date and track its approval.',
+    actions: [],
+    aliases: ['shift change', 'change shift', 'shift request'],
+  },
   '/masters/employees': {
     purpose: 'Add, edit, and manage employee master records.',
     actions: ['Click "Add Employee" to create a new record.', 'Click a row to edit an existing employee.'],
