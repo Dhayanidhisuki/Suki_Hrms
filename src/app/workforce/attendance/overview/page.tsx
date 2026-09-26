@@ -165,11 +165,19 @@ function PermissionCell({ row }: { row: DayRow }) {
 }
 
 function StatusPill({ row }: { row: DayRow }) {
-  const s = STATUS_STYLE[row.status] ?? { label: row.status, bg: '#e5e7eb', fg: '#374151' };
+  const base = STATUS_STYLE[row.status] ?? { label: row.status, bg: '#e5e7eb', fg: '#374151' };
+  // Approved permission on a half-day is shown as its own status label so
+  // HR can see the day was covered — the stored status stays HalfDay.
+  const s =
+    row.status === 'HalfDay' && row.permissionHours > 0
+      ? { label: 'Half Day Permission', bg: '#fef3c7', fg: '#92400e' }
+      : base;
   if (!s.label) return null;
   const title = row.inferredWeeklyOff
     ? `Shown as Weekly Off: Sunday with no punches (stored as ${row.storedStatus ?? 'no record'})`
-    : row.remarks ?? undefined;
+    : row.permissionHours > 0 && row.status === 'HalfDay'
+      ? `Half day with ${row.permissionHours.toFixed(2)} h approved permission`
+      : row.remarks ?? undefined;
   return (
     <span
       title={title}

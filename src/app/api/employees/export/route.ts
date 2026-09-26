@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
   });
 
   const header = [
-    'Employee Code', 'Reference Code', 'First Name', 'Middle Name', 'Last Name',
+    'Employee Code', 'Reference Code', 'First Name', 'Last Name', "Father's Name",
     'Company', 'Unit', 'Department', 'Designation', 'Employee Type',
     'Reporting Manager', 'Status', 'Is Active', 'Join Date',
   ];
@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   const rows = employees.map((e) => {
     const job = e.jobInfos[0];
     return [
-      e.oldEmployeeCode, e.employeeCode, e.firstName, e.middleName, e.lastName,
+      e.oldEmployeeCode, e.employeeCode, e.firstName, e.lastName, e.fatherName,
       e.company?.name, job?.unit?.name, job?.department?.name, job?.designation?.name, job?.employeeType?.name,
       e.reportingManager ? `${e.reportingManager.firstName} ${e.reportingManager.lastName} (Ref: ${e.reportingManager.employeeCode})` : '',
       e.status, e.isActive ? 'Yes' : 'No', job?.joinDate ? job.joinDate.toISOString().slice(0, 10) : '',

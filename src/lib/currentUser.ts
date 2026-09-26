@@ -8,6 +8,10 @@
  *
  * Deliberately not a React context: the callers are far apart in the tree and
  * a provider would mean re-rendering the whole shell to share one object.
+ *
+ * Unauthenticated (null) results are NOT kept in the cache — otherwise a
+ * /api/auth/me call that ran before login (or while the cookie was not yet
+ * visible) would stick as "Not signed in" until a full page reload.
  */
 
 export interface CurrentUser {
@@ -33,7 +37,11 @@ export function fetchCurrentUser(): Promise<CurrentUser | null> {
   if (!inFlight) {
     inFlight = fetch('/api/auth/me')
       .then((res) => (res.ok ? (res.json() as Promise<CurrentUser>) : null))
-      .catch(() => null);
+      .catch(() => null)
+      .then((data) => {
+        if (!data) inFlight = null;
+        return data;
+      });
   }
   return inFlight;
 }

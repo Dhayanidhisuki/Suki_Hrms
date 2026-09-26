@@ -14,7 +14,7 @@ import {
 import { useRouter } from "next/navigation";
 import NotificationDropdown from "./NotificationDropdown";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { fetchCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
+import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
 import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
 import { buildRouteRegistry } from "@/lib/assistant/routeRegistry";
 import { matchIntent } from "@/lib/assistant/matchIntent";
@@ -215,6 +215,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
                   try {
                     await fetch("/api/auth/logout", { method: "POST" });
                   } finally {
+                    clearCurrentUser();
                     window.location.href = "/login";
                   }
                 }}

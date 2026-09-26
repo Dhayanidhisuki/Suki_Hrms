@@ -129,6 +129,7 @@ interface ProfileHeader {
   firstName: string;
   middleName: string | null;
   lastName: string;
+  fatherName: string | null;
   employeeCode: string;
   oldEmployeeCode: string | null;
   profilePhotoPath: string | null;
@@ -2555,7 +2556,7 @@ export default function EmployeeProfilePage() {
         <div className="min-w-[240px] flex-1 space-y-2">
           <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>
             {header.title ? `${header.title} ` : ''}
-            {header.firstName} {header.middleName ?? ''} {header.lastName}
+            {header.firstName} {header.lastName}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <span

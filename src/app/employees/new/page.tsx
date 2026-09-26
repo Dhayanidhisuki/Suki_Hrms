@@ -38,7 +38,7 @@ const WIZARD_STEPS: { key: string; label: string; fieldNames: string[] }[] = [
   {
     key: 'basic',
     label: 'Basic Details',
-    fieldNames: ['title', 'firstName', 'middleName', 'lastName', 'employeeCode', 'oldEmployeeCode', 'companyId', 'unitId'],
+    fieldNames: ['title', 'firstName', 'lastName', 'fatherName', 'employeeCode', 'oldEmployeeCode', 'companyId', 'unitId'],
   },
   {
     key: 'organization',

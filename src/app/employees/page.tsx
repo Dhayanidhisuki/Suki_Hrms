@@ -237,7 +237,7 @@ export default function EmployeeListPage() {
       render: (row) => (
         <span className="inline-flex items-center gap-2">
           <Link href={`/employees/${row.id}`} className="font-medium hover:underline" style={{ color: 'var(--accent)' }}>
-            {row.firstName} {row.middleName ?? ''} {row.lastName}
+            {row.firstName} {row.lastName}
           </Link>
           {!row.isActive && (
             <span

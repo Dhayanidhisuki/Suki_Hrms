@@ -1008,8 +1008,9 @@ model Employee {
   officeEmail              String? @db.NVarChar(100) // office email for salary/payslip notifications
   title                    String? @db.NVarChar(10) // Mr/Mrs/Ms/Dr — via DropdownMaster
   firstName                String  @db.NVarChar(100)
-  middleName               String? @db.NVarChar(100)
+  middleName               String? @db.NVarChar(100) // legacy — UI uses fatherName instead
   lastName                 String  @db.NVarChar(100)
+  fatherName               String? @db.NVarChar(100)
   profilePhotoPath         String? @db.NVarChar(500)
   signaturePath            String? @db.NVarChar(500)
   // E2: Status as flexible string — constrain via DropdownMaster later
