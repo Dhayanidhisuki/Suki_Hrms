@@ -73,7 +73,7 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
 
   if (loading && !data) {
     return (
-      <div className="py-12 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
         Loading company overview…
       </div>
     );
@@ -112,7 +112,7 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           {monthLabel} — company-wide
         </h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
@@ -149,7 +149,7 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
       </div>
 
       <div>
-        <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           Last 12 months, overall
         </h2>
         <KPIGrid columns={4}>

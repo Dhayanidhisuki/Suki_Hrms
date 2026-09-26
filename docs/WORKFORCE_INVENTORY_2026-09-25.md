@@ -130,15 +130,70 @@ tokens resolve to the dark palette. `eslint` shows 2 pre-existing
 `set-state-in-effect` findings (two separate fetch effects, both
 pre-existing, neither touched) — same baseline as before, 0 new.
 
-**Batch D — `attendance/overview`.** Full pass: add `PageHeader`/
-`SectionCard`, finish the token sweep, one inline SVG → `<Icon>`. No
-pagination decision needed (per-employee data).
+**Batch D — `attendance/overview`. Done.** Hand-rolled `<h1>` →
+`PageHeader` (with the "Back to monthly grid" link moved into
+`description`, which needed widening from `string` to `ReactNode` —
+a safe, additive change to the shared component); prev/next month
+`<button>`s → `Icon name="chevron"` (rotated for prev); the month
+`<select>` → `SearchableSelect`; full token sweep across the page and
+its `CompanyOverviewDashboard` sub-component (the default view when no
+employee is selected). The dense day-by-day table's specific hex colors
+(amber for late/early, red for punch issues, green for payable OT, blue
+for Sunday) were left as-is — an established semantic-color pattern
+already used elsewhere (the CTC breakdown tables' category dots), not a
+new violation. `CircleHelp`-style direct `lucide-react` icon imports
+were not present here; N/A.
 
-**Batch E — `attendance/monthly`.** The riskiest page: full restyle plus
-the sort/filter query-param exception (allowlisted `sortBy`/`sortDir`
-added to its `GET` endpoint) since this is the one genuinely org-wide
-table in the module. Read the two unlabeled `POST` actions first and
-decide if either needs a `ConfirmDialog`. Needs its own critique round.
+Verified live (in a fresh tab — the original tab had gone stale from
+repeated navigation/HMR during this session and needed a fresh one):
+both the no-employee `CompanyOverviewDashboard` view and a real
+employee's full month (Table and Calendar views, `SearchableSelect`s,
+6-month trend charts, KPI stat tiles, summary lists) all render
+correctly with real data, in light and dark mode. No pagination
+decision needed here — this page is scoped to one employee's month,
+not org-wide.
+
+**Batch E — `attendance/monthly`. Restyle done; the sort/filter
+question is open (see below).** Hand-rolled `<h1>` → `PageHeader`; all
+6 native `<select>`s (month, the header-row status filter, the
+filter-row Status/Verification, and the reusable `FilterSelect` behind
+Department/Designation/Type) → `SearchableSelect`; every hand-rolled
+button (Export CSV, Finalize, Freeze, Reopen, Verify Month, Unverify
+Month) → `ui/Button` with a semantic variant (`danger` for Freeze,
+`success` for Verify); the reopen-info banner's hardcoded hex colors →
+`--color-warning`/`--color-warning-bg`/`--color-warning-text`; full
+token sweep. No API/write-endpoint changes. `eslint`/`tsc` unchanged
+from baseline (1 pre-existing `set-state-in-effect`, plus 1 pre-existing
+unused-var warning on `classNames`, neither touched).
+
+Verified live: real org-wide data (22 employees × 30 days), sticky
+columns, KPI row, `Button` variants, and the warning-toned reopen
+banner all render correctly in light and dark mode.
+
+**Noted, not fixed** (pre-existing logic quirk, found while restyling,
+left untouched): the header row's status filter and the filter row's
+own "Status" filter are two different controls bound to the *same*
+`statusFilter` state — one offers month-status values
+(OPEN/FINALIZED/FROZEN/READY_FOR_PAYROLL), the other offers day-status
+values (present/absent/lop/...), so picking one silently makes the
+other's own filter comparison meaningless. Pre-existing, not introduced
+by this restyle; fixing it would change filtering behavior, out of
+scope for a UI pass.
+
+**Sort/filter query-param exception — not applied, holding for a
+decision.** Unlike the Masters `DataTable`/`clientPaging` case this
+exception was written for, this page never used `DataTable` — it's a
+fully custom table, and it already fetches the complete month for
+every employee in one call (`GET .../attendance/monthly?year&month`,
+no pagination), so today's client-side search/department/designation/
+type/status/verified filtering is filtering the real, complete dataset
+— not silently under-counting a paginated slice. The actual scaling
+risk is different: for a company with hundreds/thousands of employees,
+that one fetch returns every employee's full month and renders one
+`<tr>` with 30+ `<td>`s each, all at once, with no paging at all. Real
+pagination (limit/offset) is a bigger change than what the CLAUDE.md
+exception text authorizes ("sortBy/sortDir and filter query
+parameters") — asking before building it.
 
 **Batch F — `attendance/biometric`.** Largest file, device-integration
 logic mixed with UI — full pass, most care taken not to touch the

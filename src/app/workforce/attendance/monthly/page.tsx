@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTriangle, RotateCcw, ShieldCheck } from 'lucide-react';
-import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, PageHeader, Button, SearchableSelect, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus } from '@/lib/attendanceDayStatus';
 
@@ -112,7 +112,7 @@ const statusConfig: Record<string, { label: string; icon: string }> = {
 
 function cellContent(status: ReturnType<typeof dayStatus>): { bg: string; fg: string; text: string } {
   const tone = DAY_TONE[status];
-  const { bg, fg } = tone ? toneColors(tone) : { bg: 'transparent', fg: 'var(--foreground-muted)' };
+  const { bg, fg } = tone ? toneColors(tone) : { bg: 'transparent', fg: 'var(--text-secondary)' };
   return { bg, fg, text: dayShort(status) };
 }
 
@@ -195,7 +195,7 @@ function stickyStyle(key: string, bg: string, isHeader: boolean): CSSProperties 
     textOverflow: 'ellipsis',
     zIndex: isHeader ? 3 : 1,
     backgroundColor: bg,
-    boxShadow: s.left + s.width === STICKY_TOTAL ? '1px 0 0 var(--border)' : undefined,
+    boxShadow: s.left + s.width === STICKY_TOTAL ? '1px 0 0 var(--border-main)' : undefined,
   };
 }
 
@@ -366,115 +366,96 @@ export default function MonthlyAttendancePage() {
   return (
     <div className="space-y-4">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Monthly Attendance
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Track and manage employee attendance records
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={month}
-            onChange={(e) => setMonth(Number(e.target.value))}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-              <option key={m} value={m}>
-                {new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <StatusBadge tone={periodStatusTone(monthStatus)} size="sm">
-            {monthStatus === 'FROZEN' ? '🔒 Frozen' : monthStatus}
-          </StatusBadge>
-          {/* Phase 18 — filter and export controls */}
-          <input
-            type="text"
-            placeholder="Search employee…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-40 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Statuses</option>
-            <option value="OPEN">Open</option>
-            <option value="FINALIZED">Finalized</option>
-            <option value="FROZEN">Frozen</option>
-            <option value="READY_FOR_PAYROLL">Ready for Payroll</option>
-          </select>
-          <button
-            onClick={handleExport}
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-white"
-            style={{ backgroundColor: 'var(--primary)' }}
-          >
-            Export CSV
-          </button>
-          {monthStatus === 'OPEN' && (
-            <button
+      <PageHeader
+        eyebrow="Attendance"
+        title="Monthly Attendance"
+        description="Track and manage employee attendance records"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-36">
+              <SearchableSelect
+                value={month}
+                onChange={(v) => setMonth(Number(v))}
+                options={Array.from({ length: 12 }, (_, i) => ({
+                  label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
+                  value: i + 1,
+                }))}
+              />
+            </div>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="w-24 rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <StatusBadge tone={periodStatusTone(monthStatus)} size="sm">
+              {monthStatus === 'FROZEN' ? '🔒 Frozen' : monthStatus}
+            </StatusBadge>
+            {/* Phase 18 — filter and export controls */}
+            <input
+              type="text"
+              placeholder="Search employee…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-40 rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <div className="w-40">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(String(v))}
+                placeholder="All Statuses"
+                options={[
+                  { label: 'Open', value: 'OPEN' },
+                  { label: 'Finalized', value: 'FINALIZED' },
+                  { label: 'Frozen', value: 'FROZEN' },
+                  { label: 'Ready for Payroll', value: 'READY_FOR_PAYROLL' },
+                ]}
+              />
+            </div>
+            <Button variant="primary" onClick={handleExport}>Export CSV</Button>
+            {monthStatus === 'OPEN' && (
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalized')}
+              >
+                Finalize
+              </Button>
+            )}
+            {monthStatus === 'FINALIZED' && (
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}
+              >
+                Freeze
+              </Button>
+            )}
+            {monthStatus === 'FROZEN' && (
+              <Button variant="secondary" disabled={busy} onClick={() => setReopenModalOpen(true)}>
+                Reopen
+              </Button>
+            )}
+            <span className="h-6 w-px" style={{ backgroundColor: 'var(--border-main)' }} />
+            <Button
+              variant="success"
               disabled={busy}
-              onClick={() => runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalized')}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              onClick={() => runAction('/api/workforce/attendance/monthly/verify', { year, month }, 'Verified')}
             >
-              Finalize
-            </button>
-          )}
-          {monthStatus === 'FINALIZED' && (
-            <button
+              Verify Month
+            </Button>
+            <Button
+              variant="secondary"
               disabled={busy}
-              onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: '#991b1b' }}
+              onClick={() => runAction('/api/workforce/attendance/monthly/unverify', { year, month }, 'Unverified')}
             >
-              Freeze
-            </button>
-          )}
-          {monthStatus === 'FROZEN' && (
-            <button
-              disabled={busy}
-              onClick={() => setReopenModalOpen(true)}
-              className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Reopen
-            </button>
-          )}
-          <span className="h-6 w-px" style={{ backgroundColor: 'var(--border)' }} />
-          <button
-            disabled={busy}
-            onClick={() => runAction('/api/workforce/attendance/monthly/verify', { year, month }, 'Verified')}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--success)' }}
-          >
-            Verify Month
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => runAction('/api/workforce/attendance/monthly/unverify', { year, month }, 'Unverified')}
-            className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-          >
-            Unverify Month
-          </button>
-        </div>
-      </div>
+              Unverify Month
+            </Button>
+          </div>
+        }
+      />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-8">
@@ -490,16 +471,16 @@ export default function MonthlyAttendancePage() {
       </div>
 
       {reopenInfo?.reopenedAt && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fde68a' }}>
+        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', border: '1px solid var(--color-warning)' }}>
           Reopened by <strong>{reopenInfo.reopenedByName ?? 'Unknown'}</strong> on {new Date(reopenInfo.reopenedAt).toLocaleString()}
           {reopenInfo.reopenReason ? <> — {reopenInfo.reopenReason}</> : null}
         </div>
       )}
 
       {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="flex-1 min-w-[200px]">
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
             Search by code or name…
           </label>
           <input
@@ -508,83 +489,81 @@ export default function MonthlyAttendancePage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search"
             className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           />
         </div>
         <FilterSelect label="Department" value={departmentFilter} onChange={setDepartmentFilter} options={departments} />
         <FilterSelect label="Designation" value={designationFilter} onChange={setDesignationFilter} options={designations} />
         <FilterSelect label="Type" value={typeFilter} onChange={setTypeFilter} options={employeeTypes} />
-        <div>
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="w-40">
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
             Status
           </label>
-          <select
+          <SearchableSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-40 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Status</option>
-            <option value="present">Present</option>
-            <option value="absent">Absent</option>
-            <option value="lop">LOP</option>
-            <option value="leave">Leave</option>
-            <option value="overtime">Overtime</option>
-            <option value="early-out">Early Out</option>
-          </select>
+            onChange={(v) => setStatusFilter(String(v))}
+            placeholder="All Status"
+            options={[
+              { label: 'Present', value: 'present' },
+              { label: 'Absent', value: 'absent' },
+              { label: 'LOP', value: 'lop' },
+              { label: 'Leave', value: 'leave' },
+              { label: 'Overtime', value: 'overtime' },
+              { label: 'Early Out', value: 'early-out' },
+            ]}
+          />
         </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="w-44">
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
             Verification
           </label>
-          <select
+          <SearchableSelect
             value={verifiedFilter}
-            onChange={(e) => setVerifiedFilter(e.target.value as typeof verifiedFilter)}
-            className="w-40 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">Verified &amp; Unverified</option>
-            <option value="verified">Verified only</option>
-            <option value="unverified">Unverified only</option>
-          </select>
+            onChange={(v) => setVerifiedFilter(v as typeof verifiedFilter)}
+            placeholder="Verified & Unverified"
+            options={[
+              { label: 'Verified only', value: 'verified' },
+              { label: 'Unverified only', value: 'unverified' },
+            ]}
+          />
         </div>
       </div>
 
       {/* Grid */}
-      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <table className="text-xs">
           <thead>
-            <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)', ...stickyStyle('sNo', 'var(--surface-hover)', true) }}>
+            <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('sNo', 'var(--bg-hover)', true) }}>
                 S.No
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)', ...stickyStyle('employeeCode', 'var(--surface-hover)', true) }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('employeeCode', 'var(--bg-hover)', true) }}>
                 Employee Code
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)', ...stickyStyle('refCode', 'var(--surface-hover)', true) }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', 'var(--bg-hover)', true) }}>
                 Ref Code
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)', ...stickyStyle('employeeName', 'var(--surface-hover)', true) }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('employeeName', 'var(--bg-hover)', true) }}>
                 Employee Name
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)', ...stickyStyle('department', 'var(--surface-hover)', true) }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('department', 'var(--bg-hover)', true) }}>
                 Department
               </th>
               {dayList.map((d) => (
-                <th key={d} className="px-2 py-2 text-center font-medium" style={{ color: 'var(--foreground-muted)', minWidth: 34 }}>
+                <th key={d} className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)', minWidth: 34 }}>
                   {d}
                 </th>
               ))}
               <th
                 className="px-3 py-2 text-center font-medium"
                 style={{
-                  color: 'var(--foreground-muted)',
+                  color: 'var(--text-secondary)',
                   position: 'sticky',
                   right: 0,
                   minWidth: 110,
                   zIndex: 3,
-                  backgroundColor: 'var(--surface-hover)',
-                  boxShadow: '-1px 0 0 var(--border)',
+                  backgroundColor: 'var(--bg-hover)',
+                  boxShadow: '-1px 0 0 var(--border-main)',
                 }}
               >
                 Verify
@@ -594,7 +573,7 @@ export default function MonthlyAttendancePage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={numDays + 6} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                <td colSpan={numDays + 6} className="px-4 py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
                   Loading...
                 </td>
               </tr>
@@ -616,25 +595,25 @@ export default function MonthlyAttendancePage() {
             ) : (
               filteredData.map((emp, idx) => {
                 const byDate = new Map(emp.days.map((d) => [d.date.slice(0, 10), d]));
-                const rowBg = idx % 2 === 1 ? 'var(--surface-muted)' : 'var(--surface)';
+                const rowBg = idx % 2 === 1 ? 'var(--bg-subtle)' : 'var(--bg-card)';
                 return (
                   <tr
                     key={emp.employeeId}
-                    style={{ borderTop: '1px solid var(--border)', backgroundColor: rowBg }}
+                    style={{ borderTop: '1px solid var(--border-main)', backgroundColor: rowBg }}
                     className="transition-colors"
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
                     onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = rowBg)}
                   >
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground-muted)', ...stickyStyle('sNo', rowBg, false) }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('sNo', rowBg, false) }}>
                       {idx + 1}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground)', ...stickyStyle('employeeCode', rowBg, false) }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeCode', rowBg, false) }}>
                       {emp.oldEmployeeCode ?? emp.employeeCode}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground-muted)', ...stickyStyle('refCode', rowBg, false) }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', rowBg, false) }}>
                       {emp.employeeCode}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground)', ...stickyStyle('employeeName', rowBg, false) }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeName', rowBg, false) }}>
                       <Link
                         href={`/workforce/attendance/overview?employeeId=${emp.employeeId}&year=${year}&month=${month}`}
                         title={emp.name.length > 18 ? `${emp.name} — open day-by-day overview` : 'Open day-by-day overview'}
@@ -643,7 +622,7 @@ export default function MonthlyAttendancePage() {
                         {emp.name}
                       </Link>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground-muted)', ...stickyStyle('department', rowBg, false) }} title={emp.department ?? undefined}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('department', rowBg, false) }} title={emp.department ?? undefined}>
                       {emp.department ?? '—'}
                     </td>
                     {dayList.map((d) => {
@@ -670,7 +649,7 @@ export default function MonthlyAttendancePage() {
                         minWidth: 110,
                         zIndex: 1,
                         backgroundColor: rowBg,
-                        boxShadow: '-1px 0 0 var(--border)',
+                        boxShadow: '-1px 0 0 var(--border-main)',
                       }}
                     >
                       <div className="flex items-center justify-center gap-1.5">
@@ -682,8 +661,8 @@ export default function MonthlyAttendancePage() {
                           disabled={verifyingEmployeeId === emp.employeeId}
                           title={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
                           aria-label={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-40"
-                          style={{ color: emp.summary?.verifiedAt ? 'var(--foreground-muted)' : 'var(--success)' }}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                          style={{ color: emp.summary?.verifiedAt ? 'var(--text-secondary)' : 'var(--color-success)' }}
                         >
                           {emp.summary?.verifiedAt ? <RotateCcw size={13} /> : <CircleCheck size={15} />}
                         </button>
@@ -698,8 +677,8 @@ export default function MonthlyAttendancePage() {
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <span className="font-medium" style={{ color: 'var(--foreground)' }}>Legend:</span>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>Legend:</span>
         {Object.entries(statusConfig)
           .filter(([key]) => key !== 'none')
           .map(([key, cfg]) => {
@@ -709,7 +688,7 @@ export default function MonthlyAttendancePage() {
                 <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-semibold" style={{ backgroundColor: bg, color: fg }}>
                   {cfg.icon}
                 </span>
-                <span style={{ color: 'var(--foreground-muted)' }}>{cfg.label}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{cfg.label}</span>
               </div>
             );
           })}
@@ -742,23 +721,16 @@ function FilterSelect({
   options: MasterOption[];
 }) {
   return (
-    <div>
-      <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+    <div className="w-40">
+      <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
-      <select
+      <SearchableSelect
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-40 rounded-lg border px-3 py-2 text-sm"
-        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-      >
-        <option value="">All {label}s</option>
-        {options.map((o) => (
-          <option key={o.id} value={o.name}>
-            {o.name}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => onChange(String(v))}
+        placeholder={`All ${label}s`}
+        options={options.map((o) => ({ label: o.name, value: o.name }))}
+      />
     </div>
   );
 }
