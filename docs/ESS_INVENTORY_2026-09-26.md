@@ -82,17 +82,28 @@ filtering stays client-side.
   `profile`: emergency-contact DELETE → `ConfirmDialog` naming the
   contact. Module eslint 28 → **26**; tsc clean; `confirm()`/
   `window.prompt` in src/app/ess: 0.
-- **E-B — light pages (9):** `fnf`, `benefits`, `wfh`, `on-duty`,
-  `shift-change`, `payslip`, `holiday-calendar`, `permission`,
-  `visitor-approval` — headers, token sweeps, `Button`s, `StatusBadge`,
-  `Alert`, `SearchableSelect` where present.
-- **E-C — mid pages (9):** `announcements`, `attendance`, `ot-slip`,
-  `comp-off`, `documents`, `profile`, `loans`, `leave-encashment`,
-  `visitor-request`, `leave`.
-- **E-D — large pages (4):** `income-tax`, `mis-punch`, `dashboard`
-  (791, zero ui imports — a full bring-up), `my-trainings` (867, 7
-  write flows — check each for gate adequacy: enroll/check-in are
-  routine, drop/withdraw should confirm).
+- **E-B — light pages (8). Done.** `fnf` (polish), `benefits`, `wfh`,
+  `on-duty`, `shift-change`, `payslip`, `holiday-calendar`,
+  `permission` — `PageHeader` eyebrow "Self Service", `DataTable
+  variant="card"`, hex maps → `BadgeTone`, `KPICard` tiles, `Spinner`.
+  visitor-approval was completed inside E-A's full conversion.
+- **E-C — mid pages (10). Done.** `announcements`, `attendance`,
+  `ot-slip`, `comp-off`, `documents`, `profile`, `loans`,
+  `leave-encashment`, `visitor-request`, `leave` — same treatment;
+  comp-off/leave-encashment modals → `OverlayModal` (form+onSubmit
+  verbatim via `form=` attr); expandable tables retokened in place.
+- **E-D — large pages (4). Done.** `income-tax` (SectionCard panels,
+  `FilePicker` proof upload — `fileRef`→`file` state swap required by
+  the component API, request body identical), `mis-punch` (OverlayModal
+  request form, Alert info/warning panels), `dashboard` (zero→full
+  ui bring-up: 8 `.card` panels → `SectionCard`, 6 stat tiles →
+  `KPICard`, 2 selects → `SearchableSelect`, tab strips → `Tabs`),
+  `my-trainings` (gate audit: all 7 write flows are routine
+  self-service actions — enroll/check-in/feedback/eval/request — no
+  destructive actions exist, correctly stays at 0 `ConfirmDialog`s).
+  **ESS module complete — all 22 pages on the shared pattern; module
+  eslint 28 → 26; tsc clean; zero old tokens/selects/hex remain;
+  `confirm()`/`window.prompt` count: 0.**
 
 ESS page-chrome guidance for batch agents: keep the existing page
 layout shell — `PageHeader` is welcome where the page has a hand-rolled
