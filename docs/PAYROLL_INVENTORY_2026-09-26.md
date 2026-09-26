@@ -127,15 +127,25 @@ hand-rolled pages last and separate:
   `GET /api/payroll/runs`, DRAFT/CALCULATED only — same shape as
   arrears' picker). `eslint` module total unchanged at 43 (all
   pre-existing); `tsc` clean.
-- **P-B — confirm-dialog gaps:** `salary` (auto-payroll, approve, lock,
-  calculate, bulk-status, line delete), `fnf` (mark-paid, approve,
-  reject, finance-verify, reopen, cancel — `promptText` → `FormModal`
-  for reason capture), `pms-incentive` (bulkApplyCompany, bulkAction,
-  deleteRecord, saveConfig), `double-machine` (bulkStatus, deleteRecord,
-  confirmImport), `loans` disburse, `bulk-adhoc` apply — each gates
-  *when* the write fires, never what it does. Touching `salary`,
-  `fnf`, `pms-incentive`, `double-machine` here for confirms only;
-  their full restyles stay in P-C/P-D.
+- **P-B — confirm-dialog gaps. Done.** `salary`: Auto Payroll,
+  Approve, Lock, Recalculate, Apply Canteen/Petrol, bulk Mark
+  Complete/Processed and line delete all gate through one
+  `ConfirmDialog` (bulk HOLD already had its reason dialog — its gate).
+  `fnf`: all `promptText` calls gone — reason-capture (reject ×3, hold,
+  reopen, cancel, clearance-override, save-overrides) now flows through
+  a shared `FormModal`; mark-paid got a `FormModal` with optional
+  payment-reference (payload unchanged, shows net payable in the field
+  label); manager-approve/submit/approve/finance-verify/complete each
+  got a `ConfirmDialog` naming the employee. `pms-incentive`: 4 gates —
+  bare icon-delete (names the record), bulk approve/hold (names count),
+  bulkApplyCompany (names scope + period), saveConfig (names FY).
+  `double-machine`: 3 dialogs — delete (names record), bulk
+  approve/hold/return (names count), import (names file + row count,
+  "can't be bulk-undone"). `bulk-adhoc`: Apply N rows → `ConfirmDialog`.
+  `loans` disburse was already gated by P-A's `FormModal` (ref input).
+  **Every `window.confirm`/`window.prompt` in `src/app/payroll` is gone.**
+  eslint module total unchanged at 43; tsc clean. Writes gate only
+  *when* they fire — same endpoints, bodies, and refetches.
 - **P-C — `salary` (885) + `revision` (768) + `bonus` (611) +
   `gratuity` (453) + `fnf` (560):** finish tokens/selects/buttons and
   consistency on the partially-migrated mid-size pages.

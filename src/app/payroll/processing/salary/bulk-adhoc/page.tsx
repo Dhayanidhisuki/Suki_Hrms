@@ -16,7 +16,7 @@ import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
-import { Alert, Button, DataTable, PageHeader, SectionCard, StatusBadge, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, StatusBadge, type BadgeTone, type Column } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 
@@ -66,6 +66,7 @@ function BulkAdhocContent() {
   const [running, setRunning] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [applyConfirmOpen, setApplyConfirmOpen] = useState(false);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -247,7 +248,7 @@ function BulkAdhocContent() {
           count={rows.length}
           description={`${readyCount} ready to apply`}
           actions={
-            <Button variant="primary" size="sm" loading={running} disabled={running || readyCount === 0} onClick={runUpload}>
+            <Button variant="primary" size="sm" loading={running} disabled={running || readyCount === 0} onClick={() => setApplyConfirmOpen(true)}>
               {running ? 'Applying…' : `Apply ${readyCount} Line(s)`}
             </Button>
           }
@@ -255,6 +256,15 @@ function BulkAdhocContent() {
           <DataTable columns={columns} data={rows} emptyMessage="No rows." />
         </SectionCard>
       )}
+
+      <ConfirmDialog
+        title="Apply Ad-hoc Entries"
+        message={`Apply ${readyCount} ad-hoc entries to this payroll run?`}
+        isOpen={applyConfirmOpen}
+        onConfirm={runUpload}
+        onClose={() => setApplyConfirmOpen(false)}
+        confirmLabel="Apply"
+      />
     </div>
   );
 }

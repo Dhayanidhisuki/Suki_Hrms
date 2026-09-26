@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
-import { useToast } from '@/components/ui';
+import { ConfirmDialog, useToast } from '@/components/ui';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
 
 interface UserAccess {
@@ -172,6 +172,12 @@ export default function PerformanceIncentivePage() {
   const [modalMonth, setModalMonth] = useState<number>(0);
   const [modalForm, setModalForm] = useState<RowEdit>({});
   const [modalSaving, setModalSaving] = useState(false);
+  const [confirm, setConfirm] = useState<null | {
+    title: string;
+    message: ReactNode;
+    confirmLabel: string;
+    run: () => void | Promise<void>;
+  }>(null);
 
 
   useEffect(() => {
@@ -670,7 +676,14 @@ export default function PerformanceIncentivePage() {
             <Field label="Remarks" value={config.remarks} onChange={(v) => setConfig((c) => ({ ...c, remarks: String(v) }))} />
             <div className="flex items-end gap-2">
               <button
-                onClick={saveConfig}
+                onClick={() =>
+                  setConfirm({
+                    title: 'Save this configuration?',
+                    message: `It changes the incentive rules applied to all employees for financial year ${config.financialYear}.`,
+                    confirmLabel: 'Save',
+                    run: saveConfig,
+                  })
+                }
                 disabled={savingConfig}
                 className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
                 style={{ backgroundColor: 'var(--accent)' }}
@@ -678,7 +691,22 @@ export default function PerformanceIncentivePage() {
                 {savingConfig ? 'Saving...' : 'Save'}
               </button>
               <button
-                onClick={bulkApplyCompany}
+                onClick={() => {
+                  if (filteredRows.length === 0) {
+                    toast.warning('No employees to apply.');
+                    return;
+                  }
+                  if (config.companyPercent > 50) {
+                    toast.warning('Company % cannot exceed 50.');
+                    return;
+                  }
+                  setConfirm({
+                    title: 'Apply incentive configuration?',
+                    message: `This applies the current configuration to all ${filteredRows.length} employee(s) for ${monthName(configYearMonth.month)} ${configYearMonth.year} (FY ${config.financialYear}).`,
+                    confirmLabel: 'Apply',
+                    run: bulkApplyCompany,
+                  });
+                }}
                 disabled={loading}
                 className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
                 style={{ backgroundColor: '#0f766e' }}
@@ -753,7 +781,14 @@ export default function PerformanceIncentivePage() {
           {access.canApprove && (
             <>
               <button
-                onClick={() => bulkAction('hold')}
+                onClick={() =>
+                  setConfirm({
+                    title: `Put ${selectedIds.size} incentive record(s) on hold?`,
+                    message: `This puts the ${selectedIds.size} selected incentive record(s) on hold.`,
+                    confirmLabel: 'Put on Hold',
+                    run: () => bulkAction('hold'),
+                  })
+                }
                 disabled={bulkBusy || selectedIds.size === 0}
                 className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
                 style={{ borderColor: '#b45309', color: '#b45309' }}
@@ -761,7 +796,14 @@ export default function PerformanceIncentivePage() {
                 {bulkBusy ? 'Working…' : `Hold${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
               </button>
               <button
-                onClick={() => bulkAction('approve')}
+                onClick={() =>
+                  setConfirm({
+                    title: `Approve ${selectedIds.size} incentive record(s)?`,
+                    message: `This marks the ${selectedIds.size} selected incentive record(s) complete.`,
+                    confirmLabel: 'Approve',
+                    run: () => bulkAction('approve'),
+                  })
+                }
                 disabled={bulkBusy || selectedIds.size === 0}
                 className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
                 style={{ backgroundColor: '#166534' }}
@@ -885,7 +927,14 @@ export default function PerformanceIncentivePage() {
                           Edit
                         </button>
                         <button
-                          onClick={() => deleteRecord(row)}
+                          onClick={() =>
+                            setConfirm({
+                              title: 'Delete incentive record?',
+                              message: `Delete the incentive record for ${row.employeeName} (${row.employeeCode}) — ${monthName(row.month)} ${row.year}?`,
+                              confirmLabel: 'Delete',
+                              run: () => deleteRecord(row),
+                            })
+                          }
                           disabled={bulkBusy || !canEditRow(row)}
                           className="rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
                           style={{ borderColor: '#dc2626', color: '#dc2626' }}
@@ -1263,6 +1312,17 @@ export default function PerformanceIncentivePage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel}
+        onConfirm={() => {
+          confirm?.run();
+        }}
+        onClose={() => setConfirm(null)}
+      />
     </div>
   );
 }

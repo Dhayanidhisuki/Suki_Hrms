@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
-import { useToast } from '@/components/ui';
+import { ConfirmDialog, useToast } from '@/components/ui';
 import {
   buildDoubleMachineTemplateWorkbook,
   monthName,
@@ -83,6 +83,24 @@ const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
   process: { bg: '#fef9c3', fg: '#854d0e' },
   hold: { bg: '#ffedd5', fg: '#9a3412' },
   complete: { bg: '#dcfce7', fg: '#166534' },
+};
+
+const BULK_CONFIRM: Record<'approve' | 'hold' | 'return', { title: string; message: (n: number) => string; confirmLabel: string }> = {
+  approve: {
+    title: 'Approve Records',
+    message: (n) => `Approve ${n} records for payment?`,
+    confirmLabel: 'Approve',
+  },
+  hold: {
+    title: 'Put Records on Hold',
+    message: (n) => `Put ${n} records on hold? Payroll honours the hold flag — held rows aren't paid.`,
+    confirmLabel: 'Put on Hold',
+  },
+  return: {
+    title: 'Return Records',
+    message: (n) => `Return ${n} records to Process for rework? Payroll honours the flag — they stay unpaid until re-approved.`,
+    confirmLabel: 'Return',
+  },
 };
 
 function fmtAmt(n: number) {
@@ -213,6 +231,8 @@ export default function DoubleMachineIncentivePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<IncentiveRow | null>(null);
+  const [bulkAction, setBulkAction] = useState<'approve' | 'hold' | 'return' | null>(null);
 
   // Add / Edit modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -229,6 +249,7 @@ export default function DoubleMachineIncentivePage() {
   const [chosenFile, setChosenFile] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [importConfirmOpen, setImportConfirmOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const yearOptions = useMemo(() => {
@@ -729,7 +750,7 @@ export default function DoubleMachineIncentivePage() {
               Bulk Upload
             </button>
             <button
-              onClick={() => bulkStatus('return')}
+              onClick={() => setBulkAction('return')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
               title="Send an approved or held row back to Process for rework"
               className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
@@ -738,7 +759,7 @@ export default function DoubleMachineIncentivePage() {
               {busy ? 'Working…' : `Return${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
             </button>
             <button
-              onClick={() => bulkStatus('hold')}
+              onClick={() => setBulkAction('hold')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
               title="Do not pay this row — payroll and the OT & Other Incentive register both honour it"
               className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
@@ -747,7 +768,7 @@ export default function DoubleMachineIncentivePage() {
               {busy ? 'Working…' : `On Hold${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
             </button>
             <button
-              onClick={() => bulkStatus('approve')}
+              onClick={() => setBulkAction('approve')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
               title="Approve for payment — payroll pays complete rows"
               className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
@@ -923,7 +944,7 @@ export default function DoubleMachineIncentivePage() {
                             Edit
                           </button>
                           <button
-                            onClick={() => deleteRecord(row)}
+                            onClick={() => setDeleteTarget(row)}
                             disabled={busy || periodLocked}
                             className="rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
                             style={{ borderColor: '#dc2626', color: '#dc2626' }}
@@ -1246,7 +1267,7 @@ export default function DoubleMachineIncentivePage() {
               </button>
               <button
                 type="button"
-                onClick={confirmImport}
+                onClick={() => setImportConfirmOpen(true)}
                 disabled={confirming || importRows.every((r) => r.status !== 'ready')}
                 className="rounded-lg px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
                 style={{ backgroundColor: 'var(--accent)' }}
@@ -1329,6 +1350,31 @@ export default function DoubleMachineIncentivePage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        title="Delete Incentive Record"
+        message={deleteTarget ? `Delete the ${monthName(deleteTarget.month)} ${deleteTarget.year} incentive record for ${deleteTarget.employeeName} (${deleteTarget.employeeCode})?` : ''}
+        isOpen={deleteTarget !== null}
+        onConfirm={() => { if (deleteTarget) deleteRecord(deleteTarget); }}
+        onClose={() => setDeleteTarget(null)}
+        confirmLabel="Delete"
+      />
+      <ConfirmDialog
+        title={bulkAction ? BULK_CONFIRM[bulkAction].title : ''}
+        message={bulkAction ? BULK_CONFIRM[bulkAction].message(selectedRecords.length) : ''}
+        isOpen={bulkAction !== null}
+        onConfirm={() => { if (bulkAction) bulkStatus(bulkAction); }}
+        onClose={() => setBulkAction(null)}
+        confirmLabel={bulkAction ? BULK_CONFIRM[bulkAction].confirmLabel : undefined}
+      />
+      <ConfirmDialog
+        title="Import Incentive Rows"
+        message={`Import ${importRows.filter((r) => r.status === 'ready' && r.employeeId).length} double-machine incentive rows${chosenFile ? ` from "${chosenFile.name}"` : ''} for ${monthName(month)} ${year}? This can't be bulk-undone.`}
+        isOpen={importConfirmOpen}
+        onConfirm={confirmImport}
+        onClose={() => setImportConfirmOpen(false)}
+        confirmLabel="Import"
+      />
 
     </div>
   );

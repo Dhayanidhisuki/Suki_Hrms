@@ -15,9 +15,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { DataTable, PageHeader, StatusBadge, SectionCard, Button, KPICard, KPIGrid, Stepper, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, StatusBadge, SectionCard, Button, KPICard, KPIGrid, Stepper, ConfirmDialog, useToast, type Column } from '@/components/ui';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 
 interface LineComponent {
@@ -184,6 +184,7 @@ export default function PayrollSalaryPage() {
 
   // Summary dialog
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => void } | null>(null);
 
   // Add employee dialog
   const [addOpen, setAddOpen] = useState(false);
@@ -313,7 +314,6 @@ export default function PayrollSalaryPage() {
   // ── Delete line ────────────────────────────────────────────────────
   const handleDeleteLine = async (line: PayrollLine) => {
     if (!run) return;
-    if (!confirm(`Remove ${line.employee.firstName} ${line.employee.lastName} (${line.employee.employeeCode}) from this run?`)) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/payroll/runs/${run.id}/lines/${line.id}`, { method: 'DELETE' });
@@ -601,12 +601,22 @@ export default function PayrollSalaryPage() {
             <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
               <span className="mr-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Actions</span>
               {canEdit && (
-                <Button variant="primary" size="sm" loading={busy} onClick={() => runAction(`/api/payroll/runs/${run.id}/calculate`, 'POST')}>
+                <Button variant="primary" size="sm" loading={busy} onClick={() => setConfirm({
+                  title: 'Recalculate Payroll',
+                  message: `Recompute all ${lines.length} employee lines for ${monthName(run.month)} ${run.year} from attendance and salary structures. Manually edited amounts will be overwritten.`,
+                  confirmLabel: 'Recalculate',
+                  run: () => runAction(`/api/payroll/runs/${run.id}/calculate`, 'POST'),
+                })}>
                   Calculate
                 </Button>
               )}
               {canEdit && (
-                <Button size="sm" disabled={busy} onClick={() => runAction(`/api/payroll/runs/${run.id}/apply-benefit-rates`, 'POST')}>
+                <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                  title: 'Apply Canteen & Petrol Rates',
+                  message: `Recompute canteen and petrol deduction amounts across all lines in the ${monthName(run.month)} ${run.year} run.`,
+                  confirmLabel: 'Apply Rates',
+                  run: () => runAction(`/api/payroll/runs/${run.id}/apply-benefit-rates`, 'POST'),
+                })}>
                   Apply Canteen/Petrol
                 </Button>
               )}
@@ -628,7 +638,12 @@ export default function PayrollSalaryPage() {
               {canAutoPayroll && (
                 <>
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
-                  <Button variant="success" size="sm" loading={busy} onClick={handleAutoPayroll}>
+                  <Button variant="success" size="sm" loading={busy} onClick={() => setConfirm({
+                    title: 'Run Auto Payroll',
+                    message: `Generate payroll lines for every eligible employee in the ${monthName(run.month)} ${run.year} run — calculates, approves, and marks lines processed in one step.`,
+                    confirmLabel: 'Run Auto Payroll',
+                    run: handleAutoPayroll,
+                  })}>
                     Auto Payroll
                   </Button>
                 </>
@@ -640,7 +655,12 @@ export default function PayrollSalaryPage() {
               {run.status === 'CALCULATED' && (
                 <>
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
-                  <Button variant="success" size="sm" disabled={busy} onClick={() => runAction(`/api/payroll/runs/${run.id}/approve`, 'POST')}>
+                  <Button variant="success" size="sm" disabled={busy} onClick={() => setConfirm({
+                    title: 'Approve Payroll Run',
+                    message: `Approve the ${monthName(run.month)} ${run.year} run? The pay figures are finalised — you can still lock the run afterwards.`,
+                    confirmLabel: 'Approve',
+                    run: () => runAction(`/api/payroll/runs/${run.id}/approve`, 'POST'),
+                  })}>
                     Approve
                   </Button>
                 </>
@@ -648,7 +668,12 @@ export default function PayrollSalaryPage() {
               {run.status === 'APPROVED' && (
                 <>
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
-                  <Button variant="danger" size="sm" disabled={busy} onClick={() => runAction(`/api/payroll/runs/${run.id}/lock`, 'POST')}>
+                  <Button variant="danger" size="sm" disabled={busy} onClick={() => setConfirm({
+                    title: 'Lock Payroll Run',
+                    message: `Lock the ${monthName(run.month)} ${run.year} run? A locked run can't be edited — this is the point of no return before posting.`,
+                    confirmLabel: 'Lock',
+                    run: () => runAction(`/api/payroll/runs/${run.id}/lock`, 'POST'),
+                  })}>
                     Lock
                   </Button>
                 </>
@@ -664,13 +689,23 @@ export default function PayrollSalaryPage() {
                 <span className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
                   {selectedIds.size} selected:
                 </span>
-                <Button size="sm" disabled={busy} onClick={() => handleBulkStatus('OK')}>
+                <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                  title: 'Mark Complete',
+                  message: `Mark ${selectedIds.size} selected employee line(s) Complete?`,
+                  confirmLabel: 'Mark Complete',
+                  run: () => handleBulkStatus('OK'),
+                })}>
                   Mark Complete
                 </Button>
                 <Button size="sm" variant="danger" disabled={busy} onClick={() => { setHoldReason(''); setHoldDialogOpen(true); }}>
                   Put On Hold
                 </Button>
-                <Button size="sm" variant="success" disabled={busy} onClick={() => handleBulkStatus('PROCESSED')}>
+                <Button size="sm" variant="success" disabled={busy} onClick={() => setConfirm({
+                  title: 'Mark Processed',
+                  message: `Mark ${selectedIds.size} selected employee line(s) as Processed?`,
+                  confirmLabel: 'Mark Processed',
+                  run: () => handleBulkStatus('PROCESSED'),
+                })}>
                   Mark Processed
                 </Button>
                 <button
@@ -724,7 +759,12 @@ export default function PayrollSalaryPage() {
           searchValue={search}
           searchPlaceholder="Search employee…"
           onSearchChange={setSearch}
-          onDelete={canEdit ? handleDeleteLine : undefined}
+          onDelete={canEdit ? (line) => setConfirm({
+            title: 'Remove Employee',
+            message: `Remove ${line.employee.firstName} ${line.employee.lastName} (${line.employee.employeeCode}) from this run? Their line and any manual edits will be deleted.`,
+            confirmLabel: 'Remove',
+            run: () => handleDeleteLine(line),
+          }) : undefined}
           filters={
             lines.length > 0 ? (
               <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
@@ -880,6 +920,15 @@ export default function PayrollSalaryPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+        onConfirm={() => confirm?.run()}
+        onClose={() => setConfirm(null)}
+      />
     </div>
   );
 }

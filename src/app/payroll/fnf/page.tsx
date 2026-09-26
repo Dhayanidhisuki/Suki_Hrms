@@ -1,16 +1,19 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import {
   Alert,
   Button,
+  ConfirmDialog,
   DataTable,
+  FormModal,
   KPICard,
   KPIGrid,
   PageHeader,
   SearchableSelect,
   StatusBadge,
   type Column,
+  type FieldDef,
 } from '@/components/ui';
 import { payableStatuses, FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import FnFOverview from '@/components/fnf/FnFOverview';
@@ -87,11 +90,6 @@ function money(v: string | number | null | undefined) {
   return formatInr(v);
 }
 
-function promptText(message: string): string | null {
-  const v = window.prompt(message);
-  return v == null ? null : v.trim();
-}
-
 export default function FnFPage() {
   const [records, setRecords] = useState<FnFSettlement[]>([]);
   const [eligible, setEligible] = useState<EligibleExit[]>([]);
@@ -107,6 +105,8 @@ export default function FnFPage() {
   // HR_FINANCE an approved settlement is NOT yet payable, and offering the
   // button anyway just earns the user a 409 from mark-paid.
   const [approvalStages, setApprovalStages] = useState<string>('HR_FINANCE');
+  const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
+  const [actionModal, setActionModal] = useState<{ title: string; label: string; fieldType: 'text' | 'textarea'; required: boolean; submitLabel: string; run: (value: string) => Promise<void> } | null>(null);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -335,18 +335,21 @@ export default function FnFPage() {
                 <>
                   <Button
                     size="sm"
-                    onClick={async () => {
-                      const payload: Record<string, unknown> = {
-                        noticeServedDays: Number(served) || 0,
-                        noticeWaivedDays: Number(waived) || 0,
+                    onClick={() => {
+                      const run = async (remark?: string) => {
+                        const payload: Record<string, unknown> = {
+                          noticeServedDays: Number(served) || 0,
+                          noticeWaivedDays: Number(waived) || 0,
+                        };
+                        if (remark) payload.clearanceOverrideRemark = remark;
+                        const j = await postAction(`/api/payroll/fnf/${selected.id}/calculate`, payload);
+                        if (j) await refreshSelected(selected.id);
                       };
                       if (selected.exitInterview.clearanceStatus !== 'CLEARED') {
-                        const remark = promptText('Clearance incomplete. Override remark (required):');
-                        if (!remark) return;
-                        payload.clearanceOverrideRemark = remark;
+                        setActionModal({ title: 'Calculate & Freeze — Clearance Override', label: 'Clearance incomplete. Override remark (required)', fieldType: 'textarea', required: true, submitLabel: 'Calculate & Freeze', run });
+                      } else {
+                        setConfirm({ title: 'Calculate & Freeze', message: `Compute the settlement for ${selected.name ?? 'this employee'} and freeze its lines for approval?`, confirmLabel: 'Calculate', run: async () => run() });
                       }
-                      const j = await postAction(`/api/payroll/fnf/${selected.id}/calculate`, payload);
-                      if (j) await refreshSelected(selected.id);
                     }}
                   >
                     Calculate / freeze
@@ -355,29 +358,34 @@ export default function FnFPage() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={async () => {
-                        const remark = promptText('Override remark (required):');
-                        if (!remark) return;
-                        const res = await fetch(`/api/payroll/fnf/${selected.id}`, {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            remark,
-                            lines: editLines.map((l) => ({
-                              kind: l.kind,
-                              code: l.code,
-                              name: l.name,
-                              source: l.source,
-                              amount: Number(l.amount),
-                              editable: l.editable,
-                              remark: l.remark,
-                            })),
-                          }),
-                        });
-                        const j = await res.json().catch(() => ({}));
-                        if (!res.ok) setError(j.error ?? 'Override failed');
-                        else await refreshSelected(selected.id);
-                      }}
+                      onClick={() => setActionModal({
+                        title: 'Save Overrides',
+                        label: 'Override remark (required)',
+                        fieldType: 'textarea',
+                        required: true,
+                        submitLabel: 'Save Overrides',
+                        run: async (remark) => {
+                          const res = await fetch(`/api/payroll/fnf/${selected.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              remark,
+                              lines: editLines.map((l) => ({
+                                kind: l.kind,
+                                code: l.code,
+                                name: l.name,
+                                source: l.source,
+                                amount: Number(l.amount),
+                                editable: l.editable,
+                                remark: l.remark,
+                              })),
+                            }),
+                          });
+                          const j = await res.json().catch(() => ({}));
+                          if (!res.ok) setError(j.error ?? 'Override failed');
+                          else await refreshSelected(selected.id);
+                        },
+                      })}
                     >
                       Save overrides
                     </Button>
@@ -388,10 +396,15 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="success"
-                  onClick={async () => {
-                    const j = await postAction(`/api/payroll/fnf/${selected.id}/manager-approve`);
-                    if (j) await refreshSelected(selected.id);
-                  }}
+                  onClick={() => setConfirm({
+                    title: 'Manager Approve',
+                    message: `Manager-approve the settlement for ${selected.name ?? 'this employee'}?`,
+                    confirmLabel: 'Approve',
+                    run: async () => {
+                      const j = await postAction(`/api/payroll/fnf/${selected.id}/manager-approve`);
+                      if (j) await refreshSelected(selected.id);
+                    },
+                  })}
                 >
                   Manager approve
                 </Button>
@@ -401,22 +414,25 @@ export default function FnFPage() {
                   <Button
                     size="sm"
                     variant="success"
-                    onClick={async () => {
-                      const j = await postAction(`/api/payroll/fnf/${selected.id}/submit`);
-                      if (j) await refreshSelected(selected.id);
-                    }}
+                    onClick={() => setConfirm({
+                      title: 'Submit for Approval',
+                      message: `Submit ${selected.name ?? 'this employee'}'s settlement for approval?`,
+                      confirmLabel: 'Submit',
+                      run: async () => {
+                        const j = await postAction(`/api/payroll/fnf/${selected.id}/submit`);
+                        if (j) await refreshSelected(selected.id);
+                      },
+                    })}
                   >
                     Submit
                   </Button>
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={async () => {
-                      const reason = promptText('Rejection reason:');
-                      if (!reason) return;
-                      const j = await postAction(`/api/payroll/fnf/${selected.id}/reject`, { rejectionReason: reason });
+                    onClick={() => setActionModal({ title: 'Reject Settlement', label: 'Rejection reason (required)', fieldType: 'textarea', required: true, submitLabel: 'Reject', run: async (rejectionReason) => {
+                      const j = await postAction(`/api/payroll/fnf/${selected.id}/reject`, { rejectionReason });
                       if (j) await refreshSelected(selected.id);
-                    }}
+                    } })}
                   >
                     Reject
                   </Button>
@@ -426,12 +442,10 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="danger"
-                  onClick={async () => {
-                    const reason = promptText('Rejection reason:');
-                    if (!reason) return;
-                    const j = await postAction(`/api/payroll/fnf/${selected.id}/reject`, { rejectionReason: reason });
+                  onClick={() => setActionModal({ title: 'Reject Settlement', label: 'Rejection reason (required)', fieldType: 'textarea', required: true, submitLabel: 'Reject', run: async (rejectionReason) => {
+                    const j = await postAction(`/api/payroll/fnf/${selected.id}/reject`, { rejectionReason });
                     if (j) await refreshSelected(selected.id);
-                  }}
+                  } })}
                 >
                   Reject
                 </Button>
@@ -441,22 +455,25 @@ export default function FnFPage() {
                   <Button
                     size="sm"
                     variant="success"
-                    onClick={async () => {
-                      const j = await postAction(`/api/payroll/fnf/${selected.id}/approve`);
-                      if (j) await refreshSelected(selected.id);
-                    }}
+                    onClick={() => setConfirm({
+                      title: 'Approve Settlement',
+                      message: `Approve the settlement for ${selected.name ?? 'this employee'}?`,
+                      confirmLabel: 'Approve',
+                      run: async () => {
+                        const j = await postAction(`/api/payroll/fnf/${selected.id}/approve`);
+                        if (j) await refreshSelected(selected.id);
+                      },
+                    })}
                   >
                     Approve
                   </Button>
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={async () => {
-                      const reason = promptText('Rejection reason:');
-                      if (!reason) return;
-                      const j = await postAction(`/api/payroll/fnf/${selected.id}/reject`, { rejectionReason: reason });
+                    onClick={() => setActionModal({ title: 'Reject Settlement', label: 'Rejection reason (required)', fieldType: 'textarea', required: true, submitLabel: 'Reject', run: async (rejectionReason) => {
+                      const j = await postAction(`/api/payroll/fnf/${selected.id}/reject`, { rejectionReason });
                       if (j) await refreshSelected(selected.id);
-                    }}
+                    } })}
                   >
                     Reject
                   </Button>
@@ -466,10 +483,15 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="success"
-                  onClick={async () => {
-                    const j = await postAction(`/api/payroll/fnf/${selected.id}/finance-verify`);
-                    if (j) await refreshSelected(selected.id);
-                  }}
+                  onClick={() => setConfirm({
+                    title: 'Finance Verify',
+                    message: `Finance-verify the settlement for ${selected.name ?? 'this employee'}?`,
+                    confirmLabel: 'Verify',
+                    run: async () => {
+                      const j = await postAction(`/api/payroll/fnf/${selected.id}/finance-verify`);
+                      if (j) await refreshSelected(selected.id);
+                    },
+                  })}
                 >
                   Finance verify
                 </Button>
@@ -477,14 +499,19 @@ export default function FnFPage() {
               {payableStatuses(approvalStages).has(selected.status) && (
                 <Button
                   size="sm"
-                  onClick={async () => {
-                    const ref = promptText('Payment reference (UTR / cheque):');
-                    if (ref == null) return;
-                    const j = await postAction(`/api/payroll/fnf/${selected.id}/mark-paid`, {
-                      paymentReference: ref || undefined,
-                    });
-                    if (j) await refreshSelected(selected.id);
-                  }}
+                  onClick={() => setActionModal({
+                    title: 'Mark as Paid',
+                    label: `Payment reference (UTR / cheque) — net payable ${money(selected.netPayable)}`,
+                    fieldType: 'text',
+                    required: false,
+                    submitLabel: 'Mark Paid',
+                    run: async (ref) => {
+                      const j = await postAction(`/api/payroll/fnf/${selected.id}/mark-paid`, {
+                        paymentReference: ref || undefined,
+                      });
+                      if (j) await refreshSelected(selected.id);
+                    },
+                  })}
                 >
                   Mark paid
                 </Button>
@@ -493,10 +520,15 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="success"
-                  onClick={async () => {
-                    const j = await postAction(`/api/payroll/fnf/${selected.id}/complete`);
-                    if (j) await refreshSelected(selected.id);
-                  }}
+                  onClick={() => setConfirm({
+                    title: 'Complete Settlement',
+                    message: `Mark ${selected.name ?? 'this employee'}'s settlement complete? The record closes out.`,
+                    confirmLabel: 'Complete',
+                    run: async () => {
+                      const j = await postAction(`/api/payroll/fnf/${selected.id}/complete`);
+                      if (j) await refreshSelected(selected.id);
+                    },
+                  })}
                 >
                   Complete
                 </Button>
@@ -505,12 +537,10 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={async () => {
-                    const reason = promptText('Hold reason:');
-                    if (!reason) return;
+                  onClick={() => setActionModal({ title: 'Hold Settlement', label: 'Hold reason (required)', fieldType: 'textarea', required: true, submitLabel: 'Hold', run: async (reason) => {
                     const j = await postAction(`/api/payroll/fnf/${selected.id}/hold`, { reason });
                     if (j) await refreshSelected(selected.id);
-                  }}
+                  } })}
                 >
                   Hold
                 </Button>
@@ -519,12 +549,10 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={async () => {
-                    const remark = promptText('Reopen remark:');
-                    if (!remark) return;
+                  onClick={() => setActionModal({ title: 'Reopen Settlement', label: 'Reopen remark (required)', fieldType: 'textarea', required: true, submitLabel: 'Reopen', run: async (remark) => {
                     const j = await postAction(`/api/payroll/fnf/${selected.id}/reopen`, { remark });
                     if (j) await refreshSelected(selected.id);
-                  }}
+                  } })}
                 >
                   Reopen
                 </Button>
@@ -533,12 +561,10 @@ export default function FnFPage() {
                 <Button
                   size="sm"
                   variant="danger"
-                  onClick={async () => {
-                    const reason = promptText('Cancel reason:');
-                    if (!reason) return;
+                  onClick={() => setActionModal({ title: 'Cancel Settlement', label: 'Cancel reason (required)', fieldType: 'textarea', required: true, submitLabel: 'Cancel Settlement', run: async (reason) => {
                     const j = await postAction(`/api/payroll/fnf/${selected.id}/cancel`, { reason });
                     if (j) await refreshSelected(selected.id);
-                  }}
+                  } })}
                 >
                   Cancel
                 </Button>
@@ -555,6 +581,27 @@ export default function FnFPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+        onConfirm={() => { void confirm?.run(); }}
+        onClose={() => setConfirm(null)}
+      />
+      <FormModal
+        isOpen={actionModal !== null}
+        onClose={() => setActionModal(null)}
+        title={actionModal?.title ?? ''}
+        fields={(actionModal ? [{ name: 'value', label: actionModal.label, type: actionModal.fieldType, required: actionModal.required }] : []) as FieldDef[]}
+        onSubmit={async (values) => {
+          const run = actionModal?.run;
+          setActionModal(null);
+          if (run) await run(String(values.value ?? '').trim());
+        }}
+        submitLabel={actionModal?.submitLabel ?? 'Save'}
+      />
     </div>
   );
 }
