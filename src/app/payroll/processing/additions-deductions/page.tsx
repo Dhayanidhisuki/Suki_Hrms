@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SectionCard, StatusBadge, statusTone, SearchableSelect, ConfirmDialog, Button, useToast, type Column } from '@/components/ui';
 
 interface SalaryComponentOption {
   id: number;
@@ -51,12 +51,7 @@ interface RunSummary {
   status: string;
 }
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#f3f4f6', fg: '#4b5563' },
-  CALCULATED: { bg: '#fef9c3', fg: '#854d0e' },
-  APPROVED: { bg: '#dbeafe', fg: '#1e40af' },
-  LOCKED: { bg: '#fee2e2', fg: '#991b1b' },
-};
+
 
 function AdditionsDeductionsContent() {
   const toast = useToast();
@@ -74,6 +69,7 @@ function AdditionsDeductionsContent() {
   const [selectedLine, setSelectedLine] = useState<PayrollLine | null>(null);
   const [componentId, setComponentId] = useState('');
   const [amount, setAmount] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ lineId: number; row: PayrollLineComponent } | null>(null);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -160,7 +156,7 @@ function AdditionsDeductionsContent() {
 
   const handleDelete = async (lineId: number, row: PayrollLineComponent) => {
     if (!isEditable) return;
-    if (!confirm(`Remove ${row.salaryComponent.name} (${row.amount})?`)) return;
+    setDeleteTarget(null);
     setBusy(true);
     try {
       const res = await fetch(`/api/payroll/runs/${selectedRunId}/lines/${lineId}/adhoc?componentId=${row.id}`, { method: 'DELETE' });
@@ -185,7 +181,7 @@ function AdditionsDeductionsContent() {
         <button
           onClick={() => { setSelectedLine(r); setComponentId(''); setAmount(''); }}
           className="text-xs font-medium hover:underline"
-          style={{ color: 'var(--accent)' }}
+          style={{ color: 'var(--primary)' }}
         >
           Manage
         </button>
@@ -195,115 +191,99 @@ function AdditionsDeductionsContent() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Additions & Deductions
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            One-off earnings and deductions for a payroll run.
-          </p>
-        </div>
-        <Link
-          href="/payroll/processing/salary"
-          className="rounded-lg border px-4 py-2 text-sm font-medium"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-        >
-          Back to Salary Processing
-        </Link>
-      </div>
+      <PageHeader
+        title="Additions & Deductions"
+        description="One-off earnings and deductions for a payroll run."
+        actions={
+          <Link
+            href="/payroll/processing/salary"
+            className="rounded-lg border px-4 py-2 text-sm font-medium"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+          >
+            Back to Salary Processing
+          </Link>
+        }
+      />
 
       <div className="flex items-center gap-2 flex-wrap">
-        <select
-          value={selectedRunId ?? ''}
-          onChange={(e) => setSelectedRunId(Number(e.target.value))}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-        >
-          <option value="">Select a payroll run</option>
-          {runs.map((r) => (
-            <option key={r.id} value={r.id}>
-              {new Date(2000, r.month - 1, 1).toLocaleString('default', { month: 'long' })} {r.year} — {r.status}
-            </option>
-          ))}
-        </select>
+        <div className="w-72">
+          <SearchableSelect
+            value={selectedRunId ?? ''}
+            options={runs.map((r) => ({ value: r.id, label: `${new Date(2000, r.month - 1, 1).toLocaleString('default', { month: 'long' })} ${r.year} — ${r.status}` }))}
+            onChange={(v) => setSelectedRunId(v === '' ? undefined : Number(v))}
+            placeholder="Select a payroll run"
+          />
+        </div>
         {run && (
-          <span
-            className="rounded-full px-3 py-1 text-xs font-medium"
-            style={{ backgroundColor: STATUS_COLORS[run.status]?.bg ?? '#f3f4f6', color: STATUS_COLORS[run.status]?.fg ?? '#4b5563' }}
-          >
+          <StatusBadge tone={statusTone(run.status)} size="sm" dot>
             {run.status}
-          </span>
+          </StatusBadge>
         )}
       </div>
 
       {error ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
           {error}
         </div>
       ) : !run ? (
-        <div className="rounded-lg border px-4 py-8 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+        <div className="rounded-lg border px-4 py-8 text-center text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
           Select a payroll run to manage additions and deductions.
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 space-y-4">
-            <DataTable columns={lineColumns} data={run.lines} loading={loading} emptyMessage="No employees in this run yet." />
+            <DataTable variant="card" columns={lineColumns} data={run.lines} loading={loading} emptyMessage="No employees in this run yet." />
           </div>
 
-          <div className="rounded-lg border p-4 space-y-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-              {selectedLine ? `${selectedLine.employee.employeeCode} — ${selectedLine.employee.firstName}` : 'Select an employee'}
-            </h2>
-
+          <SectionCard
+            title={selectedLine ? `${selectedLine.employee.employeeCode} — ${selectedLine.employee.firstName}` : 'Select an employee'}
+          >
+            <div className="space-y-4">
             {selectedLine ? (
               <>
                 <div className="space-y-2 max-h-72 overflow-y-auto">
                   {selectedLine.components
                     .filter((c) => c.isAdhoc)
                     .map((c) => (
-                      <div key={c.id} className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
+                      <div key={c.id} className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                         <div>
-                          <div className="font-medium" style={{ color: 'var(--foreground)' }}>{c.salaryComponent.name}</div>
-                          <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                          <div className="font-medium" style={{ color: 'var(--text-primary)' }}>{c.salaryComponent.name}</div>
+                          <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                             {c.salaryComponent.type} · {c.amount}
                           </div>
                         </div>
                         {isEditable && (
-                          <button
-                            onClick={() => handleDelete(selectedLine.id, c)}
+                          <Button
+                            variant="danger"
+                            size="xs"
+                            onClick={() => setDeleteTarget({ lineId: selectedLine.id, row: c })}
                             disabled={busy}
-                            className="text-xs font-medium hover:underline"
-                            style={{ color: 'var(--danger)' }}
                           >
                             Remove
-                          </button>
+                          </Button>
                         )}
                       </div>
                     ))}
                   {selectedLine.components.filter((c) => c.isAdhoc).length === 0 && (
-                    <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No ad-hoc entries for this employee.</p>
+                    <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No ad-hoc entries for this employee.</p>
                   )}
                 </div>
 
                 {isEditable ? (
-                  <div className="space-y-3 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+                  <div className="space-y-3 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div>
-                      <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Component</label>
-                      <select
-                        value={componentId}
-                        onChange={(e) => setComponentId(e.target.value)}
-                        className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                      >
-                        <option value="">— Select component —</option>
-                        {components.map((c) => (
-                          <option key={c.id} value={c.id}>{c.name} ({c.type})</option>
-                        ))}
-                      </select>
+                      <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Component</label>
+                      <div className="mt-1">
+                        <SearchableSelect
+                          value={componentId}
+                          options={components.map((c) => ({ value: c.id, label: `${c.name} (${c.type})` }))}
+                          onChange={(v) => setComponentId(String(v))}
+                          placeholder="— Select component —"
+                        />
+                      </div>
                     </div>
                     <div>
-                      <label className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>Amount</label>
+                      <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Amount</label>
                       <input
                         type="number"
                         min={0}
@@ -311,42 +291,53 @@ function AdditionsDeductionsContent() {
                         onChange={(e) => setAmount(e.target.value)}
                         placeholder="Positive amount"
                         className="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
-                        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
                       />
-                      <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
                         The sign is taken from the component type (earning/deduction).
                       </p>
                     </div>
-                    <button
+                    <Button
+                      variant="primary"
                       onClick={handleAdd}
                       disabled={busy || !componentId || !amount}
-                      className="w-full rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--accent)' }}
+                      loading={busy}
+                      className="w-full"
                     >
-                      {busy ? 'Adding…' : 'Add Entry'}
-                    </button>
+                      Add Entry
+                    </Button>
                   </div>
                 ) : (
-                  <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+                  <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                     This run is {run.status}. Additions and deductions can only be edited while DRAFT or CALCULATED.
                   </p>
                 )}
               </>
             ) : (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                 Click "Manage" on an employee to view or edit their ad-hoc additions/deductions.
               </p>
             )}
-          </div>
+            </div>
+          </SectionCard>
         </div>
       )}
+
+      <ConfirmDialog
+        title="Remove Entry"
+        message={deleteTarget ? `Remove ${deleteTarget.row.salaryComponent.name} (${deleteTarget.row.amount})?` : ''}
+        isOpen={deleteTarget !== null}
+        onConfirm={() => { if (deleteTarget) handleDelete(deleteTarget.lineId, deleteTarget.row); }}
+        onClose={() => setDeleteTarget(null)}
+        confirmLabel="Remove"
+      />
     </div>
   );
 }
 
 export default function AdditionsDeductionsPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}>
+    <Suspense fallback={<div className="p-6 text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>}>
       <AdditionsDeductionsContent />
     </Suspense>
   );

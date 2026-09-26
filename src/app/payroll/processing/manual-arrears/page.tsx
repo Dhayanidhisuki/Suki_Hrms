@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface Row {
   id: number;
@@ -32,6 +32,19 @@ const columns: Column<Row>[] = [
   { key: 'status', label: 'Status', sortable: true },
 ];
 
+interface RunOption {
+  id: number;
+  year: number;
+  month: number;
+  status: string;
+}
+
+const MONTH_NAMES = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function monthLabel(year: number, month: number) {
+  return `${MONTH_NAMES[month]} ${year}`;
+}
+
 const fields: FieldDef[] = [
   { name: 'employeeId', label: 'Employee ID', type: 'number', required: true },
   { name: 'arrearType', label: 'Arrear Type', type: 'select', required: true, options: [
@@ -54,9 +67,12 @@ const fields: FieldDef[] = [
 export default function ManualArrearsPage() {
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>([]);
+  const [runs, setRuns] = useState<RunOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [rejectId, setRejectId] = useState<number | null>(null);
+  const [applyId, setApplyId] = useState<number | null>(null);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -67,10 +83,12 @@ export default function ManualArrearsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/payroll/manual-arrears');
+      const [res, runsRes] = await Promise.all([fetch('/api/payroll/manual-arrears'), fetch('/api/payroll/runs')]);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? 'Failed to load manual arrears');
+      const runsJson = await runsRes.json().catch(() => null);
       if (seq !== fetchSeqRef.current) return;
+      setRuns(runsJson?.data ?? []);
       const mapped = (json.data ?? []).map((r: Record<string, unknown>) => ({
         ...r,
         employeeCode: (r.employee as Record<string, unknown>).employeeCode as string,
@@ -103,41 +121,42 @@ export default function ManualArrearsPage() {
     if (res.ok) fetchData(); else toast.error('Failed to approve');
   };
 
-  const handleReject = async (id: number) => {
-    const reason = prompt('Rejection reason:');
-    if (!reason) return;
-    const res = await fetch(`/api/payroll/manual-arrears/${id}/reject`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
+  const handleReject = async (values: Record<string, string | number | boolean>) => {
+    if (rejectId === null) return;
+    const res = await fetch(`/api/payroll/manual-arrears/${rejectId}/reject`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: values.reason }),
     });
-    if (res.ok) fetchData(); else toast.error('Failed to reject');
+    if (res.ok) { setRejectId(null); fetchData(); } else toast.error('Failed to reject');
   };
 
-  const handleApply = async (id: number) => {
-    const runId = prompt('Payroll Run ID to apply to:');
-    if (!runId) return;
-    const res = await fetch(`/api/payroll/manual-arrears/${id}/apply`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payrollRunId: parseInt(runId) }),
+  const editableRuns = runs.filter((r) => r.status === 'DRAFT' || r.status === 'CALCULATED');
+
+  const applyFields: FieldDef[] = [
+    { name: 'payrollRunId', label: 'Target Payroll Run', type: 'select', required: true, options: editableRuns.map((r) => ({ value: r.id, label: `${monthLabel(r.year, r.month)} (${r.status})` })) },
+  ];
+
+  const handleApply = async (values: Record<string, string | number | boolean>) => {
+    if (applyId === null) return;
+    const res = await fetch(`/api/payroll/manual-arrears/${applyId}/apply`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payrollRunId: Number(values.payrollRunId) }),
     });
-    if (res.ok) fetchData(); else { const j = await res.json().catch(() => ({})); toast.error(j.error ?? 'Failed to apply'); }
+    if (res.ok) { setApplyId(null); fetchData(); } else { const j = await res.json().catch(() => ({})); toast.error(j.error ?? 'Failed to apply'); }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Manual Arrears</h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Non-revision arrears: allowance, deduction reversal, attendance, incentive, manual.
-          </p>
-        </div>
-        <button onClick={() => setModalOpen(true)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>Add Arrear</button>
-      </div>
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : error ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+      <PageHeader
+        title="Manual Arrears"
+        description="Non-revision arrears: allowance, deduction reversal, attendance, incentive, manual."
+        actions={<Button variant="primary" onClick={() => setModalOpen(true)}>Add Arrear</Button>}
+      />
+      {loading ? <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div> : error ? (
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
           {error}
         </div>
       ) : (
         <DataTable
+          variant="card"
           data={rows}
           columns={columns}
           emptyMessage="No manual arrears"
@@ -145,20 +164,36 @@ export default function ManualArrearsPage() {
             <div className="flex gap-2">
               {row.status === 'PENDING' && (
                 <>
-                  <button onClick={() => handleApprove(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--success)' }}>Approve</button>
-                  <button onClick={() => handleReject(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--danger)' }}>Reject</button>
+                  <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
+                  <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
                 </>
               )}
               {row.status === 'APPROVED' && (
-                <button onClick={() => handleApply(row.id)} className="rounded px-2 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>Apply to Run</button>
+                <Button variant="primary" size="xs" onClick={() => setApplyId(row.id)}>Apply to Run</Button>
               )}
-              {row.status === 'APPLIED' && <span className="text-xs" style={{ color: 'var(--success)' }}>Applied</span>}
-              {row.status === 'REJECTED' && <span className="text-xs" style={{ color: 'var(--danger)' }}>Rejected</span>}
+              {row.status === 'APPLIED' && <span className="text-xs" style={{ color: 'var(--color-success)' }}>Applied</span>}
+              {row.status === 'REJECTED' && <span className="text-xs" style={{ color: 'var(--color-danger)' }}>Rejected</span>}
             </div>
           )}
         />
       )}
       <FormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="Add Manual Arrear" fields={fields} onSubmit={handleSubmit} />
+      <FormModal
+        isOpen={rejectId !== null}
+        onClose={() => setRejectId(null)}
+        title="Reject Manual Arrear"
+        fields={[{ name: 'reason', label: 'Rejection Reason', type: 'textarea', required: true }]}
+        onSubmit={handleReject}
+        submitLabel="Reject"
+      />
+      <FormModal
+        isOpen={applyId !== null}
+        onClose={() => setApplyId(null)}
+        title="Apply to Payroll Run"
+        fields={applyFields}
+        onSubmit={handleApply}
+        submitLabel="Apply"
+      />
     </div>
   );
 }

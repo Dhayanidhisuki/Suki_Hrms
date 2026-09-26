@@ -109,16 +109,24 @@ sort fields only, no write-endpoint changes.
 Same ordering rule — cheapest/lowest-risk first, the two 1,390-line
 hand-rolled pages last and separate:
 
-- **P-A — light cleanup (~10 pages):** `manual-arrears`, `bulk-adhoc`,
-  `outputs/payslip`, `outputs/bank-file`, `outputs/summary`,
-  `outputs/reconciliation`, `loans`, `tds` ×2, `additions-deductions`,
+- **P-A — light cleanup (11 pages). Done.** `manual-arrears`,
+  `bulk-adhoc`, `outputs/payslip`, `outputs/bank-file`,
+  `outputs/summary`, `outputs/reconciliation`, `loans`,
+  `tds/declarations`, `tds/annual-summary`, `additions-deductions`,
   `arrears` — token sweep, `<select>` → `SearchableSelect`, hand-rolled
   buttons → `ui/Button`, `PageHeader`/`SectionCard`/`variant="card"`
-  where missing, hex badges → `StatusBadge`, `window.confirm`/`prompt`
-  → `ConfirmDialog`/`FormModal` where they appear on these pages
-  (additions-deductions' delete, loans' reject, manual-arrears'
-  reject+apply — the apply one becomes a real run-picker field, not a
-  blind ID prompt).
+  where missing, hex badges → `StatusBadge`, stat tiles →
+  `KPICard`/`KPIGrid`, error boxes/banners → `Alert`, hand-rolled
+  overlays → `OverlayModal` (arrears' ApplyModal + MonthDetailModal,
+  tds declarations' reject dialog, loans' disburse dialog →
+  `FormModal`), `FilePicker` on bulk-adhoc. The three
+  `window.confirm`/`prompt` calls on these pages are gone:
+  additions-deductions' adhoc delete → `ConfirmDialog`; loans' +
+  manual-arrears' reject reasons → `FormModal`; manual-arrears' blind
+  "type a run ID" apply → a real run-picker (`FormModal` select fed by
+  `GET /api/payroll/runs`, DRAFT/CALCULATED only — same shape as
+  arrears' picker). `eslint` module total unchanged at 43 (all
+  pre-existing); `tsc` clean.
 - **P-B — confirm-dialog gaps:** `salary` (auto-payroll, approve, lock,
   calculate, bulk-status, line delete), `fnf` (mark-paid, approve,
   reject, finance-verify, reopen, cancel — `promptText` → `FormModal`

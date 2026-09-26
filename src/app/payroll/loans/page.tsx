@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface Loan {
   id: number;
@@ -42,7 +42,7 @@ export default function LoansPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [disburseId, setDisburseId] = useState<number | null>(null);
-  const [disburseRef, setDisburseRef] = useState('');
+  const [rejectId, setRejectId] = useState<number | null>(null);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -83,28 +83,30 @@ export default function LoansPage() {
     else toast.error('Failed to approve');
   };
 
-  const handleReject = async (id: number) => {
-    const reason = prompt('Rejection reason:');
-    if (!reason) return;
-    const res = await fetch(`/api/payroll/loans/${id}/reject`, {
+  const handleReject = async (values: Record<string, string | number | boolean>) => {
+    if (rejectId === null) return;
+    const res = await fetch(`/api/payroll/loans/${rejectId}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rejectionReason: reason }),
+      body: JSON.stringify({ rejectionReason: values.reason }),
     });
-    if (res.ok) fetchData();
+    if (res.ok) { setRejectId(null); fetchData(); }
     else toast.error('Failed to reject');
   };
 
-  const handleDisburse = async () => {
+  const disburseFields: FieldDef[] = [
+    { name: 'disbursementReference', label: 'Disbursement Reference (cheque/UTR)', type: 'text' },
+  ];
+
+  const handleDisburse = async (values: Record<string, string | number | boolean>) => {
     if (!disburseId) return;
     const res = await fetch(`/api/payroll/loans/${disburseId}/disburse`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ disbursementReference: disburseRef || undefined }),
+      body: JSON.stringify({ disbursementReference: values.disbursementReference || undefined }),
     });
     if (res.ok) {
       setDisburseId(null);
-      setDisburseRef('');
       fetchData();
     } else {
       toast.error('Failed to disburse');
@@ -113,21 +115,20 @@ export default function LoansPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Loans & Advances</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Manage employee loans — approve, disburse, and track repayments.
-        </p>
-      </div>
+      <PageHeader
+        title="Loans & Advances"
+        description="Manage employee loans — approve, disburse, and track repayments."
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
       ) : error ? (
-        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+        <div className="rounded-lg border p-4 text-sm" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
           {error}
         </div>
       ) : (
         <DataTable
+          variant="card"
           data={records}
           columns={columns}
           emptyMessage="No loans found"
@@ -135,30 +136,12 @@ export default function LoansPage() {
             <div className="flex gap-2">
               {row.status === 'pending' && (
                 <>
-                  <button
-                    onClick={() => handleApprove(row.id)}
-                    className="rounded px-2 py-1 text-xs font-medium text-white"
-                    style={{ backgroundColor: 'var(--success)' }}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    onClick={() => handleReject(row.id)}
-                    className="rounded px-2 py-1 text-xs font-medium text-white"
-                    style={{ backgroundColor: 'var(--danger)' }}
-                  >
-                    Reject
-                  </button>
+                  <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>Approve</Button>
+                  <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
                 </>
               )}
               {row.status === 'approved' && (
-                <button
-                  onClick={() => { setDisburseId(row.id); setDisburseRef(''); }}
-                  className="rounded px-2 py-1 text-xs font-medium text-white"
-                  style={{ backgroundColor: 'var(--primary)' }}
-                >
-                  Disburse
-                </button>
+                <Button variant="primary" size="xs" onClick={() => setDisburseId(row.id)}>Disburse</Button>
               )}
               {(row.status === 'active' || row.status === 'closed') && (
                 <a
@@ -175,27 +158,22 @@ export default function LoansPage() {
         />
       )}
 
-      {disburseId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-          <div className="rounded-xl border p-6 w-96 space-y-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <h2 className="text-sm font-semibold">Disburse Loan</h2>
-            <input
-              type="text"
-              value={disburseRef}
-              onChange={(e) => setDisburseRef(e.target.value)}
-              placeholder="Disbursement reference (cheque/UTR)…"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-            />
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setDisburseId(null)} className="rounded-lg px-3 py-1.5 text-sm">Cancel</button>
-              <button onClick={handleDisburse} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>
-                Disburse
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <FormModal
+        isOpen={rejectId !== null}
+        onClose={() => setRejectId(null)}
+        title="Reject Loan"
+        fields={[{ name: 'reason', label: 'Rejection Reason', type: 'textarea', required: true }]}
+        onSubmit={handleReject}
+        submitLabel="Reject"
+      />
+      <FormModal
+        isOpen={disburseId !== null}
+        onClose={() => setDisburseId(null)}
+        title="Disburse Loan"
+        fields={disburseFields}
+        onSubmit={handleDisburse}
+        submitLabel="Disburse"
+      />
     </div>
   );
 }

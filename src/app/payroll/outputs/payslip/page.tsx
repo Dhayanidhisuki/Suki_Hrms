@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { FormModal, useToast, type FieldDef } from '@/components/ui';
+import { Alert, Button, FormModal, useToast, type FieldDef } from '@/components/ui';
 import { PayslipView, type PayrollLineDetail } from '@/components/payroll/PayslipView';
 
 interface ComponentOption {
@@ -105,23 +105,16 @@ function PayslipContent() {
   ];
 
   if (!runId || !lineId) {
-    return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Open a payslip from the Salary Processing grid.</p>;
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Open a payslip from the Salary Processing grid.</p>;
   }
   if (loading) {
-    return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>;
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</p>;
   }
   if (error) {
-    return (
-      <div
-        className="rounded-lg border p-4 text-sm"
-        style={{ borderColor: 'var(--danger)', backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
-      >
-        {error}
-      </div>
-    );
+    return <Alert tone="danger">{error}</Alert>;
   }
   if (!line) {
-    return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Not found</p>;
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Not found</p>;
   }
 
   const editable = line.payrollRun.status === 'DRAFT' || line.payrollRun.status === 'CALCULATED';
@@ -134,13 +127,7 @@ function PayslipContent() {
         onRemoveAdhoc={handleRemoveAdhoc}
         headerActions={
           editable && (
-            <button
-              onClick={() => setModalOpen(true)}
-              className="rounded-lg border px-3 py-2 text-sm font-medium"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              + Add Earning/Deduction
-            </button>
+            <Button onClick={() => setModalOpen(true)}>+ Add Earning/Deduction</Button>
           )
         }
       />
@@ -179,7 +166,7 @@ function PayslipContent() {
 
 export default function PayslipPage() {
   return (
-    <Suspense fallback={<p style={{ color: 'var(--foreground-muted)' }}>Loading...</p>}>
+    <Suspense fallback={<p style={{ color: 'var(--text-muted)' }}>Loading...</p>}>
       <PayslipContent />
     </Suspense>
   );
