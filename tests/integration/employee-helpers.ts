@@ -104,6 +104,7 @@ export async function purgeEmployee(id: number | null | undefined): Promise<void
   await prisma.employeeActivity.deleteMany({ where: { employeeId: id } });
   await prisma.employeeKyc.deleteMany({ where: { employeeId: id } });
   await prisma.employeeContactDetails.deleteMany({ where: { employeeId: id } });
+  await prisma.employeeEmergencyContact.deleteMany({ where: { employeeId: id } });
   await prisma.personalDetails.deleteMany({ where: { employeeId: id } });
   await prisma.jobInfo.deleteMany({ where: { employeeId: id } });
   await prisma.employee.delete({ where: { id } });
