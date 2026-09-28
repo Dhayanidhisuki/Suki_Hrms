@@ -7,7 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
+import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -34,7 +35,9 @@ interface EmergencyContact {
 }
 
 interface Profile {
+  id: number;
   employeeCode: string;
+  profilePhotoPath: string | null;
   firstName: string;
   middleName: string | null;
   fatherName: string | null;
@@ -92,6 +95,8 @@ export default function EssProfilePage() {
 
   const [contactForm, setContactForm] = useState<ContactDetails>(EMPTY_CONTACT);
   const [newContact, setNewContact] = useState(EMPTY_EMERGENCY);
+  // id of the contact being edited; null = the form adds a new one.
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   const fetchProfile = useCallback(async () => {
     setLoading(true);
@@ -144,24 +149,28 @@ export default function EssProfilePage() {
     }
   }
 
-  async function addEmergencyContact(e: React.FormEvent) {
+  async function saveEmergencyContact(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch('/api/workforce/my-profile/emergency-contacts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newContact),
-      });
+      const res = await fetch(
+        editingId ? `/api/workforce/my-profile/emergency-contacts?id=${editingId}` : '/api/workforce/my-profile/emergency-contacts',
+        {
+          method: editingId ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newContact),
+        },
+      );
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error(j.error ?? 'Failed to add contact');
+        throw new Error(j.error ?? 'Failed to save contact');
       }
       setNewContact(EMPTY_EMERGENCY);
-      toast.success('Emergency contact added.');
+      setEditingId(null);
+      toast.success(editingId ? 'Emergency contact updated.' : 'Emergency contact added.');
       await fetchProfile();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to add contact');
+      toast.error(err instanceof Error ? err.message : 'Failed to save contact');
     } finally {
       setSaving(false);
     }
@@ -205,6 +214,37 @@ export default function EssProfilePage() {
         <Alert tone="danger">{loadError ?? 'Could not load your profile.'}</Alert>
       ) : (
         <>
+          {/* Identity header — photo is self-service editable; everything else
+              in the card is HR-owned and view-only. */}
+          <SectionCard>
+            <div className="flex flex-wrap items-center gap-5">
+              <EmployeeAvatarUpload
+                employeeId={profile.id}
+                endpoint="/api/workforce/my-profile/photo"
+                firstName={profile.firstName}
+                lastName={profile.lastName}
+                photoPath={profile.profilePhotoPath}
+                size={88}
+                onChanged={(profilePhotoPath) => setProfile((p) => (p ? { ...p, profilePhotoPath } : p))}
+              />
+              <div className="min-w-[220px] flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                    {profile.firstName} {profile.lastName}
+                  </h2>
+                  <StatusBadge tone={statusTone(profile.status)}>
+                    {profile.status.charAt(0).toUpperCase() + profile.status.slice(1)}
+                  </StatusBadge>
+                </div>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {profile.employeeCode}
+                  {profile.designation ? ` · ${profile.designation}` : ''}
+                  {profile.department ? ` · ${profile.department}` : ''}
+                </p>
+              </div>
+            </div>
+          </SectionCard>
+
           <SectionCard title="Basic Details">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Field label="Employee Code" value={profile.employeeCode} />
@@ -234,6 +274,40 @@ export default function EssProfilePage() {
               <Field label="Aadhaar" value={profile.aadhaar} />
             </div>
             )}
+          </SectionCard>
+
+          <SectionCard title="Personal Details" description="View only — contact HR to change these.">
+            {(() => {
+              const pd = profile.personalDetails;
+              const date = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : null);
+              const yn = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : null);
+              const str = (v: unknown) => (v != null && String(v).trim() !== '' ? String(v) : null);
+              const rows: [string, string | null][] = [
+                ['Date of Birth', date(pd?.dateOfBirth)],
+                ['Gender', str(pd?.gender)],
+                ['Blood Group', str(pd?.bloodGroup)],
+                ['Marital Status', str(pd?.maritalStatus)],
+                ['Marriage Date', date(pd?.marriageDate)],
+                ['Children', pd?.numberOfChildren != null ? String(pd.numberOfChildren) : null],
+                ['Nationality', str(pd?.nationality)],
+                ['Religion', str(pd?.religion)],
+                ['Category', str(pd?.category)],
+                ['Physically Challenged', yn(pd?.physicallyChallenged)],
+                ['International Worker', yn(pd?.internationalWorker)],
+              ];
+              const anyValue = rows.some(([, v]) => v !== null);
+              return !anyValue ? (
+                <Alert tone="info">
+                  No personal details are on record for you yet. Contact HR to have them added — they cannot be entered from Self Service.
+                </Alert>
+              ) : (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  {rows.map(([label, value]) => (
+                    <Field key={label} label={label} value={value} />
+                  ))}
+                </div>
+              );
+            })()}
           </SectionCard>
 
           <SectionCard title="Address &amp; Contact">
@@ -297,6 +371,17 @@ export default function EssProfilePage() {
                       <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{c.mobile ?? '—'}</td>
                       <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{c.isPrimary ? 'Yes' : ''}</td>
                       <td className="px-3 py-2 text-right">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => {
+                            setEditingId(c.id);
+                            setNewContact({ contactName: c.contactName, relationship: c.relationship, mobile: c.mobile ?? '', isPrimary: c.isPrimary });
+                          }}
+                          disabled={saving}
+                        >
+                          Edit
+                        </Button>
                         <Button variant="ghost" size="xs" onClick={() => setDeleteContact(c)} disabled={saving} style={{ color: 'var(--color-danger)' }}>
                           Remove
                         </Button>
@@ -307,7 +392,7 @@ export default function EssProfilePage() {
               </table>
             </div>
 
-            <form onSubmit={addEmergencyContact} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-5 sm:items-end">
+            <form onSubmit={saveEmergencyContact} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-5 sm:items-end">
               <input className="form-control" placeholder="Name" value={newContact.contactName} onChange={(e) => setNewContact({ ...newContact, contactName: e.target.value })} required />
               <input className="form-control" placeholder="Relationship" value={newContact.relationship} onChange={(e) => setNewContact({ ...newContact, relationship: e.target.value })} required />
               <input className="form-control" placeholder="Mobile" value={newContact.mobile} onChange={(e) => setNewContact({ ...newContact, mobile: e.target.value })} required />
@@ -316,9 +401,23 @@ export default function EssProfilePage() {
                 onChange={(c) => setNewContact({ ...newContact, isPrimary: c })}
                 label="Primary"
               />
-              <Button type="submit" variant="primary" loading={saving}>
-                Add Contact
-              </Button>
+              <div className="flex gap-2">
+                <Button type="submit" variant="primary" loading={saving}>
+                  {editingId ? 'Save Contact' : 'Add Contact'}
+                </Button>
+                {editingId !== null && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditingId(null);
+                      setNewContact(EMPTY_EMERGENCY);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
             </form>
           </SectionCard>
         </>
