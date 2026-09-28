@@ -29,6 +29,8 @@ export interface CurrentUser {
   employeeId: number | null;
   employeeCode: string | null;
   employeeName: string | null;
+  /** Module catalog keys disabled for this company by the superadmin. */
+  disabledModules?: string[];
 }
 
 let inFlight: Promise<CurrentUser | null> | null = null;

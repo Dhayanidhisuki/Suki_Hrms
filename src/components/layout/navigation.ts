@@ -35,6 +35,12 @@ export type NavGroup = {
 export type NavModule = {
   /** Full BRD module name. */
   label: string;
+  /**
+   * Stable catalog key for superadmin per-company module access
+   * (src/lib/moduleCatalog.ts). Set only on company-facing modules —
+   * Superadmin and ESS modules are not toggleable and carry no key.
+   */
+  key?: string;
   /** Compact name shown in the sidebar rail. Falls back to `label`. */
   short?: string;
   icon: IconName;
@@ -57,6 +63,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Dashboard",
+    key: "dashboard",
     icon: "home",
     href: "/",
     groups: [
@@ -92,6 +99,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Masters",
+    key: "masters",
     icon: "masters",
     href: "/masters",
     groups: [
@@ -243,6 +251,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Recruitment",
+    key: "recruitment",
     icon: "recruitment",
     href: "/recruitment",
     groups: [
@@ -271,6 +280,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Employees",
+    key: "employees",
     icon: "employee",
     href: "/employees",
     groups: [
@@ -314,6 +324,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Workforce",
+    key: "workforce",
     icon: "workforce",
     href: "/workforce",
     groups: [
@@ -370,6 +381,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Payroll",
+    key: "payroll",
     icon: "payroll",
     href: "/payroll",
     groups: [
@@ -432,6 +444,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Learning & Development",
+    key: "learning",
     icon: "learning",
     short: "Learning",
     href: "/learning",
@@ -462,6 +475,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Visitor",
+    key: "visitor",
     icon: "visitor",
     href: "/visitor",
     groups: [
@@ -490,6 +504,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Document Management",
+    key: "documents",
     icon: "document",
     short: "Documents",
     href: "/documents",
@@ -511,6 +526,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Approval Center",
+    key: "approval-center",
     icon: "approval",
     short: "Approvals",
     href: "/approvals",
@@ -659,6 +675,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Compliance",
+    key: "compliance",
     icon: "compliance",
     href: "/compliance",
     groups: [
@@ -678,6 +695,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Reports",
+    key: "reports",
     icon: "reports",
     href: "/reports",
     groups: [
@@ -771,6 +789,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Administration",
+    key: "administration",
     icon: "admin",
     short: "Admin",
     href: "/admin",

@@ -12,11 +12,13 @@
  * renamed "company-admin" here since "system" implied platform-wide, which
  * is now superadmin's job, not this role's.
  *
- * Body: { password: string, role?: string } — superadmin sets the password
- * by hand (no plaintext value to show back once it's hashed), and picks
- * which of this company's starter roles to assign — 'company-admin' by
- * default. The role dropdown only offers "Admin" today; more starter roles
- * can be added to ROLES/its UI options later without an API change.
+ * Body: { password: string, role?: string, email?: string } — superadmin
+ * sets the password by hand (no plaintext value to show back once it's
+ * hashed), picks which of this company's starter roles to assign
+ * ('company-admin' by default), and can override the login email — when
+ * omitted it stays the derived admin@<code>.suki.hrms address. The role
+ * dropdown only offers "Admin" today; more starter roles can be added to
+ * ROLES/its UI options later without an API change.
  *
  * - If the company's admin@<code>.suki.hrms-style login doesn't exist yet:
  *   creates it with the given password and role.
@@ -37,6 +39,7 @@ import bcrypt from 'bcryptjs';
 const bodySchema = z.object({
   password: z.string().min(6).max(72),
   role: z.string().optional(),
+  email: z.string().email().max(255).optional(),
 });
 
 interface PermDef {
@@ -275,14 +278,30 @@ export async function POST(
 
   // 4. Create (or reset) this company's login, with the password superadmin
   // typed in (never auto-generated) and the role they picked.
-  const email = `admin@${company.code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.suki.hrms`;
+  const derivedEmail = `admin@${company.code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.suki.hrms`;
+  const email = parsed.data.email?.trim().toLowerCase() || derivedEmail;
   const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-  const existingUser = await prisma.user.findUnique({ where: { email } });
+  // Find this company's admin login even if its email was changed earlier —
+  // look up by the company-admin role first, then fall back to the derived
+  // email so a pre-override account still gets repaired instead of a second
+  // admin being created.
+  const existingUser =
+    (await prisma.user.findFirst({
+      where: { companyId, deletedAt: null, role: { code: 'company-admin' } },
+      orderBy: { id: 'asc' },
+    })) ?? (await prisma.user.findUnique({ where: { email: derivedEmail } }));
+  // The requested email must not already belong to a different login.
+  if (email !== existingUser?.email) {
+    const taken = await prisma.user.findUnique({ where: { email } });
+    if (taken && taken.id !== existingUser?.id) {
+      return NextResponse.json({ error: `Login "${email}" already exists` }, { status: 409 });
+    }
+  }
 
   const user = existingUser
     ? await prisma.user.update({
         where: { id: existingUser.id },
-        data: { companyId, roleId: targetRoleId, isActive: true, deletedAt: null, passwordHash },
+        data: { email, companyId, roleId: targetRoleId, isActive: true, deletedAt: null, passwordHash },
         select: { id: true, email: true, companyId: true, roleId: true },
       })
     : await prisma.user.create({

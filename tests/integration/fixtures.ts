@@ -157,5 +157,8 @@ export async function deleteTestEmployee(id: number | undefined | null): Promise
   // still pointing at it) behind in the dev database (found 2026-09-15,
   // after it recurred across three separate test runs).
   await prisma.dailyAttendanceHistory.deleteMany({ where: { employeeId: id } });
+  // Same NoAction-fkey cleanup for the per-source attendance rows the
+  // app/biometric merge writes (DailyAttendance isn't the only child).
+  await prisma.attendanceSourceDay.deleteMany({ where: { employeeId: id } });
   await prisma.employee.delete({ where: { id } });
 }

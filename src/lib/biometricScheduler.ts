@@ -52,6 +52,7 @@ async function appTick(state: SchedulerState) {
       rangeStart,
       rangeEnd,
       trigger: 'scheduled',
+      biometricSource: 'auto',
     });
     if (outcome.status !== 'success' || outcome.daysCreated + outcome.daysUpdated > 0 || outcome.needsReview > 0) {
       console.log(
@@ -73,7 +74,25 @@ async function tick(state: SchedulerState) {
     const { rangeStart, rangeEnd } = defaultSyncRange();
     const companyId = Number(process.env.BIOMETRIC_COMPANY_ID ?? 1);
 
-    if (biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false') {
+    // Merge on: one combined run covers biometric (device API, falling back
+    // to ESSL_ATTENDANCE_LOG when unreachable) + app on every tick. Merge
+    // off: the original HTTP-only path, byte-identical to before.
+    if (appSyncEnabled()) {
+      try {
+        const outcome = await runAppSync({
+          companyId,
+          rangeStart,
+          rangeEnd,
+          trigger: 'scheduled',
+          biometricSource: 'auto',
+        });
+        console.log(
+          `[app-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
+        );
+      } catch (err) {
+        console.error('[app-sync] scheduled run crashed', err);
+      }
+    } else if (biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false') {
       const outcome = await runBiometricSync({
         companyId,
         rangeStart,
@@ -83,26 +102,6 @@ async function tick(state: SchedulerState) {
       console.log(
         `[biometric-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, unmatched ${outcome.unmatched.length}`
       );
-    }
-
-    // App-database sync runs on the same tick AFTER biometric, inside the
-    // same `running` guard, so scheduled runs of the two feeds can never
-    // overlap in this process. A failed app run is logged, never fatal to
-    // the biometric side (which has already completed above).
-    if (appSyncEnabled()) {
-      try {
-        const outcome = await runAppSync({
-          companyId,
-          rangeStart,
-          rangeEnd,
-          trigger: 'scheduled',
-        });
-        console.log(
-          `[app-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
-        );
-      } catch (err) {
-        console.error('[app-sync] scheduled run crashed', err);
-      }
     }
   } catch (err) {
     console.error('[biometric-sync] scheduled run crashed', err);

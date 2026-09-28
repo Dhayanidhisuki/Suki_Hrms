@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hasAnyPermission, hasAnyPermissionInModule, hasPermission } from '@/lib/rbac';
+import { disabledModuleKeys } from '@/lib/moduleCatalog';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { MASTER_GROUPS, type MasterGroup } from '@/lib/rbac-masters';
 
@@ -91,5 +92,12 @@ export async function GET(request: NextRequest) {
     employeeId,
     employeeCode: employee?.employeeCode ?? null,
     employeeName: employee ? `${employee.firstName} ${employee.lastName}`.trim() : null,
+    // Modules the superadmin switched off for this company — the sidebar
+    // hides them and proxy.ts hard-blocks their routes. [] for superadmin
+    // and for companies with no saved restrictions (the common case).
+    disabledModules:
+      !isSuperAdmin && companyId
+        ? Array.from(await disabledModuleKeys(Number(companyId)))
+        : [],
   });
 }

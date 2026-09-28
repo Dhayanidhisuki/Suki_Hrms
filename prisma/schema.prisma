@@ -299,8 +299,28 @@ model Company {
   departmentWeeklyOffs       DepartmentWeeklyOff[]
   leaveTypeMasters           LeaveTypeMaster[]
   yearlyLeaveCalendar        YearlyLeaveCalendar[]
+  moduleAccess               CompanyModule[]
 
   @@map("Company")
+}
+
+// Per-company module entitlement — written only by the superadmin's Module
+// Management screen (/superadmin/companies/[id]/modules). A row exists only
+// after a superadmin explicitly saves: no row for a key means the module is
+// enabled (default-on), so pre-existing companies keep full access until a
+// toggle is deliberately switched off.
+model CompanyModule {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  moduleKey String   @db.NVarChar(50) // catalog key from src/lib/moduleCatalog.ts
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, moduleKey])
+  @@map("CompanyModule")
 }
 
 // Unit doubles as Branch/Site/Plant/Work Location — scoped to a Company.
