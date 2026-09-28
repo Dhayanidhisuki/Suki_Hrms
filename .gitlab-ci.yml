@@ -37,6 +37,26 @@
 #
 # To run a database task WITHOUT shipping code, start a pipeline with
 # OPS_ONLY=1: you get the manual ops jobs and nothing else.
+#
+# TWO DEPLOYMENTS, ONE CODE BASE (added 2026-09-28)
+# -------------------------------------------------
+# This project is deployed twice on 202-vm, from the same image:
+#
+#   DEPLOY_TARGET  deployment  vhost                 host stack    registry path
+#   suki-hrms      Suki HRMS   hrms.sukierp.com      suki-hrms     .../app:latest
+#   kun-hrms       Kun HRMS    kunhrms.sukierp.com   kun-hrms      .../kun-app:latest
+#
+# Each host deploy agent watches only its own registry path, so which tag this
+# pipeline moves IS the choice of what gets deployed. Pick it on Run pipeline:
+#
+#   none (default)  build + scan only. NOTHING is deployed anywhere.
+#   suki-hrms       deploy to Suki HRMS only
+#   kun-hrms        deploy to Kun HRMS only
+#   both            deploy to both
+#
+# The same variable picks whose ops jobs appear on an OPS_ONLY=1 pipeline.
+# Kun HRMS's ops jobs are named `kun-hrms:<task>`; the broker routes on that
+# prefix to the kun-hrms stack (/etc/stack-ops/kun-hrms.conf, JOB_PREFIX).
 
 .deploy_rules: &deploy_rules
   - if: $CI_PIPELINE_SOURCE == "web"
@@ -57,6 +77,14 @@ variables:
     description: >-
       1 = ops-only pipeline (database/seed/rollback jobs only; nothing is
       built, published or deployed). 0 = normal build pipeline.
+  DEPLOY_TARGET:
+    value: "none"
+    options: ["none", "suki-hrms", "kun-hrms", "both"]
+    description: >-
+      Which deployment this pipeline updates. none = build and scan only,
+      deploy nothing. suki-hrms = hrms.sukierp.com. kun-hrms =
+      kunhrms.sukierp.com. both = both. Deploys only from the default branch.
+      With OPS_ONLY=1 it picks whose database/ops jobs are offered.
   REGISTRY: registry.sukierp.com
   # Registry paths are lowercase; the GitLab namespace (RoshiniV) is not.
   IMAGE_BASE: registry.sukierp.com/roshiniv/suki_hrms
@@ -108,13 +136,26 @@ build:
       AUTH=$(printf '%s:%s' gitlab-ci-token "$CI_JOB_TOKEN" | base64 | tr -d '\n')
       printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$AUTH" > ~/.docker/config.json
     - |
-      if [ "$CI_PIPELINE_SOURCE" != "merge_request_event" ] \
-         && [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
-        TAGS="$IMAGE_BASE/app:$CI_COMMIT_SHORT_SHA,$IMAGE_BASE/app:latest"
-        echo "publishing SHA and :latest -- the deploy agent will pick this up"
+      # DEPLOY_TARGET decides which deploy agent(s) see a new :latest. The SHA
+      # tag is always pushed; it deploys nothing on its own.
+      TAGS="$IMAGE_BASE/app:$CI_COMMIT_SHORT_SHA"
+      case "${DEPLOY_TARGET:-none}" in
+        none|suki-hrms|kun-hrms|both) ;;
+        *) echo "FAIL: DEPLOY_TARGET='$DEPLOY_TARGET' -- use none, suki-hrms, kun-hrms or both"; exit 1 ;;
+      esac
+      if [ "${DEPLOY_TARGET:-none}" != "none" ]; then
+        if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] \
+           || [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
+          echo "FAIL: DEPLOY_TARGET=$DEPLOY_TARGET, but only the default branch"
+          echo "      ($CI_DEFAULT_BRANCH) may deploy. Re-run with DEPLOY_TARGET=none,"
+          echo "      or run the pipeline on $CI_DEFAULT_BRANCH."
+          exit 1
+        fi
+        case "$DEPLOY_TARGET" in suki-hrms|both) TAGS="$TAGS,$IMAGE_BASE/app:latest" ;; esac
+        case "$DEPLOY_TARGET" in kun-hrms|both)  TAGS="$TAGS,$IMAGE_BASE/kun-app:latest" ;; esac
+        echo "DEPLOY_TARGET=$DEPLOY_TARGET -- publishing: $TAGS"
       else
-        TAGS="$IMAGE_BASE/app:$CI_COMMIT_SHORT_SHA"
-        echo "not default branch (or an MR): publishing SHA tag only, NOT :latest"
+        echo "DEPLOY_TARGET=none -- publishing the SHA tag only; nothing will deploy"
       fi
       echo "TAGS=$TAGS" > build.env
     - . ./build.env
@@ -250,18 +291,9 @@ gitleaks:
 # done HERE, so the broker still accepts no input from CI, and `deploy-status`
 # is a read-only builtin on the host -- it cannot change anything.
 # ---------------------------------------------------------------------------
-"deploy:verify":
+.deploy_verify: &deploy_verify
   stage: deploy
   needs: [build]
-  rules:
-    - if: $OPS_ONLY == "1"
-      when: never
-    # Only a default-branch build publishes :latest, and only :latest is ever
-    # deployed. Anywhere else there is deliberately nothing to wait for.
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "api"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "trigger"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "schedule"
   timeout: 30m
   image:
     name: curlimages/curl:latest
@@ -301,7 +333,7 @@ gitleaks:
           echo "    health_code=$hc (wanted $HEALTH_EXPECT)"
           echo ""
           echo "The build pushed fine -- the HOST has not taken it. On 202-vm:"
-          echo "    sudo journalctl -u stack-deploy-agent@suki-hrms -n 50"
+          echo "    sudo journalctl -u stack-deploy-agent@$STACK -n 50"
           echo "A 'registry login failed' there means the deploy token needs attention."
           echo ""
           cat /tmp/st
@@ -310,6 +342,32 @@ gitleaks:
         echo "attempt $n: not yet (missing:${missing:- none}, health=$hc) -- waiting 15s"
         sleep 15
       done
+
+# One verify job per deployment, created only when this pipeline actually moved
+# that deployment's :latest (i.e. DEPLOY_TARGET named it, on the default
+# branch). The job NAME is what the broker routes on: `deploy:verify` asks the
+# suki-hrms stack, `kun-hrms:deploy:verify` the kun-hrms stack.
+"deploy:verify":
+  <<: *deploy_verify
+  variables:
+    STACK: suki-hrms
+    DEPLOY_WAIT_SECONDS: "900"
+    HEALTH_EXPECT: "200"
+  rules:
+    - if: $OPS_ONLY == "1"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && ($DEPLOY_TARGET == "suki-hrms" || $DEPLOY_TARGET == "both")
+
+"kun-hrms:deploy:verify":
+  <<: *deploy_verify
+  variables:
+    STACK: kun-hrms
+    DEPLOY_WAIT_SECONDS: "900"
+    HEALTH_EXPECT: "200"
+  rules:
+    - if: $OPS_ONLY == "1"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && ($DEPLOY_TARGET == "kun-hrms" || $DEPLOY_TARGET == "both")
 
 # ---------------------------------------------------------------------------
 # OPS -- database, seed and rollback jobs, in the pipeline where developers
@@ -335,6 +393,23 @@ gitleaks:
   # buttons on every build pipeline puts a destructive job one careless click
   # away. Set OPS_ONLY=1 on Run pipeline to get them.
   - if: $OPS_ONLY != "1"
+    when: never
+  # Suki HRMS's jobs are offered only when DEPLOY_TARGET names it.
+  - if: $DEPLOY_TARGET != "suki-hrms" && $DEPLOY_TARGET != "both"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "schedule"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "web"
+    when: manual
+  - if: $CI_PIPELINE_SOURCE == "api"
+    when: manual
+  - if: $CI_PIPELINE_SOURCE == "trigger"
+    when: manual
+
+.kun_ops_rules: &kun_ops_rules
+  - if: $OPS_ONLY != "1"
+    when: never
+  - if: $DEPLOY_TARGET != "kun-hrms" && $DEPLOY_TARGET != "both"
     when: never
   - if: $CI_PIPELINE_SOURCE == "schedule"
     when: never
@@ -412,3 +487,26 @@ gitleaks:
 #     Run those by hand on the VM, with a database backup taken first.
 "admin:reset": { <<: *ops_request }
 "shift:assign-default-general": { <<: *ops_request }
+
+# --- KUN HRMS. The same table, against the kun-hrms stack and its own
+#     database (kun_hrms). Offered when OPS_ONLY=1 and DEPLOY_TARGET is
+#     kun-hrms or both. The broker strips the `kun-hrms:` prefix and looks the
+#     rest up in /etc/stack-ops/kun-hrms.tasks. Same warnings as above apply.
+.kun_ops_request: &kun_ops_request
+  <<: *ops_request
+  rules: *kun_ops_rules
+
+"kun-hrms:status": { <<: *kun_ops_request }
+"kun-hrms:prisma:status": { <<: *kun_ops_request }
+"kun-hrms:prisma:generate": { <<: *kun_ops_request }
+"kun-hrms:prisma:migrate-deploy": { <<: *kun_ops_request }
+"kun-hrms:seed:company-and-org": { <<: *kun_ops_request }
+"kun-hrms:seed:salary-components": { <<: *kun_ops_request }
+"kun-hrms:seed:arrear-components": { <<: *kun_ops_request }
+"kun-hrms:seed:bonus-component": { <<: *kun_ops_request }
+"kun-hrms:seed:employee-permissions": { <<: *kun_ops_request }
+"kun-hrms:seed:gratuity-permissions": { <<: *kun_ops_request }
+"kun-hrms:grant:mispunch-permissions": { <<: *kun_ops_request }
+"kun-hrms:rollback": { <<: *kun_ops_request }
+"kun-hrms:admin:reset": { <<: *kun_ops_request }
+"kun-hrms:shift:assign-default-general": { <<: *kun_ops_request }
