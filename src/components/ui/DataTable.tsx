@@ -3,6 +3,7 @@
 import { ReactNode, useMemo, useState, type CSSProperties } from 'react';
 import Icon from '@/components/layout/NavIcons';
 import EmptyState from './EmptyState';
+import Checkbox from './Checkbox';
 
 export interface Column<T> {
   key: string;
@@ -54,10 +55,18 @@ interface DataTableProps<T> {
   /** Extra per-row action(s) rendered before Edit/Delete in the Actions cell. */
   renderRowActions?: (row: T) => ReactNode;
   /**
+   * Whole-row click — e.g. open a detail drawer or navigate to a record. The
+   * selection and Actions cells stopPropagation; a custom `render` cell that
+   * carries its own button/link should stopPropagation itself.
+   */
+  onRowClick?: (row: T) => void;
+  /**
    * React key per row. Defaults to row.id, which is unique within a single
    * table — but not across a merged dataset, where two modules can both
    * carry id 9. Was declared but never read until now, so any caller passing
-   * it was silently ignored.
+   * it was silently ignored. REQUIRED for rows without an `id` field (falls
+   * back to the row index, which breaks keys on reorder) and for row
+   * selection on id-less data.
    */
   rowKey?: (row: T) => string | number;
   emptyMessage?: string;
@@ -201,7 +210,7 @@ export function RowAction({
   );
 }
 
-export default function DataTable<T extends { id: number }>({
+export default function DataTable<T extends { id?: number | string }>({
   columns,
   data,
   pagination,
@@ -215,6 +224,7 @@ export default function DataTable<T extends { id: number }>({
   onView,
   onEdit,
   onDelete,
+  onRowClick,
   rowKey,
   renderRowActions,
   emptyMessage = 'No records found.',
@@ -322,7 +332,11 @@ export default function DataTable<T extends { id: number }>({
   };
 
   const colSpan = columns.length + (hasActions ? 1 : 0) + (selectable ? 1 : 0);
-  const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(rowKey ? rowKey(row) : row.id));
+  // Row identity: rowKey wins, then row.id, then the row index (last resort —
+  // fine for React keys on a static slice, wrong for selection membership,
+  // which is why the rowKey doc makes it required for id-less selected rows).
+  const keyOf = (row: T, index?: number): string | number => rowKey?.(row) ?? row.id ?? index ?? 0;
+  const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(keyOf(row)));
 
   const statusFilterControl = clientPaging && statusFilterKey && (
     <select
@@ -361,12 +375,11 @@ export default function DataTable<T extends { id: number }>({
         <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
           {selectable && (
             <th className="w-10 px-4 py-3">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={allSelected}
-                onChange={(e) => onToggleAll?.(e.target.checked)}
+                indeterminate={!allSelected && displayedData.some((row) => selectedKeys!.has(keyOf(row)))}
+                onChange={(checked) => onToggleAll?.(checked)}
                 aria-label={allSelected ? 'Deselect all rows' : 'Select all rows'}
-                className="h-4 w-4 cursor-pointer rounded"
               />
             </th>
           )}
@@ -440,20 +453,19 @@ export default function DataTable<T extends { id: number }>({
             const zebraBg = zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
             return (
             <tr
-              key={rowKey ? rowKey(row) : row.id}
-              className="transition-colors hover:bg-[var(--bg-hover)]"
+              key={keyOf(row, idx)}
+              className={`transition-colors hover:bg-[var(--bg-hover)] ${onRowClick ? 'cursor-pointer' : ''}`}
               style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
             >
               {selectable && (
-                <td className="px-4 py-3">
-                  <input
-                    type="checkbox"
-                    checked={selectedKeys!.has(rowKey ? rowKey(row) : row.id)}
+                <td className="px-4 py-3" onClick={onRowClick ? (e) => e.stopPropagation() : undefined}>
+                  <Checkbox
+                    checked={selectedKeys!.has(keyOf(row))}
                     onChange={() => onToggleRow?.(row)}
                     aria-label="Select row"
-                    className="h-4 w-4 cursor-pointer rounded"
                   />
                 </td>
               )}
@@ -481,6 +493,7 @@ export default function DataTable<T extends { id: number }>({
               {hasActions && (
                 <td
                   className="px-4 py-3 text-right whitespace-nowrap"
+                  onClick={onRowClick ? (e) => e.stopPropagation() : undefined}
                   style={{ position: 'sticky', right: 0, backgroundColor: zebraBg === 'transparent' ? 'var(--bg-card)' : zebraBg, boxShadow: '-1px 0 0 var(--border-main)' }}
                 >
                   {renderRowActions && (

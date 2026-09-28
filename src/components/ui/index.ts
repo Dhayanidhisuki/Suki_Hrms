@@ -8,6 +8,9 @@ export type { FieldDef, FieldOption, FieldType, FieldValue, RepeaterRow } from '
 export { default as Stepper } from './Stepper';
 export type { StepDef } from './Stepper';
 export { default as SearchableSelect } from './SearchableSelect';
+export { default as MultiSelect } from './MultiSelect';
+export type { MultiSelectOption } from './MultiSelect';
+export { default as Checkbox } from './Checkbox';
 export { default as KPICard } from './KPICard';
 export type { KPITone, KPITrend, KPITrendDirection } from './KPICard';
 export { default as KPIGrid } from './KPIGrid';

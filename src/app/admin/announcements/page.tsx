@@ -13,6 +13,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Button,
   DataTable,
+  MultiSelect,
   OverlayModal,
   PageHeader,
   SearchableSelect,
@@ -430,17 +431,13 @@ export default function AdminAnnouncementsPage() {
                   <p className="mb-1 text-xs" style={{ color: 'var(--text-muted)' }}>
                     {audienceOptionsLoading ? 'Loading options…' : `Select one or more ${AUDIENCE_LABEL[form.audienceScopeType]?.toLowerCase()}(s)`}
                   </p>
-                  <select
-                    multiple
-                    value={form.audienceScopeValues}
-                    onChange={(e) => setForm({ ...form, audienceScopeValues: Array.from(e.target.selectedOptions).map((o) => o.value) })}
-                    className="form-control"
-                    style={{ minHeight: '7rem' }}
-                  >
-                    {audienceOptions.map((o) => (
-                      <option key={o.code} value={o.code}>{o.name}</option>
-                    ))}
-                  </select>
+                  <MultiSelect
+                    values={form.audienceScopeValues}
+                    options={audienceOptions.map((o) => ({ value: o.code, label: o.name }))}
+                    onChange={(v) => setForm({ ...form, audienceScopeValues: v })}
+                    loading={audienceOptionsLoading}
+                    placeholder={`Choose ${AUDIENCE_LABEL[form.audienceScopeType]?.toLowerCase()}(s)…`}
+                  />
                 </div>
               )}
             </div>

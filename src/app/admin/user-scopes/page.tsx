@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, ConfirmDialog, MultiSelect, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 
 // BUSINESS_UNIT and LOCATION exist in the data-scope model but have no
 // master screen in this UI (Unit already covers that role) — left out of
@@ -225,23 +225,14 @@ export default function UserScopesPage() {
                 <span className={fieldLabelClass} style={{ color: 'var(--text-primary)' }}>
                   Values ({values.length} selected)
                 </span>
-                <select
-                  multiple
-                  size={6}
-                  value={values}
-                  onChange={(e) => setValues(Array.from(e.target.selectedOptions).map((o) => o.value))}
-                  className="form-control mt-1"
-                  style={{ height: 'auto' }}
-                >
-                  {options.map((o) => (
-                    <option key={o.code} value={o.code}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="mt-1 block text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Hold Ctrl / Cmd to pick several
-                </span>
+                <div className="mt-1">
+                  <MultiSelect
+                    values={values}
+                    options={options.map((o) => ({ value: o.code, label: o.label }))}
+                    onChange={setValues}
+                    placeholder="Pick values…"
+                  />
+                </div>
               </div>
             )}
             {scopeType === 'REPORTING_TREE' && (
