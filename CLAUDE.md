@@ -27,6 +27,18 @@ files. **Every `page.tsx` in `src/app` is now on the shared design
 system; zero legacy tokens and zero native confirm/prompt/alert
 remain app-wide.**
 
+**Post-redesign state (2026-09-28, see docs/WORKLOG_2026-09-28.md):**
+`origin/main`'s 26 feature commits were merged into the redesign — the
+design-system UI stayed the visual base, incoming logic was spliced in
+and retokened. New shared components since: `MultiSelect`, `Checkbox`,
+`useModuleStats`/`StatusPillTabs`/`ModuleKpiRow` (incoming),
+`OrgChartCanvas`, `SingleConfigPage`; `DataTable` gained `onRowClick` and
+id-less rows (`rowKey` required there), `SectionCard.title` accepts
+`ReactNode`. 61 nav leaves are still unbuilt — inventoried in
+docs/MISSING_PAGES_2026-09-28.md; all render the `[...slug]` placeholder.
+Known env-dependent test noise: `.claude/worktrees/` stale worktree, 2
+double-machine tests asserting dev-DB state.
+
 - Only change visual/UI code: layout, styling, components, spacing, tables, forms, icons, empty/loading states.
 - Don't touch API routes, database, Prisma schema, RBAC/permissions, auth, scripts, migrations, or git history unless the user asks.
 - **One narrow exception**, for the module currently being redesigned only:
