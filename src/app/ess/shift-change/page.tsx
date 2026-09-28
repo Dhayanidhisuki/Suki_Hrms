@@ -6,7 +6,7 @@ import { Button, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useT
 interface ShiftChangeRequest {
   id: number;
   requestedDate: string;
-  currentShiftMaster: { code: string; name: string };
+  currentShiftMaster: { code: string; name: string; startTime: string; endTime: string };
   requestedShiftMaster: { code: string; name: string; startTime: string; endTime: string };
   status: string;
   reason?: string;
@@ -105,7 +105,7 @@ export default function ShiftChangePage() {
                     {req.currentShiftMaster.name}
                   </div>
                   <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {formatTime(req.currentShiftMaster.name)}
+                    {formatTime(req.currentShiftMaster.startTime)} - {formatTime(req.currentShiftMaster.endTime)}
                   </div>
                 </div>
 

@@ -82,6 +82,9 @@ export default function EssProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // 403 means the login has no linked Employee row — an expected state for
+  // admin accounts, not a failure, so it renders as info, not an error.
+  const [noEmployeeLink, setNoEmployeeLink] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteContact, setDeleteContact] = useState<EmergencyContact | null>(null);
   const toast = useToast();
@@ -94,6 +97,10 @@ export default function EssProfilePage() {
     setLoadError(null);
     try {
       const res = await fetch('/api/workforce/my-profile');
+      if (res.status === 403) {
+        setNoEmployeeLink(true);
+        return;
+      }
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Failed to load profile');
@@ -187,6 +194,11 @@ export default function EssProfilePage() {
         <div className="flex justify-center py-10">
           <Spinner />
         </div>
+      ) : noEmployeeLink ? (
+        <Alert tone="info">
+          Your login isn&apos;t linked to an employee record, so there is no self-service profile to show.
+          Contact HR if you need ESS access.
+        </Alert>
       ) : loadError || !profile ? (
         <Alert tone="danger">{loadError ?? 'Could not load your profile.'}</Alert>
       ) : (

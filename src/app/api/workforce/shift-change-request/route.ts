@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
       where: { employeeId: ownEmployeeId },
       include: {
         employee: { select: { employeeCode: true, firstName: true, lastName: true } },
-        currentShiftMaster: { select: { code: true, name: true } },
+        currentShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
         requestedShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       where: { status: 'pending', employee: { companyId: scope.companyId } },
       include: {
         employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
-        currentShiftMaster: { select: { code: true, name: true } },
+        currentShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
         requestedShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
       where: { employee: { companyId: scope.companyId } },
       include: {
         employee: { select: { employeeCode: true, firstName: true, lastName: true } },
-        currentShiftMaster: { select: { code: true, name: true } },
+        currentShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
         requestedShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
       },
       orderBy: { createdAt: 'desc' },
