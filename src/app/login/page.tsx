@@ -11,9 +11,9 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { Checkbox, useToast } from '@/components/ui';
-import { clearCurrentUser } from '@/lib/currentUser';
 
 const BLUE = '#1d6fbf';
 const BLUE_DEEP = '#0c4ea3';
@@ -21,6 +21,7 @@ const INK = '#1f2a37';
 const MUTED = '#6b7280';
 
 export default function LoginPage() {
+  const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,11 +52,8 @@ export default function LoginPage() {
         throw new Error(message);
       }
 
-      // Drop any pre-login /api/auth/me cache (often null → "Not signed in")
-      // and hard-navigate so the shell remounts with the new cookie.
-      clearCurrentUser();
-      window.location.assign('/');
-      return;
+      router.push('/');
+      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
