@@ -7,6 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 
@@ -208,7 +209,8 @@ export default function EssProfilePage() {
       ) : noEmployeeLink ? (
         <Alert tone="info">
           Your login isn&apos;t linked to an employee record, so there is no self-service profile to show.
-          Contact HR if you need ESS access.
+          You can still <Link href="/profile" className="font-semibold underline">manage your account</Link>, or
+          contact HR if you need ESS access.
         </Alert>
       ) : loadError || !profile ? (
         <Alert tone="danger">{loadError ?? 'Could not load your profile.'}</Alert>

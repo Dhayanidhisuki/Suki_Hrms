@@ -188,10 +188,31 @@ describe('emergency contacts', () => {
   });
 });
 
+describe('POST /api/auth/change-password', () => {
+  it('rejects a wrong current password, accepts the right one, rotates the hash', async () => {
+    const bcrypt = (await import('bcryptjs')).default;
+    await prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash('old-pass-123', 10) } });
+    const { POST } = await import('@/app/api/auth/change-password/route');
+
+    const wrong = await POST(req('http://localhost/api/auth/change-password', { method: 'POST', auth, body: { currentPassword: 'nope', newPassword: 'new-pass-456' } }));
+    expect(wrong.status).toBe(400);
+
+    const short = await POST(req('http://localhost/api/auth/change-password', { method: 'POST', auth, body: { currentPassword: 'old-pass-123', newPassword: 'x' } }));
+    expect(short.status).toBe(400);
+
+    const ok = await POST(req('http://localhost/api/auth/change-password', { method: 'POST', auth, body: { currentPassword: 'old-pass-123', newPassword: 'new-pass-456' } }));
+    expect(ok.status).toBe(200);
+
+    const fresh = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+    expect(await bcrypt.compare('new-pass-456', fresh!.passwordHash)).toBe(true);
+    expect(await bcrypt.compare('old-pass-123', fresh!.passwordHash)).toBe(false);
+  });
+});
+
 describe('profile photo', () => {
   it('POST uploads an image, GET reflects it, DELETE clears it', async () => {
     const { POST, DELETE } = await import('@/app/api/workforce/my-profile/photo/route');
-    const up = await POST(uploadReq(`${BASE}/photo`, auth, { name: 'face.png', type: 'image/png', bytes: PNG }));
+    const up = (await POST(uploadReq(`${BASE}/photo`, auth, { name: 'face.png', type: 'image/png', bytes: PNG })))!;
     expect(up.status).toBe(200);
     const { profilePhotoPath } = await up.json();
     expect(profilePhotoPath).toMatch(new RegExp(`^/api/uploads/employees/${employeeId}/`));
@@ -201,20 +222,20 @@ describe('profile photo', () => {
     const profile = await (await GET(req(BASE, { auth }))).json();
     expect(profile.profilePhotoPath).toBe(profilePhotoPath);
 
-    const del = await DELETE(uploadReq(`${BASE}/photo`, auth, null, 'DELETE'));
+    const del = (await DELETE(uploadReq(`${BASE}/photo`, auth, null, 'DELETE')))!;
     expect(del.status).toBe(200);
     expect((await prisma.employee.findUnique({ where: { id: employeeId }, select: { profilePhotoPath: true } }))?.profilePhotoPath).toBeNull();
   });
 
   it('rejects a non-image upload with 400', async () => {
     const { POST } = await import('@/app/api/workforce/my-profile/photo/route');
-    const res = await POST(uploadReq(`${BASE}/photo`, auth, { name: 'notes.txt', type: 'text/plain', bytes: Buffer.from('hi') }));
+    const res = (await POST(uploadReq(`${BASE}/photo`, auth, { name: 'notes.txt', type: 'text/plain', bytes: Buffer.from('hi') })))!;
     expect(res.status).toBe(400);
   });
 
   it('403s for a login with no linked employee', async () => {
     const { POST } = await import('@/app/api/workforce/my-profile/photo/route');
-    const res = await POST(uploadReq(`${BASE}/photo`, unlinkedAuth, { name: 'face.png', type: 'image/png', bytes: PNG }));
+    const res = (await POST(uploadReq(`${BASE}/photo`, unlinkedAuth, { name: 'face.png', type: 'image/png', bytes: PNG })))!;
     expect(res.status).toBe(403);
   });
 });
