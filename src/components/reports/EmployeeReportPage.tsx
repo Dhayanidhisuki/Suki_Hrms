@@ -1,0 +1,115 @@
+/**
+ * Shared employee report — Reports > Employee > {Summary, KYC, Birthday}.
+ * Table over GET /api/reports/employee/[type] with type-specific columns.
+ */
+
+'use client';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { DataTable, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { formatDate } from '@/lib/format-date';
+
+export type EmployeeReportType = 'summary' | 'kyc' | 'birthday';
+
+const TITLES: Record<EmployeeReportType, { title: string; description: string }> = {
+  summary: {
+    title: 'Employee Summary',
+    description: 'Directory register — code, designation, department, join date and status for every employee.',
+  },
+  kyc: {
+    title: 'KYC Report',
+    description: 'KYC document register — which statutory numbers are on file per employee and their verification state. PAN/Aadhaar are stored encrypted; this report shows only whether they are on file.',
+  },
+  birthday: {
+    title: 'Birthday List',
+    description: 'Employees with a date of birth on record, ordered by the next upcoming birthday.',
+  },
+};
+
+type Row = Record<string, unknown> & { id: number };
+
+export default function EmployeeReportPage({ type }: { type: EmployeeReportType }) {
+  const cfg = TITLES[type];
+  const toast = useToast();
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/reports/employee/${type}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? 'Failed to load report');
+      setRows(j.data ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load report');
+    } finally {
+      setLoading(false);
+    }
+  }, [type, toast]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const columns = useMemo<Column<Row>[]>(() => {
+    const name: Column<Row>[] = [
+      { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{String(r.employeeCode ?? '—')}</span> },
+      { key: 'employeeName', label: 'Employee' },
+    ];
+    if (type === 'summary') {
+      return [
+        ...name,
+        { key: 'department', label: 'Department', render: (r) => (r.department as string) ?? '—' },
+        { key: 'designation', label: 'Designation', render: (r) => (r.designation as string) ?? '—' },
+        { key: 'employeeType', label: 'Type', render: (r) => (r.employeeType as string) ?? '—' },
+        { key: 'unit', label: 'Branch / Unit', render: (r) => (r.unit as string) ?? '—' },
+        { key: 'joinDate', label: 'Joined', render: (r) => (r.joinDate ? formatDate(String(r.joinDate)) : '—') },
+        { key: 'officeEmail', label: 'Email', render: (r) => (r.officeEmail as string) ?? '—' },
+        { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(String(r.status))}>{String(r.status)}</StatusBadge> },
+      ];
+    }
+    if (type === 'birthday') {
+      return [
+        ...name,
+        { key: 'department', label: 'Department', render: (r) => (r.department as string) ?? '—' },
+        { key: 'dateOfBirth', label: 'Date of Birth', render: (r) => formatDate(String(r.dateOfBirth)) },
+        { key: 'nextBirthday', label: 'Next Birthday', render: (r) => formatDate(String(r.nextBirthday)) },
+        {
+          key: 'daysUntil', label: 'In', numeric: true, numericValue: (r) => Number(r.daysUntil),
+          render: (r) => (Number(r.daysUntil) === 0 ? 'Today' : `${r.daysUntil} days`),
+        },
+      ];
+    }
+    // kyc
+    const flag = (v: unknown) => (v ? '✓' : '—');
+    return [
+      ...name,
+      { key: 'employeeStatus', label: 'Status', render: (r) => <StatusBadge tone={statusTone(String(r.employeeStatus))}>{String(r.employeeStatus)}</StatusBadge> },
+      { key: 'hasPf', label: 'PF No.', render: (r) => flag(r.hasPf) },
+      { key: 'uanNumber', label: 'UAN', render: (r) => (r.uanNumber as string) ?? '—' },
+      { key: 'esiNumber', label: 'ESI No.', render: (r) => (r.esiNumber as string) ?? '—' },
+      { key: 'hasPan', label: 'PAN', render: (r) => flag(r.hasPan) },
+      { key: 'hasAadhaar', label: 'Aadhaar', render: (r) => flag(r.hasAadhaar) },
+      { key: 'hasDrivingLicence', label: 'DL', render: (r) => flag(r.hasDrivingLicence) },
+      {
+        key: 'verificationStatus', label: 'Verification',
+        render: (r) => <StatusBadge tone={statusTone(r.verificationStatus === 'verified' ? 'approved' : r.verificationStatus === 'rejected' ? 'rejected' : 'pending')}>{String(r.verificationStatus)}</StatusBadge>,
+      },
+      { key: 'verifiedDate', label: 'Verified On', render: (r) => (r.verifiedDate ? formatDate(String(r.verifiedDate)) : '—') },
+    ];
+  }, [type]);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader eyebrow="Reports · Employee" title={cfg.title} description={cfg.description} />
+      <SectionCard title={cfg.title}>
+        {loading ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : (
+          <DataTable columns={columns} data={rows} emptyMessage="No employee data for this report." />
+        )}
+      </SectionCard>
+    </div>
+  );
+}

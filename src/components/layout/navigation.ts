@@ -304,8 +304,8 @@ export const navigation: NavModule[] = [
         label: "Separation",
         items: [
           { label: "Exit Form", href: "/employees/separation/exit-form", ready: true },
-          { label: "Exit Interview Details", short: "Exit Interview", href: "/employees/separation/exit-interview" },
-          { label: "No Due Form", href: "/employees/separation/no-due-form" },
+          { label: "Exit Interview Details", short: "Exit Interview", href: "/employees/separation/exit-interview", ready: true },
+          { label: "No Due Form", href: "/employees/separation/no-due-form", ready: true },
           { label: "Relieving Letter", href: "/employees/separation/relieving-letter", ready: true },
         ],
       },
@@ -343,7 +343,7 @@ export const navigation: NavModule[] = [
       {
         label: "Overtime",
         items: [
-          { label: "OT Process", href: "/workforce/overtime/process" },
+          { label: "OT Process", href: "/workforce/overtime/process", ready: true },
           { label: "OT Approval", href: "/approvals/workforce/overtime", ready: true },
         ],
       },
@@ -665,12 +665,12 @@ export const navigation: NavModule[] = [
       {
         label: "Factory Compliance",
         items: [
-          { label: "Form 25 - Muster Roll", short: "Form 25 Muster Roll", href: "/compliance/form-25" },
-          { label: "Form 15 - Leave with Wages", short: "Form 15 Leave Wages", href: "/compliance/form-15" },
-          { label: "Form 25B - Payslip & Time Card", short: "Form 25B Payslip", href: "/compliance/form-25b" },
-          { label: "Form 25C - Identity Card", short: "Form 25C ID Card", href: "/compliance/form-25c" },
-          { label: "Form 21 - Half-Yearly Return", short: "Form 21 Half-Yearly", href: "/compliance/form-21" },
-          { label: "Form 22 - Annual Return", short: "Form 22 Annual", href: "/compliance/form-22" },
+          { label: "Form 25 - Muster Roll", short: "Form 25 Muster Roll", href: "/compliance/form-25", ready: true },
+          { label: "Form 15 - Leave with Wages", short: "Form 15 Leave Wages", href: "/compliance/form-15", ready: true },
+          { label: "Form 25B - Payslip & Time Card", short: "Form 25B Payslip", href: "/compliance/form-25b", ready: true },
+          { label: "Form 25C - Identity Card", short: "Form 25C ID Card", href: "/compliance/form-25c", ready: true },
+          { label: "Form 21 - Half-Yearly Return", short: "Form 21 Half-Yearly", href: "/compliance/form-21", ready: true },
+          { label: "Form 22 - Annual Return", short: "Form 22 Annual", href: "/compliance/form-22", ready: true },
         ],
       },
     ],
@@ -684,9 +684,9 @@ export const navigation: NavModule[] = [
       {
         label: "Employee",
         items: [
-          { label: "Employee Summary", short: "Summary", href: "/reports/employee/summary" },
-          { label: "KYC Report", short: "KYC", href: "/reports/employee/kyc" },
-          { label: "Birthday List", short: "Birthdays", href: "/reports/employee/birthday" },
+          { label: "Employee Summary", short: "Summary", href: "/reports/employee/summary", ready: true },
+          { label: "KYC Report", short: "KYC", href: "/reports/employee/kyc", ready: true },
+          { label: "Birthday List", short: "Birthdays", href: "/reports/employee/birthday", ready: true },
           { label: "Headcount", href: "/reports/headcount", ready: true },
         ],
       },
@@ -706,11 +706,11 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Payroll Summary", short: "Summary", href: "/reports/payroll-summary", ready: true },
           { label: "Exception Report", short: "Exceptions", href: "/reports/exceptions", ready: true },
-          { label: "Salary Statement", href: "/reports/payroll/salary-statement" },
-          { label: "Bank Statement", href: "/reports/payroll/bank-statement" },
+          { label: "Salary Statement", href: "/reports/payroll/salary-statement", ready: true },
+          { label: "Bank Statement", href: "/reports/payroll/bank-statement", ready: true },
           { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true },
-          { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison" },
-          { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation" },
+          { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison", ready: true },
+          { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation", ready: true },
           { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true },
           { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true },
           { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true },

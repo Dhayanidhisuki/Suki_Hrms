@@ -16,11 +16,27 @@ let employeeId = 0;
 let requestId = 0;
 let runId = 0;
 let createdLineIds: number[] = [];
+let grantedPermIds: number[] = [];
 
 beforeAll(async () => {
   const t = await testTenant();
   companyId = t.companyId;
   adminAuth = t.adminAuth;
+
+  // TESTCO's Company Admin role predates the workforce attendance/leave
+  // permission codes — grant them for the test (and drop them in afterAll).
+  const extraPerms = await prisma.permission.findMany({
+    where: { code: { in: ['workforce.attendance.view', 'workforce.leave.view'] } },
+    select: { id: true },
+  });
+  for (const p of extraPerms) {
+    await prisma.rolePermission.upsert({
+      where: { roleId_permissionId: { roleId: adminAuth.roleId, permissionId: p.id } },
+      create: { roleId: adminAuth.roleId, permissionId: p.id },
+      update: {},
+    });
+    grantedPermIds.push(p.id);
+  }
 
   const emp = await createEmployee(adminAuth, { firstName: 'Payroll', lastName: 'Outputs' });
   employeeId = emp.id;
@@ -56,6 +72,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (grantedPermIds.length) {
+    await prisma.rolePermission.deleteMany({ where: { roleId: adminAuth.roleId, permissionId: { in: grantedPermIds } } });
+  }
+
   await prisma.payrollLineComponent.deleteMany({ where: { payrollLine: { payrollRunId: runId } } });
   await prisma.payrollLine.deleteMany({ where: { payrollRunId: runId } });
   await prisma.payrollRun.deleteMany({ where: { id: runId } });
@@ -160,5 +180,47 @@ describe('GET /api/reports/business/attrition', () => {
     // The fixture employee's JobInfo joinDate (2026-01-01) counts as a join in Jan 2026 — FY2025 Q4.
     const jan = j.months.find((m: { label: string }) => m.label === 'Jan 2026');
     expect(jan.joined).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('GET /api/reports/employee/[type] + /api/compliance/*', () => {
+  const pctx = (type: string) => ({ params: Promise.resolve({ type }) });
+
+  it('summary + birthday + kyc report rows', async () => {
+    const { GET } = await import('@/app/api/reports/employee/[type]/route');
+    const sum = await GET(req('http://localhost/api/reports/employee/summary', { auth: adminAuth }), pctx('summary'));
+    expect(sum.status).toBe(200);
+    const sj = await sum.json();
+    expect(sj.data.length).toBeGreaterThanOrEqual(1);
+    expect(sj.data[0].employeeCode).toBeTruthy();
+
+    const kyc = await GET(req('http://localhost/api/reports/employee/kyc', { auth: adminAuth }), pctx('kyc'));
+    expect(kyc.status).toBe(200);
+
+    const bday = await GET(req('http://localhost/api/reports/employee/birthday', { auth: adminAuth }), pctx('birthday'));
+    expect(bday.status).toBe(200);
+
+    const bad = await GET(req('http://localhost/api/reports/employee/nope', { auth: adminAuth }), pctx('nope'));
+    expect(bad.status).toBe(400);
+  });
+
+  it('compliance: form-25 grid, form-15 register, periodic return', async () => {
+    const f25 = await (await import('@/app/api/compliance/form-25/route')).GET(
+      req(`http://localhost/api/compliance/form-25?year=2026&month=5`, { auth: adminAuth }));
+    expect(f25.status).toBe(200);
+    const f25j = await f25.json();
+    expect(f25j.dayCount).toBe(31);
+    expect(f25j.rows.length).toBeGreaterThanOrEqual(1);
+
+    const f15 = await (await import('@/app/api/compliance/form-15/route')).GET(
+      req('http://localhost/api/compliance/form-15?year=2026', { auth: adminAuth }));
+    expect(f15.status).toBe(200);
+
+    const ret = await (await import('@/app/api/compliance/periodic-return/route')).GET(
+      req('http://localhost/api/compliance/periodic-return?from=2025-04-01&to=2026-03-31', { auth: adminAuth }));
+    expect(ret.status).toBe(200);
+    const rj = await ret.json();
+    expect(rj.joined).toBeGreaterThanOrEqual(1);
+    expect(rj.headEnd).toBeGreaterThanOrEqual(1);
   });
 });
