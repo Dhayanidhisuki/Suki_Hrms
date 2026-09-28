@@ -29,7 +29,7 @@ interface EmergencyContact {
   id: number;
   contactName: string;
   relationship: string;
-  phoneNumber: string;
+  mobile: string | null;
   isPrimary: boolean;
 }
 
@@ -37,6 +37,7 @@ interface Profile {
   employeeCode: string;
   firstName: string;
   middleName: string | null;
+  fatherName: string | null;
   lastName: string;
   status: string;
   companyName: string | null;
@@ -67,7 +68,7 @@ const EMPTY_CONTACT: ContactDetails = {
   presentMobile: '',
 };
 
-const EMPTY_EMERGENCY = { contactName: '', relationship: '', phoneNumber: '', isPrimary: false };
+const EMPTY_EMERGENCY = { contactName: '', relationship: '', mobile: '', isPrimary: false };
 
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
   return (
@@ -174,6 +175,7 @@ export default function EssProfilePage() {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Failed to delete contact');
       }
+      toast.success('Emergency contact removed.');
       await fetchProfile();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete contact');
@@ -206,7 +208,8 @@ export default function EssProfilePage() {
           <SectionCard title="Basic Details">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Field label="Employee Code" value={profile.employeeCode} />
-              <Field label="Name" value={[profile.firstName, profile.middleName, profile.lastName].filter(Boolean).join(' ')} />
+              <Field label="Name" value={[profile.firstName, profile.lastName].filter(Boolean).join(' ')} />
+              <Field label="Father's Name" value={profile.fatherName} />
               <Field label="Status" value={profile.status} />
               <Field label="Company" value={profile.companyName} />
               <Field label="Department" value={profile.department} />
@@ -291,7 +294,7 @@ export default function EssProfilePage() {
                     <tr key={c.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{c.contactName}</td>
                       <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{c.relationship}</td>
-                      <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{c.phoneNumber}</td>
+                      <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{c.mobile ?? '—'}</td>
                       <td className="px-3 py-2" style={{ color: 'var(--text-secondary)' }}>{c.isPrimary ? 'Yes' : ''}</td>
                       <td className="px-3 py-2 text-right">
                         <Button variant="ghost" size="xs" onClick={() => setDeleteContact(c)} disabled={saving} style={{ color: 'var(--color-danger)' }}>
@@ -307,7 +310,7 @@ export default function EssProfilePage() {
             <form onSubmit={addEmergencyContact} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-5 sm:items-end">
               <input className="form-control" placeholder="Name" value={newContact.contactName} onChange={(e) => setNewContact({ ...newContact, contactName: e.target.value })} required />
               <input className="form-control" placeholder="Relationship" value={newContact.relationship} onChange={(e) => setNewContact({ ...newContact, relationship: e.target.value })} required />
-              <input className="form-control" placeholder="Phone" value={newContact.phoneNumber} onChange={(e) => setNewContact({ ...newContact, phoneNumber: e.target.value })} required />
+              <input className="form-control" placeholder="Mobile" value={newContact.mobile} onChange={(e) => setNewContact({ ...newContact, mobile: e.target.value })} required />
               <Checkbox
                 checked={newContact.isPrimary}
                 onChange={(c) => setNewContact({ ...newContact, isPrimary: c })}
