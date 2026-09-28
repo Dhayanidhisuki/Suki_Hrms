@@ -1,0 +1,160 @@
+/**
+ * Shared statutory register — powers Payroll > Statutory > {PF, ESI, LWF,
+ * TDS} and the matching Reports > Statutory leaves. Month picker drives
+ * /api/reports/statutory/[type]; HOLD lines render greyed and excluded from
+ * totals; CSV export streams the same endpoint with format=csv.
+ */
+
+'use client';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
+import { inr } from '@/lib/payrollSummaryTypes';
+
+interface Run {
+  id: number;
+  year: number;
+  month: number;
+  status: string;
+}
+
+interface RegisterRow {
+  id: number;
+  employeeId: number;
+  employeeCode: string;
+  oldEmployeeCode: string | null;
+  employeeName: string;
+  department: string | null;
+  unit: string | null;
+  status: string;
+  holdReason: string | null;
+  gross: number;
+  employeeShare: number;
+  employerShare: number | null;
+  total: number;
+}
+
+interface RegisterResponse {
+  run: Run;
+  rows: RegisterRow[];
+  totals: { gross: number; employeeShare: number; employerShare: number; total: number; count: number };
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export default function StatutoryRegisterPage({ type, title, hasEmployerShare }: {
+  type: 'pf' | 'esi' | 'lwf' | 'tds';
+  title: string;
+  hasEmployerShare: boolean;
+}) {
+  const toast = useToast();
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [runId, setRunId] = useState<number | null>(null);
+  const [data, setData] = useState<RegisterResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/payroll/runs')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j) => {
+        const list: Run[] = (j.data ?? j ?? []).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status));
+        setRuns(list);
+        if (list.length) setRunId(list[0].id);
+      })
+      .catch(() => {});
+  }, []);
+
+  const load = useCallback(async (id: number) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/reports/statutory/${type}?runId=${id}`);
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error ?? 'Failed to load register');
+      }
+      setData(await res.json());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load register');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [type, toast]);
+
+  useEffect(() => {
+    if (runId) void load(runId);
+  }, [runId, load]);
+
+  const columns = useMemo<Column<RegisterRow>[]>(() => {
+    const cols: Column<RegisterRow>[] = [
+      { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.oldEmployeeCode ?? r.employeeCode}</span> },
+      { key: 'employeeName', label: 'Employee' },
+      { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
+      { key: 'gross', label: 'Gross', numeric: true, numericValue: (r) => r.gross, render: (r) => inr(r.gross) },
+      { key: 'employeeShare', label: 'Employee Share', numeric: true, numericValue: (r) => r.employeeShare, render: (r) => inr(r.employeeShare) },
+    ];
+    if (hasEmployerShare) {
+      cols.push({ key: 'employerShare', label: 'Employer Share', numeric: true, numericValue: (r) => r.employerShare ?? 0, render: (r) => inr(r.employerShare ?? 0) });
+    }
+    cols.push({ key: 'total', label: 'Total', numeric: true, numericValue: (r) => r.total, render: (r) => inr(r.total) });
+    cols.push({ key: 'status', label: 'Status', render: (r) => r.holdReason ? <span title={r.holdReason}>{r.status} · {r.holdReason}</span> : r.status });
+    return cols;
+  }, [hasEmployerShare]);
+
+  const run = data?.run;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader eyebrow="Payroll · Statutory" title={`${title} Register`} description={`${title} amounts as computed in the selected payroll run.`} />
+
+      <SectionCard title="Payroll Run">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-64">
+            <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Run</div>
+            <SearchableSelect
+              options={runs.map((r) => ({ label: `${MONTHS[r.month - 1]} ${r.year} — ${r.status}`, value: r.id }))}
+              value={runId ?? ''}
+              onChange={(v) => setRunId(v === '' ? null : Number(v))}
+              placeholder="Select a run…"
+            />
+          </div>
+          {run && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`)}
+            >
+              Download CSV
+            </Button>
+          )}
+        </div>
+      </SectionCard>
+
+      <SectionCard title={`${title} — ${run ? `${MONTHS[run.month - 1]} ${run.year}` : ''}`}>
+        {loading ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : !data ? (
+          <p className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Pick a payroll run to see the register.</p>
+        ) : (
+          <>
+            <DataTable
+              columns={columns}
+              data={data.rows}
+              emptyMessage="No payroll lines in this run."
+            />
+            {data.rows.length > 0 && (
+              <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                <span>{data.totals.count} payable employees</span>
+                <span>Gross: {inr(data.totals.gross)}</span>
+                <span>Employee: {inr(data.totals.employeeShare)}</span>
+                {hasEmployerShare && <span>Employer: {inr(data.totals.employerShare)}</span>}
+                <span>Total: {inr(data.totals.total)}</span>
+              </div>
+            )}
+          </>
+        )}
+      </SectionCard>
+    </div>
+  );
+}
