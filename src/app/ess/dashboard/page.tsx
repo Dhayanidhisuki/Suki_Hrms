@@ -7,7 +7,6 @@ import { Button, KPICard, PageHeader, SearchableSelect, SectionCard, StatusBadge
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
-import { AnnouncementPopup } from '@/components/ess/AnnouncementPopup';
 
 // ── Types matching /api/workforce/my-dashboard ────────────────────────────────
 
@@ -392,10 +391,8 @@ export default function EssDashboardPage() {
 
   return (
     <div className="space-y-5">
-      {/* Celebratory unread-announcement card — queues every unread item
-          and posts a read receipt on Confirm. Renders nothing when the
-          employee is caught up. */}
-      <AnnouncementPopup />
+      {/* AnnouncementPopup lives in AppShell now — it pops on every
+          authenticated page, not just this dashboard. */}
       {/* Tabs + greeting header */}
       <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
         <span

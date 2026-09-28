@@ -67,6 +67,8 @@ export const levelSchema = simpleMasterSchema.extend({
 });
 // KUN BRD review (2026-09-10): sanctionable min/max amount.
 export const loanTypeSchema = simpleMasterSchema.extend({
+  // Code is server-generated (LN001…) like employee-types/categories.
+  code: z.string().max(20).optional(),
   minAmount: optionalNumber(z.coerce.number().min(0)),
   maxAmount: optionalNumber(z.coerce.number().min(0)),
 }).refine((v) => v.minAmount == null || v.maxAmount == null || v.minAmount <= v.maxAmount, {

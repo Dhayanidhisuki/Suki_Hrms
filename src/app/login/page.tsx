@@ -263,7 +263,7 @@ function HrmsTablet() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute bottom-[-6%] right-[-6%] w-[92%] max-w-[860px] xl:bottom-[-4%] xl:right-[-2%]"
+      className="pointer-events-none absolute bottom-[-22%] right-[-12%] w-[85%] max-w-[860px] xl:bottom-[-14%] xl:right-[-6%]"
       style={{ transform: 'perspective(1400px) rotateY(-18deg) rotateX(6deg) rotateZ(-2deg)', transformOrigin: '70% 60%' }}
     >
       <div className="rounded-[28px] bg-[#111827] p-2.5 shadow-[0_50px_90px_-24px_rgba(4,20,50,0.7)]">

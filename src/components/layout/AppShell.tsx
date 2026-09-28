@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import AssistantWidget from "@/components/assistant/AssistantWidget";
+import { AnnouncementPopup } from "@/components/ess/AnnouncementPopup";
 import { fetchCurrentUser } from "@/lib/currentUser";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
@@ -69,6 +70,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 overflow-x-auto px-4 py-4 md:py-5">{children}</main>
       </div>
       {isManager && <AssistantWidget />}
+      {/* Unread-announcement card for EVERY signed-in user — it was ESS-
+          dashboard-only, so admin/HR logins never saw it. Renders nothing
+          when there's nothing unread (or the login has no employee row to
+          read-receipt against). */}
+      <AnnouncementPopup />
     </div>
   );
 }

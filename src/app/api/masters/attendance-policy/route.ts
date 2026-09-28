@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 
 const upsertSchema = z.object({
@@ -22,7 +22,7 @@ const upsertSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const permErr = await checkSpecificPermission(request, 'masters.view');
+  const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const permErr = await checkSpecificPermission(request, 'masters.manage');
+  const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;

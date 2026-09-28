@@ -25,10 +25,10 @@ export async function PUT(
   const parsed = loanTypeSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const existing = await prisma.loanType.findFirst({ where: { code: parsed.data.code, NOT: { id: parseInt(id), deletedAt: null } } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
-
-  const record = await prisma.loanType.update({ where: { id: parseInt(id) }, data: parsed.data });
+  // Code is generated at create time and immutable — the disabled edit
+  // field echoes it back, so drop it rather than writing/dup-checking it.
+  const { code: _ignored, ...data } = parsed.data;
+  const record = await prisma.loanType.update({ where: { id: parseInt(id) }, data });
   return NextResponse.json(record);
 }
 

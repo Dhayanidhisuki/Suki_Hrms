@@ -159,6 +159,23 @@ export default function NewEmployeePage() {
       .catch(() => { /* optional */ });
   }, []);
 
+  // Sanctioned-headcount guard: warn (don't block) when the picked department
+  // or sub-department is already at/over its sanctioned strength. The master
+  // list APIs already return currentHeadcount + sanctionedHeadcount on every
+  // row — OptionList just doesn't type the extra fields.
+  const headcountWarnings = useMemo(() => {
+    const warns: string[] = [];
+    const check = (list: OptionList, id: unknown, label: string) => {
+      const row = list.find((o) => o.id === Number(id)) as (OptionList[number] & { sanctionedHeadcount?: number | null; currentHeadcount?: number }) | undefined;
+      if (row && row.sanctionedHeadcount != null && (row.currentHeadcount ?? 0) >= row.sanctionedHeadcount) {
+        warns.push(`${label} "${row.name}" is already at sanctioned strength (${row.currentHeadcount ?? 0}/${row.sanctionedHeadcount}) — adding this employee exceeds the approved headcount.`);
+      }
+    };
+    if (values.departmentId) check(departments, values.departmentId, 'Department');
+    if (values.subDepartmentId) check(subDepartments, values.subDepartmentId, 'Sub-department');
+    return warns;
+  }, [departments, subDepartments, values.departmentId, values.subDepartmentId]);
+
   // `values` is passed so the Level select narrows to the chosen Grade.
   const basicFields: FieldDef[] = useMemo(
     () =>
@@ -280,6 +297,12 @@ export default function NewEmployeePage() {
       reportMissing(missing);
       return;
     }
+    // Sanctioned-headcount gate: the org step can't be left while a picked
+    // department/sub-department is already at its approved strength.
+    if (currentStep.key === 'organization' && headcountWarnings.length > 0) {
+      toast.error(headcountWarnings[0]);
+      return;
+    }
     setStepIndex((i) => Math.min(i + 1, WIZARD_STEPS.length - 1));
   };
 
@@ -295,6 +318,16 @@ export default function NewEmployeePage() {
     const missing = missingRequired(fieldsByStep.flat());
     if (missing.length > 0) {
       reportMissing(missing);
+      return;
+    }
+
+    // Same gate on submit — the warning text was already shown on the Org
+    // step; this stops anyone who reached the last step before picking a
+    // full department, then went back and picked one.
+    if (headcountWarnings.length > 0) {
+      toast.error(headcountWarnings[0]);
+      pendingFocus.current = 'departmentId';
+      setStepIndex(WIZARD_STEPS.findIndex((s) => s.key === 'organization'));
       return;
     }
 
@@ -391,6 +424,21 @@ export default function NewEmployeePage() {
               {biometricLookupError && (
                 <span className="form-error mt-0 self-center">{biometricLookupError}</span>
               )}
+            </div>
+          )}
+
+          {currentStep.key === 'organization' && headcountWarnings.length > 0 && (
+            <div
+              className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm"
+              role="alert"
+              style={{ borderColor: 'var(--color-warning, #d97706)', backgroundColor: 'var(--color-warning-bg, #fffbeb)', color: 'var(--color-warning, #92400e)' }}
+            >
+              <span aria-hidden className="mt-0.5">⚠</span>
+              <div className="space-y-1">
+                {headcountWarnings.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
+              </div>
             </div>
           )}
 

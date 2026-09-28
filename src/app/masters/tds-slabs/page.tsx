@@ -21,5 +21,19 @@ const columns: Column<{ id: number; code: string; minSalary: number; maxSalary: 
 ];
 
 export default function TdsSlabsPage() {
-  return <SlabPage title="TDS Slabs" apiPath="/api/masters/tds-slabs" mastersGroup="statutory" fields={fields} columns={columns} itemLabel="TDS Slab" />;
+  return (
+    <SlabPage
+      title="TDS Slabs"
+      apiPath="/api/masters/tds-slabs"
+      mastersGroup="statutory"
+      fields={fields}
+      columns={columns}
+      itemLabel="TDS Slab"
+      deleteDialog={{
+        title: 'Delete TDS Slab',
+        message: 'Are you sure you want to permanently delete this slab? This cannot be undone — to retire a slab version without deleting it, set its Effective To date instead.',
+        confirmLabel: 'Delete',
+      }}
+    />
+  );
 }
