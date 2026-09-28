@@ -285,10 +285,10 @@ export const navigation: NavModule[] = [
         label: "Lifecycle",
         items: [
           { label: "Confirmation", href: "/employees/lifecycle/confirmation", ready: true },
-          { label: "Transfer", href: "/employees/lifecycle/transfer" },
-          { label: "Promotion", href: "/employees/lifecycle/promotion" },
-          { label: "Designation Change", href: "/employees/lifecycle/designation-change" },
-          { label: "Increment", href: "/employees/lifecycle/increment" },
+          { label: "Transfer", href: "/employees/lifecycle/transfer", ready: true },
+          { label: "Promotion", href: "/employees/lifecycle/promotion", ready: true },
+          { label: "Designation Change", href: "/employees/lifecycle/designation-change", ready: true },
+          { label: "Increment", href: "/employees/lifecycle/increment", ready: true },
         ],
       },
       {
@@ -528,10 +528,10 @@ export const navigation: NavModule[] = [
         label: "Employees",
         items: [
           { label: "Confirmation", href: "/approvals/employees/confirmation", ready: true },
-          { label: "Transfer", href: "/approvals/employees/transfer" },
-          { label: "Promotion", href: "/approvals/employees/promotion" },
-          { label: "Designation Change", href: "/approvals/employees/designation-change" },
-          { label: "Increment", href: "/approvals/employees/increment" },
+          { label: "Transfer", href: "/approvals/employees/transfer", ready: true },
+          { label: "Promotion", href: "/approvals/employees/promotion", ready: true },
+          { label: "Designation Change", href: "/approvals/employees/designation-change", ready: true },
+          { label: "Increment", href: "/approvals/employees/increment", ready: true },
         ],
       },
       {

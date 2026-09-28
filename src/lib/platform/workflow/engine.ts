@@ -25,6 +25,9 @@ import { addBusinessDays, elapsedBusinessDays } from './businessDays';
 import { loadMatrixCandidates, loadMatrixLines, selectMatrix } from './matrix';
 import { evaluateLevel } from './quorum';
 import { getWorkflowHandler } from './registry';
+// Import-time handler registration — modules with a WorkflowRequestType
+// handlerKey must be loaded before the engine resolves it.
+import './handlers/employee-lifecycle';
 import { resolveApprovers, type ResolutionContext } from './resolve';
 import {
   SLOT_STATUS,
