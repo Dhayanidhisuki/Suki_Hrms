@@ -25,7 +25,7 @@ interface PermissionRow {
   toTime: string;
   hours: number;
   reason: string | null;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
 }
 
 interface FilteredEmployee {
@@ -125,12 +125,14 @@ function PermissionQueueSection({
     // just advances the request, so there is nothing to warn about there.
     if (data.exceedsAllowance) {
       toast.warning(`Approved — this pushes the employee ${Number(data.excessHours).toFixed(2)}h over their monthly free allowance. Handle the excess as an LOP adjustment.`);
+    } else {
+      toast.success('Permission approved.');
     }
     setActioned((prev) => ({ ...prev, [id]: data?.status ?? data?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
   };
 
   const columns: Column<PermissionRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
     { key: 'from', label: 'From', render: (r) => formatWallClockTime(r.fromTime) },
     { key: 'to', label: 'To', render: (r) => formatWallClockTime(r.toTime) },
@@ -229,7 +231,7 @@ function PermissionHistorySection() {
   if (!visible) return null;
 
   const columns: Column<PermissionRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString() },
     { key: 'from', label: 'From', render: (r) => formatWallClockTime(r.fromTime) },
     { key: 'to', label: 'To', render: (r) => formatWallClockTime(r.toTime) },

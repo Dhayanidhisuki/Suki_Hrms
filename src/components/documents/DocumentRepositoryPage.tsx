@@ -98,9 +98,9 @@ export default function DocumentRepositoryPage({
         label: 'Employee',
         render: (r) =>
           r.ownerEmployee ? (
-            <Link href={`/employees/${r.ownerEmployee.id}?tab=documents`} className="hover:underline" style={{ color: 'var(--accent)' }}>
+            <Link href={`/employees/${r.ownerEmployee.id}?tab=documents`} className="hover:underline" style={{ color: 'var(--primary)' }}>
               {r.ownerEmployee.employeeCode}
-              <span className="block text-xs" style={{ color: 'var(--foreground-muted)' }}>{r.ownerEmployee.name}</span>
+              <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.ownerEmployee.name}</span>
             </Link>
           ) : (
             <span>{r.ownerEntityType} #{r.ownerEntityId}</span>
@@ -139,7 +139,7 @@ export default function DocumentRepositoryPage({
         description="Search by employee ID or name. Files are versioned and never hard-deleted."
         actions={
           <div className="flex gap-2">
-            <Link href="/documents/types" className="inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+            <Link href="/documents/types" className="inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
               Types
             </Link>
             <Button variant="primary" onClick={() => setUploadOpen(true)}>Upload</Button>
@@ -152,8 +152,8 @@ export default function DocumentRepositoryPage({
           href="/documents"
           className="rounded-full px-3 py-1.5 text-xs font-medium"
           style={{
-            backgroundColor: !category ? 'var(--accent)' : 'var(--surface-muted)',
-            color: !category ? '#fff' : 'var(--foreground-muted)',
+            backgroundColor: !category ? 'var(--primary)' : 'var(--bg-subtle)',
+            color: !category ? '#fff' : 'var(--text-muted)',
           }}
         >
           All
@@ -167,8 +167,8 @@ export default function DocumentRepositoryPage({
               href={`/documents/${slug}`}
               className="rounded-full px-3 py-1.5 text-xs font-medium"
               style={{
-                backgroundColor: active ? 'var(--accent)' : 'var(--surface-muted)',
-                color: active ? '#fff' : 'var(--foreground-muted)',
+                backgroundColor: active ? 'var(--primary)' : 'var(--bg-subtle)',
+                color: active ? '#fff' : 'var(--text-muted)',
               }}
             >
               {BUSINESS_CATEGORY_LABELS[code]}
@@ -184,7 +184,7 @@ export default function DocumentRepositoryPage({
         <KPICard label="Expired / resubmit" value={counts.expired + counts.reupload} tone="danger" />
       </KPIGrid>
 
-      {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
 
       <DataTable
         variant="card"
@@ -206,7 +206,7 @@ export default function DocumentRepositoryPage({
               setPage(1);
             }}
             className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
             {STATUS_FILTERS.map((s) => (
               <option key={s.value || 'all'} value={s.value}>{s.label}</option>
@@ -215,7 +215,7 @@ export default function DocumentRepositoryPage({
         }
         emptyMessage="No documents match these filters."
         renderRowActions={(row) => (
-          <button type="button" className="text-xs font-medium" style={{ color: 'var(--accent)' }} onClick={() => setPreview(row)}>
+          <button type="button" className="text-xs font-medium" style={{ color: 'var(--primary)' }} onClick={() => setPreview(row)}>
             Open
           </button>
         )}

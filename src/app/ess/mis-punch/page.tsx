@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
   id: number;
@@ -32,11 +32,19 @@ interface RecordedDay {
   outTime: string | null;
 }
 
+interface MispunchPolicySummary {
+  maxBackdateDays: number;
+  maxRequestsPerMonth: number;
+  usedCount: number;
+  remainingCount: number;
+}
+
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
   pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
+  cancelled: 'Withdrawn',
 };
 
 function formatWallClockTime(iso: string | null): string {
@@ -65,8 +73,10 @@ function toTimeInput(iso: string | null): string {
 
 export default function MisPunchRequestsPage() {
   const [records, setRecords] = useState<MispunchRow[]>([]);
+  const [policy, setPolicy] = useState<MispunchPolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [withdrawId, setWithdrawId] = useState<number | null>(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -74,8 +84,9 @@ export default function MisPunchRequestsPage() {
     try {
       const res = await fetch('/api/workforce/mispunch?scope=mine');
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
-      const json: { data: MispunchRow[] } = await res.json();
+      const json: { data: MispunchRow[]; policy?: MispunchPolicySummary } = await res.json();
       setRecords(json.data);
+      setPolicy(json.policy ?? null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -84,6 +95,7 @@ export default function MisPunchRequestsPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
   }, [fetchData]);
 
@@ -106,6 +118,20 @@ export default function MisPunchRequestsPage() {
       throw new Error(err.error ?? 'Save failed');
     }
     fetchData();
+    toast.success('Correction request submitted successfully.');
+  };
+
+  // Withdraw a request still awaiting a decision — nothing has been written
+  // to attendance at that point, so it simply leaves the approval queues.
+  const handleWithdraw = async (id: number) => {
+    const res = await fetch(`/api/workforce/mispunch/${id}/cancel`, { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast.error(err.error ?? 'Could not withdraw the request');
+      return;
+    }
+    toast.success('Correction request withdrawn.');
+    fetchData();
   };
 
   const columns: Column<MispunchRow>[] = [
@@ -117,13 +143,23 @@ export default function MisPunchRequestsPage() {
       key: 'status',
       label: 'Status',
       render: (r) => (
-        <StatusBadge tone={statusTone(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>
+        <StatusBadge tone={leaveStatusTone(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>
       ),
     },
     {
       key: 'rejectionReason',
       label: 'Rejection Reason',
       render: (r) => r.managerRejectionReason ?? r.hrRejectionReason ?? '—',
+    },
+    {
+      key: 'actions',
+      label: '',
+      render: (r) =>
+        r.status === 'pending_manager' || r.status === 'pending_hr' ? (
+          <Button variant="secondary" size="sm" onClick={() => setWithdrawId(r.id)}>
+            Withdraw
+          </Button>
+        ) : null,
     },
   ];
 
@@ -134,15 +170,42 @@ export default function MisPunchRequestsPage() {
         title="Mis-Punch Requests"
         description="Missed or wrong in/out punch? Request a correction — your Reporting Manager reviews it first, then HR gives final approval."
         actions={
-          <Button variant="primary" onClick={() => setModalOpen(true)}>
+          <Button
+            variant="primary"
+            onClick={() => setModalOpen(true)}
+            disabled={policy?.remainingCount === 0}
+            title={policy?.remainingCount === 0 ? `You've reached your limit of ${policy.maxRequestsPerMonth} requests this month.` : undefined}
+          >
             + Request Correction
           </Button>
         }
       />
 
+      {policy && (
+        <KPIGrid columns={3}>
+          <KPICard label="Monthly Limit" value={policy.maxRequestsPerMonth} tone="info" />
+          <KPICard label="Used" value={policy.usedCount} tone="accent" />
+          <KPICard
+            label="Remaining"
+            value={policy.remainingCount}
+            tone={policy.remainingCount > 0 ? 'success' : 'warning'}
+            subtitle={policy.remainingCount <= 0 ? "You've reached this month's request limit." : undefined}
+          />
+        </KPIGrid>
+      )}
+
       <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." />
 
-      <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} />
+      <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} />
+
+      <ConfirmDialog
+        isOpen={withdrawId !== null}
+        title="Withdraw Correction Request"
+        message="Withdraw this correction request? It leaves the approval queues and no attendance change is applied."
+        confirmLabel="Withdraw"
+        onConfirm={() => { if (withdrawId !== null) handleWithdraw(withdrawId); }}
+        onClose={() => setWithdrawId(null)}
+      />
     </div>
   );
 }
@@ -153,10 +216,12 @@ function MisPunchModal({
   isOpen,
   onClose,
   onSubmit,
+  maxBackdateDays,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (form: typeof EMPTY_FORM) => Promise<void>;
+  maxBackdateDays: number;
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [recorded, setRecorded] = useState<RecordedDay | null>(null);
@@ -167,6 +232,7 @@ function MisPunchModal({
 
   useEffect(() => {
     if (isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setForm(EMPTY_FORM);
       setRecorded(null);
       setLookedUp(false);
@@ -225,6 +291,14 @@ function MisPunchModal({
       toast.error('Cannot request a correction for a future date.');
       return;
     }
+    const [y, m, d] = form.date.split('-').map(Number);
+    const pickedUTC = Date.UTC(y, m - 1, d);
+    const todayUTC = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+    const daysBack = Math.round((todayUTC - pickedUTC) / 86_400_000);
+    if (daysBack > maxBackdateDays) {
+      toast.error(`Cannot request a correction more than ${maxBackdateDays} days in the past.`);
+      return;
+    }
     setSubmitting(true);
     try {
       await onSubmit(form);
@@ -269,6 +343,9 @@ function MisPunchModal({
             required
             className="form-control"
           />
+          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Corrections can be requested up to {maxBackdateDays} days back.
+          </p>
         </div>
 
         {(lookingUp || lookedUp) && (

@@ -23,6 +23,7 @@ import CompanyOverviewDashboard from './CompanyOverviewDashboard';
 interface EmployeeOption {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
 }
@@ -170,9 +171,14 @@ function PermissionCell({ row }: { row: DayRow }) {
 
 function StatusPill({ row }: { row: DayRow }) {
   if (row.status === 'Upcoming') return null;
+  // Approved permission on a half-day is shown as its own status label so
+  // HR can see the day was covered — the stored status stays HalfDay.
+  const halfDayPermission = row.status === 'HalfDay' && row.permissionHours > 0;
   const title = row.inferredWeeklyOff
     ? `Shown as Weekly Off: Sunday with no punches (stored as ${row.storedStatus ?? 'no record'})`
-    : row.remarks ?? undefined;
+    : halfDayPermission
+      ? `Half day with ${row.permissionHours.toFixed(2)} h approved permission`
+      : row.remarks ?? undefined;
   if (row.status === 'NoRecord') {
     return (
       <span
@@ -186,7 +192,7 @@ function StatusPill({ row }: { row: DayRow }) {
   }
   return (
     <StatusBadge tone={attendanceStatusTone(row.status)} title={title}>
-      {STATUS_LABEL[row.status] ?? row.status}
+      {halfDayPermission ? 'Half Day Permission' : (STATUS_LABEL[row.status] ?? row.status)}
       {row.inferredWeeklyOff ? ' *' : ''}
     </StatusBadge>
   );
@@ -390,7 +396,7 @@ function OverviewInner() {
     fetch('/api/employees?limit=500')
       .then((r) => r.json())
       .then((json: { data: EmployeeOption[] }) => {
-        const list = (json.data ?? []).slice().sort((a, b) => a.employeeCode.localeCompare(b.employeeCode, undefined, { numeric: true }));
+        const list = (json.data ?? []).slice().sort((a, b) => (a.oldEmployeeCode ?? '').localeCompare(b.oldEmployeeCode ?? '', undefined, { numeric: true }));
         setEmployees(list);
       })
       .catch(() => {});
@@ -505,7 +511,7 @@ function OverviewInner() {
   const [dayView, setDayView] = useState<'table' | 'calendar'>('table');
 
   const employeeOptions = useMemo(
-    () => employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`.trim(), value: e.id })),
+    () => employees.map((e) => ({ label: (e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`).trim(), value: e.id })),
     [employees]
   );
 

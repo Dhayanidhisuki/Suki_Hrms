@@ -31,14 +31,14 @@ export default function Tabs<K extends string>({ tabs, active, onChange, variant
               onClick={() => onChange(t.key)}
               className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition"
               style={{
-                backgroundColor: isActive ? 'var(--surface)' : 'transparent',
-                color: isActive ? 'var(--foreground)' : 'var(--foreground-muted)',
+                backgroundColor: isActive ? 'var(--bg-card)' : 'transparent',
+                color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
                 boxShadow: isActive ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
               }}
             >
               {t.label}
               {t.count !== undefined && (
-                <span className="rounded-full px-1.5 text-[10px]" style={{ backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--surface)', color: isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}>
+                <span className="rounded-full px-1.5 text-[10px]" style={{ backgroundColor: isActive ? 'var(--primary-light)' : 'var(--bg-card)', color: isActive ? 'var(--primary)' : 'var(--text-muted)' }}>
                   {t.count}
                 </span>
               )}
@@ -50,7 +50,7 @@ export default function Tabs<K extends string>({ tabs, active, onChange, variant
   }
 
   return (
-    <div className="flex gap-1 border-b" style={{ borderColor: 'var(--border)' }} role="tablist">
+    <div className="flex gap-1 border-b" style={{ borderColor: 'var(--border-main)' }} role="tablist">
       {tabs.map((t) => {
         const isActive = t.key === active;
         return (
@@ -62,15 +62,15 @@ export default function Tabs<K extends string>({ tabs, active, onChange, variant
             onClick={() => onChange(t.key)}
             className="-mb-px flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-semibold transition"
             style={{
-              color: isActive ? 'var(--accent)' : 'var(--foreground-muted)',
-              borderBottom: `2px solid ${isActive ? 'var(--accent)' : 'transparent'}`,
+              color: isActive ? 'var(--primary)' : 'var(--text-muted)',
+              borderBottom: `2px solid ${isActive ? 'var(--primary)' : 'transparent'}`,
             }}
           >
             {t.label}
             {t.count !== undefined && (
               <span
                 className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold"
-                style={{ backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--surface-muted)', color: isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}
+                style={{ backgroundColor: isActive ? 'var(--primary-light)' : 'var(--bg-subtle)', color: isActive ? 'var(--primary)' : 'var(--text-muted)' }}
               >
                 {t.count}
               </span>

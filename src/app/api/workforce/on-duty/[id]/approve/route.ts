@@ -21,7 +21,10 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
+import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
+
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
 function eachDate(from: Date, to: Date): Date[] {
   const dates: Date[] = [];
@@ -71,6 +74,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const freezeErr = await checkMonthNotFrozen(record.employeeId, date);
       if (freezeErr) return freezeErr;
     }
+    const linked = await findLinkedLeaveDates(record.employeeId, dates);
+    if (linked.length > 0) return NextResponse.json({ error: linkedLeaveMessage(linked) }, { status: 409 });
 
     await prisma.$transaction(async (tx) => {
       for (const date of dates) {
@@ -95,6 +100,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const updated = await prisma.onDutyRequest.findUnique({ where: { id: requestId } });
+
+    await notifyEssRequest({
+      kind: 'ON_DUTY',
+      action: 'APPROVED',
+      employeeId: record.employeeId,
+      requestId: requestId,
+      period: formatPeriod(record.fromDate, record.toDate),
+      reason: record.purpose,
+      linkPath: '/ess/on-duty',
+    });
+
     return NextResponse.json(updated);
   }
 

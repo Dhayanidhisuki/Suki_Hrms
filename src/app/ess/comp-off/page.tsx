@@ -1,23 +1,23 @@
 /**
- * Employee Self Service — Comp-Off Requests. Self-service: employeeId is
- * resolved from the session by /api/workforce/comp-off-request, never sent
- * by the client; the GET scopes itself to the caller unless they hold an
- * HR grant.
- *
- * Comp-off is EARNED by working a weekly off or holiday and having that
- * day's OT approved — the API rejects a claim whose worked date fails
- * either test. This page only claims a day already earned; it cannot
- * create the entitlement.
+ * Employee Self Service — Comp-Off. View-only: applying for Compensatory
+ * Off now happens through the regular "Apply for Leave" form (Services >
+ * Leave), which already lists Compensatory Off as a leave type once it's
+ * been credited — one entry point instead of two. This page shows the
+ * balance (credited / used / remaining) and the history of comp-off claims,
+ * for continuity. Self-service: employeeId is resolved from the session.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface CompOffRow {
   id: number;
-  workedDate: string;
+  // null for a Comp-Off applied through the regular Apply for Leave form —
+  // that path (LeaveApplication) has no worked-date column of its own, only
+  // the dedicated Comp-Off request form does.
+  workedDate: string | null;
   requestedDate: string;
   reason: string | null;
   status: string;
@@ -25,18 +25,33 @@ interface CompOffRow {
   createdAt: string;
 }
 
+interface CompOffBalance {
+  available: number;
+  earned: number;
+  used: number;
+  expired: number;
+  encashed: number;
+}
+
 const STATUS_LABEL: Record<string, string> = {
+  // The dedicated Comp-Off request form (CompOffRequest table) has a single
+  // 'pending' stage. Comp-Off applied through the regular Apply for Leave
+  // calendar (LeaveApplication) has two — pending_manager/pending_hr — kept
+  // distinct here instead of collapsed, same coloring as the Leave page's
+  // own status chips, so it's clear which stage a request is actually at.
   pending: 'Pending',
+  pending_manager: 'Pending Manager',
+  pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
 };
 
-const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' });
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—');
 
 export default function EssCompOffPage() {
   const [records, setRecords] = useState<CompOffRow[]>([]);
+  const [balance, setBalance] = useState<CompOffBalance | null>(null);
   const [loading, setLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -44,8 +59,9 @@ export default function EssCompOffPage() {
     try {
       const res = await fetch('/api/workforce/comp-off-request');
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Failed to fetch');
-      const json: { data: CompOffRow[] } = await res.json();
+      const json: { data: CompOffRow[]; balance: CompOffBalance | null } = await res.json();
       setRecords(json.data ?? []);
+      setBalance(json.balance ?? null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -54,25 +70,9 @@ export default function EssCompOffPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchData();
   }, [fetchData]);
-
-  const handleSubmit = async (form: { workedDate: string; requestedDate: string; reason: string }) => {
-    const res = await fetch('/api/workforce/comp-off-request', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        workedDate: form.workedDate,
-        requestedDate: form.requestedDate,
-        reason: form.reason || undefined,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error ?? 'Save failed');
-    }
-    await fetchData();
-  };
 
   const columns: Column<CompOffRow>[] = [
     { key: 'workedDate', label: 'Worked On', render: (r) => fmtDate(r.workedDate) },
@@ -88,140 +88,30 @@ export default function EssCompOffPage() {
     { key: 'rejectionReason', label: 'Rejection Reason', render: (r) => r.rejectionReason ?? '—' },
   ];
 
+  const credited = balance ? balance.earned : 0;
+  const used = balance ? balance.used : 0;
+  const remaining = balance ? balance.available : 0;
+
   return (
-    <div className="space-y-4">
-      <PageHeader
-        eyebrow="Self Service"
-        title="Comp-Off Requests"
-        description="Worked a weekly off or a holiday? Claim it back as a comp-off day, once that day's overtime is approved."
-        actions={
-          <Button variant="primary" onClick={() => setModalOpen(true)}>
-            + Request Comp-Off
-          </Button>
-        }
-      />
+    <div className="space-y-5">
+      <div>
+        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'Comp-Off' }]} />
+        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Comp-Off</h1>
+        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
+          To take a comp-off day, apply through <strong>Leave</strong> and pick <strong>Compensatory Off</strong> as the leave type,
+          once it&apos;s been credited to your balance. This page shows your balance and comp-off history only.
+        </p>
+      </div>
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No comp-off requests yet." />
+      {!loading && balance && balance.earned > 0 && (
+        <KPIGrid columns={3}>
+          <KPICard label="Earned" value={credited} suffix="days" tone="info" />
+          <KPICard label="Used" value={used} suffix="days" tone="warning" />
+          <KPICard label="Remaining" value={remaining} suffix="days" tone={remaining > 0 ? 'success' : 'danger'} />
+        </KPIGrid>
+      )}
 
-      <CompOffModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No comp-off history yet." />
     </div>
-  );
-}
-
-const EMPTY_FORM = { workedDate: '', requestedDate: '', reason: '' };
-
-function CompOffModal({
-  isOpen,
-  onClose,
-  onSubmit,
-}: {
-  isOpen: boolean;
-  onClose: () => void;
-  onSubmit: (form: typeof EMPTY_FORM) => Promise<void>;
-}) {
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [submitting, setSubmitting] = useState(false);
-  const toast = useToast();
-
-  useEffect(() => {
-    if (isOpen) {
-      setForm(EMPTY_FORM);
-    }
-  }, [isOpen]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.workedDate || !form.requestedDate) {
-      toast.error('Both the worked date and the comp-off date are required.');
-      return;
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    if (form.workedDate > today) {
-      toast.error('The worked date cannot be in the future.');
-      return;
-    }
-    if (form.requestedDate <= form.workedDate) {
-      toast.error('The comp-off date must be after the day you worked.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await onSubmit(form);
-      onClose();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Submission failed');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  if (!isOpen) return null;
-
-  const labelClass = 'mb-1 block text-xs font-medium';
-
-  return (
-    <OverlayModal
-      open={isOpen}
-      onClose={onClose}
-      title="Request Comp-Off"
-      size="md"
-      footer={
-        <div className="flex w-full justify-end gap-2">
-          <Button type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" form="comp-off-request-form" variant="primary" loading={submitting}>
-            Submit Request
-          </Button>
-        </div>
-      }
-    >
-      <form id="comp-off-request-form" onSubmit={handleSubmit} className="space-y-4 pb-2">
-        {/* The API rejects a worked date that was not a weekly off or holiday,
-            or whose OT is not yet approved. Saying so up front avoids a
-            round-trip that reads like a system error. */}
-        <Alert tone="info">
-          The day you worked must be a <strong>weekly off or holiday</strong>, and its <strong>overtime must already be approved</strong>.
-          If OT approval is still pending, this request will be rejected — wait for it, then claim.
-        </Alert>
-
-        <div>
-          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
-            Date You Worked <span style={{ color: 'var(--color-danger)' }}>*</span>
-          </label>
-          <input
-            type="date"
-            value={form.workedDate}
-            onChange={(e) => setForm({ ...form, workedDate: e.target.value })}
-            required
-            className="form-control"
-          />
-        </div>
-
-        <div>
-          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
-            Comp-Off Date <span style={{ color: 'var(--color-danger)' }}>*</span>
-          </label>
-          <input
-            type="date"
-            value={form.requestedDate}
-            onChange={(e) => setForm({ ...form, requestedDate: e.target.value })}
-            required
-            className="form-control"
-          />
-          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>The day you want to take off instead.</p>
-        </div>
-
-        <div>
-          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Reason</label>
-          <textarea
-            value={form.reason}
-            onChange={(e) => setForm({ ...form, reason: e.target.value })}
-            rows={3}
-            className="form-control"
-          />
-        </div>
-      </form>
-    </OverlayModal>
   );
 }

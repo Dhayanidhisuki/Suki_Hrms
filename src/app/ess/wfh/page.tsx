@@ -55,13 +55,14 @@ export default function WfhPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
   }, [fetchData]);
 
   const fields: FieldDef[] = [
     { name: 'fromDate', label: 'From Date', type: 'date', required: true },
     { name: 'toDate', label: 'To Date', type: 'date', required: true },
-    { name: 'reason', label: 'Reason', type: 'textarea', required: true },
+    { name: 'reason', label: 'Reason', type: 'textarea', required: true, helpText: 'Required — a WFH request without a reason will not be accepted.' },
     { name: 'remarks', label: 'Remarks', type: 'textarea' },
   ];
 
@@ -81,6 +82,7 @@ export default function WfhPage() {
       throw new Error(err.error ?? 'Save failed');
     }
     fetchData();
+    toast.success('Work from home request submitted successfully.');
   };
 
   const columns: Column<WfhRow>[] = [

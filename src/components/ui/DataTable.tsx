@@ -41,7 +41,14 @@ interface DataTableProps<T> {
   onSearchChange?: (value: string) => void;
   /** Extra filter controls rendered inline to the right of the search box. */
   filters?: ReactNode;
+  /**
+   * Put `filters` on the left and let the search box sit hard right, instead
+   * of the default search-first order. Matches the masters layout where the
+   * status pills are the primary control and search is secondary.
+   */
+  filtersLead?: boolean;
   onPageChange?: (page: number) => void;
+  onView?: (row: T) => void;
   onEdit?: (row: T) => void;
   onDelete?: (row: T) => void;
   /** Extra per-row action(s) rendered before Edit/Delete in the Actions cell. */
@@ -157,6 +164,43 @@ const Chevron = ({ dir, double }: { dir: 'left' | 'right'; double?: boolean }) =
   />
 );
 
+
+/**
+ * One row action, as an icon.
+ *
+ * `title` plus `aria-label` on purpose: the glyph alone is the whole control,
+ * so the hover tooltip is what a sighted user reads and the label is what a
+ * screen reader announces. Delete stays neutral until hover — a row of red
+ * buttons reads as a table full of errors.
+ */
+export function RowAction({
+  label,
+  onClick,
+  tone = 'default',
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  tone?: 'default' | 'danger';
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-[var(--text-muted)] transition-colors ${
+        tone === 'danger'
+          ? 'hover:border-[var(--color-danger)]/30 hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]'
+          : 'hover:border-[var(--primary)]/30 hover:bg-[var(--primary-light)] hover:text-[var(--primary)]'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export default function DataTable<T extends { id: number }>({
   columns,
   data,
@@ -166,7 +210,9 @@ export default function DataTable<T extends { id: number }>({
   searchPlaceholder = 'Search...',
   onSearchChange,
   filters,
+  filtersLead = false,
   onPageChange,
+  onView,
   onEdit,
   onDelete,
   rowKey,
@@ -185,7 +231,7 @@ export default function DataTable<T extends { id: number }>({
   onSortChange,
 }: DataTableProps<T>) {
   const card = variant === 'card';
-  const hasActions = Boolean(onEdit || onDelete || renderRowActions);
+  const hasActions = Boolean(onView || onEdit || onDelete || renderRowActions);
   const selectable = Boolean(selectedKeys && onToggleRow);
   const sticky = useMemo(() => stickyOffsets(columns), [columns]);
 
@@ -286,7 +332,7 @@ export default function DataTable<T extends { id: number }>({
         setClientPage(1);
       }}
       className="rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1"
-      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
       aria-label="Filter by status"
     >
       <option value="all">All statuses</option>
@@ -361,7 +407,7 @@ export default function DataTable<T extends { id: number }>({
       <tbody>
         {loading ? (
           <tr>
-            <td colSpan={colSpan} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+            <td colSpan={colSpan} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
               Loading...
             </td>
           </tr>
@@ -378,7 +424,7 @@ export default function DataTable<T extends { id: number }>({
                       type="button"
                       onClick={clearFilters}
                       className="rounded-lg border px-3 py-1.5 text-xs font-medium"
-                      style={{ borderColor: 'var(--border-main)', color: 'var(--foreground)' }}
+                      style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
                     >
                       Clear filters
                     </button>
@@ -391,13 +437,13 @@ export default function DataTable<T extends { id: number }>({
           </tr>
         ) : (
           displayedData.map((row, idx) => {
-            const zebraBg = zebra && idx % 2 === 1 ? 'var(--surface-muted)' : 'transparent';
+            const zebraBg = zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
             return (
             <tr
               key={rowKey ? rowKey(row) : row.id}
               className="transition-colors hover:bg-[var(--bg-hover)]"
               style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
             >
               {selectable && (
@@ -416,16 +462,16 @@ export default function DataTable<T extends { id: number }>({
                 const numericVal = col.numericValue ? col.numericValue(row) : typeof raw === 'number' ? raw : undefined;
                 const isZero = col.numeric && numericVal === 0;
                 const isWarn = col.warn?.(row) ?? false;
-                const cellBg = isWarn ? 'var(--warning-soft)' : sticky.has(col.key) ? (zebra && idx % 2 === 1 ? 'var(--surface-muted)' : 'var(--bg-card)') : undefined;
+                const cellBg = isWarn ? 'var(--color-warning-bg)' : sticky.has(col.key) ? (zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'var(--bg-card)') : undefined;
                 return (
                   <td
                     key={col.key}
                     className={`px-4 py-3 text-[13px] ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
                     style={{
-                      color: isZero ? 'var(--foreground-muted)' : 'var(--text-primary)',
+                      color: isZero ? 'var(--text-muted)' : 'var(--text-primary)',
                       opacity: isZero ? 0.55 : 1,
                       ...stickyCellStyle(col, cellBg ?? 'transparent'),
-                      ...(isWarn && !sticky.has(col.key) ? { backgroundColor: 'var(--warning-soft)' } : undefined),
+                      ...(isWarn && !sticky.has(col.key) ? { backgroundColor: 'var(--color-warning-bg)' } : undefined),
                     }}
                   >
                     {col.render ? col.render(row) : String(raw ?? '—')}
@@ -438,9 +484,30 @@ export default function DataTable<T extends { id: number }>({
                   style={{ position: 'sticky', right: 0, backgroundColor: zebraBg === 'transparent' ? 'var(--bg-card)' : zebraBg, boxShadow: '-1px 0 0 var(--border-main)' }}
                 >
                   {renderRowActions && (
-                    <span className={`inline-flex items-center ${onEdit || onDelete ? 'mr-3' : ''}`}>
+                    <span className={`inline-flex items-center ${onView || onEdit || onDelete ? 'mr-3' : ''}`}>
                       {renderRowActions(row)}
                     </span>
+                  )}
+                  {onView && (
+                    actionStyle === 'icon' ? (
+                      <button
+                        onClick={() => onView(row)}
+                        title="View"
+                        aria-label="View"
+                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        <Icon name="view" size={15} strokeWidth={2} />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onView(row)}
+                        className="text-xs font-medium mr-3 hover:underline"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        View
+                      </button>
+                    )
                   )}
                   {onEdit && (
                     actionStyle === 'icon' ? (
@@ -448,8 +515,8 @@ export default function DataTable<T extends { id: number }>({
                         onClick={() => onEdit(row)}
                         title="Edit"
                         aria-label="Edit"
-                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)]"
-                        style={{ color: 'var(--accent)' }}
+                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--primary)' }}
                       >
                         <Icon name="edit" size={15} strokeWidth={2} />
                       </button>
@@ -457,7 +524,7 @@ export default function DataTable<T extends { id: number }>({
                       <button
                         onClick={() => onEdit(row)}
                         className="text-xs font-medium mr-3 hover:underline"
-                        style={{ color: 'var(--accent)' }}
+                        style={{ color: 'var(--primary)' }}
                       >
                         Edit
                       </button>
@@ -469,8 +536,8 @@ export default function DataTable<T extends { id: number }>({
                         onClick={() => onDelete(row)}
                         title="Delete"
                         aria-label="Delete"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)]"
-                        style={{ color: 'var(--danger)' }}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--color-danger)' }}
                       >
                         <Icon name="delete" size={15} strokeWidth={2} />
                       </button>
@@ -478,7 +545,7 @@ export default function DataTable<T extends { id: number }>({
                       <button
                         onClick={() => onDelete(row)}
                         className="text-xs font-medium hover:underline"
-                        style={{ color: 'var(--danger)' }}
+                        style={{ color: 'var(--color-danger)' }}
                       >
                         Delete
                       </button>
@@ -500,22 +567,23 @@ export default function DataTable<T extends { id: number }>({
       <div className="space-y-3">
         {(onSearchChange || filters || clientPaging) && (
           <div className="flex flex-wrap items-center gap-2">
+            {filtersLead && filters}
             {(onSearchChange || clientPaging) && (
               <input
                 type="text"
                 value={effectiveSearchValue ?? ''}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="min-w-[200px] flex-1 rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1"
+                className={`rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${filtersLead ? 'ml-auto w-full max-w-[320px]' : 'min-w-[200px] flex-1'}`}
                 style={{
-                  backgroundColor: 'var(--surface)',
-                  color: 'var(--foreground)',
-                  borderColor: 'var(--border)',
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--text-primary)',
+                  borderColor: 'var(--border-main)',
                 }}
               />
             )}
             {statusFilterControl}
-            {filters}
+            {!filtersLead && filters}
           </div>
         )}
 
@@ -525,7 +593,7 @@ export default function DataTable<T extends { id: number }>({
 
         {effectivePagination && effectivePagination.totalPages > 1 && (
           <div className="flex items-center justify-between">
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {effectivePagination.total} record{effectivePagination.total !== 1 ? 's' : ''}
             </span>
             <div className="flex items-center gap-2">
@@ -533,18 +601,18 @@ export default function DataTable<T extends { id: number }>({
                 onClick={() => handlePageChange(effectivePagination.page - 1)}
                 disabled={effectivePagination.page <= 1}
                 className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 Prev
               </button>
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Page {effectivePagination.page} of {effectivePagination.totalPages}
               </span>
               <button
                 onClick={() => handlePageChange(effectivePagination.page + 1)}
                 disabled={effectivePagination.page >= effectivePagination.totalPages}
                 className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 Next
               </button>
@@ -559,10 +627,11 @@ export default function DataTable<T extends { id: number }>({
   return (
     <div className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
       {(onSearchChange || filters || clientPaging) && (
-        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          {filtersLead && filters}
           {(onSearchChange || clientPaging) && (
             <label
-              className="flex min-w-[240px] flex-1 items-center gap-2 rounded-xl border px-3 py-2 text-sm focus-within:ring-1"
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm focus-within:ring-1 ${filtersLead ? 'ml-auto w-full max-w-[340px]' : 'min-w-[240px] flex-1'}`}
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
             >
               <SearchIcon />
@@ -572,19 +641,19 @@ export default function DataTable<T extends { id: number }>({
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="w-full bg-transparent focus:outline-none"
-                style={{ color: 'var(--foreground)' }}
+                style={{ color: 'var(--text-primary)' }}
               />
             </label>
           )}
           {statusFilterControl}
-          {filters}
+          {!filtersLead && filters}
         </div>
       )}
 
       <div className="overflow-x-auto">{table}</div>
 
       {effectivePagination && effectivePagination.total > 0 && (
-        <div className="flex items-center justify-center gap-1 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center justify-center gap-1 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
           <PageButton disabled={effectivePagination.page <= 1} onClick={() => handlePageChange(1)} label="First page">
             <Chevron dir="left" double />
           </PageButton>
@@ -593,7 +662,7 @@ export default function DataTable<T extends { id: number }>({
           </PageButton>
           {pageItems(effectivePagination.page, Math.max(1, effectivePagination.totalPages)).map((item, i) =>
             item === '…' ? (
-              <span key={`e${i}`} className="px-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <span key={`e${i}`} className="px-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 …
               </span>
             ) : (
@@ -636,11 +705,11 @@ function PageButton({
       aria-current={active ? 'page' : undefined}
       className="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-lg px-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
       style={{
-        backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-        color: active ? 'var(--accent)' : 'var(--foreground)',
+        backgroundColor: active ? 'var(--primary-light)' : 'transparent',
+        color: active ? 'var(--primary)' : 'var(--text-primary)',
       }}
       onMouseEnter={(e) => {
-        if (!active && !disabled) e.currentTarget.style.backgroundColor = 'var(--surface-hover)';
+        if (!active && !disabled) e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
       }}
       onMouseLeave={(e) => {
         if (!active) e.currentTarget.style.backgroundColor = 'transparent';

@@ -13,6 +13,7 @@ import {
   StatusBadge, statusTone, useToast, type BadgeTone,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface TxnRow {
   id: number;
@@ -158,7 +159,7 @@ export default function CompOffReportPage() {
   const openExport = (format: 'csv' | 'pdf', detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format });
     if (detail) params.set('detail', '1');
-    window.open(`/api/reports/attendance/comp-off?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/attendance/comp-off?${params.toString()}`);
   };
   const handleExport = (detail: boolean) => openExport('csv', detail);
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { downloadUrl } from '@/lib/downloadUrl';
 import { HR_MANAGER_ROLE_CODES } from '@/lib/platform/document/rules';
 import { BUSINESS_CATEGORY_LABELS, type DocumentBusinessCategory } from '@/lib/platform/document/categories';
 import { REJECTION_REASONS, STATUS_LABEL, STATUS_TONE, readApiError, type PlatformDocument } from './types';
@@ -97,21 +98,21 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
     <div className="fixed inset-0 z-50 flex justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }} onClick={onClose}>
       <aside
         className="flex h-full w-full max-w-xl flex-col shadow-2xl"
-        style={{ backgroundColor: 'var(--surface)', borderLeft: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-card)', borderLeft: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-start justify-between gap-3 border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
+        <header className="flex items-start justify-between gap-3 border-b px-5 py-4" style={{ borderColor: 'var(--border-main)' }}>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+            <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
               {BUSINESS_CATEGORY_LABELS[cat] ?? doc.businessCategory}
             </p>
-            <h2 className="mt-1 text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{doc.documentTypeName}</h2>
-            <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+            <h2 className="mt-1 text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{doc.documentTypeName}</h2>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
               {doc.documentRef} · v{doc.versionNo}
               {doc.ownerEmployee ? ` · ${doc.ownerEmployee.employeeCode} ${doc.ownerEmployee.name}` : ''}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Close</button>
+          <button type="button" onClick={onClose} className="text-sm" style={{ color: 'var(--text-muted)' }}>Close</button>
         </header>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -119,18 +120,18 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
             <StatusBadge tone={STATUS_TONE[doc.verificationStatus] ?? 'neutral'} dot>
               {STATUS_LABEL[doc.verificationStatus] ?? doc.verificationStatus}
             </StatusBadge>
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Uploaded {formatDate(doc.uploadedAt)}
               {doc.expiryDate ? ` · Expires ${formatDate(doc.expiryDate)}` : ''}
             </span>
           </div>
           {doc.verificationRemark && (
-            <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{doc.verificationRemark}</p>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{doc.verificationRemark}</p>
           )}
 
-          <div className="overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border)', minHeight: 280 }}>
-            {previewError && <p className="p-4 text-sm" style={{ color: 'var(--danger)' }}>{previewError}</p>}
-            {!previewError && !previewUrl && <p className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading preview…</p>}
+          <div className="overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border-main)', minHeight: 280 }}>
+            {previewError && <p className="p-4 text-sm" style={{ color: 'var(--color-danger)' }}>{previewError}</p>}
+            {!previewError && !previewUrl && <p className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading preview…</p>}
             {previewUrl && doc.mimeType.startsWith('image/') && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={previewUrl} alt={doc.originalFileName} className="max-h-[420px] w-full object-contain" />
@@ -139,16 +140,16 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
               <iframe title={doc.originalFileName} src={previewUrl} className="h-[420px] w-full" />
             )}
             {previewUrl && !doc.mimeType.startsWith('image/') && doc.mimeType !== 'application/pdf' && (
-              <p className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Preview not available for this file type. Download instead.</p>
+              <p className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Preview not available for this file type. Download instead.</p>
             )}
           </div>
 
-          {actionError && <p className="text-sm" style={{ color: 'var(--danger)' }}>{actionError}</p>}
+          {actionError && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{actionError}</p>}
 
           {rejectOpen && (
-            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <p className="text-sm font-medium">Reject document</p>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Records a rejection reason against this file. To ask for a better copy
                 without rejecting it, use Request resubmission instead.
               </p>
@@ -156,7 +157,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
                 value={reasonCode}
                 onChange={(e) => setReasonCode(e.target.value)}
                 className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 {REJECTION_REASONS.map((r) => (
                   <option key={r.value} value={r.value}>{r.label}</option>
@@ -168,7 +169,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
                 placeholder="Remark (at least 10 characters)"
                 rows={3}
                 className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setRejectOpen(false)}>Cancel</Button>
@@ -180,9 +181,9 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
           )}
 
           {resubmitOpen && (
-            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <p className="text-sm font-medium">Request resubmission</p>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 No rejection reason is recorded — the owner is simply asked to upload a
                 fresh copy.
               </p>
@@ -192,7 +193,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
                 placeholder="What should the owner send instead? (at least 10 characters)"
                 rows={3}
                 className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setResubmitOpen(false)}>Cancel</Button>
@@ -209,7 +210,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
           )}
 
           {revokeOpen && (
-            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <p className="text-sm font-medium">Revoke verification</p>
               <textarea
                 value={revokeReason}
@@ -217,7 +218,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
                 placeholder="Reason (required)"
                 rows={3}
                 className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setRevokeOpen(false)}>Cancel</Button>
@@ -229,8 +230,8 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
           )}
         </div>
 
-        <footer className="flex flex-wrap gap-2 border-t px-5 py-3" style={{ borderColor: 'var(--border)' }}>
-          <Button size="sm" variant="secondary" onClick={() => window.open(`/api/platform/document/${doc.id}/download`, '_blank')}>Download</Button>
+        <footer className="flex flex-wrap gap-2 border-t px-5 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          <Button size="sm" variant="secondary" onClick={() => downloadUrl(`/api/platform/document/${doc.id}/download`)}>Download</Button>
           <Button size="sm" variant="secondary" onClick={() => onViewHistory(doc)}>Version history</Button>
           {canVerify && doc.verificationStatus === 'Uploaded' && (
             <Button size="sm" variant="primary" loading={busy} onClick={() => postAction(`/api/platform/document/${doc.id}/claim`)}>Claim for review</Button>

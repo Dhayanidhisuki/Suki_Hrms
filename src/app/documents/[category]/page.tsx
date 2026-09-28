@@ -8,7 +8,7 @@ export default function DocumentCategoryPage() {
   const params = useParams<{ category: string }>();
   const category = slugToBusinessCategory(String(params.category ?? ''));
   if (!category) {
-    return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Unknown document category.</p>;
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Unknown document category.</p>;
   }
   return <DocumentRepositoryPage lockedCategory={category} />;
 }

@@ -13,6 +13,7 @@ import {
   StatusBadge, leaveStatusTone, useToast,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface AppRow {
   id: number;
@@ -106,10 +107,10 @@ export default function LeaveReportPage() {
   useEffect(() => { void fetchData(); }, [fetchData]);
 
   const handleExport = () => {
-    window.open(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=csv`, '_blank');
+    downloadUrl(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=csv`);
   };
   const handleExportPdf = () => {
-    window.open(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=pdf`, '_blank');
+    downloadUrl(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=pdf`);
   };
 
   // Excel carries all three views the page shows — applications, balances and

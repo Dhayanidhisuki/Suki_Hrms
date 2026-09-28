@@ -11,6 +11,7 @@
 import { Fragment, useState, useEffect, useCallback } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DailyRow {
   id: number;
@@ -148,7 +149,7 @@ export default function AttendanceStatementReportPage() {
   const collapseAll = () => setExpandedRows(new Set());
 
   const handleExport = () => {
-    window.open(`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`, '_blank');
+    downloadUrl(`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`);
   };
 
   return (

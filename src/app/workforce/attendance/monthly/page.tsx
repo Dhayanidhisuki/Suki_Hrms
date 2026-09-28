@@ -11,6 +11,7 @@ import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTrian
 import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, PageHeader, Button, SearchableSelect, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus } from '@/lib/attendanceDayStatus';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DayRecord {
   id: number;
@@ -24,6 +25,9 @@ interface DayRecord {
   otMinutesCalculated: number;
   otMinutesApproved: number | null;
   remarks: string | null;
+  source: string | null;
+  inSource: string | null;
+  outSource: string | null;
 }
 
 interface EmployeeMonth {
@@ -153,6 +157,7 @@ function cellTooltip(day: DayRecord | undefined, dateLabel: string): string {
     `In: ${formatTime(day.inTime)}  Out: ${formatTime(day.outTime)}`,
     `Late: ${day.lateMinutes}m  Early-Out: ${day.earlyOutMinutes}m`,
     `OT: ${day.otMinutesApproved ?? day.otMinutesCalculated}m`,
+    day.source ? `Source: ${day.source === 'biometric+app' ? 'Biometric + App' : day.source === 'app' ? 'App' : day.source}` : '',
     day.remarks ? `Remarks: ${day.remarks}` : '',
   ]
     .filter(Boolean)
@@ -360,7 +365,7 @@ export default function MonthlyAttendancePage() {
   };
 
   const handleExport = () => {
-    window.open(`/api/biometric/export?year=${year}&month=${month}`, '_blank');
+    downloadUrl(`/api/biometric/export?year=${year}&month=${month}`);
   };
 
   return (
@@ -608,7 +613,7 @@ export default function MonthlyAttendancePage() {
                       {idx + 1}
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeCode', rowBg, false) }}>
-                      {emp.oldEmployeeCode ?? emp.employeeCode}
+                      {emp.oldEmployeeCode ?? '—'}
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', rowBg, false) }}>
                       {emp.employeeCode}

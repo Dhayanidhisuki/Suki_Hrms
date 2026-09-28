@@ -67,24 +67,24 @@ export function gnrStatusTone(status: string): { bg: string; fg: string } {
     case 'DRAFT':
     case 'DC_CAPTURED':
     case 'GNR_CREATED':
-      return { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
+      return { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
     case 'AWAITING_AUTHORIZATION':
-      return { bg: 'var(--warning-soft)', fg: 'var(--warning)' };
+      return { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning)' };
     case 'AUTHORIZED':
     case 'ACKNOWLEDGED':
-      return { bg: 'var(--accent-soft)', fg: 'var(--accent)' };
+      return { bg: 'var(--primary-subtle)', fg: 'var(--primary)' };
     case 'INWARD_RECORDED':
     case 'OUTWARD_RECORDED':
-      return { bg: 'var(--info-soft)', fg: 'var(--info)' };
+      return { bg: 'var(--color-info-bg)', fg: 'var(--color-info)' };
     case 'COMPLETED':
-      return { bg: 'var(--success-soft)', fg: 'var(--success)' };
+      return { bg: 'var(--color-success-bg)', fg: 'var(--color-success)' };
     case 'CANCELLED':
     case 'REJECTED':
     case 'EXCEPTION_PENDING':
     case 'PARTIALLY_RECEIVED':
-      return { bg: 'var(--danger-soft)', fg: 'var(--danger)' };
+      return { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger)' };
     default:
-      return { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
+      return { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
   }
 }
 

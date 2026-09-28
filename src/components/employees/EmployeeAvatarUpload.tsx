@@ -101,7 +101,7 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
         aria-label={photoPath ? 'Change profile photo' : 'Upload profile photo'}
         title={photoPath ? 'Change profile photo' : 'Upload profile photo'}
         className="absolute bottom-0 right-0 inline-flex h-7 w-7 items-center justify-center rounded-full text-white shadow-md transition hover:opacity-90 disabled:opacity-60"
-        style={{ backgroundColor: 'var(--accent)', border: '2px solid var(--surface)' }}
+        style={{ backgroundColor: 'var(--primary)', border: '2px solid var(--bg-card)' }}
       >
         <CameraIcon />
       </button>
@@ -113,7 +113,7 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
           aria-label="Remove profile photo"
           title="Remove profile photo"
           className="absolute -top-1 -right-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-white shadow-md transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--danger)', border: '2px solid var(--surface)' }}
+          style={{ backgroundColor: 'var(--color-danger)', border: '2px solid var(--bg-card)' }}
         >
           <TrashIcon />
         </button>

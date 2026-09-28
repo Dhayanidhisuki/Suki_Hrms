@@ -1,73 +1,219 @@
 /**
  * Dashboard — Salary Cost
  *
- * Shows total salary cost breakdown from the latest payroll runs.
+ * Visual read of GET /api/reports/payroll-summary for one payroll run. Only
+ * OK lines are aggregated by that endpoint, so HOLD employees are reported
+ * separately rather than silently inflating the cost.
  */
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, EmptyState } from '@/components/ui';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Banknote, Clock, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
+import { Alert, PageHeader, SearchableSelect, Spinner } from '@/components/ui';
+import {
+  ReportBarChart,
+  ReportChartCard,
+  ReportDonutChart,
+} from '@/components/ui/ReportCharts';
+import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
+import {
+  MONTH_NAMES,
+  inr,
+  inrShort,
+  type PayrollSummaryReport,
+} from '@/lib/payrollSummaryTypes';
 
-interface SummaryData {
-  totalGross: number;
-  totalNet: number;
-  totalDeductions: number;
-  totalOT: number;
-  employeeCount: number;
-}
-
-export default function SalaryCostPage() {
-  const [data, setData] = useState<SummaryData | null>(null);
+export default function SalaryCostDashboardPage() {
+  const now = useMemo(() => new Date(), []);
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [data, setData] = useState<PayrollSummaryReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const now = new Date();
-      const res = await fetch(`/api/reports/payroll-summary?year=${now.getFullYear()}&month=${now.getMonth() + 1}`);
-      if (!res.ok) { setData(null); return; }
-      const json = await res.json();
-      setData({
-        totalGross: json.totals?.grossEarnings ?? 0,
-        totalNet: json.totals?.netSalary ?? 0,
-        totalDeductions: (json.totals?.pfEmployee ?? 0) + (json.totals?.esiEmployee ?? 0) +
-          (json.totals?.professionalTax ?? 0) + (json.totals?.tds ?? 0) + (json.totals?.otherDeductions ?? 0) +
-          (json.totals?.lomAmount ?? 0) + (json.totals?.lwfAmount ?? 0) + (json.totals?.healthInsurance ?? 0) +
-          (json.totals?.licAmount ?? 0),
-        totalOT: json.totals?.otAmount ?? 0,
-        employeeCount: json.headcount?.ok ?? 0,
-      });
-    } catch {} finally { setLoading(false); }
-  }, []);
+      const res = await fetch(`/api/reports/payroll-summary?year=${year}&month=${month}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `Request failed (${res.status})`);
+      }
+      setData(await res.json());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load salary cost');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [year, month]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    // The fetch flips `loading` on entry, which is the point: that state is
+    // what drives the spinner.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchData();
+  }, [fetchData]);
+
+  const periodPicker = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="w-36">
+        <SearchableSelect
+          value={month}
+          options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))}
+          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          placeholder="Month"
+        />
+      </div>
+      <div className="w-28">
+        <SearchableSelect
+          value={year}
+          options={[0, 1, 2, 3].map((back) => {
+            const y = now.getFullYear() - back;
+            return { value: y, label: String(y) };
+          })}
+          onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+          placeholder="Year"
+        />
+      </div>
+    </div>
+  );
+
+  const t = data?.totals;
+
+  // A4: derived from byDepartment, which the page already has — no second
+  // request for a number we can read off the array we just rendered.
+  const paidDepartments = [...(data?.byDepartment ?? [])]
+    .filter((d) => d.gross > 0)
+    .sort((a, b) => b.gross - a.gross);
+  const highestPaid = paidDepartments[0] ?? null;
+  const lowestPaid = paidDepartments[paidDepartments.length - 1] ?? null;
+  // Gross minus net is everything withheld, whatever the individual heads.
+  const totalDeductions = t ? t.grossEarnings - t.netSalary : 0;
+  const perHead = t && data && data.headcount.ok > 0 ? t.grossEarnings / data.headcount.ok : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
-        eyebrow="Dashboard"
         title="Salary Cost"
-        description="Total salary cost breakdown from the latest payroll run."
+        description={`${MONTH_NAMES[month - 1]} ${year}`}
+        eyebrow="Dashboard"
+        actions={periodPicker}
       />
+
       {loading ? (
-        <div className="flex items-center justify-center py-16"><Spinner /></div>
-      ) : data ? (
-        <>
-          <KPIGrid>
-            <KPICard label="Total Gross" value={`₹${data.totalGross.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="info" />
-            <KPICard label="Total Net" value={`₹${data.totalNet.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="success" />
-            <KPICard label="Total Deductions" value={`₹${data.totalDeductions.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="danger" />
-            <KPICard label="OT Amount" value={`₹${data.totalOT.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} tone="info" />
-          </KPIGrid>
-          <SectionCard title="Employees Processed">
-            <div className="text-3xl font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.employeeCount}</div>
-          </SectionCard>
-        </>
+        <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
+      ) : error || !data || !t ? (
+        <Alert tone="danger">{error ?? 'No payroll run for this period.'}</Alert>
       ) : (
-        <SectionCard>
-          <EmptyState title="No payroll data for the current month." />
-        </SectionCard>
+        <>
+          <ModuleKpiRow
+            className="mb-0"
+            items={[
+              {
+                id: 'gross',
+                label: 'Gross Earnings',
+                value: inrShort(t.grossEarnings),
+                icon: Wallet,
+                subtext: `Run #${data.run.id} · ${data.run.status}`,
+              },
+              {
+                id: 'net',
+                label: 'Net Payable',
+                value: inrShort(t.netSalary),
+                icon: Banknote,
+                subtext: `${inrShort(totalDeductions)} deducted`,
+              },
+              {
+                id: 'ot',
+                label: 'Overtime',
+                value: inrShort(t.otAmount),
+                icon: Clock,
+                subtext: 'Included in gross',
+              },
+              {
+                id: 'highest',
+                label: 'Highest Paid Department',
+                value: highestPaid ? inrShort(highestPaid.gross) : '—',
+                icon: TrendingUp,
+                subtext: highestPaid?.department ?? 'No department has payroll',
+              },
+              {
+                id: 'lowest',
+                label: 'Lowest Paid Department',
+                value: lowestPaid ? inrShort(lowestPaid.gross) : '—',
+                icon: TrendingDown,
+                subtext: lowestPaid?.department ?? 'No department has payroll',
+              },
+              {
+                id: 'headcount',
+                label: 'Employees Paid',
+                value: data.headcount.ok,
+                icon: Users,
+                subtext: perHead > 0 ? `${inrShort(perHead)} average gross` : 'No paid lines',
+                badge: data.headcount.hold > 0
+                  ? { label: `${data.headcount.hold} on hold`, type: 'warning' }
+                  : undefined,
+              },
+            ]}
+          />
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <ReportChartCard
+              title="Gross Cost by Department"
+              subtitle={`${data.byDepartment.length} department${data.byDepartment.length === 1 ? '' : 's'} · OK lines only`}
+              className="mb-0"
+              height={300}
+            >
+              <ReportBarChart
+                data={data.byDepartment}
+                xKey="department"
+                yKey="gross"
+                horizontal
+                categoryWidth={150}
+                seriesName="Gross"
+                valueFormatter={inr}
+                axisFormatter={inrShort}
+              />
+            </ReportChartCard>
+
+            <ReportChartCard
+              title="Where the Gross Goes"
+              subtitle="Net vs everything withheld"
+              className="mb-0"
+              height={300}
+            >
+              <ReportDonutChart
+                data={[
+                  { name: 'Net paid', value: Math.round(t.netSalary), color: '#10b981' },
+                  { name: 'PF (employee)', value: Math.round(t.pfEmployee), color: '#6d4aff' },
+                  { name: 'ESI (employee)', value: Math.round(t.esiEmployee), color: '#38bdf8' },
+                  { name: 'Prof. tax', value: Math.round(t.professionalTax), color: '#f59e0b' },
+                  { name: 'TDS', value: Math.round(t.tds), color: '#f43f5e' },
+                  { name: 'Other', value: Math.round(t.otherDeductions + t.lomAmount + t.lwfAmount + t.healthInsurance + t.licAmount), color: '#94a3b8' },
+                ]}
+                centerLabel={inrShort(t.grossEarnings)}
+                centerSubtext="gross"
+                showBadges={false}
+              />
+            </ReportChartCard>
+          </div>
+
+          <ReportChartCard
+            title="Headcount by Department"
+            subtitle="Employees in this payroll run"
+            className="mb-0"
+          >
+            <ReportBarChart
+              data={data.byDepartment}
+              xKey="department"
+              yKey="count"
+              seriesName="Employees"
+            />
+          </ReportChartCard>
+        </>
       )}
     </div>
   );

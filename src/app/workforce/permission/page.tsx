@@ -102,7 +102,7 @@ export default function PermissionPolicyPage() {
   };
 
   const columns: Column<UsageRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employeeCode} — ${r.employeeName}` },
+    { key: 'employee', label: 'Employee', render: (r) => r.employeeCode ? `${r.employeeCode} — ${r.employeeName}` : r.employeeName },
     { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
     { key: 'approvedHours', label: 'Approved', numeric: true, numericValue: (r) => r.approvedHours, render: (r) => hrs(r.approvedHours) },
     { key: 'pendingHours', label: 'Awaiting', numeric: true, numericValue: (r) => r.pendingHours, render: (r) => hrs(r.pendingHours) },

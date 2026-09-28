@@ -144,7 +144,7 @@ export default function BenefitsOverviewPage() {
                 <tbody>
                   {selectedBenefit.employees.map((e, i) => (
                     <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.oldEmployeeCode ?? e.employeeCode}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.oldEmployeeCode ?? '—'}</td>
                       <td className="px-2 py-1.5" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
                       <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                     </tr>

@@ -7,17 +7,43 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Field, useToast, type FieldDef } from '@/components/ui';
+import { CircleCheck } from 'lucide-react';
+
+/** A named group of fields, rendered as its own card with a heading. */
+export interface ConfigSection {
+  title: string;
+  description?: string;
+  icon?: ReactNode;
+  fields: FieldDef[];
+}
 
 interface SingleConfigPageProps {
   title: string;
   description: string;
   apiPath: string;
-  fields: FieldDef[];
+  /** Flat field list — the original shape, still supported for the 5 pages
+   * that don't need grouping. */
+  fields?: FieldDef[];
+  /** Grouped alternative to `fields`, for a policy page with distinct rule
+   * clusters (grace rules vs. thresholds vs. toggles). Takes precedence over
+   * `fields` when both are given. */
+  sections?: ConfigSection[];
+  icon?: ReactNode;
+  /** Short affirmative chip next to the title, e.g. "Policy Active & Enforced". */
+  statusLabel?: string;
 }
 
-export default function SingleConfigPage({ title, description, apiPath, fields }: SingleConfigPageProps) {
+export default function SingleConfigPage({
+  title,
+  description,
+  apiPath,
+  fields,
+  sections,
+  icon,
+  statusLabel,
+}: SingleConfigPageProps) {
   const [values, setValues] = useState<Record<string, string | number | boolean | null>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -70,36 +96,96 @@ export default function SingleConfigPage({ title, description, apiPath, fields }
   if (loading) {
     return (
       <div className="flex items-center justify-center p-12">
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>{description}</p>
+      <div className="flex flex-wrap items-center gap-2.5">
+        {icon && (
+          <span className="[&_svg]:h-6 [&_svg]:w-6" style={{ color: 'var(--primary)' }}>
+            {icon}
+          </span>
+        )}
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
+        {statusLabel && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
+            style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}
+          >
+            <CircleCheck className="h-3.5 w-3.5" />
+            {statusLabel}
+          </span>
+        )}
       </div>
+      <p className="-mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>{description}</p>
 
-      <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {fields.map((field) => (
-            <Field
-              key={field.name}
-              def={field}
-              value={values[field.name] ?? undefined}
-              onChange={(v) => updateField(field.name, v)}
-            />
+      {sections ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {sections.map((section) => (
+            <div
+              key={section.title}
+              className="rounded-xl border p-6"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+            >
+              <div className="mb-4 flex items-start gap-3">
+                {section.icon && (
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4.5 [&_svg]:w-4.5"
+                    style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+                  >
+                    {section.icon}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{section.title}</h2>
+                  {section.description && (
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>{section.description}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {section.fields.map((field) => (
+                  <Field
+                    key={field.name}
+                    def={field}
+                    value={values[field.name] ?? undefined}
+                    onChange={(v) => updateField(field.name, v)}
+                  />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
+      ) : (
+        <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {(fields ?? []).map((field) => (
+              <Field
+                key={field.name}
+                def={field}
+                value={values[field.name] ?? undefined}
+                onChange={(v) => updateField(field.name, v)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
-        <div className="mt-6 flex justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          {typeof values.updatedAt === 'string' && values.updatedAt
+            ? `Last updated: ${new Date(values.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+            : ''}
+        </p>
+        <div className="flex gap-3">
           <button
             onClick={fetchData}
             disabled={saving}
             className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
             Reset
           </button>

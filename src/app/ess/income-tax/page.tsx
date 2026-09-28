@@ -348,6 +348,7 @@ function ProofSection({ declarationId, editable }: { declarationId: number; edit
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Upload failed');
       setAmount(''); setDescription(''); setFile(null);
       await load();
+      toast.success('Proof uploaded successfully.');
     } catch (e2) {
       toast.error(e2 instanceof Error ? e2.message : 'Upload failed');
     } finally { setBusy(false); }

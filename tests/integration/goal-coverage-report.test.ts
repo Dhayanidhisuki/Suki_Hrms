@@ -141,9 +141,9 @@ describe('goal coverage report', () => {
   it('search narrows to the matching employee', async () => {
     const created = await prisma.employee.findUnique({
       where: { id: employeeId },
-      select: { employeeCode: true },
+      select: { oldEmployeeCode: true },
     });
-    const { body } = await fetchCoverage({ cycleId: String(cycleId), q: created!.employeeCode });
+    const { body } = await fetchCoverage({ cycleId: String(cycleId), q: created!.oldEmployeeCode! });
     expect(body.data.some((r) => r.employeeId === employeeId)).toBe(true);
   });
 });

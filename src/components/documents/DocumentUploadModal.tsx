@@ -131,14 +131,14 @@ export default function DocumentUploadModal({ isOpen, onClose, onUploaded, busin
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
       <div
         className="w-full max-w-lg rounded-xl shadow-2xl"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+        <div className="px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
+          <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
             Upload document
           </h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
             {businessCategory ? BUSINESS_CATEGORY_LABELS[businessCategory] : 'Any category'}
             {lockedOwner ? ` · ${lockedOwner.label}` : ''}
           </p>
@@ -146,19 +146,19 @@ export default function DocumentUploadModal({ isOpen, onClose, onUploaded, busin
         <div className="space-y-3 px-5 py-4">
           {!lockedOwner && isHr && (
             <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Employee</label>
+              <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Employee</label>
               <input
                 value={empQuery}
                 onChange={(e) => setEmpQuery(e.target.value)}
                 placeholder="Search emp ID or name"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               />
               <select
                 value={ownerEntityId}
                 onChange={(e) => setOwnerEntityId(e.target.value ? Number(e.target.value) : '')}
                 className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 <option value="">Select employee</option>
                 {empOptions.map((e) => (
@@ -184,14 +184,14 @@ export default function DocumentUploadModal({ isOpen, onClose, onUploaded, busin
             onChange={(v) => setDocumentTypeCode(String(v))}
           />
           {selectedType && (
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Allowed: {selectedType.allowedFileTypes} · max {selectedType.maxFileSizeMb} MB
               {selectedType.expiryRequired ? ' · expiry required' : ''}
               {selectedType.verificationRequired ? ' · HR verification' : ' · auto-verified'}
             </p>
           )}
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>File</label>
+            <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>File</label>
             <input
               type="file"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
@@ -203,9 +203,9 @@ export default function DocumentUploadModal({ isOpen, onClose, onUploaded, busin
             <Field def={{ name: 'expiryDate', label: 'Expiry date', type: 'date', required: selectedType?.expiryRequired }} value={expiryDate} onChange={(v) => setExpiryDate(String(v))} />
           </div>
           <Field def={{ name: 'identifier', label: 'ID number (optional, stored masked)', type: 'text', maxLength: 40 }} value={identifier} onChange={(v) => setIdentifier(String(v))} />
-          {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
+          {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
         </div>
-        <div className="flex justify-end gap-2 px-5 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex justify-end gap-2 px-5 py-3 border-t" style={{ borderColor: 'var(--border-main)' }}>
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="button" variant="primary" loading={submitting} onClick={handleSubmit}>Upload</Button>
         </div>

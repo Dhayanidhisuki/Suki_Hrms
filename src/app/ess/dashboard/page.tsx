@@ -2,10 +2,12 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Button, KPICard, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs } from '@/components/ui';
+import { ReportBarChart, ReportMultiLineChart } from '@/components/ui/ReportCharts';
+import { Button, KPICard, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
+import { fetchCurrentUser } from '@/lib/currentUser';
+import { AnnouncementPopup } from '@/components/ess/AnnouncementPopup';
 
 // ── Types matching /api/workforce/my-dashboard ────────────────────────────────
 
@@ -41,6 +43,9 @@ interface DayRow {
   otMinutesApproved: number | null;
   otApprovalStatus: string | null;
   shiftMaster: { code: string; name: string } | null;
+  /** What was actually applied for that day (leave type or Comp-Off), when
+   *  a request covers it — overrides the raw attendance status for display. */
+  requestLabel: string | null;
 }
 
 interface MonthSummary {
@@ -83,10 +88,33 @@ interface DashboardPayload {
     usedHours: number;
     remainingHours: number;
   } | null;
+  compOffBalance: {
+    available: number;
+    earned: number;
+    used: number;
+    expired: number;
+    encashed: number;
+  } | null;
+  serviceRecords: {
+    wfh: { approvedYear: number; pendingNow: number };
+    onDuty: { approvedYear: number; pendingNow: number };
+    mispunch: { approvedYear: number; pendingNow: number };
+    shiftChange: { approvedYear: number; pendingNow: number };
+    ot: { approvedHoursYear: number; pendingNow: number };
+  };
   requests: Record<string, number>;
   approvals: Record<string, number>;
   isManager: boolean;
   latestPayslip: { id: number; netSalary: string; payrollRun: { year: number; month: number } } | null;
+}
+
+interface AnnouncementItem {
+  id: number;
+  title: string;
+  category: string;
+  priority: string;
+  publishedAt: string | null;
+  readAt: string | null;
 }
 
 // ── Attendance flag colours (matches the reference legend) ────────────────────
@@ -108,6 +136,25 @@ const FLAG_META: Record<string, { label: string; color: string }> = {
   onDuty:    { label: 'On Duty',   color: '#0ea5e9' },
   lop:       { label: 'LOP',       color: '#b91c1c' },
   none:      { label: 'No Data',   color: '#3d4756' },
+};
+
+/**
+ * DailyAttendance.status is a free string; the flag keys are what the colour
+ * map is built on. flagForDay derives a flag from a whole row (it also reads
+ * late/early minutes); this maps a bare status for the aggregated series,
+ * where those minute columns are not carried.
+ */
+const STATUS_TO_FLAG: Record<string, string> = {
+  Present: 'present',
+  HalfDay: 'halfDay',
+  Absent: 'absent',
+  Leave: 'leave',
+  Permission: 'leave',
+  Holiday: 'holiday',
+  WeeklyOff: 'weeklyOff',
+  MissingPunch: 'missing',
+  OnDuty: 'onDuty',
+  LOP: 'lop',
 };
 
 function flagForDay(d: DayRow | undefined): keyof typeof FLAG_META {
@@ -169,28 +216,68 @@ const DONUT_COLORS = ['#4f7df3', '#f5a623', '#22b573', '#a855f7', '#ef5a3c'];
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function EssDashboardPage() {
+  const toast = useToast();
   const now = new Date();
   const [year, setYear] = useState(now.getUTCFullYear());
   const [month, setMonth] = useState(now.getUTCMonth() + 1);
   const [metric, setMetric] = useState<'worked' | 'ot'>('worked');
+  const [flagRange, setFlagRange] = useState<'week' | 'month' | 'year'>('month');
+  const [flagData, setFlagData] = useState<{
+    statuses: string[];
+    buckets: Array<{ g: string; label: string; sort: string; status: string; count: number }>;
+  } | null>(null);
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [entryTab, setEntryTab] = useState<'missing' | 'absent'>('missing');
   const [reqTab, setReqTab] = useState<'requests' | 'approvals'>('requests');
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [announcementsUnread, setAnnouncementsUnread] = useState(0);
+  // The full month/year picker and the filled-area chart style are a
+  // reporting-manager-only enhancement — a plain employee keeps the original
+  // Current Month/Last Month dropdown and plain-line chart.
+  const [isManager, setIsManager] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => { if (!cancelled) setIsManager(!!me?.isManager); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/workforce/my-dashboard?year=${year}&month=${month}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => { if (!cancelled && json) setData(json); })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) toast.error('Failed to load dashboard.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [year, month]);
+  }, [year, month, toast]);
 
   // True while a month switch fetch is in flight — the loaded payload still
   // reflects the previously selected month.
   const refreshing = data !== null && (data.month.year !== year || data.month.month !== month);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/workforce/my-attendance-flags?years=2')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => { if (!cancelled && json) setFlagData(json); })
+      .catch(() => { if (!cancelled) toast.error('Failed to load attendance flags.'); });
+    return () => { cancelled = true; };
+  }, [toast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/workforce/my-announcements')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        setAnnouncements((json.data ?? []).slice(0, 5));
+        setAnnouncementsUnread(json.unreadCount ?? 0);
+      })
+      .catch(() => { if (!cancelled) toast.error('Failed to load announcements.'); });
+    return () => { cancelled = true; };
+  }, [toast]);
 
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
@@ -207,9 +294,46 @@ export default function EssDashboardPage() {
         hours: Math.round((minutes / 60) * 100) / 100,
         flag,
         status: row?.status ?? 'No record',
+        // The bar's colour IS the attendance flag, so it travels with the row
+        // rather than being looked up again at render time.
+        color: FLAG_META[flag].color,
+        // A day with no hours still shows a stub bar; fading it keeps it from
+        // reading as a real value.
+        fade: minutes === 0 ? 0.45 : 1,
       };
     });
   }, [data, daysInMonth, month, metric]);
+
+  /** One line per attendance status across the chosen period buckets. */
+  const flagSeries = useMemo(() => {
+    const buckets = (flagData?.buckets ?? []).filter((b) => b.g === flagRange);
+    const columns = Array.from(new Set(buckets.map((b) => b.sort)))
+      .sort()
+      .map((sort) => ({ sort, label: buckets.find((b) => b.sort === sort)?.label ?? sort }));
+
+    const byStatus = new Map<string, number[]>();
+    for (const b of buckets) {
+      const idx = columns.findIndex((c) => c.sort === b.sort);
+      if (idx < 0) continue;
+      const cells = byStatus.get(b.status) ?? Array(columns.length).fill(0);
+      cells[idx] += b.count;
+      byStatus.set(b.status, cells);
+    }
+
+    return {
+      columns: columns.map((c) => c.label),
+      series: Array.from(byStatus.entries())
+        // A status the employee never had would be a flat zero line; drop it
+        // rather than crowd the legend with it.
+        .filter(([, values]) => values.some((v) => v > 0))
+        .map(([status, values]) => ({
+          name: FLAG_META[STATUS_TO_FLAG[status] ?? 'none']?.label ?? status,
+          values,
+          color: FLAG_META[STATUS_TO_FLAG[status] ?? 'none']?.color,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }, [flagData, flagRange]);
 
   const missingEntries = useMemo(
     () => (data?.month.days ?? []).filter((d) => d.status === 'MissingPunch' || (d.status === 'Present' && (!d.inTime || !d.outTime))).slice(-8).reverse(),
@@ -230,6 +354,7 @@ export default function EssDashboardPage() {
     { key: 'loan',        label: 'Loan Requests',              href: '/ess/loans' },
     { key: 'compOff',     label: 'Comp-Off Requests',          href: '/ess/comp-off' },
     { key: 'encashment',  label: 'Leave Encashment Requests',  href: '/ess/leave-encashment' },
+    { key: 'otRequest',   label: 'OT Requests',                href: '/ess/ot-request' },
   ];
 
   const approvalItems = [
@@ -262,8 +387,15 @@ export default function EssDashboardPage() {
     { value: `${prevMonth.getUTCFullYear()}-${prevMonth.getUTCMonth() + 1}`, label: 'Last Month' },
   ];
 
+  const managerMonthOptions = MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }));
+  const yearOptions = Array.from({ length: 5 }, (_, i) => now.getUTCFullYear() - i).map((y) => ({ value: y, label: String(y) }));
+
   return (
     <div className="space-y-5">
+      {/* Celebratory unread-announcement card — queues every unread item
+          and posts a read receipt on Confirm. Renders nothing when the
+          employee is caught up. */}
+      <AnnouncementPopup />
       {/* Tabs + greeting header */}
       <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
         <span
@@ -364,55 +496,106 @@ export default function EssDashboardPage() {
                   placeholder="Metric"
                 />
               </div>
-              <div className="w-36">
-                <SearchableSelect
-                  value={`${year}-${month}`}
-                  options={monthOptions}
-                  onChange={(v) => {
-                    if (v === '') return;
-                    const [y, m] = String(v).split('-').map(Number);
-                    setYear(y); setMonth(m);
-                  }}
-                  placeholder="Month"
-                />
+              <div className="inline-flex rounded-full border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                {(['week', 'month', 'year'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setFlagRange(r)}
+                    className="cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-medium capitalize transition-colors"
+                    style={
+                      flagRange === r
+                        ? { background: 'var(--primary)', color: '#fff' }
+                        : { color: 'var(--text-muted)' }
+                    }
+                  >
+                    {r}
+                  </button>
+                ))}
               </div>
+              {isManager ? (
+                <>
+                  <div className="w-36">
+                    <SearchableSelect
+                      value={month}
+                      options={managerMonthOptions}
+                      onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                      placeholder="Month"
+                    />
+                  </div>
+                  <div className="w-28">
+                    <SearchableSelect
+                      value={year}
+                      options={yearOptions}
+                      onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+                      placeholder="Year"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="w-36">
+                  <SearchableSelect
+                    value={`${year}-${month}`}
+                    options={monthOptions}
+                    onChange={(v) => {
+                      if (v === '') return;
+                      const [y, m] = String(v).split('-').map(Number);
+                      setYear(y); setMonth(m);
+                    }}
+                    placeholder="Month"
+                  />
+                </div>
+              )}
             </>
           }
         >
-          {/* Legend */}
-          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
-            {Object.values(FLAG_META).filter((f) => f.label !== 'No Data').map((f) => (
-              <span key={f.label} className="flex items-center gap-1.5 text-[11px]" style={muted}>
-                <span className="h-2 w-2 rounded-full" style={{ background: f.color }} />
-                {f.label}
-              </span>
-            ))}
-          </div>
-
           <div className="mt-2 transition-opacity" style={{ height: 240, opacity: refreshing || loading ? 0.45 : 1 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 8, right: 4, left: -18, bottom: 0 }} barCategoryGap="25%">
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-main)" vertical={false} />
-                <XAxis dataKey="day" tick={{ fontSize: 9, fill: 'var(--text-muted)' }} interval={0} angle={-45} textAnchor="end" height={48} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 10, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  cursor={{ fill: 'var(--bg-hover)' }}
-                  contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-main)', borderRadius: 10, fontSize: 12, color: 'var(--text-primary)' }}
-                  formatter={(value, _name, item) => [
-                    `${value ?? 0} hrs · ${(item?.payload as { status?: string } | undefined)?.status ?? ''}`,
-                    metric === 'worked' ? 'Worked' : 'OT',
-                  ]}
-                />
-                <Bar dataKey="hours" radius={[3, 3, 0, 0]} minPointSize={2}>
-                  {chartData.map((d, i) => (
-                    <Cell key={i} fill={FLAG_META[d.flag].color} fillOpacity={d.hours === 0 ? 0.45 : 1} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            {/* Days counted per attendance flag, one line per flag. The
+                per-day hours bar chart moved below — it answers a different
+                question (how long did I work) than this one (how did my days
+                break down). */}
+            <ReportMultiLineChart
+              columns={flagSeries.columns}
+              series={flagSeries.series}
+              valueFormatter={(v) => `${v} day${v === 1 ? '' : 's'}`}
+              filled={isManager}
+            />
           </div>
         </SectionCard>
       </div>
+
+      {/* Daily worked / OT hours — kept from the original card, which the flag
+          summary above replaced. */}
+      <SectionCard
+        title={
+          <span className="flex items-center gap-2">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-info)" strokeWidth="2" strokeLinecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>
+            {metric === 'worked' ? 'Daily Worked Hours' : 'Daily OT Hours'}
+          </span>
+        }
+        actions={
+          <span className="text-[11px] font-medium" style={muted}>
+            {MONTH_NAMES[month - 1]} {year}
+          </span>
+        }
+      >
+        <div className="mt-2 transition-opacity" style={{ height: 220, opacity: refreshing || loading ? 0.45 : 1 }}>
+          <ReportBarChart
+            data={chartData}
+            xKey="day"
+            yKey="hours"
+            colorKey="color"
+            opacityKey="fade"
+            seriesName={metric === 'worked' ? 'Worked' : 'OT'}
+            valueFormatter={(v, row) =>
+              `${v} hrs · ${(row as { status?: string } | undefined)?.status ?? ''}`
+            }
+            xTickAngle={-45}
+            xTickHeight={48}
+            xTickFontSize={9}
+          />
+        </div>
+      </SectionCard>
 
       {/* Row 2: today attendance | entries tabs | leave donuts | requests */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
@@ -482,8 +665,11 @@ export default function EssDashboardPage() {
                   <td className="py-2">{fmtTime(d.inTime)}</td>
                   <td className="py-2">{fmtTime(d.outTime)}</td>
                   <td className="py-2">
-                    <span className="font-medium" style={{ color: entryTab === 'missing' ? '#ec4899' : '#ef5a3c' }}>
-                      {entryTab === 'missing' ? 'Missing' : d.status}
+                    <span
+                      className="font-medium"
+                      style={{ color: entryTab === 'missing' ? '#ec4899' : d.requestLabel ? 'var(--color-info)' : '#ef5a3c' }}
+                    >
+                      {entryTab === 'missing' ? 'Missing' : d.requestLabel ?? d.status}
                     </span>
                   </td>
                 </tr>
@@ -555,6 +741,41 @@ export default function EssDashboardPage() {
               </Link>
             </div>
           )}
+
+          {/* Comp-off balance — earned by working a weekly-off/holiday, spent by
+              taking a day off. `used` and `expired` are all-time running totals
+              off CompOffBalance, not scoped to `year`; the balance is a running
+              account, not something that resets each year the way leave does. */}
+          {data?.compOffBalance && (
+            <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs font-semibold" style={fg}>Comp-Off Balance</span>
+                <span className="text-xs" style={muted}>days</span>
+              </div>
+              <div className="mt-2 flex items-baseline gap-1">
+                <span className="text-2xl font-bold" style={{ color: data.compOffBalance.available > 0 ? 'var(--color-info)' : muted.color }}>
+                  {data.compOffBalance.available}
+                </span>
+                <span className="text-xs" style={muted}>available of {data.compOffBalance.earned} earned</span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, data.compOffBalance.earned > 0 ? (data.compOffBalance.used / data.compOffBalance.earned) * 100 : 0)}%`,
+                    backgroundColor: 'var(--color-info)',
+                  }}
+                />
+              </div>
+              <div className="mt-2 flex justify-between text-xs" style={muted}>
+                <span>Used {data.compOffBalance.used}</span>
+                {data.compOffBalance.expired > 0 && <span>{data.compOffBalance.expired} expired</span>}
+              </div>
+              <Link href="/ess/comp-off" className="mt-3 block text-center text-xs font-semibold" style={{ color: 'var(--color-info)' }}>
+                View comp-off →
+              </Link>
+            </div>
+          )}
         </SectionCard>
 
         {/* My Requests / My approvals */}
@@ -596,6 +817,59 @@ export default function EssDashboardPage() {
           </div>
         </SectionCard>
       </div>
+
+      {/* My Service Records — the "used vs. still pending" view for every
+          request type, in one place. Leave and Permission already get their
+          own detail above (balance table, monthly stat card); this covers
+          the rest, none of which has a quota to show a balance for, so
+          "approved this year" stands in for it — the plain answer to "how
+          much of this have I actually taken." */}
+      <SectionCard
+        title={`My Service Records (${year})`}
+        description="What you've had approved this year, and what's still waiting on a decision."
+      >
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b" style={{ borderColor: 'var(--border-main)', ...muted }}>
+                <th className="px-3 py-2 font-medium">Service</th>
+                <th className="px-3 py-2 font-medium">Approved ({year})</th>
+                <th className="px-3 py-2 font-medium">Pending Now</th>
+                <th className="px-3 py-2 font-medium"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { key: 'wfh', label: 'Work From Home', unit: 'days', value: data?.serviceRecords?.wfh.approvedYear, pending: data?.serviceRecords?.wfh.pendingNow, href: '/ess/wfh' },
+                { key: 'onDuty', label: 'On-Duty', unit: 'days', value: data?.serviceRecords?.onDuty.approvedYear, pending: data?.serviceRecords?.onDuty.pendingNow, href: '/ess/on-duty' },
+                { key: 'mispunch', label: 'Mis-Punch Corrections', unit: '', value: data?.serviceRecords?.mispunch.approvedYear, pending: data?.serviceRecords?.mispunch.pendingNow, href: '/ess/mis-punch' },
+                { key: 'shiftChange', label: 'Shift Change', unit: '', value: data?.serviceRecords?.shiftChange.approvedYear, pending: data?.serviceRecords?.shiftChange.pendingNow, href: '/ess/shift-change' },
+                { key: 'ot', label: 'Overtime', unit: 'h', value: data?.serviceRecords?.ot.approvedHoursYear, pending: data?.serviceRecords?.ot.pendingNow, href: '/ess/ot-request' },
+              ].map((row) => (
+                <tr key={row.key} className="border-b last:border-0" style={{ borderColor: 'var(--border-main)', ...fg }}>
+                  <td className="px-3 py-2 font-medium">{row.label}</td>
+                  <td className="px-3 py-2">{row.value ?? '—'}{row.value != null && row.unit ? ` ${row.unit}` : ''}</td>
+                  <td className="px-3 py-2">
+                    {(row.pending ?? 0) > 0 ? (
+                      <StatusBadge tone="warning">{row.pending} pending</StatusBadge>
+                    ) : (
+                      <span style={muted}>None</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <Link href={row.href} className="font-semibold" style={{ color: 'var(--color-info)' }}>
+                      View →
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+              {!data && (
+                <tr><td colSpan={4} className="px-3 py-6 text-center" style={muted}>Loading…</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
 
       {/* Leave Balance table — same shape as the My Leave page */}
       <SectionCard
@@ -725,6 +999,47 @@ export default function EssDashboardPage() {
           </div>
         </SectionCard>
       </div>
+
+      {/* Announcements */}
+      <SectionCard
+        title={
+          <span className="flex items-center gap-2">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-info)" strokeWidth="2" strokeLinecap="round"><path d="M3 11v3a1 1 0 0 0 1 1h1l3 4v-4h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v0" /></svg>
+            Announcements
+            {announcementsUnread > 0 && (
+              <StatusBadge tone="danger">{announcementsUnread} unread</StatusBadge>
+            )}
+          </span>
+        }
+        actions={
+          <Link href="/ess/announcements" className="text-xs font-semibold" style={{ color: 'var(--color-info)' }}>
+            View all
+          </Link>
+        }
+      >
+        <div className="mt-4 space-y-2">
+          {announcements.length === 0 ? (
+            <p className="py-6 text-center text-xs" style={muted}>No announcements right now.</p>
+          ) : (
+            announcements.map((a) => (
+              <Link
+                key={a.id}
+                href={`/ess/announcements?id=${a.id}`}
+                className="flex items-center gap-3 rounded-xl border px-3 py-2.5 transition hover:border-[color:var(--color-info)]"
+                style={{ borderColor: 'var(--border-main)' }}
+              >
+                {!a.readAt && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: 'var(--color-info)' }} />}
+                <span className="min-w-0 flex-1 truncate text-[13px]" style={fg}>{a.title}</span>
+                {a.priority === 'IMPORTANT' && (
+                  <StatusBadge tone="danger">IMPORTANT</StatusBadge>
+                )}
+                <StatusBadge tone="neutral">{a.category}</StatusBadge>
+                <span className="shrink-0 text-[11px]" style={muted}>{fmtDate(a.publishedAt)}</span>
+              </Link>
+            ))
+          )}
+        </div>
+      </SectionCard>
     </div>
   );
 }

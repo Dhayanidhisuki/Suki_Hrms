@@ -19,7 +19,7 @@ interface LeaveRow {
   isHalfDay: boolean;
   reason: string | null;
   status: string;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   leaveMaster: { code: string; name: string };
 }
 
@@ -87,6 +87,7 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
         return;
       }
       setActioned((prev) => ({ ...prev, [id]: body?.status ?? body?.data?.status ?? (scope === 'manager' ? 'pending_hr' : 'approved') }));
+      toast.success('Leave approved.');
     } finally {
       setApproving(false);
     }
@@ -107,6 +108,7 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
       }
       setRejectId(null);
       refetch();
+      toast.success('Leave rejected.');
     } finally {
       setRejecting(false);
     }
@@ -116,7 +118,7 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
     {
       key: 'employee',
       label: 'Employee',
-      render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}`,
+      render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}`,
     },
     {
       key: 'leaveMaster',
@@ -242,7 +244,7 @@ function LeaveHistorySection() {
   if (!visible) return null;
 
   const columns: Column<LeaveRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },

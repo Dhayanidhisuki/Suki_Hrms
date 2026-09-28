@@ -13,9 +13,27 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { creditCompOff } from '@/lib/compOffTransactions';
+import { creditCompOff, getCompOffBalance } from '@/lib/compOffTransactions';
+import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD expected');
+
+// LeaveApplication's two-stage pending_manager/pending_hr statuses pass
+// through as-is — src/app/ess/comp-off/page.tsx renders both distinctly,
+// same as the Leave page, instead of collapsing them into one ambiguous
+// "Pending" that loses which stage the request is actually stuck at.
+const LEAVE_STATUS_TO_COMPOFF: Record<string, string> = {
+  pending_manager: 'pending_manager',
+  pending_hr: 'pending_hr',
+  approved: 'approved',
+  rejected: 'rejected',
+};
+const LEAVE_STATUS_BY_FILTER: Record<string, string[]> = {
+  pending: ['pending_manager', 'pending_hr'],
+  approved: ['approved'],
+  rejected: ['rejected'],
+};
 
 const createSchema = z.object({
   workedDate: isoDate,
@@ -46,17 +64,30 @@ export async function GET(request: NextRequest) {
     employee: { companyId: scope.companyId },
   };
 
+  // A running balance only means something for one specific employee — for
+  // the HR "all requests" view there is no single "the" balance to attach,
+  // so this stays null there and is only ever populated on the self-service
+  // path, same shape /api/workforce/permission?scope=mine already uses.
+  let balance = null;
   if (!isHr) {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
     where.employeeId = ownEmployeeId;
+    const b = await getCompOffBalance(ownEmployeeId);
+    balance = {
+      available: Number(b.balance),
+      earned: Number(b.earned),
+      used: Number(b.used),
+      expired: Number(b.expired),
+      encashed: Number(b.encashed),
+    };
   }
 
   if (statusFilter) where.status = statusFilter;
 
-  const data = await prisma.compOffRequest.findMany({
+  const requestRows = await prisma.compOffRequest.findMany({
     where,
     include: {
       employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
@@ -64,7 +95,54 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: 'desc' },
   });
 
-  return NextResponse.json({ data });
+  // Self-service Comp-Off can also be applied through the regular Apply for
+  // Leave form (leaveMaster.code === 'COMPOFF'), which writes a
+  // LeaveApplication instead of a CompOffRequest row — a separate table with
+  // no "worked date" of its own. Merge both sources here so this page shows
+  // every Comp-Off request regardless of which form was used to apply,
+  // rather than only ever showing the CompOffRequest-table half.
+  let leaveAppRows: typeof requestRows = [];
+  if (!isHr) {
+    const ownEmployeeId = (where as { employeeId?: number }).employeeId;
+    const leaveApps = await prisma.leaveApplication.findMany({
+      where: {
+        employeeId: ownEmployeeId,
+        leaveMaster: { code: 'COMPOFF' },
+        ...(statusFilter ? { status: { in: LEAVE_STATUS_BY_FILTER[statusFilter] ?? [statusFilter] } } : {}),
+      },
+      include: {
+        employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    leaveAppRows = leaveApps.map((l) => {
+      // The Apply-for-Leave calendar (src/app/ess/leave/page.tsx) encodes the
+      // worked date as "Worked on YYYY-MM-DD" in reason, since
+      // LeaveApplication has no dedicated worked-date column — recovered
+      // here so this merged view isn't stuck showing "—" for every request
+      // made through that form.
+      const match = l.reason?.match(/^Worked on (\d{4}-\d{2}-\d{2})$/);
+      return {
+        // Offset well clear of CompOffRequest's own id range so the two
+        // sources never collide as React/table keys.
+        id: 1_000_000 + l.id,
+        employeeId: l.employeeId,
+        workedDate: match ? new Date(match[1]) : null,
+        requestedDate: l.fromDate,
+        reason: match ? null : l.reason,
+        status: LEAVE_STATUS_TO_COMPOFF[l.status] ?? l.status,
+        rejectionReason: null,
+        createdAt: l.createdAt,
+        employee: l.employee,
+      };
+    }) as unknown as typeof requestRows;
+  }
+
+  const data = [...requestRows, ...leaveAppRows].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
+  return NextResponse.json({ data, balance });
 }
 
 export async function POST(request: NextRequest) {
@@ -85,6 +163,9 @@ export async function POST(request: NextRequest) {
 
   const workedDate = new Date(parsed.data.workedDate);
   const requestedDate = new Date(parsed.data.requestedDate);
+
+  const freezeErr = await checkMonthNotFrozen(ownEmployeeId, workedDate);
+  if (freezeErr) return freezeErr;
 
   // Validate that the employee has attendance on the worked date with
   // isWeeklyOffWorked or isHolidayWorked = true and OT approved
@@ -126,6 +207,16 @@ export async function POST(request: NextRequest) {
       reason: parsed.data.reason ?? null,
       createdByUserId: userId,
     },
+  });
+
+  await notifyEssRequest({
+    kind: 'COMP_OFF',
+    action: 'SUBMITTED',
+    employeeId: created.employeeId,
+    requestId: created.id,
+    period: formatPeriod(created.requestedDate),
+    reason: created.reason ?? undefined,
+    linkPath: '/workforce/comp-off-request',
   });
 
   return NextResponse.json(created);

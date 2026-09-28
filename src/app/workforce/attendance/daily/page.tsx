@@ -45,6 +45,8 @@ interface AttendanceRow {
   lomMinutes: number;
   otPayableMinutes: number;
   remarks: string | null;
+  inSource: string | null;
+  outSource: string | null;
   employee: { id: number; employeeCode: string; firstName: string; lastName: string };
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
@@ -129,6 +131,20 @@ function formatWallClockTime(iso: string | null): string {
 function isoDateLabel(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** Small "App"/"Bio" tag under a punch time when the merge recorded which feed supplied it. */
+function SourceTag({ source }: { source: string | null }) {
+  if (!source) return null;
+  const label = source === 'app' ? 'App' : source === 'biometric' ? 'Bio' : source;
+  return (
+    <span
+      className="mt-0.5 inline-block rounded border px-1 text-[10px] font-medium"
+      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+    >
+      {label}
+    </span>
+  );
 }
 
 function WhySection({ title, error, empty, children }: { title: string; error: string | null; empty: string; children: ReactNode }) {
@@ -359,14 +375,32 @@ export default function DailyAttendancePage() {
 
   const columns: Column<AttendanceRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'shiftMaster', label: 'Shift', render: (r) => r.shiftMaster?.code ?? '—' },
+    { key: 'shiftMaster', label: 'Shift', render: (r) => r.shiftMaster?.code ?? 'General' },
     {
       key: 'status', label: 'Status',
       render: (r) => <StatusBadge tone={attendanceStatusTone(r.status)}>{r.status}</StatusBadge>,
     },
     // In / Out / Work(min) — one cluster.
-    { key: 'inTime', label: 'In', render: (r) => formatWallClockTime(r.inTime) },
-    { key: 'outTime', label: 'Out', render: (r) => formatWallClockTime(r.outTime) },
+    {
+      key: 'inTime',
+      label: 'In',
+      render: (r) => (
+        <span className="inline-flex flex-col">
+          {formatWallClockTime(r.inTime)}
+          <SourceTag source={r.inTime ? r.inSource : null} />
+        </span>
+      ),
+    },
+    {
+      key: 'outTime',
+      label: 'Out',
+      render: (r) => (
+        <span className="inline-flex flex-col">
+          {formatWallClockTime(r.outTime)}
+          <SourceTag source={r.outTime ? r.outSource : null} />
+        </span>
+      ),
+    },
     { key: 'workingMinutes', label: 'Work (min)', numeric: true },
     // Late / Early / OT Raw / OT Pay / LOM — second cluster, set off by a divider.
     { key: 'lateMinutes', label: 'Late (min)', numeric: true, className: CLUSTER_DIVIDER },

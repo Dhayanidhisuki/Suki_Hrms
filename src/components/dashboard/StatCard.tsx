@@ -82,9 +82,9 @@ export default function StatCard({
   return (
     <article className="card flex flex-col gap-4 p-5">
       <div className="flex items-center gap-2">
-        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: "var(--foreground)" }}>
+        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
           {label}
-          <Icon name="info" size={13} style={{ color: "var(--foreground-muted)" }} />
+          <Icon name="info" size={13} style={{ color: "var(--text-muted)" }} />
         </h3>
         <span className="ml-auto">
           <GhostButton>See Details</GhostButton>
@@ -93,7 +93,7 @@ export default function StatCard({
 
       <div className="flex items-center gap-3">
         <IconTile name={icon} tone={tone} />
-        <p className="text-[34px] font-bold leading-none tracking-tight" style={{ color: "var(--foreground)" }}>
+        <p className="text-[34px] font-bold leading-none tracking-tight" style={{ color: "var(--text-primary)" }}>
           {value}
         </p>
         <span
@@ -107,7 +107,7 @@ export default function StatCard({
 
       <div className="flex items-end gap-4">
         <MiniVisual visual={visual} tone={tone} />
-        <p className="flex-1 text-[11px] leading-relaxed" style={{ color: "var(--foreground-muted)" }}>
+        <p className="flex-1 text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {description}
         </p>
       </div>

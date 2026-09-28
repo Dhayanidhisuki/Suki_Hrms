@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -51,8 +52,8 @@ export default function LeaveReportPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleExport = () => { window.open(`/api/reports/leave?year=${year}&month=${month}&format=csv`, '_blank'); };
-  const handleExportPdf = () => { window.open(`/api/reports/leave?year=${year}&month=${month}&format=pdf`, '_blank'); };
+  const handleExport = () => { downloadUrl(`/api/reports/leave?year=${year}&month=${month}&format=csv`); };
+  const handleExportPdf = () => { downloadUrl(`/api/reports/leave?year=${year}&month=${month}&format=pdf`); };
 
   // Excel is built client-side from the rows already loaded, matching the
   // Performance Incentive report; PDF is server-rendered via ?format=pdf.

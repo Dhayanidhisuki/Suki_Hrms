@@ -16,7 +16,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, SearchableSelect, ConfirmDialog, FormModal, PageHeader, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, SearchableSelect, ConfirmDialog, FormModal, PageHeader, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
@@ -57,6 +57,9 @@ export default function ShiftRotationPlansPage() {
   const [shiftOptions, setShiftOptions] = useState<ShiftRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // Server-side: the list is paginated, so a client-side filter would only
+  // hide rows on the current page and misreport the total.
+  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
@@ -69,7 +72,12 @@ export default function ShiftRotationPlansPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: '20',
+        ...(search ? { search } : {}),
+        ...(status ? { status } : {}),
+      });
       const [plansRes, shiftsRes] = await Promise.all([
         fetch(`/api/masters/shift-rotation-plans?${params}`),
         fetch('/api/masters/shift-masters?limit=500'),
@@ -87,7 +95,7 @@ export default function ShiftRotationPlansPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, search, status, toast]);
 
   useEffect(() => {
     fetchData();
@@ -209,6 +217,19 @@ export default function ShiftRotationPlansPage() {
         data={records}
         pagination={pagination}
         loading={loading}
+        filtersLead
+        filters={
+          <StatusPillTabs
+            items={[
+              { value: '', label: 'All' },
+              { value: 'active', label: 'Active', tone: 'success' },
+              { value: 'inactive', label: 'Inactive', tone: 'neutral' },
+            ]}
+            value={status}
+            onChange={(v) => { setStatus(v as '' | 'active' | 'inactive'); setPage(1); }}
+            idPrefix="shift-rotation-plans-status"
+          />
+        }
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}

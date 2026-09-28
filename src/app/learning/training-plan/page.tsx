@@ -84,6 +84,7 @@ const PRIORITY_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
 };
 
 export default function TrainingPlanPage() {
+
   const [records, setRecords] = useState<TrainingPlanLine[]>([]);
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
   const [programs, setPrograms] = useState<TrainingProgram[]>([]);

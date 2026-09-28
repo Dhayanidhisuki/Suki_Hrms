@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, KPICard, KPIGrid, PageHeader, SectionCard, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   asOfDate: string;
@@ -34,7 +35,7 @@ export default function HeadcountReportPage() {
   }, [toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-  const handleExport = () => { window.open('/api/reports/headcount?format=csv', '_blank'); };
+  const handleExport = () => { downloadUrl('/api/reports/headcount?format=csv'); };
 
   const renderBreakdown = (title: string, data: Array<{ [key: string]: string | number }>, labelKey: string) => (
     <SectionCard title={title} count={data.length} flush>

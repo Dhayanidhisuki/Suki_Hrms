@@ -39,7 +39,7 @@ export default function EmployeeAvatar({ firstName, lastName, photoPath, size = 
     <div
       aria-label={`${firstName} ${lastName}`}
       className={`flex flex-shrink-0 items-center justify-center rounded-full font-semibold ${className}`}
-      style={{ ...style, backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+      style={{ ...style, backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
     >
       {initials}
     </div>

@@ -14,8 +14,8 @@ interface OrgOption { id: number; name: string; code: string; }
 interface JobPostingOption { id: number; title: string; }
 interface ChannelOption { id: number; channelName: string; channelCode: string; }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function NewApplicantTab() {
@@ -122,10 +122,10 @@ export default function NewApplicantTab() {
       )}
 
       <div className="card space-y-4 p-5">
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Personal Details</h2>
+        <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Personal Details</h2>
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Title</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Title</label>
             <select className={inputClass} style={inputStyle} value={form.title} onChange={(e) => set('title', e.target.value)}>
               <option value="">—</option>
               <option value="Mr">Mr</option>
@@ -135,62 +135,62 @@ export default function NewApplicantTab() {
             </select>
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>First Name *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>First Name *</label>
             <input className={inputClass} style={inputStyle} value={form.firstName} onChange={(e) => set('firstName', e.target.value)} />
             {errors.firstName && <p className="text-xs text-red-600 mt-1">{errors.firstName}</p>}
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Last Name *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Last Name *</label>
             <input className={inputClass} style={inputStyle} value={form.lastName} onChange={(e) => set('lastName', e.target.value)} />
             {errors.lastName && <p className="text-xs text-red-600 mt-1">{errors.lastName}</p>}
           </div>
         </div>
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Mobile *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Mobile *</label>
             <input className={inputClass} style={inputStyle} value={form.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="10-digit" />
             {errors.mobile && <p className="text-xs text-red-600 mt-1">{errors.mobile}</p>}
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Email *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Email *</label>
             <input className={inputClass} style={inputStyle} value={form.email} onChange={(e) => set('email', e.target.value)} />
             {errors.email && <p className="text-xs text-red-600 mt-1">{errors.email}</p>}
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Date of Birth</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Date of Birth</label>
             <input type="date" className={inputClass} style={inputStyle} value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} />
           </div>
         </div>
         <div>
-          <label className={labelClass} style={{ color: 'var(--foreground)' }}>Aadhaar</label>
+          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Aadhaar</label>
           <input className={inputClass} style={inputStyle} value={form.aadhaar} onChange={(e) => set('aadhaar', e.target.value)} placeholder="12-digit (optional)" />
         </div>
       </div>
 
       <div className="card space-y-4 p-5">
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Position & Source</h2>
+        <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Position & Source</h2>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Department</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Department</label>
             <SearchableSelect value={form.departmentId} options={deptOptions} onChange={(v) => set('departmentId', String(v))} placeholder="Select department" />
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Designation</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Designation</label>
             <SearchableSelect value={form.designationId} options={desigOptions} onChange={(v) => set('designationId', String(v))} placeholder="Select designation" />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Job Posting</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Job Posting</label>
             <SearchableSelect value={form.jobPostingId} options={postingOptions} onChange={(v) => set('jobPostingId', String(v))} placeholder="Select posting" />
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Sourcing Channel</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Sourcing Channel</label>
             <SearchableSelect value={form.sourceChannelId} options={channelOptions} onChange={(v) => set('sourceChannelId', String(v))} placeholder="Select channel" />
           </div>
         </div>
         <div>
-          <label className={labelClass} style={{ color: 'var(--foreground)' }}>Reference / Comments</label>
+          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Reference / Comments</label>
           <textarea className={inputClass} style={inputStyle} rows={2} value={form.referenceComments} onChange={(e) => set('referenceComments', e.target.value)} placeholder="How did they hear about us? Any references?" />
         </div>
       </div>
@@ -200,7 +200,7 @@ export default function NewApplicantTab() {
           onClick={() => submit(false)}
           disabled={submitting}
           className="rounded-lg px-6 py-2 text-sm font-medium text-white"
-          style={{ backgroundColor: 'var(--accent)', opacity: submitting ? 0.6 : 1 }}
+          style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}
         >
           {submitting ? 'Registering...' : 'Register Candidate'}
         </button>

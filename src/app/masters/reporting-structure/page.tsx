@@ -14,8 +14,10 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { KPIGrid, KPICard, PageHeader, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
+import { Briefcase, CircleCheck, Clock, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import OrgChartCanvas from '@/components/masters/OrgChartCanvas';
 
 interface EmployeeNode {
   id: number;
@@ -93,7 +95,7 @@ export default function ReportingStructurePage() {
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'MANAGERS' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
-  const [viewMode, setViewMode] = useState<'tree' | 'table'>('tree');
+  const [viewMode, setViewMode] = useState<'chart' | 'tree' | 'table'>('chart');
   const [tablePage, setTablePage] = useState(1);
   const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
   // Manager ids whose direct-report list has been expanded past the
@@ -232,6 +234,57 @@ export default function ReportingStructurePage() {
       return true;
     });
   }, [flatList, deptFilter, statusFilter, search]);
+
+  /**
+   * Exports exactly what the user is looking at — the filtered list, not the
+   * whole company — so an export taken after narrowing to one department
+   * contains that department. Quotes are doubled and every field is wrapped,
+   * because names and designations legitimately contain commas.
+   */
+  const handleExportCsv = useCallback(() => {
+    if (filteredFlatList.length === 0) {
+      toast.warning('Nothing to export for the current filters');
+      return;
+    }
+    const headers = [
+      'Employee Code', 'Employee Name', 'Designation', 'Department',
+      'Reporting Manager', 'Second Reporting Manager', 'Direct Reports', 'Is Manager',
+    ];
+    const cell = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredFlatList.map((e) => [
+      cell(e.employeeCode),
+      cell(e.fullName),
+      cell(e.designation),
+      cell(e.department),
+      cell(e.reportingManager ? `${e.reportingManager.firstName} ${e.reportingManager.lastName}` : ''),
+      cell(e.secondReportingManager ? `${e.secondReportingManager.firstName} ${e.secondReportingManager.lastName}` : ''),
+      cell(e.directReportsCount),
+      cell(e.isManager ? 'Yes' : 'No'),
+    ].join(','));
+
+    // BOM so Excel opens non-ASCII names correctly instead of mojibake.
+    const blob = new Blob(['\ufeff' + [headers.map(cell).join(','), ...rows].join('\r\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `reporting-structure-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${filteredFlatList.length} row${filteredFlatList.length === 1 ? '' : 's'}`);
+  }, [filteredFlatList, toast]);
+
+  // The chart thinks in "collapsed", the tree in "expanded". Deriving one from
+  // the other keeps a single source of truth, so collapsing a branch in one
+  // view is already collapsed when you switch to the other.
+  const collapsedIds = useMemo(() => {
+    const out = new Set<number>();
+    for (const e of flatList) {
+      if (e.directReportsCount > 0 && !expandedNodes.has(e.id)) out.add(e.id);
+    }
+    return out;
+  }, [flatList, expandedNodes]);
 
   const visibleIdSet = useMemo(() => new Set(filteredFlatList.map((e) => e.id)), [filteredFlatList]);
 
@@ -680,6 +733,15 @@ export default function ReportingStructurePage() {
             </button>
 
             <button
+              onClick={handleExportCsv}
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            >
+              <Icon name="download" size={16} />
+              <span>Export</span>
+            </button>
+
+            <button
               onClick={fetchHierarchy}
               className="px-3 py-2 text-sm font-medium rounded-lg border transition flex items-center gap-1.5"
               style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
@@ -694,10 +756,53 @@ export default function ReportingStructurePage() {
 
       {/* KPI Stats Overview */}
       <KPIGrid columns={4}>
-        <KPICard label="Total Employees" value={stats.totalEmployees} tone="info" subtitle="Active in company" />
-        <KPICard label="Reports Assigned" value={stats.assignedCount} tone="success" subtitle="Has L1 reporting manager" />
-        <KPICard label="Root / Unassigned" value={stats.unassignedCount} tone="warning" subtitle="No reporting manager" />
-        <KPICard label="Active Managers" value={stats.managersCount} tone="info" subtitle="Employees leading teams" />
+        <KPICard
+          label="Total Employees"
+          value={stats.totalEmployees}
+          tone="info"
+          icon={<Users />}
+          subtitle="Active in company"
+        />
+        <KPICard
+          label="Reports Assigned"
+          value={stats.assignedCount}
+          tone="success"
+          icon={<CircleCheck />}
+          badge={
+            stats.totalEmployees > 0
+              ? `${((stats.assignedCount / stats.totalEmployees) * 100).toFixed(1)}%`
+              : undefined
+          }
+          subtitle="Has L1 reporting manager"
+        />
+        <KPICard
+          label="Root / Unassigned"
+          value={stats.unassignedCount}
+          tone="warning"
+          icon={<Clock />}
+          // Drawn in its tone and given an action only when there is actually
+          // something to fix — a zero here is good news, not a warning.
+          highlight={stats.unassignedCount > 0}
+          subtitle="No reporting manager"
+          action={
+            stats.unassignedCount > 0
+              ? {
+                  label: `Resolve (${stats.unassignedCount})`,
+                  onClick: () => {
+                    setStatusFilter('UNASSIGNED');
+                    setViewMode('table');
+                  },
+                }
+              : undefined
+          }
+        />
+        <KPICard
+          label="Active Managers"
+          value={stats.managersCount}
+          tone="info"
+          icon={<Briefcase />}
+          subtitle="Employees leading teams"
+        />
       </KPIGrid>
 
       {/* Collapsible Bulk Reassign Reports Drawer */}
@@ -922,7 +1027,7 @@ export default function ReportingStructurePage() {
 
           {/* Right: View Toggle & Tree Tools */}
           <div className="flex items-center gap-2 justify-between md:justify-end">
-            {viewMode === 'tree' && (
+            {(viewMode === 'tree' || viewMode === 'chart') && (
               <div className="flex items-center gap-1.5 text-xs mr-2" style={{ color: 'var(--text-muted)' }}>
                 <button
                   onClick={expandAll}
@@ -962,6 +1067,18 @@ export default function ReportingStructurePage() {
 
             {/* View Mode Switch */}
             <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+              <button
+                onClick={() => setViewMode('chart')}
+                className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
+                style={
+                  viewMode === 'chart'
+                    ? { backgroundColor: 'var(--primary)', color: '#fff' }
+                    : { color: 'var(--text-muted)' }
+                }
+              >
+                <Icon name="view" size={14} />
+                Org Chart
+              </button>
               <button
                 onClick={() => setViewMode('tree')}
                 className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
@@ -1004,6 +1121,14 @@ export default function ReportingStructurePage() {
                 Try clearing search query or adjusting department/status filters.
               </p>
             </div>
+          ) : viewMode === 'chart' ? (
+            /* VISUAL ORG CHART */
+            <OrgChartCanvas
+              roots={tree}
+              collapsed={collapsedIds}
+              onToggle={toggleNode}
+              onNodeAction={(n) => openEditModal(n.id)}
+            />
           ) : viewMode === 'tree' ? (
             /* TREE VIEW */
             <div className="space-y-1">

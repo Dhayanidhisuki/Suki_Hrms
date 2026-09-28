@@ -22,11 +22,11 @@ export function Panel({
   return (
     <section className={`card flex flex-col p-5 ${className}`}>
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[15px] font-bold tracking-tight" style={{ color: 'var(--foreground)' }}>
+        <h2 className="text-[15px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
           {title}
         </h2>
         {caption && (
-          <span className="text-[11.5px]" style={{ color: 'var(--foreground-muted)' }}>
+          <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
             {caption}
           </span>
         )}
@@ -40,7 +40,7 @@ export function PanelEmpty({ message }: { message: string }) {
   return (
     <div
       className="flex flex-1 items-center justify-center rounded-xl border border-dashed px-4 py-10 text-center text-[12.5px]"
-      style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
+      style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
     >
       {message}
     </div>
@@ -59,10 +59,10 @@ export function Row({
   return (
     <div
       className="flex items-center justify-between gap-3 border-b py-2.5 text-[12.5px] last:border-b-0"
-      style={{ borderColor: 'var(--border)' }}
+      style={{ borderColor: 'var(--border-main)' }}
     >
-      <span style={{ color: muted ? 'var(--foreground-muted)' : 'var(--foreground-muted)' }}>{label}</span>
-      <span className="font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>
+      <span style={{ color: muted ? 'var(--text-muted)' : 'var(--text-muted)' }}>{label}</span>
+      <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
         {value}
       </span>
     </div>

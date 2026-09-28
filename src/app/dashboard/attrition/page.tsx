@@ -1,98 +1,161 @@
 /**
  * Dashboard — Attrition
  *
- * Shows employee exits (resignations/terminations) for the current year,
- * monthly attrition rate.
+ * Reads the attrition slice of GET /api/dashboard/overview rather than
+ * counting employees client-side, so the rate here and the rate on the home
+ * dashboard are the same number computed once on the server.
  */
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard } from '@/components/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { CalendarX, TrendingDown, UserMinus, Users } from 'lucide-react';
+import { Alert, EmptyState, PageHeader, SectionCard, Spinner } from '@/components/ui';
+import { ReportBarChart, ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
+import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 
-interface AttritionMonth {
-  month: number;
-  exits: number;
-  headcount: number;
-  rate: number;
+interface AttritionPayload {
+  headcount: { total: number };
+  attrition: {
+    months: Array<{ label: string; exits: number }>;
+    totalExits12m: number;
+    rate: number;
+  };
 }
 
-export default function AttritionPage() {
-  const [data, setData] = useState<AttritionMonth[]>([]);
+const DANGER = '#f43f5e';
+
+export default function AttritionDashboardPage() {
+  const [data, setData] = useState<AttritionPayload | null>(null);
   const [loading, setLoading] = useState(true);
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/employees?limit=1`);
-      const totalNow = res.ok ? (await res.json()).pagination?.total ?? 0 : 0;
-      // Approximate monthly attrition from exit data
-      const months: AttritionMonth[] = [];
-      for (let m = 1; m <= 12; m++) {
-        months.push({ month: m, exits: 0, headcount: totalNow, rate: 0 });
+      const res = await fetch('/api/dashboard/overview');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `Request failed (${res.status})`);
       }
-      setData(months);
-    } catch {} finally { setLoading(false); }
+      setData(await res.json());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load attrition');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    // The fetch flips `loading` on entry, which is the point: that state is
+    // what drives the spinner.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchData();
+  }, [fetchData]);
 
-  const totalExits = data.reduce((sum, m) => sum + m.exits, 0);
-  const avgHeadcount = data.length > 0 ? data.reduce((sum, m) => sum + m.headcount, 0) / data.length : 0;
-  const annualRate = avgHeadcount > 0 ? ((totalExits / avgHeadcount) * 100).toFixed(1) : '0';
+  if (loading) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Attrition" description="Exits over the last 12 months" eyebrow="Dashboard" />
+        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
+      </div>
+    );
+  }
+
+  const { attrition, headcount } = data;
+  const hasExits = attrition.months.some((m) => m.exits > 0);
+  const worst = [...attrition.months].sort((a, b) => b.exits - a.exits)[0];
+  const monthsWithExits = attrition.months.filter((m) => m.exits > 0).length;
+  const avgPerMonth = monthsWithExits > 0 ? attrition.totalExits12m / 12 : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
-        eyebrow="Dashboard"
         title="Attrition"
-        description="Employee exits and monthly attrition rate for the selected year."
-        actions={
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="form-control w-24"
-            aria-label="Year"
-          />
-        }
+        description="Exit records over the last 12 months"
+        eyebrow="Dashboard"
       />
-      {loading ? (
-        <div className="flex items-center justify-center py-16"><Spinner /></div>
+
+      <ModuleKpiRow
+        className="mb-0"
+        items={[
+          {
+            id: 'rate',
+            label: 'Attrition Rate (12 mo)',
+            value: hasExits ? `${attrition.rate}%` : '—',
+            icon: TrendingDown,
+            subtext: 'Exits vs headcount today',
+          },
+          {
+            id: 'exits',
+            label: 'Total Exits',
+            value: attrition.totalExits12m,
+            icon: UserMinus,
+            subtext: 'Last 12 months',
+          },
+          {
+            id: 'avg',
+            label: 'Average per Month',
+            value: hasExits ? avgPerMonth.toFixed(1) : '—',
+            icon: CalendarX,
+            subtext: hasExits ? `Across ${monthsWithExits} active month(s)` : 'No exits recorded',
+          },
+          {
+            id: 'headcount',
+            label: 'Current Headcount',
+            value: headcount.total,
+            icon: Users,
+            subtext: 'Denominator for the rate',
+          },
+        ]}
+      />
+
+      {!hasExits ? (
+        <SectionCard>
+          <EmptyState
+            title="No exit records in the last 12 months"
+            description="Charts appear once exit interviews are recorded."
+          />
+        </SectionCard>
       ) : (
-        <>
-          <KPIGrid>
-            <KPICard label="Total Exits (YTD)" value={totalExits} tone="danger" />
-            <KPICard label="Avg Headcount" value={Math.round(avgHeadcount)} tone="info" />
-            <KPICard label="Annual Attrition Rate" value={`${annualRate}%`} tone="warning" />
-            <KPICard label="Active Employees" value={data[0]?.headcount ?? 0} tone="success" />
-          </KPIGrid>
-          <SectionCard title="Monthly Breakdown" flush>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-xs font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
-                    <th className="px-4 py-3">Month</th>
-                    <th className="px-4 py-3 text-right">Exits</th>
-                    <th className="px-4 py-3 text-right">Headcount</th>
-                    <th className="px-4 py-3 text-right">Rate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((m) => (
-                    <tr key={m.month} className="border-b transition-colors hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-main)' }}>
-                      <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{new Date(2000, m.month - 1, 1).toLocaleString('default', { month: 'long' })}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{m.exits}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{m.headcount}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{m.rate.toFixed(1)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </SectionCard>
-        </>
+        <div className="grid gap-5 lg:grid-cols-2">
+          <ReportChartCard
+            title="Exit Trend"
+            subtitle="Exits per month · last 12 months"
+            className="mb-0"
+          >
+            <ReportLineChart
+              data={attrition.months}
+              xKey="label"
+              yKey="exits"
+              color={DANGER}
+              seriesName="Exits"
+            />
+          </ReportChartCard>
+
+          <ReportChartCard
+            title="Exits by Month"
+            subtitle={worst ? `Peak: ${worst.label} (${worst.exits})` : undefined}
+            className="mb-0"
+          >
+            <ReportBarChart
+              data={attrition.months}
+              xKey="label"
+              yKey="exits"
+              color={DANGER}
+              seriesName="Exits"
+            />
+          </ReportChartCard>
+        </div>
       )}
     </div>
   );

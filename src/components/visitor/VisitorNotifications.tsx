@@ -85,8 +85,8 @@ export default function VisitorNotifications() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Notifications</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Visitor and gate event notifications</p>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Notifications</h1>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Visitor and gate event notifications</p>
       </div>
 
       <DataTable
@@ -97,7 +97,7 @@ export default function VisitorNotifications() {
         loading={loading}
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
         filters={
-          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPagination((p) => ({ ...p, page: 1 })); }} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}>
+          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPagination((p) => ({ ...p, page: 1 })); }} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
             <option value="">All</option>
             <option value="PENDING">Pending</option>
             <option value="READ">Read</option>
@@ -105,7 +105,7 @@ export default function VisitorNotifications() {
         }
         renderRowActions={(row) =>
           row.status !== 'READ' ? (
-            <button onClick={() => markRead([row.id])} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--accent)' }}>Mark read</button>
+            <button onClick={() => markRead([row.id])} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--primary)' }}>Mark read</button>
           ) : null
         }
         emptyMessage="No notifications."

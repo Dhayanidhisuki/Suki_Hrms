@@ -44,7 +44,7 @@ const WIZARD_STEPS: { key: string; label: string; short: string; fieldNames: str
     key: 'basic',
     label: 'Basic Details',
     short: 'Basic',
-    fieldNames: ['title', 'firstName', 'middleName', 'lastName', 'employeeCode', 'oldEmployeeCode', 'companyId', 'unitId'],
+    fieldNames: ['title', 'firstName', 'lastName', 'fatherName', 'employeeCode', 'oldEmployeeCode', 'companyId', 'unitId'],
   },
   {
     key: 'organization',
@@ -313,6 +313,7 @@ export default function NewEmployeePage() {
       }
       const created = await res.json();
       savedRef.current = true;
+      toast.success('Employee created successfully.');
       router.push(`/employees/${created.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create employee');

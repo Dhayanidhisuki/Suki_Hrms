@@ -27,6 +27,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { permissionRequestSchema } from '@/lib/validations/workforce';
 import { getFreeHoursPerMonth, getFreeHoursPerMonthForEmployee } from '@/lib/permissionPolicy';
+import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'mine';
-  const include = { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } } };
+  const include = { employee: { select: { id: true, oldEmployeeCode: true, firstName: true, lastName: true } } };
 
   if (scopeParam === 'mine') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
@@ -153,6 +155,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  const freezeErr = await checkMonthNotFrozen(ownEmployeeId, parsed.data.date);
+  if (freezeErr) return freezeErr;
+
   const hours = Math.round(((parsed.data.toTime.getTime() - parsed.data.fromTime.getTime()) / 3600000) * 100) / 100;
 
   // Hard cap at the company's monthly slab: a request that would take the
@@ -201,6 +206,16 @@ export async function POST(request: NextRequest) {
       hours,
       reason: parsed.data.reason ?? null,
     },
+  });
+
+  await notifyEssRequest({
+    kind: 'PERMISSION',
+    action: 'SUBMITTED',
+    employeeId: record.employeeId,
+    requestId: record.id,
+    period: formatPeriod(record.date),
+    reason: record.reason ?? undefined,
+    linkPath: '/approvals/workforce/permission',
   });
 
   return NextResponse.json(record, { status: 201 });

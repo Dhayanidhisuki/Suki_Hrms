@@ -14,6 +14,7 @@ import {
   Spinner, StatusBadge, useToast,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DailyOtRow {
   date: string;
@@ -160,7 +161,7 @@ export default function OtReportPage() {
   const handleExport = (detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (detail) params.set('detail', '1');
-    window.open(`/api/reports/payroll/ot?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/ot?${params.toString()}`);
   };
 
   return (

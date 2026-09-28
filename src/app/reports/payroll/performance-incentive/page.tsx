@@ -17,6 +17,7 @@ import * as XLSX from 'xlsx';
 import {
   Alert, Button, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
 } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface Row {
   employeeId: number;
@@ -155,7 +156,7 @@ export default function PerformanceIncentiveReportPage() {
     const qs = new URLSearchParams({ year: String(year), month: String(month), format: 'pdf' });
     if (view === 'employee' && employeeId !== '') qs.set('employeeId', String(employeeId));
     else if (selectedIds.size > 0) qs.set('employeeIds', exportRows.map((r) => r.employeeId).join(','));
-    window.open(`/api/reports/payroll/performance-incentive?${qs.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/performance-incentive?${qs.toString()}`);
   };
 
   const downloadExcel = () => {

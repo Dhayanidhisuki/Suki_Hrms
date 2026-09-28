@@ -7,9 +7,11 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import { Boxes, CircleCheck } from 'lucide-react';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
+import { useModuleStats } from '@/hooks/useModuleStats';
 import type { MasterGroup } from '@/lib/rbac-masters';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
@@ -54,6 +56,17 @@ interface SimpleMasterPageProps {
   /** Which masters permission group this table belongs to (org/statutory/shift/dropdown/definition — see src/lib/rbac-masters.ts's PATH_TO_GROUP, keyed by apiPath). Gates Add/Edit/Delete: an HR Viewer role (view-only in this group) never sees them. */
   mastersGroup: MasterGroup;
   addLabel?: string;
+  /** Icon for the KPI cards (Total/Active share it; the third card takes its own). */
+  icon?: ReactNode;
+  /** Module name for the server-driven /api/stats/<module> KPI row (Total/Active + optional extraStat). Mutually exclusive with `kpis`. */
+  statsModule?: string;
+  /**
+   * A third KPI card driven by data the caller already has (e.g. mapped
+   * designations, mapped workforce). Optional because it means something
+   * different per master and cannot be derived generically the way
+   * Total/Active can.
+   */
+  extraStat?: { label: string; value: string | number; icon?: ReactNode; subtitle?: string };
   /**
    * Render as a section inside a larger page (smaller heading) instead of a
    * standalone page with an h1 — used by the combined Employee Masters tabs.
@@ -97,7 +110,7 @@ interface SimpleMasterPageProps {
   /** Initial values for the Add form beyond `isActive: true` (e.g. the
    * scoped parent pre-selected). */
   addDefaults?: Record<string, FieldValue | undefined>;
-  /** Rendered under the title. */
+  /** One-line description rendered under the title, matching the masters page pattern. */
   subtitle?: ReactNode;
   /** Override the default soft-delete confirm copy. */
   deleteDialog?: { title: string; message: string; confirmLabel?: string };
@@ -108,6 +121,10 @@ export default function SimpleMasterPage({
   apiPath,
   mastersGroup,
   addLabel,
+  subtitle,
+  icon,
+  statsModule,
+  extraStat,
   embedded = false,
   extraFields = [],
   extraColumns = [],
@@ -122,13 +139,16 @@ export default function SimpleMasterPage({
   transformPayload,
   queryParams,
   addDefaults,
-  subtitle,
   deleteDialog,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   const [search, setSearch] = useState('');
+  // Server-side, not a filter over the current page: the list is paginated at
+  // 20, so filtering client-side would only ever hide rows from the page you
+  // happen to be on and silently misreport the counts.
+  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   // null = not yet determined. Every current master comfortably fits in one
@@ -144,6 +164,7 @@ export default function SimpleMasterPage({
 
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
   const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
+  const { stats } = useModuleStats(statsModule || '');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -160,6 +181,7 @@ export default function SimpleMasterPage({
       const bulkParams = new URLSearchParams(scopeQuery);
       bulkParams.set('page', '1');
       bulkParams.set('limit', '500');
+      if (status) bulkParams.set('status', status);
       const res = await fetch(`${apiPath}?${bulkParams}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
@@ -177,6 +199,7 @@ export default function SimpleMasterPage({
       params.set('page', String(page));
       params.set('limit', '20');
       if (search) params.set('search', search);
+      if (status) params.set('status', status);
       const res2 = await fetch(`${apiPath}?${params}`);
       if (!res2.ok) throw new Error('Failed to fetch');
       const json2: ApiResponse = await res2.json();
@@ -187,7 +210,7 @@ export default function SimpleMasterPage({
     } finally {
       setLoading(false);
     }
-  }, [apiPath, page, search, scopeQuery, toast]);
+  }, [apiPath, page, search, status, scopeQuery, toast]);
 
   useEffect(() => {
     fetchData();
@@ -226,6 +249,7 @@ export default function SimpleMasterPage({
       throw new Error(err.error ?? 'Save failed');
     }
     fetchData();
+    toast.success(editingId ? 'Updated successfully.' : 'Created successfully.');
   };
 
   const handleDelete = async (id: number) => {
@@ -237,6 +261,7 @@ export default function SimpleMasterPage({
       return;
     }
     fetchData();
+    toast.success('Deleted successfully.');
   };
 
   const kpiCards = kpis?.(records) ?? [];
@@ -265,33 +290,66 @@ export default function SimpleMasterPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
           {embedded ? (
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
               {title}
             </h2>
           ) : (
-            <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
               {title}
             </h1>
           )}
           {subtitle && (
-            <div className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
               {subtitle}
-            </div>
+            </p>
           )}
         </div>
         {canEdit && (
           <button
             onClick={handleAdd}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+            style={{ backgroundColor: 'var(--primary)' }}
           >
             + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
           </button>
         )}
       </div>
+
+      {/* KPI Cards — statsModule fetches server-side counts; kpis computes
+          them from loaded rows. Mutually exclusive per page. */}
+      {statsModule && (
+        <KPIGrid columns={extraStat ? 3 : 2}>
+          <KPICard
+            label={`Total ${title}`}
+            value={stats.total}
+            tone="info"
+            icon={icon ?? <Boxes />}
+          />
+          <KPICard
+            label="Active"
+            value={stats.active ?? 0}
+            tone="success"
+            icon={<CircleCheck />}
+            subtitle={
+              stats.total > 0
+                ? `${(((stats.active ?? 0) / stats.total) * 100).toFixed(0)}% active`
+                : undefined
+            }
+          />
+          {extraStat && (
+            <KPICard
+              label={extraStat.label}
+              value={extraStat.value}
+              tone="accent"
+              icon={extraStat.icon}
+              subtitle={extraStat.subtitle}
+            />
+          )}
+        </KPIGrid>
+      )}
 
       {kpiCards.length > 0 && (
         <KPIGrid columns={2}>
@@ -312,6 +370,22 @@ export default function SimpleMasterPage({
         data={records}
         pagination={pagination}
         loading={loading}
+        filtersLead
+        filters={
+          <StatusPillTabs
+            items={[
+              { value: '', label: 'All' },
+              { value: 'active', label: 'Active', tone: 'success' },
+              { value: 'inactive', label: 'Inactive', tone: 'neutral' },
+            ]}
+            value={status}
+            onChange={(v) => {
+              setStatus(v as '' | 'active' | 'inactive');
+              setPage(1);
+            }}
+            idPrefix={`${apiPath}-status`}
+          />
+        }
         searchValue={search}
         onSearchChange={(v) => {
           setSearch(v);
@@ -322,7 +396,6 @@ export default function SimpleMasterPage({
         onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
         clientPaging={fitsOnOnePage === true}
         clientPageSize={20}
-        statusFilterKey="isActive"
       />
 
       <FormModal

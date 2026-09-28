@@ -57,6 +57,7 @@ export default function VisitorApprovalPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchPasses();
   }, [fetchPasses]);
 
@@ -73,6 +74,7 @@ export default function VisitorApprovalPage() {
         throw new Error(data.error ?? 'Failed to approve');
       }
       fetchPasses();
+      toast.success('Visitor pass approved.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to approve');
     } finally {
@@ -98,6 +100,7 @@ export default function VisitorApprovalPage() {
       }
       setRejectPass(null);
       fetchPasses();
+      toast.success('Visitor pass rejected.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to reject');
     } finally {

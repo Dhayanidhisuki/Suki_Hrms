@@ -88,6 +88,7 @@ export default function EssLeaveEncashmentPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchData();
   }, [fetchData]);
 
@@ -103,6 +104,7 @@ export default function EssLeaveEncashmentPage() {
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Save failed');
     await fetchData();
+    toast.success('Leave encashment request submitted successfully.');
   };
 
   const columns: Column<EncashRow>[] = [
@@ -185,6 +187,7 @@ function EncashModal({
 
   useEffect(() => {
     if (isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setForm(EMPTY_FORM);
     }
   }, [isOpen]);

@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, Alert, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, Alert, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface LeaveMaster {
@@ -35,8 +35,11 @@ const ACCRUAL_HELP: Record<LeaveMaster['accrualType'], string> = {
     'Not credited by the annual run — balance only changes when something explicitly grants it (e.g. OT worked on a weekly-off/holiday approved as Comp-Off instead of paid overtime).',
 };
 
+// On create, code is left out entirely — the server auto-allocates
+// LT-001, LT-002, ... . On edit, the existing code is preserved.
+const codeField: FieldDef = { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SL' };
+
 const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. SL' },
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Sick Leave' },
   {
     name: 'accrualType',
@@ -93,6 +96,7 @@ export default function LeaveMastersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
@@ -130,7 +134,7 @@ export default function LeaveMastersPage() {
     setLoading(true);
     setError(null);
     try {
-      const bulkParams = new URLSearchParams({ page: '1', limit: '500' });
+      const bulkParams = new URLSearchParams({ page: '1', limit: '500', ...(status ? { status } : {}) });
       const res = await fetch(`/api/masters/leave-masters?${bulkParams}`);
       if (!res.ok) throw new Error('Failed to load leave masters');
       const json: ApiResponse = await res.json();
@@ -141,7 +145,7 @@ export default function LeaveMastersPage() {
         return;
       }
       setFitsOnOnePage(false);
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
       const res2 = await fetch(`/api/masters/leave-masters?${params}`);
       if (!res2.ok) throw new Error('Failed to load leave masters');
       const json2: ApiResponse = await res2.json();
@@ -152,7 +156,7 @@ export default function LeaveMastersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search]);
+  }, [page, search, status]);
 
   useEffect(() => {
     fetchData();
@@ -197,7 +201,9 @@ export default function LeaveMastersPage() {
     // the accrual-type-specific fields null out when they don't apply, and
     // carryForwardMaxDays only travels when carry-forward is on.
     const payload = {
-      code: values.code,
+      // On create, code is left out entirely — the server auto-allocates
+      // LT-001, LT-002, ... . On edit, the existing code is preserved.
+      ...(editingId ? { code: values.code } : {}),
       name: values.name,
       description: values.description || null,
       defaultAnnualDays: values.defaultAnnualDays,
@@ -297,6 +303,19 @@ export default function LeaveMastersPage() {
           data={records}
           pagination={pagination}
           loading={loading}
+          filtersLead
+          filters={
+            <StatusPillTabs
+              items={[
+                { value: '', label: 'All' },
+                { value: 'active', label: 'Active', tone: 'success' },
+                { value: 'inactive', label: 'Inactive', tone: 'neutral' },
+              ]}
+              value={status}
+              onChange={(v) => { setStatus(v as '' | 'active' | 'inactive'); setPage(1); }}
+              idPrefix="leave-masters-status"
+            />
+          }
           searchValue={search}
           onSearchChange={(v) => { setSearch(v); setPage(1); }}
           onPageChange={setPage}
@@ -304,13 +323,12 @@ export default function LeaveMastersPage() {
           onDelete={(row) => setDeleteId(row.id)}
           clientPaging={fitsOnOnePage === true}
           clientPageSize={20}
-          statusFilterKey="isActive"
         />
       )}
 
       <FormModal
         title={editingId ? 'Edit Leave Master' : 'Add Leave Master'}
-        fields={fields}
+        fields={editingId ? [codeField, ...fields] : fields}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

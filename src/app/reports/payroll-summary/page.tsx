@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   run: { id: number; year: number; month: number; status: string };
@@ -56,7 +57,7 @@ export default function PayrollSummaryReportPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleExport = () => { window.open(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`, '_blank'); };
+  const handleExport = () => { downloadUrl(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`); };
 
   return (
     <div className="space-y-4">

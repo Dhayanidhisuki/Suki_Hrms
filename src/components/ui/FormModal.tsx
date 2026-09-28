@@ -51,6 +51,21 @@ interface FormModalProps {
    * Escape asks before discarding, exactly as an edited field would.
    */
   dirty?: boolean;
+  /**
+   * Called once, right after a specific field changes (before compute), with
+   * that field's new value and the form's other current values — for a
+   * one-time "suggest a value" prefill on a different, still-freely-editable
+   * field (e.g. picking an Employee suggests their office/personal email,
+   * but the admin can still type over it afterward). Unlike `compute`, the
+   * returned value isn't reapplied on later unrelated changes, so it never
+   * fights a manual edit. Return a partial values object to merge, or
+   * nothing to leave the rest of the form untouched.
+   */
+  onFieldChange?: (
+    name: string,
+    value: string | number | boolean,
+    values: Record<string, string | number | boolean | undefined>
+  ) => Record<string, string | number | boolean | undefined> | void;
 }
 
 const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
@@ -81,6 +96,7 @@ export default function FormModal({
   size,
   layout = 'single-column',
   dirty = false,
+  onFieldChange,
 }: FormModalProps) {
   const effectiveSize = size ?? (layout === 'two-column' ? 'lg' : 'md');
   const [values, setValues] = useState<Record<string, FieldValue | undefined>>({});
@@ -92,6 +108,20 @@ export default function FormModal({
   // baseline for "has anything changed" when the user tries to close.
   const [seeded, setSeeded] = useState<Record<string, FieldValue | undefined>>({});
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  // Mirrors `values` synchronously so handleChange can read the latest state
+  // without the functional setState form — needed because onFieldChange may
+  // itself call setState on the CALLER's component (e.g. to mirror a field
+  // into local state). Calling that from inside setValues's updater trips
+  // React's "Cannot update a component while rendering a different
+  // component" check, since the updater runs as part of this component's
+  // state-update pass. Reading/writing a ref outside setValues keeps
+  // onFieldChange as a plain synchronous call from the event handler, which
+  // is always safe.
+  const valuesRef = useRef(values);
+  useEffect(() => {
+    valuesRef.current = values;
+  }, [values]);
 
   const applyComputedFields = useCallback(
     (v: Record<string, FieldValue | undefined>) => {
@@ -106,8 +136,18 @@ export default function FormModal({
     [fields]
   );
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (isOpen && initialValues) {
+    // Reset only on the closed→open transition. `initialValues` is commonly
+    // passed as an inline object literal by callers, so it gets a new
+    // reference on every render of the caller — including ones triggered by
+    // this very modal's own onFieldChange callback updating the caller's
+    // state. Resetting on every such reference change would wipe out
+    // whatever the user just typed/selected while the modal stays open.
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (justOpened && initialValues) {
       // A field's defaultValue is a fallback for whatever the caller's
       // initialValues didn't set — most load-bearing for hidden fields
       // (e.g. an enum the UI no longer asks about), which would otherwise
@@ -118,9 +158,10 @@ export default function FormModal({
           seeded = { ...seeded, [f.name]: f.defaultValue };
         }
       }
-      const computed = applyComputedFields(seeded);
-      setSeeded(computed);
-      setValues(computed);
+      const finalSeeded = applyComputedFields(seeded);
+      setSeeded(finalSeeded);
+      valuesRef.current = finalSeeded;
+      setValues(finalSeeded);
       setErrors({});
       setSubmitError(null);
       setConfirmDiscard(false);
@@ -130,10 +171,14 @@ export default function FormModal({
 
   const handleChange = useCallback(
     (name: string, value: FieldValue) => {
-      setValues((prev) => applyComputedFields({ ...prev, [name]: value }));
+      const merged = { ...valuesRef.current, [name]: value };
+      const suggested = onFieldChange?.(name, value as string | number | boolean, narrow(merged));
+      const next = applyComputedFields(suggested ? { ...merged, ...suggested } : merged);
+      valuesRef.current = next;
+      setValues(next);
       setErrors((prev) => ({ ...prev, [name]: '' }));
     },
-    [applyComputedFields]
+    [applyComputedFields, onFieldChange]
   );
 
   const hasUnsavedChanges =
@@ -222,7 +267,7 @@ export default function FormModal({
             type="button"
             onClick={requestClose}
             className="leading-none hover:opacity-70"
-            style={{ color: 'var(--foreground-muted)' }}
+            style={{ color: 'var(--text-muted)' }}
             aria-label="Close"
           >
             <Icon name="close" size={18} />

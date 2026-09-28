@@ -50,8 +50,8 @@ interface Props {
 
 const TONE = {
   approve: {
-    fg: 'var(--success)',
-    soft: 'var(--success-soft)',
+    fg: 'var(--color-success)',
+    soft: 'var(--color-success-bg)',
     title: 'Confirm Employee',
     question: 'Are you sure you want to confirm this employee?',
     note: (
@@ -59,14 +59,14 @@ const TONE = {
         Once approved, the employee&apos;s probation status will be updated to <strong>Confirmed.</strong>
       </>
     ),
-    noticeFg: 'var(--info)',
-    noticeSoft: 'var(--info-soft)',
+    noticeFg: 'var(--color-info)',
+    noticeSoft: 'var(--color-info-bg)',
     submit: 'Confirm & Approve',
     busy: 'Approving...',
   },
   reject: {
-    fg: 'var(--danger)',
-    soft: 'var(--danger-soft)',
+    fg: 'var(--color-danger)',
+    soft: 'var(--color-danger-bg)',
     title: 'Reject Employee Confirmation',
     question: 'Are you sure you want to Reject this employee?',
     note: (
@@ -74,8 +74,8 @@ const TONE = {
         This action will mark the employee&apos;s confirmation as <strong>Rejected.</strong>
       </>
     ),
-    noticeFg: 'var(--danger)',
-    noticeSoft: 'var(--danger-soft)',
+    noticeFg: 'var(--color-danger)',
+    noticeSoft: 'var(--color-danger-bg)',
     submit: 'Reject Confirmation',
     busy: 'Rejecting...',
   },
@@ -148,13 +148,13 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
                 {displayName(target)}
               </div>
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {target.oldEmployeeCode ?? target.employeeCode}
+                {target.oldEmployeeCode ?? '—'}
                 {target.department?.name ? ` · ${target.department.name}` : ''}
               </div>
               {target.designation?.name && (
                 <span
                   className="mt-1.5 inline-block rounded-md px-2 py-0.5 text-xs font-medium"
-                  style={{ backgroundColor: 'var(--info-soft)', color: 'var(--info)' }}
+                  style={{ backgroundColor: 'var(--color-info-bg)', color: 'var(--color-info)' }}
                 >
                   {target.designation.name}
                 </span>
@@ -175,7 +175,7 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
                 label="Days Overdue"
                 icon="alert-circle"
                 value={daysOverdue > 0 ? `${daysOverdue} Days` : 'Due today'}
-                valueColor={daysOverdue > 0 ? 'var(--danger)' : 'var(--text-primary)'}
+                valueColor={daysOverdue > 0 ? 'var(--color-danger)' : 'var(--text-primary)'}
                 bold
               />
             </dl>

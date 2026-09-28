@@ -30,7 +30,7 @@ interface PayrollLineComponent {
 interface PayrollLine {
   id: number;
   employeeId: number;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   otherEarningsTotal: string;
   otherDeductionsTotal: string;
   components: PayrollLineComponent[];
@@ -171,7 +171,7 @@ function AdditionsDeductionsContent() {
   };
 
   const lineColumns: Column<PayrollLine>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'otherEarningsTotal', label: 'Other Earnings' },
     { key: 'otherDeductionsTotal', label: 'Other Deductions' },
     {
@@ -236,7 +236,7 @@ function AdditionsDeductionsContent() {
           </div>
 
           <SectionCard
-            title={selectedLine ? `${selectedLine.employee.employeeCode} — ${selectedLine.employee.firstName}` : 'Select an employee'}
+            title={selectedLine ? (selectedLine.employee.oldEmployeeCode ? `${selectedLine.employee.oldEmployeeCode} — ${selectedLine.employee.firstName}` : selectedLine.employee.firstName) : 'Select an employee'}
           >
             <div className="space-y-4">
             {selectedLine ? (
@@ -315,7 +315,7 @@ function AdditionsDeductionsContent() {
               </>
             ) : (
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                Click "Manage" on an employee to view or edit their ad-hoc additions/deductions.
+                Click &quot;Manage&quot; on an employee to view or edit their ad-hoc additions/deductions.
               </p>
             )}
             </div>

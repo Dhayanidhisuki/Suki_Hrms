@@ -1,7 +1,8 @@
 'use client';
 
+import { Pencil, Trash2 } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { useToast, RowAction } from '@/components/ui';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -62,12 +63,12 @@ const Icon = {
 
 function FilterSelect({ label, value, options, onChange }: { label: string; value: string; options: { label: string; value: string }[]; onChange: (v: string) => void }) {
   return (
-    <label className="relative inline-flex min-w-[150px] items-center rounded-lg border text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full cursor-pointer appearance-none bg-transparent py-2 pl-3 pr-8 focus:outline-none" style={{ color: value ? 'var(--foreground)' : 'var(--foreground-muted)' }}>
+    <label className="relative inline-flex min-w-[150px] items-center rounded-lg border text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full cursor-pointer select-bare appearance-none bg-transparent py-2 pl-3 pr-8 focus:outline-none" style={{ color: value ? 'var(--text-primary)' : 'var(--text-muted)' }}>
         <option value="">{label}</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <span className="pointer-events-none absolute right-2.5" style={{ color: 'var(--foreground-muted)' }}>▼</span>
+      <span className="pointer-events-none absolute right-2.5" style={{ color: 'var(--text-muted)' }}>▼</span>
     </label>
   );
 }
@@ -232,18 +233,18 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
     <div className="space-y-4">
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h1>
-          {subtitle && <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{subtitle}</p>}
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
+          {subtitle && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{subtitle}</p>}
         </div>
         <div className="flex items-center gap-2">
           {headerAction}
           {showExport && (
-            <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+            <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
               Export CSV
             </button>
           )}
           {showAdd && !readOnly && (
-            <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
+            <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
               <Icon.Plus /> Add
             </button>
           )}
@@ -263,30 +264,34 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
           <>
             <FilterSelect label="Movement" value={movementType} options={MOVEMENT_TYPES} onChange={withReset(setMovementType)} />
             <FilterSelect label="Status" value={statusFilter} options={GNR_STATUS_OPTIONS} onChange={withReset(setStatusFilter)} />
-            <input type="date" value={dateFrom} onChange={(e) => withReset(setDateFrom)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} title="From date" />
-            <input type="date" value={dateTo} onChange={(e) => withReset(setDateTo)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }} title="To date" />
+            <input type="date" value={dateFrom} onChange={(e) => withReset(setDateFrom)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="From date" />
+            <input type="date" value={dateTo} onChange={(e) => withReset(setDateTo)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="To date" />
           </>
         }
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}
         renderRowActions={readOnly ? undefined : (row) => (
           <span className="inline-flex items-center gap-1">
             {row.status === 'GNR_CREATED' && primaryAction === 'inward' && ['MATERIAL_INWARD', 'RETURNABLE', 'NON_RETURNABLE', 'SERVICE_REPAIR'].includes(row.movementType) && (
-              <button onClick={() => performAction(row.id, 'inward')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>Record Inward</button>
+              <button onClick={() => performAction(row.id, 'inward')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Record Inward</button>
             )}
             {row.movementType === 'MATERIAL_OUTWARD' && row.status === 'GNR_CREATED' && (
-              <button onClick={() => performAction(row.id, 'authorize')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>Authorize</button>
+              <button onClick={() => performAction(row.id, 'authorize')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Authorize</button>
             )}
             {row.movementType === 'MATERIAL_OUTWARD' && row.status === 'AUTHORIZED' && primaryAction === 'outward' && (
-              <button onClick={() => performAction(row.id, 'outward')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>Record Outward</button>
+              <button onClick={() => performAction(row.id, 'outward')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Record Outward</button>
             )}
             {['GNR_CREATED', 'AWAITING_AUTHORIZATION'].includes(row.status) && (
-              <button onClick={() => handleEdit(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Edit</button>
+              <RowAction label="Edit" onClick={() => handleEdit(row)}>
+                <Pencil className="h-3.5 w-3.5" />
+              </RowAction>
             )}
             {['GNR_CREATED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED'].includes(row.status) && (
-              <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>Reject</button>
+              <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Reject</button>
             )}
             {!['INWARD_RECORDED', 'OUTWARD_RECORDED', 'COMPLETED', 'CANCELLED', 'REJECTED'].includes(row.status) && (
-              <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>Delete</button>
+              <RowAction label="Delete" tone="danger" onClick={() => setDeleteId(row.id)}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </RowAction>
             )}
           </span>
         )}

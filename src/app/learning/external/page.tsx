@@ -100,6 +100,7 @@ const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVa
 };
 
 export default function ExternalTrainingsPage() {
+
   const [rows, setRows] = useState<ExtTraining[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

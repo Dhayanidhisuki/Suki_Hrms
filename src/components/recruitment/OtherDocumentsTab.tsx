@@ -7,9 +7,10 @@
 
 'use client';
 
+import { Trash2 } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useToast } from '@/components/ui';
+import { useToast, useConfirm, RowAction } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
@@ -26,19 +27,20 @@ interface OtherDocRow {
   otherDocType: { id: number; docCode: string; docName: string; mandatory: boolean };
 }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function OtherDocumentsTab() {
   return (
-    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>}>
+    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
       <OtherDocumentsInner />
     </Suspense>
   );
 }
 
 function OtherDocumentsInner() {
+  const { confirm } = useConfirm();
   const searchParams = useSearchParams();
   const toast = useToast();
   const [candidates, setCandidates] = useState<CandidateOption[]>([]);
@@ -123,7 +125,15 @@ function OtherDocumentsInner() {
   };
 
   const deleteDoc = async (docId: number) => {
-    if (!confirm('Delete this document?')) return;
+    if (
+      !(await confirm({
+        title: 'Delete this document?',
+        message: 'The file will be removed from the candidate record.',
+        confirmLabel: 'Delete',
+        tone: 'danger',
+      }))
+    )
+      return;
     const res = await fetch(`/api/recruitment/candidates/${selectedCandidate}/other-documents/${docId}`, { method: 'DELETE' });
     if (!res.ok) {
       const err = await res.json();
@@ -136,8 +146,8 @@ function OtherDocumentsInner() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Other Joining Documents</h2>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Other Joining Documents</h2>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           Upload miscellaneous joining documents configured by the company (BRD §7.8).
           On push-to-employee, these flow to Employee Master → KYC & Statutory → Document Upload.
         </p>
@@ -145,7 +155,7 @@ function OtherDocumentsInner() {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className={labelClass} style={{ color: 'var(--foreground)' }}>Candidate</label>
+          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Candidate</label>
           <SearchableSelect
             options={candidateOptions}
             value={selectedCandidate}
@@ -155,7 +165,7 @@ function OtherDocumentsInner() {
         </div>
         <div className="flex items-end">
           {selectedCandidate && (
-            <button onClick={() => setFormOpen(!formOpen)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>
+            <button onClick={() => setFormOpen(!formOpen)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>
               {formOpen ? 'Cancel' : '+ Add Document'}
             </button>
           )}
@@ -163,10 +173,10 @@ function OtherDocumentsInner() {
       </div>
 
       {formOpen && (
-        <div className="rounded-lg border p-4 space-y-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Upload New Document</h3>
+        <div className="rounded-lg border p-4 space-y-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Upload New Document</h3>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Document Type *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Document Type *</label>
             <SearchableSelect
               options={docTypeOptions}
               value={newDoc.otherDocTypeId}
@@ -175,48 +185,48 @@ function OtherDocumentsInner() {
             />
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Document Name *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Document Name *</label>
             <input className={inputClass} style={inputStyle} value={newDoc.documentName} onChange={(e) => setNewDoc({ ...newDoc, documentName: e.target.value })} placeholder="e.g. Medical Certificate — Dr. ABC" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>File Name</label>
+              <label className={labelClass} style={{ color: 'var(--text-primary)' }}>File Name</label>
               <input className={inputClass} style={inputStyle} value={newDoc.fileName} onChange={(e) => setNewDoc({ ...newDoc, fileName: e.target.value })} placeholder="e.g. medical.pdf" />
             </div>
             <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>File Path / URL</label>
+              <label className={labelClass} style={{ color: 'var(--text-primary)' }}>File Path / URL</label>
               <input className={inputClass} style={inputStyle} value={newDoc.filePath} onChange={(e) => setNewDoc({ ...newDoc, filePath: e.target.value })} placeholder="/uploads/medical.pdf" />
             </div>
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Remarks</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
             <textarea className={inputClass} style={inputStyle} rows={2} value={newDoc.remarks} onChange={(e) => setNewDoc({ ...newDoc, remarks: e.target.value })} />
           </div>
-          <button onClick={handleAdd} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: submitting ? 0.6 : 1 }}>
+          <button onClick={handleAdd} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}>
             {submitting ? 'Saving...' : 'Save Document'}
           </button>
         </div>
       )}
 
       {!selectedCandidate ? (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Select a candidate to view and upload other documents.</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Select a candidate to view and upload other documents.</p>
       ) : loading ? (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</p>
       ) : documents.length === 0 ? (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No other documents uploaded yet. Click + Add Document to upload.</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No other documents uploaded yet. Click + Add Document to upload.</p>
       ) : (
         <div className="space-y-2">
           {documents.map((d) => (
-            <div key={d.id} className="rounded-lg border p-3 flex justify-between items-center" style={{ borderColor: 'var(--border)' }}>
+            <div key={d.id} className="rounded-lg border p-3 flex justify-between items-center" style={{ borderColor: 'var(--border-main)' }}>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{d.otherDocType.docName}</span>
+                  <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{d.otherDocType.docName}</span>
                   {d.otherDocType.mandatory && <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>Mandatory</span>}
                 </div>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{d.documentName}</p>
-                {d.fileName && <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>File: {d.fileName}</p>}
-                {d.remarks && <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{d.remarks}</p>}
-                <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>Uploaded: {new Date(d.uploadedAt).toLocaleDateString()}</p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.documentName}</p>
+                {d.fileName && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>File: {d.fileName}</p>}
+                {d.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{d.remarks}</p>}
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Uploaded: {new Date(d.uploadedAt).toLocaleDateString()}</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: d.verificationStatus === 'Verified' ? '#dcfce7' : d.verificationStatus === 'Rejected' ? '#fee2e2' : '#fef3c7', color: d.verificationStatus === 'Verified' ? '#166534' : d.verificationStatus === 'Rejected' ? '#991b1b' : '#92400e' }}>
@@ -228,7 +238,9 @@ function OtherDocumentsInner() {
                     <button onClick={() => updateStatus(d.id, 'Rejected')} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>Reject</button>
                   </>
                 )}
-                <button onClick={() => deleteDoc(d.id)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>Delete</button>
+                <RowAction label="Delete" tone="danger" onClick={() => deleteDoc(d.id)}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </RowAction>
               </div>
             </div>
           ))}
@@ -236,7 +248,7 @@ function OtherDocumentsInner() {
       )}
 
       {docTypes.length === 0 && selectedCandidate && (
-        <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: '#fef3c7' }}>
+        <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: '#fef3c7' }}>
           <p className="text-sm" style={{ color: '#92400e' }}>
             No document types configured. An admin must add document types in Masters → Other Joining Doc Types before documents can be uploaded.
           </p>

@@ -68,7 +68,7 @@ interface Props {
 }
 
 const inputCls = 'rounded-lg border px-2 py-1.5 text-sm focus:outline-none focus:ring-2 w-full';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputStyle = { backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 const num = (v: number | string) => (v === '' || v == null ? 0 : Number(v));
 
@@ -142,7 +142,7 @@ export default function WeightageBuilder({
         <StatusBadge tone={Math.abs(validation.kraTotal - 100) < 0.01 ? 'success' : 'warning'} dot>
           Total KRA weightage: {validation.kraTotal}%
         </StatusBadge>
-        <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Model A — KRAs must total 100%, and KPIs must total 100% within each KRA.
         </span>
       </div>
@@ -156,7 +156,7 @@ export default function WeightageBuilder({
       )}
 
       {value.length === 0 && (
-        <div className="rounded-lg border border-dashed p-6 text-center text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+        <div className="rounded-lg border border-dashed p-6 text-center text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
           No KRAs added yet. Pick one below to start.
         </div>
       )}
@@ -169,13 +169,13 @@ export default function WeightageBuilder({
         );
 
         return (
-          <div key={kra.kraId} className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex flex-wrap items-center gap-3 border-b p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-muted)' }}>
+          <div key={kra.kraId} className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="flex flex-wrap items-center gap-3 border-b p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{master?.code} — {master?.name}</div>
               </div>
               <label className="flex items-center gap-2 text-xs">
-                <span style={{ color: 'var(--foreground-muted)' }}>KRA weight %</span>
+                <span style={{ color: 'var(--text-muted)' }}>KRA weight %</span>
                 <input
                   type="number" min={0} max={100} step="0.01" disabled={readOnly}
                   className={inputCls} style={{ ...inputStyle, width: '5.5rem' }}
@@ -195,7 +195,7 @@ export default function WeightageBuilder({
 
             <div className="space-y-2 p-3">
               {kra.kpis.length === 0 && (
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                   No KPIs yet — a KRA with no KPIs cannot be saved.
                 </p>
               )}
@@ -203,16 +203,16 @@ export default function WeightageBuilder({
               {kra.kpis.map((kpi, kpiIndex) => {
                 const kpiMaster = kpiById.get(kpi.kpiId);
                 return (
-                  <div key={kpi.kpiId} className="rounded-md border p-2.5" style={{ borderColor: 'var(--border)' }}>
+                  <div key={kpi.kpiId} className="rounded-md border p-2.5" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex flex-wrap items-end gap-2.5">
                       <div className="min-w-[10rem] flex-1">
                         <div className="text-sm font-medium">{kpiMaster?.code} — {kpiMaster?.name}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                           {MEASUREMENT_TYPE_OPTIONS.find((o) => o.value === (kpi.measurementType ?? kpiMaster?.measurementType))?.label}
                         </div>
                       </div>
                       <label className="text-[11px]">
-                        <span style={{ color: 'var(--foreground-muted)' }}>Target ({kpi.unit ?? kpiMaster?.unit})</span>
+                        <span style={{ color: 'var(--text-muted)' }}>Target ({kpi.unit ?? kpiMaster?.unit})</span>
                         <input
                           type="number" step="0.0001" disabled={readOnly}
                           className={inputCls} style={{ ...inputStyle, width: '7rem' }}
@@ -221,7 +221,7 @@ export default function WeightageBuilder({
                         />
                       </label>
                       <label className="text-[11px]">
-                        <span style={{ color: 'var(--foreground-muted)' }}>Weight %</span>
+                        <span style={{ color: 'var(--text-muted)' }}>Weight %</span>
                         <input
                           type="number" min={0} max={100} step="0.01" disabled={readOnly}
                           className={inputCls} style={{ ...inputStyle, width: '5.5rem' }}
@@ -233,7 +233,7 @@ export default function WeightageBuilder({
                       {mode === 'goal' && (
                         <>
                           <label className="text-[11px]">
-                            <span style={{ color: 'var(--foreground-muted)' }}>Start</span>
+                            <span style={{ color: 'var(--text-muted)' }}>Start</span>
                             <input
                               type="date" disabled={readOnly}
                               min={cycleWindow?.startDate.slice(0, 10)} max={cycleWindow?.endDate.slice(0, 10)}
@@ -243,7 +243,7 @@ export default function WeightageBuilder({
                             />
                           </label>
                           <label className="text-[11px]">
-                            <span style={{ color: 'var(--foreground-muted)' }}>End</span>
+                            <span style={{ color: 'var(--text-muted)' }}>End</span>
                             <input
                               type="date" disabled={readOnly}
                               min={cycleWindow?.startDate.slice(0, 10)} max={cycleWindow?.endDate.slice(0, 10)}
@@ -253,7 +253,7 @@ export default function WeightageBuilder({
                             />
                           </label>
                           <label className="text-[11px]">
-                            <span style={{ color: 'var(--foreground-muted)' }}>Frequency</span>
+                            <span style={{ color: 'var(--text-muted)' }}>Frequency</span>
                             <select
                               disabled={readOnly} className={inputCls} style={{ ...inputStyle, width: '8rem' }}
                               value={kpi.frequency ?? 'QUARTERLY'}
@@ -264,11 +264,11 @@ export default function WeightageBuilder({
                           </label>
                           <label className="flex items-center gap-1.5 pb-1.5 text-[11px]">
                             <input
-                              type="checkbox" disabled={readOnly} className="h-3.5 w-3.5" style={{ accentColor: 'var(--accent)' }}
+                              type="checkbox" disabled={readOnly} className="h-3.5 w-3.5" style={{ accentColor: 'var(--primary)' }}
                               checked={Boolean(kpi.evidenceRequired)}
                               onChange={(e) => patchKpi(kraIndex, kpiIndex, { evidenceRequired: e.target.checked })}
                             />
-                            <span style={{ color: 'var(--foreground-muted)' }}>Evidence</span>
+                            <span style={{ color: 'var(--text-muted)' }}>Evidence</span>
                           </label>
                         </>
                       )}
@@ -286,7 +286,7 @@ export default function WeightageBuilder({
                     {mode === 'goal' && (
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         <label className="text-[11px]">
-                          <span style={{ color: 'var(--foreground-muted)' }}>Description</span>
+                          <span style={{ color: 'var(--text-muted)' }}>Description</span>
                           <textarea
                             rows={2} disabled={readOnly} className={inputCls} style={inputStyle}
                             value={kpi.description ?? ''}
@@ -294,7 +294,7 @@ export default function WeightageBuilder({
                           />
                         </label>
                         <label className="text-[11px]">
-                          <span style={{ color: 'var(--foreground-muted)' }}>Manager comments</span>
+                          <span style={{ color: 'var(--text-muted)' }}>Manager comments</span>
                           <textarea
                             rows={2} disabled={readOnly} className={inputCls} style={inputStyle}
                             value={kpi.managerComments ?? ''}

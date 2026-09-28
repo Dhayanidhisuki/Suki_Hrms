@@ -134,21 +134,21 @@ export default function RolePermissionsModal({
     >
       <div
         className="w-full max-w-2xl rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
           className="flex items-center justify-between px-5 py-4 border-b"
-          style={{ borderColor: 'var(--border)' }}
+          style={{ borderColor: 'var(--border-main)' }}
         >
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+          <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
             Permissions — {roleName}
           </h2>
           <button
             onClick={onClose}
             className="text-lg leading-none hover:opacity-70"
-            style={{ color: 'var(--foreground-muted)' }}
+            style={{ color: 'var(--text-muted)' }}
           >
             ×
           </button>
@@ -157,7 +157,7 @@ export default function RolePermissionsModal({
         {/* Body */}
         <div className="px-5 py-4 space-y-5">
           {loading ? (
-            <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
               Loading...
             </p>
           ) : (
@@ -165,7 +165,7 @@ export default function RolePermissionsModal({
               <div key={moduleName} className="space-y-3">
                 <h3
                   className="text-sm font-semibold uppercase tracking-wide"
-                  style={{ color: 'var(--foreground)' }}
+                  style={{ color: 'var(--text-primary)' }}
                 >
                   {moduleName}
                 </h3>
@@ -176,7 +176,7 @@ export default function RolePermissionsModal({
                     <div
                       key={submoduleName}
                       className="rounded-lg border px-3 py-2"
-                      style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-muted)' }}
+                      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
                     >
                       <label className="flex items-center gap-2 cursor-pointer pb-2">
                         <input
@@ -187,9 +187,9 @@ export default function RolePermissionsModal({
                           }}
                           onChange={() => toggleGroup(perms)}
                           className="h-4 w-4 rounded"
-                          style={{ accentColor: 'var(--accent)' }}
+                          style={{ accentColor: 'var(--primary)' }}
                         />
-                        <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                        <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                           {submoduleName === GENERAL_GROUP ? moduleName : submoduleName}
                         </span>
                       </label>
@@ -201,9 +201,9 @@ export default function RolePermissionsModal({
                               checked={grantedIds.has(perm.id)}
                               onChange={() => toggleOne(perm.id)}
                               className="h-3.5 w-3.5 rounded"
-                              style={{ accentColor: 'var(--accent)' }}
+                              style={{ accentColor: 'var(--primary)' }}
                             />
-                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                               {perm.action}
                               {perm.description ? ` — ${perm.description}` : ''}
                             </span>
@@ -223,7 +223,7 @@ export default function RolePermissionsModal({
               type="button"
               onClick={onClose}
               className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
             >
               Cancel
             </button>
@@ -232,7 +232,7 @@ export default function RolePermissionsModal({
               onClick={handleSave}
               disabled={saving || loading}
               className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary)' }}
             >
               {saving ? 'Saving...' : 'Save'}
             </button>

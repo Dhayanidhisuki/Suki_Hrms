@@ -23,6 +23,8 @@ export type NavLeaf = {
    * hidden from manager logins, which would otherwise just get an empty list.
    */
   managerQueue?: boolean;
+  /** Hidden entirely unless the logged-in login manages at least one employee. */
+  managerOnly?: boolean;
 };
 
 export type NavGroup = {
@@ -62,16 +64,16 @@ export const navigation: NavModule[] = [
         label: "Overview",
         items: [
           { label: "My Dashboard", href: "/", ready: true },
-          { label: "Manager Dashboard", short: "My Team", href: "/manager/dashboard", ready: true },
         ],
       },
       {
         label: "HR",
         items: [
-          { label: "Headcount (Department-wise)", short: "Headcount by Dept", href: "/dashboard/headcount" },
-          { label: "Attrition", href: "/dashboard/attrition" },
+          { label: "Financial Year Summary", short: "FY Summary", href: "/dashboard/fy-summary", ready: true },
+          { label: "Headcount (Department-wise)", short: "Headcount by Dept", href: "/dashboard/headcount", ready: true },
+          { label: "Attrition", href: "/dashboard/attrition", ready: true },
           { label: "Attendance Summary", href: "/dashboard/attendance-summary", ready: true },
-          { label: "Leave Summary", href: "/dashboard/leave-summary" },
+          { label: "Leave Summary", href: "/dashboard/leave-summary", ready: true },
           { label: "Payroll Status", href: "/dashboard/payroll-status" },
         ],
       },
@@ -79,8 +81,9 @@ export const navigation: NavModule[] = [
         label: "Payroll",
         items: [
           { label: "Payroll Processing Status", short: "Processing Status", href: "/dashboard/payroll-processing-status" },
-          { label: "Salary Cost", href: "/dashboard/salary-cost" },
-          { label: "Statutory Summary", href: "/dashboard/statutory-summary" },
+          { label: "Salary Cost", href: "/dashboard/salary-cost", ready: true },
+          { label: "Salary Dashboard", short: "Salary BI", href: "/dashboard/salary-bi", ready: true },
+          { label: "Statutory Summary", href: "/dashboard/statutory-summary", ready: true },
           { label: "Pending Salary", href: "/dashboard/pending-salary" },
         ],
       },
@@ -140,6 +143,7 @@ export const navigation: NavModule[] = [
           { label: "Holiday Master", href: "/masters/holidays", ready: true },
           { label: "Attendance Policy", href: "/masters/attendance-policy", ready: true },
           { label: "Comp-Off Policy", href: "/masters/comp-off-policy", ready: true },
+          { label: "Mis-Punch Policy", href: "/masters/mispunch-policy", ready: true },
         ],
       },
       {
@@ -395,18 +399,6 @@ export const navigation: NavModule[] = [
         ],
       },
       {
-        label: "Deductions",
-        items: [
-          { label: "Health Insurance", href: "/payroll/deductions/health-insurance" },
-          { label: "Loan Recovery", href: "/payroll/deductions/loan-recovery" },
-          { label: "Snacks Deduction", short: "Snacks", href: "/payroll/deductions/snacks" },
-          { label: "Mobile Deduction", short: "Mobile", href: "/payroll/deductions/mobile" },
-          { label: "Travel Deduction", short: "Travel", href: "/payroll/deductions/travel" },
-          { label: "Lunch Deduction", short: "Lunch", href: "/payroll/deductions/lunch" },
-          { label: "Other Deductions", short: "Others", href: "/payroll/deductions/other" },
-        ],
-      },
-      {
         label: "Outputs",
         items: [
           { label: "Payslip (Individual)", short: "Payslip", href: "/payroll/outputs/payslip", ready: true },
@@ -546,6 +538,8 @@ export const navigation: NavModule[] = [
         label: "Workforce",
         items: [
           { label: "Leave Approval", short: "Leave", href: "/approvals/workforce/leave", ready: true, managerQueue: true },
+          // Punches that landed on approved leave days — HR decides present / keep leave.
+          { label: "Leave Conflicts", short: "Conflicts", href: "/approvals/workforce/leave-conflicts", ready: true },
           { label: "Mispunch Approval", short: "Mispunch", href: "/approvals/workforce/mispunch", ready: true, managerQueue: true },
           { label: "On-Duty Approval", short: "On-Duty", href: "/approvals/workforce/on-duty", ready: true, managerQueue: true },
           { label: "WFH Approval", short: "WFH", href: "/approvals/workforce/wfh", ready: true, managerQueue: true },
@@ -595,6 +589,7 @@ export const navigation: NavModule[] = [
         label: "Overview",
         items: [
           { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
+          { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
           { label: "Announcements", href: "/ess/announcements", ready: true },
         ],
       },
@@ -617,6 +612,7 @@ export const navigation: NavModule[] = [
           { label: "Work From Home", short: "WFH", href: "/ess/wfh", ready: true },
           { label: "Shift Change Request", short: "Shift Change", href: "/ess/shift-change", ready: true },
           { label: "Comp-Off Request", short: "Comp-Off", href: "/ess/comp-off", ready: true },
+          { label: "OT Requests", short: "OT Request", href: "/ess/ot-request", ready: true },
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },

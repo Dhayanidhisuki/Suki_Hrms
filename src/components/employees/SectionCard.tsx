@@ -27,17 +27,17 @@ export function SectionCard({
     // (e.g. the last field in a grid, near the card's bottom edge); clipping
     // the card would cut its option list off instead of letting it overlay.
     <section className={`card ${className}`}>
-      <header className="flex items-center justify-between gap-3 border-b px-5 py-3.5" style={{ borderColor: 'var(--border)' }}>
+      <header className="flex items-center justify-between gap-3 border-b px-5 py-3.5" style={{ borderColor: 'var(--border-main)' }}>
         <div className="flex items-center gap-3">
           {icon && (
             <span
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg"
-              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
             >
               {icon}
             </span>
           )}
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+          <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
             {title}
           </h2>
         </div>
@@ -51,8 +51,8 @@ export function SectionCard({
 /** Sub-heading inside a section body ("Contact Details", "Emergency Contacts"). */
 export function SubHeading({ icon, title }: { icon?: ReactNode; title: string }) {
   return (
-    <h3 className="mb-3 flex items-center gap-2 text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-      {icon && <span style={{ color: 'var(--accent)' }}>{icon}</span>}
+    <h3 className="mb-3 flex items-center gap-2 text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+      {icon && <span style={{ color: 'var(--primary)' }}>{icon}</span>}
       {title}
     </h3>
   );
@@ -65,10 +65,10 @@ export function DetailGrid({ items, columns = 6 }: { items: Array<{ label: strin
     <dl className={`grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-3 ${cols}`}>
       {items.map((it, idx) => (
         <div key={`${it.label}-${idx}`} className="min-w-0">
-          <dt className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <dt className="text-sm" style={{ color: 'var(--text-muted)' }}>
             {it.label}
           </dt>
-          <dd className="mt-1 break-words text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+          <dd className="mt-1 break-words text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             {it.value === '' || it.value === null || it.value === undefined ? '—' : it.value}
           </dd>
         </div>
@@ -84,7 +84,7 @@ export function EditButton({ onClick, label = 'Edit' }: { onClick: () => void; l
       type="button"
       onClick={onClick}
       className="inline-flex items-center gap-1.5 text-sm font-medium hover:underline"
-      style={{ color: 'var(--accent)' }}
+      style={{ color: 'var(--primary)' }}
     >
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />

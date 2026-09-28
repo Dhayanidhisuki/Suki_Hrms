@@ -102,7 +102,7 @@ function RepeaterField({
   return (
     <div className="flex flex-col gap-2">
       {rows.length === 0 && (
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           No rows added yet.
         </p>
       )}
@@ -121,7 +121,7 @@ function RepeaterField({
             type="button"
             onClick={() => removeRow(idx)}
             className="mb-1.5 shrink-0 text-xs font-medium hover:underline"
-            style={{ color: 'var(--danger)' }}
+            style={{ color: 'var(--color-danger)' }}
           >
             Remove
           </button>
@@ -131,7 +131,7 @@ function RepeaterField({
         type="button"
         onClick={addRow}
         className="self-start rounded-lg border px-3 py-1.5 text-xs font-medium"
-        style={{ borderColor: 'var(--border-main)', color: 'var(--foreground)' }}
+        style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
       >
         + {addLabel ?? 'Add row'}
       </button>
@@ -161,9 +161,9 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
             checked={Boolean(value)}
             onChange={(e) => onChange(e.target.checked)}
             className="h-4 w-4 rounded"
-            style={{ accentColor: 'var(--accent)' }}
+            style={{ accentColor: 'var(--primary)' }}
           />
-          <span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
             {def.helpText ?? 'Yes'}
           </span>
         </label>
@@ -222,7 +222,7 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
             onClick={() => onChange(Math.max(typeof def.min === 'number' ? def.min : 0, Number(value ?? 0) - 1))}
             disabled={def.disabled}
             className="h-9 w-9 rounded-lg border text-lg font-medium leading-none disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
             aria-label="Decrease"
           >
             −
@@ -240,19 +240,19 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
             step={def.step ?? '0.5'}
             disabled={def.disabled}
             className="w-20 rounded-lg border px-3 py-2 text-sm text-center"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           />
           <button
             type="button"
             onClick={() => onChange(Math.min(typeof def.max === 'number' ? def.max : Infinity, Number(value ?? 0) + 1))}
             disabled={def.disabled}
             className="h-9 w-9 rounded-lg border text-lg font-medium leading-none disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
             aria-label="Increase"
           >
             +
           </button>
-          {def.unit && <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{def.unit}</span>}
+          {def.unit && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{def.unit}</span>}
         </div>
       ) : (
         <input

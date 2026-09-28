@@ -15,6 +15,7 @@ import {
   StatusBadge, statusTone, useToast, type BadgeTone,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DmDailyRow {
   id: number;
@@ -145,7 +146,7 @@ export default function DoubleMachineReportPage() {
   const handleExport = (detail: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (detail) params.set('detail', '1');
-    window.open(`/api/reports/payroll/double-machine?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/double-machine?${params.toString()}`);
   };
 
   const sourceComputedDiff = data ? Math.abs(data.totals.totalApprovedIncentive - data.totals.computedDmIncentive) : 0;

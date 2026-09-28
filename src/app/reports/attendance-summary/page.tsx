@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -59,7 +60,7 @@ export default function AttendanceSummaryReportPage() {
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-  const handleExport = () => { window.open(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`, '_blank'); };
+  const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`); };
 
   return (
     <div className="space-y-4">

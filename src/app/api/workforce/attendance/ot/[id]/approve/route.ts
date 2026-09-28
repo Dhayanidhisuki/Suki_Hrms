@@ -33,6 +33,7 @@ import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff'
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
 const bodySchema = z.object({
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
@@ -57,6 +58,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
       return NextResponse.json({ error: "Forbidden — only this employee's Reporting Manager can approve this stage" }, { status: 403 });
     }
+    const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
+    if (freezeErr) return freezeErr;
     await upsertDailyAttendanceWithHistory(
       prisma,
       record.employeeId,
@@ -92,7 +95,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
     const isWeeklyOff = await isWeeklyOffForEmployee(employee.companyId, record.employeeId, record.date);
     const isHoliday = await isHolidayOrYearlyLeave(employee.companyId, record.date);
-    const settlementType = isWeeklyOff || isHoliday ? parsed.data.settlementType : 'OT';
+    // OT-eligible employees are paid overtime, not Comp-Off — mutually
+    // exclusive by JobInfo.overtimeAllowed, so their OT can only ever be
+    // settled as OT regardless of what the approver requested.
+    const jobInfo = await prisma.jobInfo.findFirst({ where: { employeeId: record.employeeId, effectiveTo: null }, select: { overtimeAllowed: true } });
+    const otEligible = jobInfo?.overtimeAllowed ?? false;
+    const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? parsed.data.settlementType : 'OT';
 
     if (settlementType === 'COMP_OFF') {
       await grantCompOff(record.employeeId, record.date);
@@ -112,6 +120,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
       await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
       const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+      await notifyEssRequest({
+        kind: 'OT',
+        action: 'APPROVED',
+        employeeId: record.employeeId,
+        requestId: attendanceId,
+        period: formatPeriod(record.date),
+        reason: undefined,
+        linkPath: '/ess/ot-request',
+      });
+
       return NextResponse.json(updated);
     }
 
@@ -130,6 +148,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     );
     await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
     const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+    await notifyEssRequest({
+      kind: 'OT',
+      action: 'APPROVED',
+      employeeId: record.employeeId,
+      requestId: attendanceId,
+      period: formatPeriod(record.date),
+      reason: undefined,
+      linkPath: '/ess/ot-request',
+    });
+
     return NextResponse.json(updated);
   }
 

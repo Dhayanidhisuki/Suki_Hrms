@@ -12,8 +12,8 @@ import SearchableSelect from '@/components/ui/SearchableSelect';
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface ManagerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function FinalSelectionTab() {
@@ -75,24 +75,24 @@ export default function FinalSelectionTab() {
   return (
     <div className="max-w-2xl space-y-4">
       <div className="card space-y-4 p-5">
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Final Selection Proposal</h2>
+        <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Final Selection Proposal</h2>
         <div>
-          <label className={labelClass} style={{ color: 'var(--foreground)' }}>Candidate *</label>
+          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Candidate *</label>
           <SearchableSelect value={form.candidateId} options={candidateOptions} onChange={(v) => setForm({ ...form, candidateId: String(v) })} placeholder="Search candidate..." />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Proposed Salary (CTC) *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Proposed Salary (CTC) *</label>
             <input type="number" className={inputClass} style={inputStyle} value={form.proposedSalary} onChange={(e) => setForm({ ...form, proposedSalary: e.target.value })} placeholder="Annual CTC" />
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Joining Date *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Joining Date *</label>
             <input type="date" className={inputClass} style={inputStyle} value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Employment Type *</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employment Type *</label>
             <select className={inputClass} style={inputStyle} value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>
               <option value="Full-time">Full-time</option>
               <option value="Part-time">Part-time</option>
@@ -101,16 +101,16 @@ export default function FinalSelectionTab() {
             </select>
           </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Reporting Manager</label>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Reporting Manager</label>
             <SearchableSelect value={form.reportingManagerId} options={managerOptions} onChange={(v) => setForm({ ...form, reportingManagerId: String(v) })} placeholder="Select manager" />
           </div>
         </div>
         <div>
-          <label className={labelClass} style={{ color: 'var(--foreground)' }}>Remarks</label>
+          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
           <textarea className={inputClass} style={inputStyle} rows={2} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
         </div>
         <div className="flex justify-end">
-          <button onClick={submit} disabled={submitting} className="rounded-lg px-6 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: submitting ? 0.6 : 1 }}>
+          <button onClick={submit} disabled={submitting} className="rounded-lg px-6 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}>
             {submitting ? 'Proposing...' : 'Propose Selection'}
           </button>
         </div>

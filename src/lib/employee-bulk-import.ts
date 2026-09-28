@@ -93,8 +93,8 @@ export const BASIC_COLUMNS = [
   'Device ID (Biometric)',
   'Title',
   'First Name',
-  'Middle Name',
   'Last Name',
+  "Father's Name",
   'Company',
   'Unit / Branch',
   'Department',
@@ -117,7 +117,7 @@ export const BASIC_COLUMNS = [
 type BasicColumn = (typeof BASIC_COLUMNS)[number];
 
 const BASIC_EXAMPLE_ROW = [
-  'NEW-001', '105', 'Mr', 'Ravi', '', 'Kumar', 'KUN Aerospace Private Limited', 'Main Unit',
+  'NEW-001', '105', 'Mr', 'Ravi', 'Kumar', 'Suresh Kumar', 'KUN Aerospace Private Limited', 'Main Unit',
   'Production', '', 'Machine Operator', 'Permanent', 'Workmen', '', '', '',
   '2025-01-15', '6', '', '', 'GENERAL', '', '', '',
 ];
@@ -410,7 +410,7 @@ export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook
     refSheetColumn(
       'Reporting Manager (Employee Code)',
       masters.reportingManagers,
-      (e: EmployeeRef) => `${e.oldEmployeeCode ?? e.employeeCode} — ${e.firstName} ${e.lastName}`
+      (e: EmployeeRef) => e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`
     ),
   ];
   const maxRows = Math.max(...columns.map((c) => c.length));
@@ -433,6 +433,7 @@ export interface BasicPayload {
   firstName: string;
   middleName?: string;
   lastName: string;
+  fatherName?: string;
   oldEmployeeCode?: string;
   status: 'active';
   reportingManagerId?: number;
@@ -763,7 +764,8 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
     joinDate,
     status: 'active',
     title: get('Title') || undefined,
-    middleName: get('Middle Name') || undefined,
+    fatherName: get("Father's Name") || undefined,
+    middleName: undefined,
     oldEmployeeCode: get('Device ID (Biometric)') || undefined,
     subDepartmentId: subDepartmentName ? byName(masters.subDepartments, subDepartmentName) : undefined,
     unitId: unitName ? byName(masters.units, unitName) : undefined,

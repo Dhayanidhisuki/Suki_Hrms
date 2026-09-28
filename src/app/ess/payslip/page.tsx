@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { PayslipView, fmt, type PayrollLineDetail } from '@/components/payroll/PayslipView';
 import { Button, DataTable, PageHeader, StatusBadge, useToast, type Column } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface PayslipListRow {
   id: number;
@@ -52,6 +53,7 @@ export default function EssPayslipPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchList();
   }, [fetchList]);
 
@@ -72,6 +74,7 @@ export default function EssPayslipPage() {
   }, [toast]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (selectedId) void fetchLine(selectedId);
   }, [selectedId, fetchLine]);
 
@@ -140,7 +143,7 @@ export default function EssPayslipPage() {
               <Button
                 size="xs"
                 variant="secondary"
-                onClick={() => window.open(`/api/workforce/my-payslips/${row.id}/pdf`, '_blank')}
+                onClick={() => downloadUrl(`/api/workforce/my-payslips/${row.id}/pdf`)}
                 title="Download payslip PDF (FORM-25B format)"
                 style={{ color: 'var(--primary)', borderColor: 'var(--primary)' }}
               >

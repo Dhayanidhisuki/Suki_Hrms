@@ -15,6 +15,7 @@ import {
   StatusBadge, useToast,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface SourceSalaryComponent {
   code: string;
@@ -163,7 +164,7 @@ export default function PayrollDetailReportPage() {
   const handleExport = (full: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (full) params.set('view', 'full');
-    window.open(`/api/reports/payroll/detail?${params.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/detail?${params.toString()}`);
   };
 
   return (

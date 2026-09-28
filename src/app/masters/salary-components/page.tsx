@@ -12,7 +12,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, useToast } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, type Column, type FieldDef, KPICard, KPIGrid, useToast, InlineSelect, type InlineSelectOption } from '@/components/ui';
+import { useModuleStats } from '@/hooks/useModuleStats';
 
 interface SalaryComponentRow {
   id: number;
@@ -142,8 +143,26 @@ function buildFields(isEditing: boolean, existing: SalaryComponentRow[]): FieldD
   ];
 }
 
+type GrossTier = 'FIXED' | 'ADDITIONAL' | 'NON_PAYROLL' | 'PAYROLL_HIDDEN';
+
+/** Tier labels and the hints that used to live on the raw <select>'s title. */
+const GROSS_TIER_OPTIONS: readonly InlineSelectOption<GrossTier>[] = [
+  { value: 'FIXED', label: 'Fixed', title: 'Fixed share of gross — set its % of gross alongside' },
+  { value: 'ADDITIONAL', label: 'Additional', title: 'Paid on top of the fixed gross split' },
+  { value: 'NON_PAYROLL', label: 'Non-Payroll', title: 'Never touched by payroll' },
+  { value: 'PAYROLL_HIDDEN', label: 'Payroll-Hidden', title: 'Deducted in real payroll, but hidden from the Salary Details tab' },
+];
+
+const GROSS_TIER_TONE: Record<GrossTier, string> = {
+  FIXED: 'var(--primary)',
+  ADDITIONAL: 'var(--color-success)',
+  NON_PAYROLL: 'var(--text-muted)',
+  PAYROLL_HIDDEN: 'var(--color-warning)',
+};
+
 export default function SalaryComponentsPage() {
   const toast = useToast();
+  const { stats } = useModuleStats('salary-components');
   const [records, setRecords] = useState<SalaryComponentRow[]>([]);
   // Includes soft-deleted rows (unlike `records`, which drives the table) —
   // only used to seed the auto-code generator's max-suffix search, since a
@@ -320,24 +339,14 @@ export default function SalaryComponentsPage() {
       key: 'grossTier',
       label: 'Tier',
       render: (r) => (
-        <select
-          value={r.grossTier}
-          onChange={(e) => setGrossTier(r, e.target.value as 'FIXED' | 'ADDITIONAL' | 'NON_PAYROLL' | 'PAYROLL_HIDDEN')}
-          className="rounded border px-1 py-0.5 text-xs"
-          style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', opacity: r.grossTier === 'NON_PAYROLL' || r.includeInGross ? 1 : 0.4 }}
-          title={
-            r.grossTier === 'NON_PAYROLL'
-              ? 'Never touched by payroll'
-              : r.grossTier === 'PAYROLL_HIDDEN'
-              ? 'Deducted in real payroll, but hidden from the Salary Details tab'
-              : undefined
-          }
-        >
-          <option value="FIXED">Fixed</option>
-          <option value="ADDITIONAL">Additional</option>
-          <option value="NON_PAYROLL">Non-Payroll</option>
-          <option value="PAYROLL_HIDDEN">Payroll-Hidden</option>
-        </select>
+        <InlineSelect
+          value={r.grossTier as GrossTier}
+          options={GROSS_TIER_OPTIONS}
+          onChange={(tier) => setGrossTier(r, tier)}
+          tone={GROSS_TIER_TONE[r.grossTier as GrossTier]}
+          muted={r.grossTier !== 'NON_PAYROLL' && !r.includeInGross}
+          ariaLabel={`Gross tier for ${r.name}`}
+        />
       ),
     },
     {
@@ -434,6 +443,12 @@ export default function SalaryComponentsPage() {
           + Add Component
         </button>
       </div>
+
+      {/* KPI Cards */}
+      <KPIGrid columns={2}>
+        <KPICard label="Total Components" value={stats.total} tone="info" />
+        <KPICard label="Active" value={stats.active ?? 0} tone="success" />
+      </KPIGrid>
 
       <DataTable
         columns={columns}

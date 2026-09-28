@@ -6,6 +6,8 @@ import SimpleMasterPage, { type SimpleMaster } from '@/components/SimpleMasterPa
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import HeadcountCell from '@/components/masters/HeadcountCell';
 import { useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { useModuleStats } from '@/hooks/useModuleStats';
+import { Network, Users } from 'lucide-react';
 
 const detailFields: FieldDef[] = [
   { name: 'sanctionedHeadcount', label: 'Sanctioned Headcount', type: 'number', min: 0, placeholder: 'e.g. 10', helpText: 'Approved/budgeted staffing count for this sub-department.' },
@@ -36,6 +38,7 @@ function SubDepartmentsPageInner() {
   // and pre-fills the Add form to that department.
   const departmentIdFilter = searchParams.get('departmentId');
   const [deptOptions, setDeptOptions] = useState<FieldOption[]>([]);
+  const { stats } = useModuleStats('sub-departments');
 
   useEffect(() => {
     let alive = true;
@@ -55,6 +58,8 @@ function SubDepartmentsPageInner() {
     ? deptOptions.find((o) => String(o.value) === departmentIdFilter)?.label
     : undefined;
 
+  const sanctioned = (stats.custom?.sanctionedHeadcount as number | undefined) ?? 0;
+
   return (
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Organization" />
@@ -62,19 +67,32 @@ function SubDepartmentsPageInner() {
         title="Sub Departments"
         apiPath="/api/masters/sub-departments"
         mastersGroup="org"
+        statsModule="sub-departments"
+        icon={<Network />}
+        extraStat={{
+          label: 'Average Team Size',
+          value: (stats.custom?.avgTeamSize as number | undefined) ?? 0,
+          icon: <Users />,
+          subtitle: sanctioned > 0
+            ? `Sanctioned strength variance: ${Math.round((Number(stats.custom?.currentHeadcount ?? 0) / sanctioned) * 100)}%`
+            : 'Members',
+        }}
         codeLabel="Sub-Code"
         nameLabel="Sub Name"
         codePlaceholder="e.g. IT-SUPP"
         namePlaceholder="e.g. IT Support"
         subtitle={
-          departmentIdFilter && (
-            <>
-              Showing sub departments under <strong>{filteredDeptName ?? `department #${departmentIdFilter}`}</strong> &mdash;{' '}
-              <button onClick={() => router.push('/masters/sub-departments')} className="hover:underline" style={{ color: 'var(--primary)' }}>
-                clear filter
-              </button>
-            </>
-          )
+          <>
+            Configure granular sub-units, functional teams, and reporting linkages within departments.
+            {departmentIdFilter && (
+              <>
+                {' '}Showing sub departments under <strong>{filteredDeptName ?? `department #${departmentIdFilter}`}</strong> &mdash;{' '}
+                <button onClick={() => router.push('/masters/sub-departments')} className="hover:underline" style={{ color: 'var(--primary)' }}>
+                  clear filter
+                </button>
+              </>
+            )}
+          </>
         }
         queryParams={departmentIdFilter ? { departmentId: departmentIdFilter } : undefined}
         addDefaults={departmentIdFilter ? { departmentId: Number(departmentIdFilter) } : undefined}

@@ -124,6 +124,7 @@ interface ProfileHeader {
   firstName: string;
   middleName: string | null;
   lastName: string;
+  fatherName: string | null;
   employeeCode: string;
   oldEmployeeCode: string | null;
   profilePhotoPath: string | null;
@@ -2469,7 +2470,7 @@ export default function EmployeeProfilePage() {
   }
 
   const siblingName = (s: SiblingRef) => `${s.firstName} ${s.lastName}`;
-  const siblingCode = (s: SiblingRef) => s.oldEmployeeCode ?? s.employeeCode;
+  const siblingCode = (s: SiblingRef) => s.oldEmployeeCode ?? '—';
 
   return (
     <div className="space-y-4">
@@ -2502,14 +2503,14 @@ export default function EmployeeProfilePage() {
           <div className="min-w-[240px] flex-1 space-y-2">
             <h1 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
               {header.title ? `${header.title} ` : ''}
-              {header.firstName} {header.middleName ?? ''} {header.lastName}
+              {header.firstName} {header.lastName}
             </h1>
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className="rounded-md px-2 py-0.5 text-xs font-medium"
                 style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
               >
-                {header.oldEmployeeCode ?? header.employeeCode}
+                {header.oldEmployeeCode ?? '—'}
               </span>
               <StatusPill status={header.status} />
               <LifecycleBadge state={lifecycle?.state ?? header.lifecycleState} />

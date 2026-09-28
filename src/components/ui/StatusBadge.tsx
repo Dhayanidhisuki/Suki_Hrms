@@ -5,12 +5,12 @@ import { ReactNode } from 'react';
 export type BadgeTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'accent';
 
 const tones: Record<BadgeTone, { bg: string; fg: string }> = {
-  success: { bg: 'var(--success-soft)', fg: 'var(--success)' },
-  warning: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  danger: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  info: { bg: 'var(--info-soft)', fg: 'var(--info)' },
-  accent: { bg: 'var(--accent-soft)', fg: 'var(--accent)' },
-  neutral: { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' },
+  success: { bg: 'var(--color-success-bg)', fg: 'var(--color-success)' },
+  warning: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning)' },
+  danger: { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger)' },
+  info: { bg: 'var(--color-info-bg)', fg: 'var(--color-info)' },
+  accent: { bg: 'var(--primary-light)', fg: 'var(--primary)' },
+  neutral: { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' },
 };
 
 /** The same bg/fg CSS-variable pair StatusBadge itself renders with, for a page that needs to colour something other than a `<StatusBadge>` (e.g. a custom-shaped grid cell) with the exact same tone. */

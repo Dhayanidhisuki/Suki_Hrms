@@ -20,10 +20,10 @@ interface DashboardData {
 
 function MiniStat({ label, value, tone = 'default' }: { label: string; value: number; tone?: 'default' | 'warning' | 'danger' | 'success' }) {
   const toneClasses = {
-    default: 'bg-[var(--surface)] text-[var(--foreground)] border-[var(--border)]',
-    success: 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success)]',
-    warning: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning)]',
-    danger: 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger)]',
+    default: 'bg-[var(--bg-card)] text-[var(--text-primary)] border-[var(--border-main)]',
+    success: 'bg-[var(--color-success-bg)] text-[var(--color-success)] border-[var(--color-success)]',
+    warning: 'bg-[var(--color-warning-bg)] text-[var(--color-warning)] border-[var(--color-warning)]',
+    danger: 'bg-[var(--color-danger-bg)] text-[var(--color-danger)] border-[var(--color-danger)]',
   };
 
   return (
@@ -53,41 +53,41 @@ export default function SecurityDashboardKpi() {
   }, [toast]);
 
   if (loading) return (
-    <div className="card p-5" style={{ backgroundColor: 'var(--surface)' }}>
-      <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading security dashboard...</div>
+    <div className="card p-5" style={{ backgroundColor: 'var(--bg-card)' }}>
+      <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading security dashboard...</div>
     </div>
   );
 
   if (!data) return (
-    <a href="/dashboard/security" className="card block p-5 transition hover:opacity-80" style={{ backgroundColor: 'var(--surface)' }}>
+    <a href="/dashboard/security" className="card block p-5 transition hover:opacity-80" style={{ backgroundColor: 'var(--bg-card)' }}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-full" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+          <div className="grid h-11 w-11 place-items-center rounded-full" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
             <Icon name="visitor" size={20} />
           </div>
           <div>
-            <h3 className="font-semibold" style={{ color: 'var(--foreground)' }}>Security Dashboard</h3>
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>View visitor and material gate overview</p>
+            <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Security Dashboard</h3>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>View visitor and material gate overview</p>
           </div>
         </div>
-        <span className="text-sm font-medium" style={{ color: 'var(--accent)' }}>View Details →</span>
+        <span className="text-sm font-medium" style={{ color: 'var(--primary)' }}>View Details →</span>
       </div>
     </a>
   );
 
   return (
-    <a href="/dashboard/security" className="card block p-5 transition hover:opacity-80" style={{ backgroundColor: 'var(--surface)' }}>
+    <a href="/dashboard/security" className="card block p-5 transition hover:opacity-80" style={{ backgroundColor: 'var(--bg-card)' }}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-full" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+          <div className="grid h-11 w-11 place-items-center rounded-full" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
             <Icon name="visitor" size={20} />
           </div>
           <div>
-            <h3 className="font-semibold" style={{ color: 'var(--foreground)' }}>Security Dashboard</h3>
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Live visitor and material gate overview</p>
+            <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Security Dashboard</h3>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Live visitor and material gate overview</p>
           </div>
         </div>
-        <span className="text-sm font-medium" style={{ color: 'var(--accent)' }}>View Details →</span>
+        <span className="text-sm font-medium" style={{ color: 'var(--primary)' }}>View Details →</span>
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

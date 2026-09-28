@@ -89,27 +89,58 @@ export interface PayrollLineDetail {
  * the one guaranteed to reconcile; the mirroring component is suppressed here.
  * That generalises what this file already did for PF/ESI — which it did by
  * substring-matching the code and NAME for "pf"/"esi", quietly hiding
- * legitimate rows like ARREAR_PF and ARREAR_ESI too. Matching exact codes
- * fixes that as a side effect.
+ * legitimate rows like ARREAR_PF and ARREAR_ESI too.
  *
- * Nothing changes for existing data: none of these components exist yet (see
- * COLUMN_BACKED_DO_NOT_SEED in tests/unit/string-key-consistency.test.ts, which
- * stops them being seeded). This makes the payslip correct if one ever is.
+ * These components DO exist in practice (PERFORMANCE_INS is seeded and reused
+ * for both salary-structure earnings and the PMS auto mirror), so suppression
+ * matches on amount, not just code — see withoutColumnMirrors below.
  */
-const COLUMN_MIRRORED_EARNINGS = new Set([
-  'PERFORMANCE_INS', // line.performanceIncentive
-  'OT_PAY',          // line.otAmount
-  'OT_INCENTIVE',    // line.otIncentiveAmount
-]);
+const COLUMN_MIRRORED_EARNINGS: Record<string, 'performanceIncentive' | 'otAmount' | 'otIncentiveAmount'> = {
+  PERFORMANCE_INS: 'performanceIncentive',
+  OT_PAY: 'otAmount',
+  OT_INCENTIVE: 'otIncentiveAmount',
+};
 
-const COLUMN_MIRRORED_DEDUCTIONS = new Set([
-  'PF',          // line.pfEmployee
-  'ESI',         // line.esiEmployee
-  'LOM',         // line.lomAmount
-  'LWF',         // line.lwfAmount
-  'HEALTH_INS',  // line.healthInsurance
-  'LIC',         // line.licAmount
-]);
+const COLUMN_MIRRORED_DEDUCTIONS: Record<string, 'pfEmployee' | 'esiEmployee' | 'lomAmount' | 'lwfAmount' | 'healthInsurance' | 'licAmount'> = {
+  PF: 'pfEmployee',
+  ESI: 'esiEmployee',
+  LOM: 'lomAmount',
+  LWF: 'lwfAmount',
+  HEALTH_INS: 'healthInsurance',
+  LIC: 'licAmount',
+};
+
+/**
+ * The mirror is only ONE row — the one payroll wrote with the column's amount.
+ * The same component code can also appear as a real salary-structure earning
+ * (e.g. PERFORMANCE_INS 4,919 sitting inside Additional Gross alongside a
+ * 194 PMS mirror of line.performanceIncentive). Suppressing by code alone hid
+ * the 4,919 while the Additional subtotal still counted it — the rows stopped
+ * adding up. So a row is suppressed only when its amount equals the column,
+ * and at most one row per code; any other same-code rows are distinct stored
+ * money and must render.
+ */
+function withoutColumnMirrors<T extends { amount: string | number; salaryComponent: { type: string; code: string } }>(
+  components: T[],
+  type: 'earning' | 'deduction',
+  mirrors: Record<string, string>,
+  line: Record<string, string | number>,
+): T[] {
+  const suppressed = new Set<string>();
+  return components.filter((c) => {
+    if (c.salaryComponent.type !== type) return false;
+    const col = mirrors[c.salaryComponent.code];
+    if (!col || suppressed.has(c.salaryComponent.code)) return true;
+    if (Number(c.amount) === Number(line[col])) {
+      suppressed.add(c.salaryComponent.code);
+      return false;
+    }
+    return true;
+  });
+}
+
+type EarningColumnLine = Pick<PayrollLineDetail, 'performanceIncentive' | 'otAmount' | 'otIncentiveAmount'>;
+type DeductionColumnLine = Pick<PayrollLineDetail, 'pfEmployee' | 'esiEmployee' | 'lomAmount' | 'lwfAmount' | 'healthInsurance' | 'licAmount'>;
 
 /**
  * The earning/deduction components the payslip actually lists — everything
@@ -117,16 +148,18 @@ const COLUMN_MIRRORED_DEDUCTIONS = new Set([
  * helpers must be given, so a mirrored amount is never counted as both a
  * component and a column.
  */
-export function displayableEarningComponents<T extends { salaryComponent: { type: string; code: string } }>(components: T[]): T[] {
-  return components.filter(
-    (c) => c.salaryComponent.type === 'earning' && !COLUMN_MIRRORED_EARNINGS.has(c.salaryComponent.code)
-  );
+export function displayableEarningComponents<T extends { amount: string | number; salaryComponent: { type: string; code: string } }>(
+  components: T[],
+  line: EarningColumnLine,
+): T[] {
+  return withoutColumnMirrors(components, 'earning', COLUMN_MIRRORED_EARNINGS, line);
 }
 
-export function displayableDeductionComponents<T extends { salaryComponent: { type: string; code: string } }>(components: T[]): T[] {
-  return components.filter(
-    (c) => c.salaryComponent.type === 'deduction' && !COLUMN_MIRRORED_DEDUCTIONS.has(c.salaryComponent.code)
-  );
+export function displayableDeductionComponents<T extends { amount: string | number; salaryComponent: { type: string; code: string } }>(
+  components: T[],
+  line: DeductionColumnLine,
+): T[] {
+  return withoutColumnMirrors(components, 'deduction', COLUMN_MIRRORED_DEDUCTIONS, line);
 }
 
 export function computeOtherAutoEarnings(
@@ -203,8 +236,8 @@ export function PayslipView({
   // Only components that do NOT mirror a column. Both the rendered rows and the
   // residual calculations work from these, so a mirror can never be counted
   // once as a component and again as a column.
-  const rawEarnings = displayableEarningComponents(line.components);
-  const rawDeductions = displayableDeductionComponents(line.components);
+  const rawEarnings = displayableEarningComponents(line.components, line);
+  const rawDeductions = displayableDeductionComponents(line.components, line);
 
   // Earnings rows (+ green) — grouped by Gross tier for subtotal display.
   // Driven by each component's own grossTier/includeInGross metadata (set
@@ -282,26 +315,26 @@ export function PayslipView({
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex items-center justify-between print:hidden">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payslip</h1>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Payslip</h1>
         <div className="flex gap-2">
           {headerActions}
           <button
             onClick={() => window.print()}
             className="rounded-lg px-3 py-2 text-sm font-medium text-white"
-            style={{ backgroundColor: 'var(--accent)' }}
+            style={{ backgroundColor: 'var(--primary)' }}
           >
             Print
           </button>
         </div>
       </div>
 
-      <div className="rounded-lg border p-5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="rounded-lg border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <p className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               {line.employee.employeeCode} — {line.employee.firstName} {line.employee.lastName}
             </p>
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {new Date(2000, line.payrollRun.month - 1, 1).toLocaleString('default', { month: 'long' })} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (LOP {line.lopDays})
             </p>
           </div>
@@ -314,16 +347,16 @@ export function PayslipView({
 
         <div className="grid grid-cols-2 gap-6">
           <div>
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--success, #22b573)' }}>Earnings</h2>
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-success, #22b573)' }}>Earnings</h2>
             <table className="w-full text-sm">
               <tbody>
                 {earnings.map((c, idx) => (
-                  <tr key={`e-${idx}`} style={c.isGross ? { borderTop: '2px solid var(--border)', borderBottom: '1px solid var(--border)' } : c.isSubtotal ? { borderTop: '1px solid var(--border)' } : undefined}>
-                    <td className="py-1" style={{ color: 'var(--foreground)', fontWeight: c.isSubtotal || c.isGross ? 600 : 400, paddingLeft: c.isSubtotal ? '0.5rem' : 0 }}>
+                  <tr key={`e-${idx}`} style={c.isGross ? { borderTop: '2px solid var(--border-main)', borderBottom: '1px solid var(--border-main)' } : c.isSubtotal ? { borderTop: '1px solid var(--border-main)' } : undefined}>
+                    <td className="py-1" style={{ color: 'var(--text-primary)', fontWeight: c.isSubtotal || c.isGross ? 600 : 400, paddingLeft: c.isSubtotal ? '0.5rem' : 0 }}>
                       {c.label}
-                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>(ad-hoc)</span>}
+                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>(ad-hoc)</span>}
                     </td>
-                    <td className="py-1 pr-1 text-right" style={{ color: 'var(--success, #22b573)', fontWeight: c.isSubtotal || c.isGross ? 600 : 500 }}>
+                    <td className="py-1 pr-1 text-right" style={{ color: 'var(--color-success, #22b573)', fontWeight: c.isSubtotal || c.isGross ? 600 : 500 }}>
                       +{fmt(c.amount)}
                     </td>
                     <td className="py-1 pl-1 text-right print:hidden">
@@ -333,9 +366,9 @@ export function PayslipView({
                     </td>
                   </tr>
                 ))}
-                <tr style={{ borderTop: '1px solid var(--border)' }}>
-                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--foreground)' }}>Total Earnings</td>
-                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--success, #22b573)' }}>+{fmt(totalEarnings)}</td>
+                <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Total Earnings</td>
+                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--color-success, #22b573)' }}>+{fmt(totalEarnings)}</td>
                   <td />
                 </tr>
               </tbody>
@@ -343,16 +376,16 @@ export function PayslipView({
           </div>
 
           <div>
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--warning, #f0b429)' }}>Deductions</h2>
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-warning, #f0b429)' }}>Deductions</h2>
             <table className="w-full text-sm">
               <tbody>
                 {deductions.map((c, idx) => (
                   <tr key={`d-${idx}`}>
-                    <td className="py-1" style={{ color: 'var(--foreground)', opacity: c.amount > 0 ? 1 : 0.5 }}>
+                    <td className="py-1" style={{ color: 'var(--text-primary)', opacity: c.amount > 0 ? 1 : 0.5 }}>
                       {c.label}
-                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>(ad-hoc)</span>}
+                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>(ad-hoc)</span>}
                     </td>
-                    <td className="py-1 pr-1 text-right" style={{ color: c.amount > 0 ? 'var(--warning, #f0b429)' : 'var(--foreground-muted)', fontWeight: c.amount > 0 ? 500 : 400 }}>
+                    <td className="py-1 pr-1 text-right" style={{ color: c.amount > 0 ? 'var(--color-warning, #f0b429)' : 'var(--text-muted)', fontWeight: c.amount > 0 ? 500 : 400 }}>
                       {c.amount > 0 ? `-${fmt(c.amount)}` : '—'}
                     </td>
                     <td className="py-1 pl-1 text-right print:hidden">
@@ -362,9 +395,9 @@ export function PayslipView({
                     </td>
                   </tr>
                 ))}
-                <tr style={{ borderTop: '1px solid var(--border)' }}>
-                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--foreground)' }}>Total Deductions</td>
-                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--warning, #f0b429)' }}>-{fmt(totalDeductions)}</td>
+                <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Total Deductions</td>
+                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--color-warning, #f0b429)' }}>-{fmt(totalDeductions)}</td>
                   <td />
                 </tr>
               </tbody>
@@ -372,12 +405,12 @@ export function PayslipView({
           </div>
         </div>
 
-        <div className="mt-5 flex items-center justify-between rounded-lg px-4 py-3" style={{ backgroundColor: 'var(--surface-hover)' }}>
+        <div className="mt-5 flex items-center justify-between rounded-lg px-4 py-3" style={{ backgroundColor: 'var(--bg-hover)' }}>
           <div className="space-y-1">
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{fmt(totalEarnings)} − {fmt(totalDeductions)}</p>
-            <span className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Net Salary</span>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{fmt(totalEarnings)} − {fmt(totalDeductions)}</p>
+            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Net Salary</span>
           </div>
-          <span className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>₹{fmt(net)}</span>
+          <span className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>₹{fmt(net)}</span>
         </div>
       </div>
     </div>

@@ -125,7 +125,7 @@ export default function PipelineTab() {
           <button
             onClick={() => router.push(`/recruitment/applicants?tab=candidate-360&candidateId=${row.id}`)}
             className="text-xs font-medium hover:underline"
-            style={{ color: 'var(--accent)' }}
+            style={{ color: 'var(--primary)' }}
           >
             View 360°
           </button>
@@ -153,7 +153,7 @@ export default function PipelineTab() {
                 type="button"
                 onClick={() => { setFilterDept(''); setFilterStatus(''); setPage(1); }}
                 className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 Clear
               </button>

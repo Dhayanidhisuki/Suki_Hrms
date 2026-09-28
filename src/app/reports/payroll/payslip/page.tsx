@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -76,7 +77,7 @@ export default function PayslipReportPage() {
 
   const downloadPdf = (employeeId: number) => {
     const qs = new URLSearchParams({ year: String(year), month: String(month), employeeId: String(employeeId), format: 'pdf' });
-    window.open(`/api/reports/payroll/payslip?${qs.toString()}`, '_blank');
+    downloadUrl(`/api/reports/payroll/payslip?${qs.toString()}`);
   };
 
   const displayRows = rows.filter((r) => {

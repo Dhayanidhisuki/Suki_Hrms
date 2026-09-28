@@ -11,8 +11,13 @@ import {
   Settings,
   User,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import NotificationDropdown from "./NotificationDropdown";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
+import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
+import { buildRouteRegistry, type RegistryEntry } from "@/lib/assistant/routeRegistry";
+import { matchIntent } from "@/lib/assistant/matchIntent";
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -44,18 +49,23 @@ const initials = (me: CurrentUser | null): string => {
 };
 
 export default function Topbar({ onMenuClick }: TopbarProps) {
+  const router = useRouter();
   const [me, setMe] = useState<CurrentUser | null>(null);
+  const [fullMe, setFullMe] = useState<FullCurrentUser | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // null = closed; [] = searched but nothing matched; entries = ambiguous, pick one
+  const [suggestions, setSuggestions] = useState<RegistryEntry[] | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
+    fetchCurrentUser()
       .then((data) => {
         if (!cancelled && data) {
+          setFullMe(data);
           setMe({
             email: data.email,
             isSuperAdmin: data.isSuperAdmin,
@@ -71,6 +81,28 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     };
   }, []);
 
+  // Voice search + typed navigation is reporting-manager-only for now — see
+  // the plan for the one-line removal of this gate once rolled out fully.
+  const isManager = !!fullMe?.isManager;
+
+  const goTo = (entry: RegistryEntry) => {
+    router.push(entry.route);
+    setQuery("");
+    setSuggestions(null);
+  };
+
+  const runSearch = (text?: string) => {
+    const q = (text ?? query).trim();
+    if (!q) return;
+    const registry = buildRouteRegistry(fullMe);
+    const { best, candidates } = matchIntent(q, registry);
+    if (best) {
+      goTo(best.entry);
+    } else {
+      setSuggestions(candidates.map((c) => c.entry));
+    }
+  };
+
   // Live clock — rendered only after mount so SSR and client agree.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -83,6 +115,9 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     const handler = (e: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
         setProfileOpen(false);
+      }
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSuggestions(null);
       }
     };
     document.addEventListener("mousedown", handler);
@@ -110,15 +145,51 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
           <Menu className="h-4 w-4" />
         </button>
 
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-0 flex-1" ref={searchRef}>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search employees, leave, payroll, reports..."
-            className="h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 pr-3 font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSuggestions(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") runSearch();
+              if (e.key === "Escape") setSuggestions(null);
+            }}
+            placeholder={isManager ? "Search or ask, e.g. \"open attendance\"..." : "Search employees, leave, payroll, reports..."}
+            className={`h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 ${isManager ? "pr-9" : "pr-3"} font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]`}
           />
+          {isManager && (
+            <VoiceSearchButton
+              className="absolute right-2 top-1/2 -translate-y-1/2"
+              onInterim={(text) => setQuery(text)}
+              onTranscript={(text) => {
+                setQuery(text);
+                runSearch(text);
+              }}
+            />
+          )}
+          {suggestions !== null && (
+            <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] py-1 shadow-xl">
+              {suggestions.length === 0 ? (
+                <div className="px-3 py-2 text-xs text-[var(--text-muted)]">No matching page — try rephrasing.</div>
+              ) : (
+                suggestions.map((s) => (
+                  <button
+                    key={s.route}
+                    type="button"
+                    onClick={() => goTo(s)}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    <span>{s.page}</span>
+                    <span className="shrink-0 text-[10px] font-medium text-[var(--text-muted)]">{s.module} · {s.group}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -180,6 +251,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
                   try {
                     await fetch("/api/auth/logout", { method: "POST" });
                   } finally {
+                    clearCurrentUser();
                     window.location.href = "/login";
                   }
                 }}

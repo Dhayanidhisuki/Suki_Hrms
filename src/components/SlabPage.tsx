@@ -177,6 +177,7 @@ export default function SlabPage<T extends SlabRecord>({
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!res.ok) { const err = await res.json(); throw new Error(err.error ?? 'Save failed'); }
     fetchData();
+    toast.success(editingId ? 'Updated successfully.' : 'Created successfully.');
   };
 
   const handleDelete = async (id: number) => {
@@ -184,6 +185,7 @@ export default function SlabPage<T extends SlabRecord>({
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Deactivate failed'); return; }
     fetchData();
+    toast.success('Deactivated successfully.');
   };
 
   // Add standard columns: effectiveFrom, effectiveTo, status
@@ -218,10 +220,10 @@ export default function SlabPage<T extends SlabRecord>({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h1>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
         {canEdit && (
           <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}>+ Add {itemLabel}</button>
+            style={{ backgroundColor: 'var(--primary)' }}>+ Add {itemLabel}</button>
         )}
       </div>
 

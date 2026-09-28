@@ -25,13 +25,13 @@ interface JoiningRow {
   offerLetter: { id: number; offerNo: string } | null;
 }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function JoiningTab() {
   return (
-    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>}>
+    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
       <JoiningInner />
     </Suspense>
   );
@@ -165,7 +165,7 @@ function JoiningInner() {
   return (
     <div className="space-y-4">
       <div className="max-w-md">
-        <label className={labelClass} style={{ color: 'var(--foreground)' }}>Select Candidate</label>
+        <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Select Candidate</label>
         <SearchableSelect value={selectedCandidate} options={candidateOptions} onChange={(v) => setSelectedCandidate(String(v))} placeholder="Search candidate..." />
       </div>
 
@@ -174,27 +174,27 @@ function JoiningInner() {
           {/* Joining records */}
           <div className="card p-5">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Joining Records</h3>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Joining Records</h3>
               {joinings.length === 0 && (
-                <button onClick={() => setFormOpen(true)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>+ Initiate Joining</button>
+                <button onClick={() => setFormOpen(true)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Initiate Joining</button>
               )}
             </div>
             {loading ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</p>
             ) : joinings.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No joining initiated yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No joining initiated yet.</p>
             ) : (
               <div className="space-y-2">
                 {joinings.map((j) => (
-                  <div key={j.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={j.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between items-center">
                       <div>
-                        <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Status: {j.joiningStatus}</span>
-                        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                        <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Status: {j.joiningStatus}</span>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                           Joining Date: {j.joiningDate ? new Date(j.joiningDate).toLocaleDateString() : 'TBD'}
                           {j.actualJoiningDate ? ` · Actual: ${new Date(j.actualJoiningDate).toLocaleDateString()}` : ''}
                         </p>
-                        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Approval: {j.approvalStatus}</p>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Approval: {j.approvalStatus}</p>
                       </div>
                       <div className="flex gap-1">
                         {j.approvalStatus === 'Pending' && (
@@ -204,7 +204,7 @@ function JoiningInner() {
                           </>
                         )}
                         {j.approvalStatus === 'Approved' && j.joiningStatus !== 'Joined' && (
-                          <button onClick={() => setPushOpen(true)} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: 'var(--accent)', color: 'white' }}>Push to Employee</button>
+                          <button onClick={() => setPushOpen(true)} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: 'var(--primary)', color: 'white' }}>Push to Employee</button>
                         )}
                       </div>
                     </div>
@@ -217,15 +217,15 @@ function JoiningInner() {
           {/* Checklist */}
           {checklist.length > 0 && (
             <div className="card p-5">
-              <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--foreground)' }}>Joining Checklist ({checklist.length})</h3>
+              <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>Joining Checklist ({checklist.length})</h3>
               <div className="space-y-2">
                 {checklist.map((item) => {
                   const colors: Record<string, string> = { 'Received': '#dcfce7', 'Not Received': '#fef3c7', 'Not Required': '#fee2e2' };
                   const textColors: Record<string, string> = { 'Received': '#166534', 'Not Received': '#92400e', 'Not Required': '#991b1b' };
                   return (
-                    <div key={item.id} className="flex items-center justify-between rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                    <div key={item.id} className="flex items-center justify-between rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                       <div>
-                        <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{item.checklistMaster?.itemName ?? 'Unknown'}</span>
+                        <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{item.checklistMaster?.itemName ?? 'Unknown'}</span>
                         <span className="ml-2 text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: colors[item.status] ?? '#f3f4f6', color: textColors[item.status] ?? '#6b7280' }}>{item.status}</span>
                       </div>
                       <div className="flex gap-1">
@@ -245,24 +245,24 @@ function JoiningInner() {
       {/* Initiate joining modal */}
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setFormOpen(false)}>
-          <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Initiate Joining</h2>
-              <button onClick={() => setFormOpen(false)} className="text-lg" style={{ color: 'var(--foreground-muted)' }}>×</button>
+          <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Initiate Joining</h2>
+              <button onClick={() => setFormOpen(false)} className="text-lg" style={{ color: 'var(--text-muted)' }}>×</button>
             </div>
             <div className="space-y-4 p-5">
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Planned Joining Date</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Planned Joining Date</label>
                 <input type="date" className={inputClass} style={inputStyle} value={joinForm.joiningDate} onChange={(e) => setJoinForm({ ...joinForm, joiningDate: e.target.value })} />
               </div>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Remarks</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
                 <textarea className={inputClass} style={inputStyle} rows={2} value={joinForm.remarks} onChange={(e) => setJoinForm({ ...joinForm, remarks: e.target.value })} />
               </div>
             </div>
-            <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border)' }}>
-              <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Cancel</button>
-              <button onClick={createJoining} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: submitting ? 0.6 : 1 }}>
+            <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>
+              <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>
+              <button onClick={createJoining} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}>
                 {submitting ? 'Creating...' : 'Initiate'}
               </button>
             </div>
@@ -273,27 +273,27 @@ function JoiningInner() {
       {/* Push to Employee modal */}
       {pushOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setPushOpen(false)}>
-          <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Push to Employee Master</h2>
-              <button onClick={() => setPushOpen(false)} className="text-lg" style={{ color: 'var(--foreground-muted)' }}>×</button>
+          <div className="w-full max-w-md rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Push to Employee Master</h2>
+              <button onClick={() => setPushOpen(false)} className="text-lg" style={{ color: 'var(--text-muted)' }}>×</button>
             </div>
             <div className="space-y-4 p-5">
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
                 This will convert the candidate to an Employee Master record. The Employee ID will be auto-generated based on the company configuration.
               </p>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Company ID *</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Company ID *</label>
                 <input type="number" className={inputClass} style={inputStyle} value={companyId} onChange={(e) => setCompanyId(e.target.value)} />
               </div>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Employee Code (leave blank for auto)</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee Code (leave blank for auto)</label>
                 <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="Auto-generated" />
               </div>
             </div>
-            <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border)' }}>
-              <button onClick={() => setPushOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Cancel</button>
-              <button onClick={pushToEmployee} disabled={pushing} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: pushing ? 0.6 : 1 }}>
+            <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>
+              <button onClick={() => setPushOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>
+              <button onClick={pushToEmployee} disabled={pushing} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: pushing ? 0.6 : 1 }}>
                 {pushing ? 'Converting...' : 'Convert to Employee'}
               </button>
             </div>
