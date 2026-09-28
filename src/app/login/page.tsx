@@ -12,7 +12,7 @@
 
 import { useState } from 'react';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
 
 const BLUE = '#1d6fbf';
@@ -144,13 +144,10 @@ export default function LoginPage() {
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor="login-remember" className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
-                  <input
-                    id="login-remember"
-                    type="checkbox"
+                <label className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
+                  <Checkbox
                     checked={remember}
-                    onChange={(e) => setRemember(e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 accent-[#1d6fbf]"
+                    onChange={setRemember}
                   />
                   Remember for 30 days
                 </label>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Assessment {
@@ -288,13 +288,12 @@ export default function AssessmentsPage() {
             )}
             {questions.map((q) => (
               <label key={q.id} className="flex cursor-pointer items-start gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-                <input
-                  type="checkbox"
-                  checked={selectedQuestions.includes(q.id)}
-                  onChange={() => toggleQuestion(q.id)}
-                  className="mt-0.5 h-4 w-4"
-                  style={{ accentColor: 'var(--primary)' }}
-                />
+                <span className="mt-0.5 shrink-0">
+                  <Checkbox
+                    checked={selectedQuestions.includes(q.id)}
+                    onChange={() => toggleQuestion(q.id)}
+                  />
+                </span>
                 <span>#{q.id} — {q.question.length > 70 ? `${q.question.slice(0, 70)}…` : q.question} <em className="text-xs" style={{ color: 'var(--text-muted)' }}>({q.questionType}, {q.maxScore}pt)</em></span>
               </label>
             ))}

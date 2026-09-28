@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
@@ -370,16 +370,11 @@ export default function SkillMatrixPage() {
                   placeholder="All Locations"
                 />
               </div>
-              <label className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-primary)' }}>
-                <input
-                  type="checkbox"
-                  checked={myTeam}
-                  onChange={(e) => setMyTeam(e.target.checked)}
-                  className="h-4 w-4"
-                  style={{ accentColor: 'var(--primary)' }}
-                />
-                My Team
-              </label>
+              <Checkbox
+                checked={myTeam}
+                onChange={(c) => setMyTeam(c)}
+                label="My Team"
+              />
             </>
           }
         />

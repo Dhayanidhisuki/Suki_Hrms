@@ -6,7 +6,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 
 interface Config {
   id: number;
@@ -92,14 +92,16 @@ export default function EmployeeIdConfigPage() {
             </div>
           </div>
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-              <input type="checkbox" checked={config.includeYear} onChange={(e) => setConfig({ ...config, includeYear: e.target.checked })} />
-              Include Year
-            </label>
-            <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-              <input type="checkbox" checked={config.includeDepartment} onChange={(e) => setConfig({ ...config, includeDepartment: e.target.checked })} />
-              Include Department Code
-            </label>
+            <Checkbox
+              checked={config.includeYear}
+              onChange={(c) => setConfig({ ...config, includeYear: c })}
+              label="Include Year"
+            />
+            <Checkbox
+              checked={config.includeDepartment}
+              onChange={(c) => setConfig({ ...config, includeDepartment: c })}
+              label="Include Department Code"
+            />
           </div>
           <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-app)' }}>
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Preview: </span>

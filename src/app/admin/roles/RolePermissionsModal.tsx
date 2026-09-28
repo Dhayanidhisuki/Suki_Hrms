@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 
 interface Permission {
   id: number;
@@ -179,15 +179,10 @@ export default function RolePermissionsModal({
                       style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
                     >
                       <label className="flex items-center gap-2 cursor-pointer pb-2">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={allChecked}
-                          ref={(el) => {
-                            if (el) el.indeterminate = !allChecked && someChecked;
-                          }}
+                          indeterminate={!allChecked && someChecked}
                           onChange={() => toggleGroup(perms)}
-                          className="h-4 w-4 rounded"
-                          style={{ accentColor: 'var(--primary)' }}
                         />
                         <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                           {submoduleName === GENERAL_GROUP ? moduleName : submoduleName}
@@ -196,12 +191,9 @@ export default function RolePermissionsModal({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pl-6">
                         {perms.map((perm) => (
                           <label key={perm.id} className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={grantedIds.has(perm.id)}
                               onChange={() => toggleOne(perm.id)}
-                              className="h-3.5 w-3.5 rounded"
-                              style={{ accentColor: 'var(--primary)' }}
                             />
                             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                               {perm.action}

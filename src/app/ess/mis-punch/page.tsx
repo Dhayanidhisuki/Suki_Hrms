@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
   id: number;
@@ -424,15 +424,12 @@ function MisPunchModal({
             />
           </div>
         </div>
-        <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-          <input
-            type="checkbox"
-            checked={form.outNextDay}
-            onChange={(e) => setForm({ ...form, outNextDay: e.target.checked })}
-            disabled={!form.date}
-          />
-          Out time is on the next day (night shift)
-        </label>
+        <Checkbox
+          checked={form.outNextDay}
+          onChange={(c) => setForm({ ...form, outNextDay: c })}
+          disabled={!form.date}
+          label="Out time is on the next day (night shift)"
+        />
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Prefilled from the biometric record where available — change only the punch that is wrong.
         </p>

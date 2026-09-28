@@ -16,7 +16,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Alert, Button, StatusBadge } from '@/components/ui';
+import { Alert, Button, Checkbox, StatusBadge } from '@/components/ui';
 import { validateWeightages } from '@/lib/performance/weightage';
 import { MEASUREMENT_FREQUENCIES, MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 
@@ -263,10 +263,10 @@ export default function WeightageBuilder({
                             </select>
                           </label>
                           <label className="flex items-center gap-1.5 pb-1.5 text-[11px]">
-                            <input
-                              type="checkbox" disabled={readOnly} className="h-3.5 w-3.5" style={{ accentColor: 'var(--primary)' }}
+                            <Checkbox
+                              disabled={readOnly}
                               checked={Boolean(kpi.evidenceRequired)}
-                              onChange={(e) => patchKpi(kraIndex, kpiIndex, { evidenceRequired: e.target.checked })}
+                              onChange={(c) => patchKpi(kraIndex, kpiIndex, { evidenceRequired: c })}
                             />
                             <span style={{ color: 'var(--text-muted)' }}>Evidence</span>
                           </label>

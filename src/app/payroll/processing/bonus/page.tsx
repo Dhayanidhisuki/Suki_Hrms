@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface BonusRow {
   id: number;
@@ -407,13 +407,12 @@ export default function BonusPage() {
       label: '',
       render: (r) =>
         r.status === 'CALCULATED' ? (
-          <input
-            type="checkbox"
+          <Checkbox
             checked={selectedIds.has(r.id)}
-            onChange={(e) =>
+            onChange={(c) =>
               setSelectedIds((prev) => {
                 const next = new Set(prev);
-                if (e.target.checked) next.add(r.id);
+                if (c) next.add(r.id);
                 else next.delete(r.id);
                 return next;
               })
@@ -525,14 +524,11 @@ export default function BonusPage() {
 
       {selectableIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)' }}>
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-            <input
-              type="checkbox"
-              checked={allSelectableChecked}
-              onChange={(e) => setSelectedIds(e.target.checked ? new Set(selectableIds) : new Set())}
-            />
-            Select all calculated
-          </label>
+          <Checkbox
+            checked={allSelectableChecked}
+            onChange={(c) => setSelectedIds(c ? new Set(selectableIds) : new Set())}
+            label="Select all calculated"
+          />
           <Button
             variant="primary"
             size="sm"

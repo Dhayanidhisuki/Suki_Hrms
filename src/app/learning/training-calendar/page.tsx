@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, Tabs, toneColors } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, Tabs, toneColors } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface TrainingSchedule {
@@ -606,12 +606,9 @@ export default function TrainingCalendarPage() {
                         {it.done ? '✓' : '…'}
                       </span>
                     ) : (
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={it.done}
-                        onChange={(e) => void toggleChecklistItem(it.itemId, e.target.checked)}
-                        className="h-4 w-4"
-                        style={{ accentColor: 'var(--primary)' }}
+                        onChange={(c) => void toggleChecklistItem(it.itemId, c)}
                       />
                     )}
                     <span className="flex-1 text-sm" style={{ color: 'var(--text-primary)', textDecoration: it.done ? 'line-through' : 'none', opacity: it.done ? 0.7 : 1 }}>

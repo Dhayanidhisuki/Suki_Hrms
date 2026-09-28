@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  DataTable, FormModal, ConfirmDialog, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast,
+  DataTable, FormModal, ConfirmDialog, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, useToast,
   type Column, type FieldDef } from '@/components/ui';
 import { exportToPDF } from '@/lib/export-utils';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -526,12 +526,9 @@ function DepartmentWeeklyOffTab() {
         actions={
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={onlyNonDefault}
-                onChange={(e) => setOnlyNonDefault(e.target.checked)}
-                className="h-3.5 w-3.5 rounded"
-                style={{ accentColor: 'var(--primary)' }}
+                onChange={setOnlyNonDefault}
               />
               Non-default only
             </label>

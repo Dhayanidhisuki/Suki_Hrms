@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
+  Alert, Button, Checkbox, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
 } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -249,12 +249,10 @@ export default function PerformanceIncentiveReportPage() {
               <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                 {view === 'overall' && (
                   <th className="px-3 py-2 text-left">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={displayRows.length > 0 && selectedIds.size === displayRows.length}
                       onChange={toggleAll}
                       aria-label="Select all"
-                      className="h-4 w-4 cursor-pointer rounded"
                     />
                   </th>
                 )}
@@ -301,12 +299,10 @@ export default function PerformanceIncentiveReportPage() {
                   <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                     {view === 'overall' && (
                       <td className="px-3 py-1.5">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={selectedIds.has(r.employeeId)}
                           onChange={() => toggleOne(r.employeeId)}
                           aria-label={`Select ${r.employeeCode}`}
-                          className="h-4 w-4 cursor-pointer rounded"
                         />
                       </td>
                     )}

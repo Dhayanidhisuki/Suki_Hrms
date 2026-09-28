@@ -5,7 +5,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; mobile: string; }
@@ -139,10 +139,11 @@ export default function CallInterviewTab() {
             <input type="date" className={inputClass} style={inputStyle} value={form.availableJoiningDate} onChange={(e) => setForm({ ...form, availableJoiningDate: e.target.value })} />
           </div>
         </div>
-        <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-          <input type="checkbox" checked={form.candidateInterested} onChange={(e) => setForm({ ...form, candidateInterested: e.target.checked })} />
-          Candidate is interested
-        </label>
+        <Checkbox
+          checked={form.candidateInterested}
+          onChange={(c) => setForm({ ...form, candidateInterested: c })}
+          label="Candidate is interested"
+        />
         <div>
           <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
           <textarea className={inputClass} style={inputStyle} rows={2} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />

@@ -13,6 +13,7 @@ import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/in
 import {
   Alert,
   Button,
+  Checkbox,
   ConfirmDialog,
   OverlayModal,
   PageHeader,
@@ -793,8 +794,7 @@ export default function DoubleMachineIncentivePage() {
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                 <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={records.length > 0 && selectedIds.size === records.length}
                     onChange={toggleAll}
                     aria-label="Select all"
@@ -871,8 +871,7 @@ export default function DoubleMachineIncentivePage() {
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
                     >
                       <td className="px-3 py-1.5">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={selectedIds.has(row.recordId!)}
                           onChange={() => toggleOne(row.recordId!)}
                           aria-label={`Select ${row.employeeCode}`}

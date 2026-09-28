@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
@@ -242,15 +242,11 @@ export default function NominationsPage() {
                 placeholder="All Status"
               />
             </div>
-            <label className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-primary)' }}>
-              <input
-                type="checkbox"
-                checked={myTeam}
-                onChange={(e) => { setMyTeam(e.target.checked); setPage(1); }}
-                style={{ accentColor: 'var(--primary)' }}
-              />
-              My Team
-            </label>
+            <Checkbox
+              checked={myTeam}
+              onChange={(c) => { setMyTeam(c); setPage(1); }}
+              label="My Team"
+            />
           </>
         }
       />

@@ -13,7 +13,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { KPIGrid, KPICard, PageHeader, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
+import { KPIGrid, KPICard, PageHeader, Checkbox, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
 import { Briefcase, CircleCheck, Clock, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -515,12 +515,9 @@ export default function ReportingStructurePage() {
           )}
 
           {/* Selection Checkbox */}
-          <input
-            type="checkbox"
+          <Checkbox
             checked={isSelected}
             onChange={() => toggleSelect(node.id)}
-            className="w-4 h-4 rounded shrink-0 cursor-pointer"
-            style={{ accentColor: 'var(--primary)' }}
           />
 
           {/* Avatar */}
@@ -1052,15 +1049,10 @@ export default function ReportingStructurePage() {
               style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
               title="Selects every filtered employee, not just the ones currently visible on screen"
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={allVisibleSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = someVisibleSelected;
-                }}
-                onChange={(e) => handleSelectAll(e.target.checked)}
-                className="w-3.5 h-3.5 rounded"
-                style={{ accentColor: 'var(--primary)' }}
+                indeterminate={someVisibleSelected}
+                onChange={handleSelectAll}
               />
               <span>Select all {filteredFlatList.length} filtered</span>
             </label>

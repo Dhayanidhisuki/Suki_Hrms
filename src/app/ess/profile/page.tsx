@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, ConfirmDialog, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -244,10 +244,12 @@ export default function EssProfilePage() {
                 <input className="form-control" placeholder="Pincode" value={contactForm.permanentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentPincode: e.target.value })} required />
                 <input className="form-control" placeholder="Mobile" value={contactForm.permanentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentMobile: e.target.value })} required />
 
-                <label className="sm:col-span-2 flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-                  <input type="checkbox" checked={contactForm.sameAsPermanent} onChange={(e) => setContactForm({ ...contactForm, sameAsPermanent: e.target.checked })} />
-                  Present address same as permanent
-                </label>
+                <Checkbox
+                  className="sm:col-span-2"
+                  checked={contactForm.sameAsPermanent}
+                  onChange={(c) => setContactForm({ ...contactForm, sameAsPermanent: c })}
+                  label="Present address same as permanent"
+                />
 
                 {!contactForm.sameAsPermanent && (
                   <>
@@ -306,10 +308,11 @@ export default function EssProfilePage() {
               <input className="form-control" placeholder="Name" value={newContact.contactName} onChange={(e) => setNewContact({ ...newContact, contactName: e.target.value })} required />
               <input className="form-control" placeholder="Relationship" value={newContact.relationship} onChange={(e) => setNewContact({ ...newContact, relationship: e.target.value })} required />
               <input className="form-control" placeholder="Phone" value={newContact.phoneNumber} onChange={(e) => setNewContact({ ...newContact, phoneNumber: e.target.value })} required />
-              <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-                <input type="checkbox" checked={newContact.isPrimary} onChange={(e) => setNewContact({ ...newContact, isPrimary: e.target.checked })} />
-                Primary
-              </label>
+              <Checkbox
+                checked={newContact.isPrimary}
+                onChange={(c) => setNewContact({ ...newContact, isPrimary: c })}
+                label="Primary"
+              />
               <Button type="submit" variant="primary" loading={saving}>
                 Add Contact
               </Button>

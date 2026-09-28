@@ -11,7 +11,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface ScheduleLite {
   id: number;
@@ -577,13 +577,10 @@ export default function MyTrainingsPage() {
                     <div className="mb-2 space-y-1">
                       {items.map((it, i) => (
                         <label key={i} className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={!!it.done}
                             disabled={a.status === 'COMPLETED' || a.status === 'CANCELLED'}
                             onChange={() => void inductionAction(a.id, 'CHECK_ITEM', i)}
-                            className="h-4 w-4"
-                            style={{ accentColor: 'var(--primary)' }}
                           />
                           <span style={{ textDecoration: it.done ? 'line-through' : 'none', color: it.done ? 'var(--text-muted)' : 'var(--text-primary)' }}>
                             {it.topic ?? `Item ${i + 1}`}

@@ -41,7 +41,7 @@ export default function Checkbox({
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
       aria-label={label ? undefined : ariaLabel}
-      className="h-4 w-4 shrink-0 cursor-pointer rounded disabled:cursor-not-allowed"
+      className={`h-4 w-4 shrink-0 cursor-pointer rounded disabled:cursor-not-allowed ${label ? '' : className}`}
       style={{ accentColor: 'var(--primary)' }}
     />
   );

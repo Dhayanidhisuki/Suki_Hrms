@@ -15,7 +15,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { PageHeader, useToast } from '@/components/ui';
+import { Checkbox, PageHeader, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface Row {
@@ -157,12 +157,9 @@ export default function CommonLogicPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={actives[r.salaryComponentId] ?? true}
-                        onChange={(e) => setActives((a) => ({ ...a, [r.salaryComponentId]: e.target.checked }))}
-                        className="h-4 w-4 rounded"
-                        style={{ accentColor: 'var(--primary)' }}
+                        onChange={(c) => setActives((a) => ({ ...a, [r.salaryComponentId]: c }))}
                       />
                     </td>
                   </tr>

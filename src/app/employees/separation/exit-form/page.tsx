@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Button,
+  Checkbox,
   ConfirmDialog,
   DataTable,
   PageHeader,
@@ -303,10 +304,12 @@ export default function ExitFormPage() {
             <FieldLabel>Approved last working day</FieldLabel>
             <input type="date" value={approvedLastWorkingDay} onChange={(e) => setApprovedLastWorkingDay(e.target.value)} className="form-control" />
           </label>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-            <input type="checkbox" checked={rehireEligible} onChange={(e) => setRehireEligible(e.target.checked)} className="h-4 w-4 rounded" style={{ accentColor: 'var(--primary)' }} />
-            Eligible for rehire
-          </label>
+          <Checkbox
+            checked={rehireEligible}
+            onChange={setRehireEligible}
+            label="Eligible for rehire"
+            className="self-end pb-2"
+          />
         </div>
         <div className="mt-4 flex justify-end">
           <Button variant="primary" onClick={requestSubmit} loading={submitting}>

@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
+import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
@@ -1673,12 +1673,12 @@ function EmployeeBenefitsTab({
                   className="flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition hover:opacity-80"
                   style={{ borderColor: checked ? 'var(--primary)' : 'var(--border-main)', backgroundColor: checked ? 'var(--primary-light)' : 'transparent' }}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggle(b)}
-                    className="mt-0.5"
-                  />
+                  <span className="mt-0.5 shrink-0">
+                    <Checkbox
+                      checked={checked}
+                      onChange={() => toggle(b)}
+                    />
+                  </span>
                   <div className="flex flex-col">
                     <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{b.name}</span>
                     <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>

@@ -19,7 +19,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OtRow {
   id: number;
@@ -239,11 +239,9 @@ function OtQueueSection({
       label: '',
       className: 'w-10',
       render: (r) => (
-        <input
-          type="checkbox"
+        <Checkbox
           checked={selectedIds.has(r.id)}
-          onChange={(e) => { e.stopPropagation(); toggleSelect(r.id); }}
-          className="h-4 w-4 cursor-pointer accent-[var(--primary)]"
+          onChange={() => toggleSelect(r.id)}
           aria-label={`Select ${r.employee.employeeCode}`}
         />
       ),
@@ -294,7 +292,7 @@ function OtQueueSection({
         records.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="h-3.5 w-3.5 accent-[var(--primary)]" />
+              <Checkbox checked={allSelected} onChange={toggleSelectAll} />
               Select all
             </label>
             {selectedIds.size > 0 && (

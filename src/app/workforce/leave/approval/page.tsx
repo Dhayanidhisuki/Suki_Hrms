@@ -11,7 +11,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, Button, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
 
 /** Both approval stages read as "pending" to the generic status vocabulary, but which one a row is in changes who can act on it — worth its own two-way color split rather than one shared "pending" tone. */
@@ -142,25 +142,19 @@ export default function LeaveApprovalPage() {
         key: 'select',
         className: 'w-10',
         label: (
-          <input
-            type="checkbox"
+          <Checkbox
             checked={allSelected}
-            ref={(el) => {
-              if (el) el.indeterminate = someSelected;
-            }}
+            indeterminate={someSelected}
             onChange={toggleAll}
             disabled={records.length === 0}
             aria-label="Select all"
-            className="cursor-pointer"
           />
         ),
         render: (r) => (
-          <input
-            type="checkbox"
+          <Checkbox
             checked={selectedIds.has(r.id)}
             onChange={() => toggleOne(r.id)}
             aria-label={`Select ${r.employee.employeeCode}`}
-            className="cursor-pointer"
           />
         ),
       },

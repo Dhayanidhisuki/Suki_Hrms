@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { DataTable, PageHeader, StatusBadge, SectionCard, Button, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, StatusBadge, SectionCard, Button, Checkbox, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, useToast, type Column } from '@/components/ui';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 
 interface LineComponent {
@@ -453,21 +453,17 @@ export default function PayrollSalaryPage() {
     {
       key: 'select',
       label: (
-        <input
-          type="checkbox"
+        <Checkbox
           checked={filteredLines.length > 0 && selectedIds.size === filteredLines.length}
           onChange={toggleSelectAll}
-          className="h-4 w-4"
-          style={{ accentColor: 'var(--primary)' }}
+          aria-label="Select all"
         />
       ) as unknown as string,
       render: (r) => (
-        <input
-          type="checkbox"
+        <Checkbox
           checked={selectedIds.has(r.id)}
           onChange={() => toggleSelect(r.id)}
-          className="h-4 w-4"
-          style={{ accentColor: 'var(--primary)' }}
+          aria-label="Select row"
         />
       ),
       className: 'w-10',

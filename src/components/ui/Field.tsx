@@ -1,5 +1,6 @@
 'use client';
 
+import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
 
 export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
@@ -156,12 +157,9 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
 
       {def.type === 'checkbox' ? (
         <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={Boolean(value)}
-            onChange={(e) => onChange(e.target.checked)}
-            className="h-4 w-4 rounded"
-            style={{ accentColor: 'var(--primary)' }}
+            onChange={(c) => onChange(c)}
           />
           <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
             {def.helpText ?? 'Yes'}

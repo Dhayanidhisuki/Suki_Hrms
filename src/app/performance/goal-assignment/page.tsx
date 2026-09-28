@@ -12,7 +12,7 @@
 import { Eye } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge,
+  Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge,
   type Column, type BadgeTone, RowAction,
 } from '@/components/ui';
 
@@ -390,10 +390,9 @@ export default function GoalAssignmentPage() {
               <p className="p-3 text-sm" style={{ color: 'var(--text-muted)' }}>No matching employees (or they already have goals for this cycle).</p>
             ) : pickable.map((emp) => (
               <label key={emp.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected.includes(emp.id)}
-                  onChange={(e) => setSelected((curr) => (e.target.checked ? [...curr, emp.id] : curr.filter((id) => id !== emp.id)))}
+                  onChange={(c) => setSelected((curr) => (c ? [...curr, emp.id] : curr.filter((id) => id !== emp.id)))}
                 />
                 <span>{fullName(emp)}</span>
                 <span className="ml-auto text-[11px]" style={{ color: 'var(--text-muted)' }}>

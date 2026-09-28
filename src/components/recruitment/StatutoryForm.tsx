@@ -6,7 +6,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
@@ -357,10 +357,11 @@ function EsiFields({ data, onSave, saving }: { /* eslint-disable @typescript-esl
   const set = (k: string, v: string | boolean) => setF((p) => ({ ...p, [k]: v }));
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
-        <input type="checkbox" checked={f.applicable} onChange={(e) => set('applicable', e.target.checked)} />
-        ESI Applicable
-      </label>
+      <Checkbox
+        checked={f.applicable}
+        onChange={(c) => set('applicable', c)}
+        label="ESI Applicable"
+      />
       {f.applicable ? (
         <>
           <div className="grid grid-cols-2 gap-3">

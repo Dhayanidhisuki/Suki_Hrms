@@ -24,7 +24,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, ConfirmDialog, Field, PageHeader, SectionCard, Stepper, useToast, type FieldDef, type StepDef } from '@/components/ui';
+import { Button, Checkbox, ConfirmDialog, Field, PageHeader, SectionCard, Stepper, useToast, type FieldDef, type StepDef } from '@/components/ui';
 import {
   buildBasicFields,
   fetchAllMaster,
@@ -427,17 +427,16 @@ export default function NewEmployeePage() {
                           backgroundColor: checked ? 'var(--primary-light)' : 'var(--bg-card)',
                         }}
                       >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            setSelectedBenefitIds((prev) =>
-                              e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
-                            );
-                          }}
-                          className="mt-0.5 h-4 w-4 rounded"
-                          style={{ accentColor: 'var(--primary)' }}
-                        />
+                        <span className="mt-0.5 shrink-0">
+                          <Checkbox
+                            checked={checked}
+                            onChange={(c) => {
+                              setSelectedBenefitIds((prev) =>
+                                c ? [...prev, b.id] : prev.filter((id) => id !== b.id)
+                              );
+                            }}
+                          />
+                        </span>
                         <span className="flex flex-col">
                           <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{b.name}</span>
                           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
