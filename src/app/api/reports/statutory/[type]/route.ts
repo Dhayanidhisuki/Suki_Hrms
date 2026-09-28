@@ -23,6 +23,17 @@ const TYPE_FIELDS: Record<string, { label: string; employee: string; employer: s
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
+function csvResponse(filename: string, head: string[], rows: (string | number | null)[][]) {
+  const body = rows.map((r) => r.map((v) => (typeof v === 'string' && v.includes(',') ? `"${v}"` : (v ?? ''))).join(','));
+  return new NextResponse([head.join(','), ...body].join('\n'), {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'X-Export-Count': String(rows.length),
+    },
+  });
+}
+
 export async function GET(request: NextRequest, { params }: { params: Promise<{ type: string }> }) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
   if (permErr) return permErr;
@@ -38,6 +49,58 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const year = Number(searchParams.get('year'));
   const month = Number(searchParams.get('month'));
   const format = searchParams.get('format');
+
+  // Financial-year pivot — Reports > Finance > ESI & PF Comparison (FY) and
+  // Quarterly TDS aggregate every run in Apr FY → Mar FY+1 per employee.
+  const financialYear = Number(searchParams.get('financialYear'));
+  if (financialYear && ['pf', 'esi', 'esi-pf', 'tds'].includes(type.toLowerCase())) {
+    const fyMonths = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map((m) => ({ year: m >= 4 ? financialYear : financialYear + 1, month: m }));
+    const fyRuns = await prisma.payrollRun.findMany({
+      where: { companyId: scope.companyId, status: { in: ['CALCULATED', 'APPROVED', 'LOCKED'] }, OR: fyMonths },
+    });
+    const runIds = fyRuns.map((r) => r.id);
+    const runMonth = new Map(fyRuns.map((r) => [r.id, r.month]));
+    const fyLines = runIds.length
+      ? await prisma.payrollLine.findMany({
+          where: { payrollRunId: { in: runIds } },
+          include: { employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
+        })
+      : [];
+
+    // employeeId → per-quarter sums (Apr-Jun=Q1 … Jan-Mar=Q4)
+    const quarterOf = (m: number) => (m >= 4 && m <= 6 ? 0 : m <= 9 ? 1 : m <= 12 ? 2 : 3);
+    const byEmp = new Map<number, {
+      code: string; name: string; gross: number;
+      pfE: number; pfEr: number; esiE: number; esiEr: number;
+      tdsQ: number[];
+    }>();
+    for (const l of fyLines) {
+      if (!PAYABLE.includes(l.status)) continue;
+      const e = byEmp.get(l.employeeId) ?? {
+        code: l.employee.oldEmployeeCode ?? l.employee.employeeCode,
+        name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
+        gross: 0, pfE: 0, pfEr: 0, esiE: 0, esiEr: 0, tdsQ: [0, 0, 0, 0],
+      };
+      e.gross += Number(l.grossEarnings);
+      e.pfE += Number(l.pfEmployee); e.pfEr += Number(l.pfEmployer);
+      e.esiE += Number(l.esiEmployee); e.esiEr += Number(l.esiEmployer);
+      e.tdsQ[quarterOf(runMonth.get(l.payrollRunId)!)] += Number(l.tds);
+      byEmp.set(l.employeeId, e);
+    }
+    const fyRows = [...byEmp.entries()].sort((a, b) => a[1].code.localeCompare(b[1].code)).map(([employeeId, e], i) => ({ id: employeeId ?? i, ...e }));
+
+    if (format === 'csv') {
+      const isTds = type.toLowerCase() === 'tds';
+      const head = isTds
+        ? ['Employee', 'Name', 'Q1 TDS', 'Q2 TDS', 'Q3 TDS', 'Q4 TDS', 'Total TDS']
+        : ['Employee', 'Name', 'Gross', 'PF (Emp)', 'PF (Eor)', 'ESI (Emp)', 'ESI (Eor)', 'Total'];
+      return csvResponse(`${type}-fy${financialYear}.csv`, head, fyRows.map((r) =>
+        isTds
+          ? [r.code, r.name, ...r.tdsQ.map((q) => q.toFixed(2)), r.tdsQ.reduce((a, b) => a + b, 0).toFixed(2)]
+          : [r.code, r.name, r.gross.toFixed(2), r.pfE.toFixed(2), r.pfEr.toFixed(2), r.esiE.toFixed(2), r.esiEr.toFixed(2), (r.pfE + r.pfEr + r.esiE + r.esiEr).toFixed(2)]));
+    }
+    return NextResponse.json({ financialYear, runs: runIds.length, rows: fyRows });
+  }
 
   const run = runIdParam
     ? await prisma.payrollRun.findFirst({ where: { id: Number(runIdParam), companyId: scope.companyId } })

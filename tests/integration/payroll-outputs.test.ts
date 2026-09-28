@@ -48,6 +48,11 @@ beforeAll(async () => {
     },
   });
   createdLineIds = [line.id];
+
+  // One GL component row so general-ledger has data.
+  const sc = await prisma.salaryComponent.findFirst({ where: { type: 'earning', deletedAt: null }, select: { id: true } })
+    ?? await prisma.salaryComponent.findFirst({ select: { id: true } });
+  if (sc) await prisma.payrollLineComponent.create({ data: { payrollLineId: line.id, salaryComponentId: sc.id, amount: 12000 } });
 });
 
 afterAll(async () => {
@@ -114,5 +119,46 @@ describe('leave-encashment HR queue', () => {
     const submitted = await list(req(`${url}?status=SUBMITTED`, { auth: adminAuth }));
     const submittedJson = await submitted.json();
     expect(submittedJson.data.every((r: { id: number }) => r.id !== requestId)).toBe(true);
+  });
+});
+
+describe('GET /api/reports/finance/[type]', () => {
+  const pctx = (type: string) => ({ params: Promise.resolve({ type }) });
+  const base = 'http://localhost/api/reports/finance';
+
+  it('groups cost-centre + salary-overhead, extracts GL, lists bank disbursal', async () => {
+    const { GET } = await import('@/app/api/reports/finance/[type]/route');
+
+    const oh = await GET(req(`${base}/salary-overhead?runId=${runId}`, { auth: adminAuth }), pctx('salary-overhead'));
+    expect(oh.status).toBe(200);
+    const ohj = await oh.json();
+    expect(ohj.rows[0].gross).toBe(30000);
+    expect(ohj.rows[0].totalCost).toBe(30000 + 1800 + 975 + 10);
+
+    const gl = await GET(req(`${base}/general-ledger?runId=${runId}`, { auth: adminAuth }), pctx('general-ledger'));
+    const glj = await gl.json();
+    expect(glj.rows.length).toBeGreaterThanOrEqual(0);
+    expect(glj.summary.earnings).toBeGreaterThanOrEqual(12000);
+
+    const bank = await GET(req(`${base}/salary-to-bank?runId=${runId}`, { auth: adminAuth }), pctx('salary-to-bank'));
+    const bankj = await bank.json();
+    expect(bankj.rows[0].net).toBe(25000);
+    expect(bankj.rows[0].missingBank).toBe(true);
+
+    const bad = await GET(req(`${base}/nope?runId=${runId}`, { auth: adminAuth }), pctx('nope'));
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe('GET /api/reports/business/attrition', () => {
+  it('returns 12 FY months with joins/exits/attrition%', async () => {
+    const { GET } = await import('@/app/api/reports/business/attrition/route');
+    const res = await GET(req('http://localhost/api/reports/business/attrition?financialYear=2025', { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.months).toHaveLength(12);
+    // The fixture employee's JobInfo joinDate (2026-01-01) counts as a join in Jan 2026 — FY2025 Q4.
+    const jan = j.months.find((m: { label: string }) => m.label === 'Jan 2026');
+    expect(jan.joined).toBeGreaterThanOrEqual(1);
   });
 });
