@@ -155,7 +155,7 @@ export const navigation: NavModule[] = [
           { label: "TDS Regime Config", href: "/masters/tds-regime-config", ready: true },
           { label: "Professional Tax Slabs", short: "PT Slabs", href: "/masters/professional-tax-slabs", ready: true },
           { label: "State PT Configs", href: "/masters/state-pt-configs", ready: true },
-          { label: "Income Tax Slabs", href: "/masters/income-tax-slabs" },
+          { label: "Income Tax Slabs", href: "/masters/income-tax-slabs", ready: true },
           { label: "Salary Components", href: "/masters/salary-components", ready: true },
           { label: "Benefit Components", href: "/masters/benefit-rates", ready: true },
           { label: "Bonus Rates", href: "/masters/bonus-rates", ready: true },
@@ -783,15 +783,15 @@ export const navigation: NavModule[] = [
           { label: "Permissions", href: "/admin/permissions", ready: true },
           // Employee Master BRD §20: role × data scope.
           { label: "User Scopes", href: "/admin/user-scopes", ready: true },
-          { label: "Page Permissions", href: "/admin/page-permissions" },
+          { label: "Page Permissions", href: "/admin/page-permissions", ready: true },
         ],
       },
       {
         label: "Company Settings",
         items: [
-          { label: "Company Profile", href: "/admin/company-profile" },
-          { label: "Branch Configuration", short: "Branch Config", href: "/admin/branch-configuration" },
-          { label: "Salary Logic", href: "/admin/salary-logic" },
+          { label: "Company Profile", href: "/admin/company-profile", ready: true },
+          { label: "Branch Configuration", short: "Branch Config", href: "/admin/branch-configuration", ready: true },
+          { label: "Salary Logic", href: "/admin/salary-logic", ready: true },
           { label: "Organization Chart", short: "Org Chart", href: "/admin/organization-chart", ready: true },
         ],
       },
@@ -804,7 +804,7 @@ export const navigation: NavModule[] = [
       {
         label: "System Settings",
         items: [
-          { label: "Email Configuration", short: "Email", href: "/admin/email-configuration" },
+          { label: "Email Configuration", short: "Email", href: "/admin/email-configuration", ready: true },
           { label: "WhatsApp Configuration", short: "WhatsApp", href: "/admin/whatsapp-configuration" },
           { label: "Utility Settings", short: "Utilities", href: "/admin/utility-settings" },
         ],
