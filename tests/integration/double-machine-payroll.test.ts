@@ -31,7 +31,8 @@ const MONTH = 10;
 let runId = 0;
 let companyId = 0;
 let employeeId = 0;
-let clonedSummary = false;
+// every employee we cloned a summary for — afterAll cleans all of them
+let clonedFor: number[] = [];
 let originalRunStatus = 'DRAFT';
 
 beforeAll(async () => {
@@ -45,22 +46,48 @@ beforeAll(async () => {
   originalRunStatus = run.status;
 
   const srcRun = await prisma.payrollRun.findFirstOrThrow({ where: { year: SRC_YEAR, month: SRC_MONTH } });
-  employeeId = (await prisma.payrollLine.findFirstOrThrow({
-    where: { payrollRunId: srcRun.id }, select: { employeeId: true },
-  })).employeeId;
 
-  const src = await prisma.monthlyAttendanceSummary.findUniqueOrThrow({
-    where: { employeeId_year_month: { employeeId, year: SRC_YEAR, month: SRC_MONTH } },
+  // Find an employee whose line recalcs to OK — validation can HOLD a line
+  // (attendance frozen, min payable days, net rules) for data reasons, so an
+  // arbitrary pick is flaky. One recalc covers all employees in the borrowed
+  // run, so we clone a candidate's summary, recalc, and keep the first that
+  // comes out payable.
+  const candidates = await prisma.payrollLine.findMany({
+    where: { payrollRunId: srcRun.id },
+    select: { employeeId: true },
+    take: 6,
   });
-  const existing = await prisma.monthlyAttendanceSummary.findUnique({
-    where: { employeeId_year_month: { employeeId, year: YEAR, month: MONTH } },
-  });
-  if (!existing) {
-    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = src;
-    await prisma.monthlyAttendanceSummary.create({ data: { ...rest, year: YEAR, month: MONTH } });
-    clonedSummary = true;
+  for (const { employeeId: candId } of candidates) {
+    const src = await prisma.monthlyAttendanceSummary.findUnique({
+      where: { employeeId_year_month: { employeeId: candId, year: SRC_YEAR, month: SRC_MONTH } },
+    });
+    if (!src) continue;
+    const existing = await prisma.monthlyAttendanceSummary.findUnique({
+      where: { employeeId_year_month: { employeeId: candId, year: YEAR, month: MONTH } },
+    });
+    if (!existing) {
+      const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = src;
+      // The src rows are FROZEN but never went through the verify step
+      // (verifiedAt is null), and calculatePayrollRun HOLDs any summary
+      // without it — the clone must claim verification or every candidate
+      // recalcs to HOLD. This is fixture shaping, not the thing under test.
+      await prisma.monthlyAttendanceSummary.create({
+        data: { ...rest, year: YEAR, month: MONTH, status: 'FROZEN', verifiedAt: new Date() },
+      });
+      clonedFor.push(candId);
+    }
+    await calculatePayrollRun(runId);
+    const line = await prisma.payrollLine.findFirst({
+      where: { payrollRunId: runId, employeeId: candId },
+      select: { status: true },
+    });
+    if (line?.status === 'OK') {
+      employeeId = candId;
+      break;
+    }
   }
-}, 120_000);
+  expect(employeeId, 'no payable employee found in the source run').not.toBe(0);
+}, 300_000);
 
 afterAll(async () => {
   await prisma.doubleMachineIncentive.deleteMany({ where: { employeeId, year: YEAR, month: MONTH } });
@@ -68,8 +95,8 @@ afterAll(async () => {
     await prisma.payrollLineComponent.deleteMany({ where: { payrollLine: { payrollRunId: runId } } });
     await prisma.payrollLine.deleteMany({ where: { payrollRunId: runId } });
   }
-  if (clonedSummary) {
-    await prisma.monthlyAttendanceSummary.deleteMany({ where: { employeeId, year: YEAR, month: MONTH } });
+  if (clonedFor.length) {
+    await prisma.monthlyAttendanceSummary.deleteMany({ where: { employeeId: { in: clonedFor }, year: YEAR, month: MONTH } });
   }
   // Put the borrowed run back exactly as it was found — calculating it moved
   // the status, and leaving that behind broke this file's own precondition.
@@ -159,10 +186,13 @@ describe('Double Machine module — locked periods', () => {
   it('refuses writes once the payroll run for the period is APPROVED or LOCKED', async () => {
     const { checkPeriodEditable } = await import('@/lib/payrollGuard');
 
-    // 2026-08 is LOCKED in this database.
-    const locked = await prisma.payrollRun.findFirstOrThrow({ where: { year: 2026, month: 8 } });
-    expect(locked.status).toBe('LOCKED');
-    const blocked = await checkPeriodEditable(locked.companyId, 2026, 8);
+    // Any finalized run proves the guard — the specific period drifts as runs
+    // are approved in dev, so find whatever is APPROVED or LOCKED today.
+    const locked = await prisma.payrollRun.findFirstOrThrow({
+      where: { status: { in: ['APPROVED', 'LOCKED'] } },
+      orderBy: { id: 'desc' },
+    });
+    const blocked = await checkPeriodEditable(locked.companyId, locked.year, locked.month);
     expect(blocked, 'a locked period must be refused').not.toBeNull();
     expect(blocked!.status).toBe(409);
 
