@@ -1,0 +1,182 @@
+/**
+ * Reports > Payroll > Bank Statement (KUN "Bank Statement Report" format) —
+ * salary credit grouped by bank: per bank the employee count, total net
+ * payable and the employee list, rendered as bank-wise credit letters.
+ */
+
+'use client';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
+import { formatDate } from '@/lib/format-date';
+import { inr } from '@/lib/payrollSummaryTypes';
+
+interface Run { id: number; year: number; month: number; status: string }
+
+interface BankGroup {
+  id: number;
+  bank: string;
+  count: number;
+  totalNet: number;
+  employees: Array<{ code: string; name: string; account: string | null; ifsc: string | null; net: number }>;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export default function BankStatementPage() {
+  const toast = useToast();
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [runId, setRunId] = useState<number | ''>('');
+  const [run, setRun] = useState<Run | null>(null);
+  const [rows, setRows] = useState<BankGroup[]>([]);
+  const [total, setTotal] = useState<{ banks: number; count: number; net: number } | null>(null);
+  const [openBank, setOpenBank] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/payroll/runs')
+      .then(async (r) => {
+        if (!r.ok) throw new Error('Failed to load runs');
+        return r.json();
+      })
+      .then((j) => setRuns((j.data ?? j).filter((r: Run) => ['CALCULATED', 'APPROVED', 'LOCKED'].includes(r.status))))
+      .catch(() => toast.error('Failed to load payroll runs'));
+  }, [toast]);
+
+  const load = useCallback(async (id: number) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/reports/payroll/bank-letters?runId=${id}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? 'Failed to load bank statement');
+      setRows(j.rows ?? []);
+      setTotal(j.total ?? null);
+      setRun(j.run ?? null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load');
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    if (runId) void load(Number(runId));
+  }, [runId, load]);
+
+  const summaryColumns = useMemo<Column<BankGroup>[]>(() => [
+    { key: 'bank', label: 'Bank', sortable: true, render: (r) => <span className="font-medium">{r.bank}</span> },
+    { key: 'count', label: 'Employees', numeric: true, numericValue: (r) => r.count },
+    { key: 'totalNet', label: 'Total Net Payable', numeric: true, numericValue: (r) => r.totalNet, render: (r) => <span className="font-semibold">{inr(r.totalNet)}</span> },
+    {
+      key: 'action', label: '',
+      render: (r) => (
+        <Button size="xs" variant={openBank === r.id ? 'primary' : 'secondary'} onClick={() => setOpenBank(openBank === r.id ? null : r.id)}>
+          {openBank === r.id ? 'Hide' : 'View'} Letter
+        </Button>
+      ),
+    },
+  ], [openBank]);
+
+  interface EmpRow { id: number; code: string; name: string; account: string | null; ifsc: string | null; net: number }
+  const empColumns = useMemo<Column<EmpRow>[]>(
+    () => [
+      { key: 'code', label: 'Emp. Code', render: (e) => <span className="font-mono text-xs">{e.code}</span> },
+      { key: 'name', label: 'Employee' },
+      { key: 'account', label: 'Account No.', render: (e) => <span className="font-mono text-xs">{e.account ?? '—'}</span> },
+      { key: 'ifsc', label: 'IFSC', render: (e) => <span className="font-mono text-xs">{e.ifsc ?? '—'}</span> },
+      { key: 'net', label: 'Net', numeric: true, numericValue: (e) => e.net, render: (e) => inr(e.net) },
+    ],
+    []
+  );
+
+  const open = rows.find((r) => r.id === openBank);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Reports · Payroll"
+        title="Bank Statement"
+        description="Salary credit grouped by bank — the count, total net payable and employee list behind each bank's salary credit letter."
+        actions={
+          <>
+            <div className="w-56">
+              <SearchableSelect
+                options={runs.map((r) => ({ value: r.id, label: `${r.year}-${String(r.month).padStart(2, '0')} (${r.status})` }))}
+                value={runId}
+                onChange={(v) => setRunId(v === '' ? '' : Number(v))}
+                placeholder="Select a run…"
+              />
+            </div>
+            {runId && (
+              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/bank-letters?runId=${runId}&format=csv`)}>
+                Export CSV
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {runId && (
+        <>
+          <SectionCard title="Bank-wise Summary">
+            {loading ? (
+              <div className="flex justify-center py-10"><Spinner /></div>
+            ) : (
+              <DataTable columns={summaryColumns} data={rows} emptyMessage="No payable lines in this run." />
+            )}
+          </SectionCard>
+
+          {open && (
+            <SectionCard title={`Salary Credit Letter — ${open.bank}`}>
+              <div className="mx-auto max-w-3xl rounded-xl border-2 p-6 print:border-black" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="text-center">
+                  <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Salary Credit Letter</h2>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    For the salary month of {run ? `${MONTHS[run.month - 1]} ${run.year}` : ''} · generated {formatDate(new Date().toISOString())}
+                  </p>
+                </div>
+                <div className="mt-4 space-y-1 text-sm" style={{ color: 'var(--text-primary)' }}>
+                  <p className="font-semibold">To,</p>
+                  <p>The Branch Manager,</p>
+                  <p>{open.bank}</p>
+                </div>
+                <div className="mt-4 text-sm leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                  <p>Dear Sir/Madam,</p>
+                  <p className="mt-2">
+                    We request you to credit the salaries of our <strong>{open.count}</strong> employee(s) whose accounts are held with your
+                    bank, for a total of <strong>{inr(open.totalNet)}</strong>, as per the attached statement for the salary month
+                    of {run ? `${MONTHS[run.month - 1]} ${run.year}` : ''}.
+                  </p>
+                </div>
+                <div className="mt-5 flex justify-end">
+                  <button
+                    className="rounded-lg border px-3 py-1 text-xs print:hidden"
+                    style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
+                    onClick={() => window.print()}
+                  >
+                    Print Letter
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <DataTable columns={empColumns} data={open.employees.map((e, i) => ({ id: i, ...e }))} emptyMessage="No employees." />
+                <div className="mt-2 flex justify-end text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Total: {inr(open.totalNet)} ({open.count} employees)
+                </div>
+              </div>
+            </SectionCard>
+          )}
+
+          {total && rows.length > 0 && (
+            <p className="text-right text-xs" style={{ color: 'var(--text-muted)' }}>
+              {total.banks} bank(s) · {total.count} employees · {inr(total.net)} total net payable
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -100,10 +100,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       holdReason: l.holdReason,
       gross: Number(l.grossEarnings),
       net: Number(l.netSalary),
+      otAmount: Number(l.otAmount),
+      incentive: Number(l.otIncentiveAmount) + Number(l.performanceIncentive),
     }));
     if (format === 'csv') {
-      return csvResponse(`unpaid-${month}.csv`, ['Employee', 'Name', 'Department', 'Status', 'Hold Reason', 'Gross', 'Net'],
-        rows.map((r) => [r.employeeCode, r.employeeName, r.department ?? '', r.status, r.holdReason ?? '', r.gross, r.net]));
+      return csvResponse(`unpaid-${month}.csv`, ['Employee', 'Name', 'Department', 'Status', 'Hold Reason', 'Gross', 'OT', 'Incentive', 'Net'],
+        rows.map((r) => [r.employeeCode, r.employeeName, r.department ?? '', r.status, r.holdReason ?? '', r.gross, r.otAmount, r.incentive, r.net]));
     }
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, rows });
   }

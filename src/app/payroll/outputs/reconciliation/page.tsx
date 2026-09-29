@@ -1,5 +1,5 @@
 /**
- * Payroll Reconciliation — shows discrepancies between PayrollLine totals
+ * Salary Reconciliation — shows discrepancies between PayrollLine totals
  * and component sums, missing bank details, negative net salary, etc.
  */
 
@@ -104,8 +104,8 @@ function ReconciliationContent() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="Payroll"
-        title="Payroll Reconciliation"
-        description="Verify payroll totals and identify discrepancies."
+        title="Salary Reconciliation"
+        description="Verify payroll totals and identify discrepancies between line totals and component sums."
         actions={
           <div className="flex items-center gap-3">
             {recon && <StatusBadge tone={statusTone(recon.run.status)} size="sm" dot>{recon.run.status}</StatusBadge>}

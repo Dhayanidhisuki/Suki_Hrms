@@ -8,8 +8,9 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
 interface ArrearRow {
@@ -92,7 +93,11 @@ export default function ArrearsReportPage() {
         description="Every arrear calculated from salary revisions — period covered, gross/PF/ESI/net splits, and whether it's been applied to payroll."
       />
 
-      <SectionCard title="Salary Arrears">
+      <SectionCard title="Salary Arrears" actions={
+          <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', 'Code', 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], filtered.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
+            Export CSV
+          </Button>
+        }>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (

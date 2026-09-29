@@ -7,8 +7,9 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
 interface RevisionRow {
@@ -88,7 +89,11 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
     <div className="space-y-6">
       <PageHeader eyebrow={eyebrow} title={title} description={description} />
 
-      <SectionCard title={title}>
+      <SectionCard title={title} actions={
+          <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', ['Employee', 'Code', 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'], filtered.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]))}>
+            Export CSV
+          </Button>
+        }>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (

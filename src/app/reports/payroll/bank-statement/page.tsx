@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// Bank statement = the salary-to-bank disbursal list.
+// Bank Statement (bank-wise salary credit letters) is the canonical report.
 export default function Page() {
-  redirect('/reports/finance/salary-to-bank');
+  redirect('/reports/payroll/bank-letters');
 }

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// OT comparison = the source vs computed/payable OT report.
+// OT Justification Comparison (day-grid + OT hours) is the canonical report.
 export default function Page() {
-  redirect('/reports/payroll/ot');
+  redirect('/reports/attendance/ot-justification');
 }

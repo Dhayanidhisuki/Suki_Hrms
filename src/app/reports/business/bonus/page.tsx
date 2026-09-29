@@ -7,7 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
 interface BonusRow {
@@ -76,7 +77,11 @@ export default function BonusReportPage() {
         description="Accounting-year bonus register — eligibility, basis and amount per employee."
       />
 
-      <SectionCard title="Accounting Year">
+      <SectionCard title="Accounting Year" actions={
+          <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, ['Code', 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], rows.map((r) => [r.employee.oldEmployeeCode ?? '', `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
+            Export CSV
+          </Button>
+        }>
         <div className="w-48">
           <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Accounting Year</div>
           <SearchableSelect options={yearOptions} value={acYear} onChange={(v) => setAcYear(Number(v))} />

@@ -17,6 +17,10 @@ let requestId = 0;
 let runId = 0;
 let createdLineIds: number[] = [];
 let grantedPermIds: number[] = [];
+let prevRunId = 0;
+let leaverId = 0;
+let joinerId = 0;
+let salaryComponentId = 0;
 
 beforeAll(async () => {
   const t = await testTenant();
@@ -69,6 +73,36 @@ beforeAll(async () => {
   const sc = await prisma.salaryComponent.findFirst({ where: { type: 'earning', deletedAt: null }, select: { id: true } })
     ?? await prisma.salaryComponent.findFirst({ select: { id: true } });
   if (sc) await prisma.payrollLineComponent.create({ data: { payrollLineId: line.id, salaryComponentId: sc.id, amount: 12000 } });
+  salaryComponentId = sc?.id ?? 0;
+
+  // Previous-month run (Nov 2026) with the same employee at a lower component
+  // amount, plus a leaver who only exists in the previous run — the movement
+  // math (A + additions − deletions + changes = B) needs all three shapes.
+  const prevRun = await prisma.payrollRun.create({ data: { companyId, year: 2026, month: 11, status: 'CALCULATED' } });
+  prevRunId = prevRun.id;
+  const leaver = await createEmployee(adminAuth, { firstName: 'Recon', lastName: 'Leaver' });
+  leaverId = leaver.id;
+  const joiner = await createEmployee(adminAuth, { firstName: 'Recon', lastName: 'Joiner' });
+  joinerId = joiner.id;
+
+  const prevLine = await prisma.payrollLine.create({
+    data: {
+      payrollRunId: prevRunId, employeeId, status: 'OK',
+      grossEarnings: 30000, netSalary: 25000, otAmount: 800,
+    },
+  });
+  const prevLeaverLine = await prisma.payrollLine.create({
+    data: { payrollRunId: prevRunId, employeeId: leaverId, status: 'OK', grossEarnings: 20000, netSalary: 18000 },
+  });
+  const curJoinerLine = await prisma.payrollLine.create({
+    data: { payrollRunId: runId, employeeId: joinerId, status: 'OK', grossEarnings: 25000, netSalary: 22000, otAmount: 600 },
+  });
+  createdLineIds.push(prevLine.id, prevLeaverLine.id, curJoinerLine.id);
+  if (salaryComponentId) {
+    await prisma.payrollLineComponent.create({ data: { payrollLineId: prevLine.id, salaryComponentId, amount: 10000 } });
+    await prisma.payrollLineComponent.create({ data: { payrollLineId: prevLeaverLine.id, salaryComponentId, amount: 5000 } });
+    await prisma.payrollLineComponent.create({ data: { payrollLineId: curJoinerLine.id, salaryComponentId, amount: 7000 } });
+  }
 });
 
 afterAll(async () => {
@@ -76,9 +110,11 @@ afterAll(async () => {
     await prisma.rolePermission.deleteMany({ where: { roleId: adminAuth.roleId, permissionId: { in: grantedPermIds } } });
   }
 
-  await prisma.payrollLineComponent.deleteMany({ where: { payrollLine: { payrollRunId: runId } } });
-  await prisma.payrollLine.deleteMany({ where: { payrollRunId: runId } });
-  await prisma.payrollRun.deleteMany({ where: { id: runId } });
+  await prisma.payrollLineComponent.deleteMany({ where: { payrollLine: { payrollRunId: { in: [runId, prevRunId] } } } });
+  await prisma.payrollLine.deleteMany({ where: { payrollRunId: { in: [runId, prevRunId] } } });
+  await prisma.payrollRun.deleteMany({ where: { id: { in: [runId, prevRunId] } } });
+  if (leaverId) await purgeEmployee(leaverId);
+  if (joinerId) await purgeEmployee(joinerId);
   await prisma.leaveEncashmentRequest.deleteMany({ where: { id: requestId } });
   await purgeEmployee(employeeId);
 });
@@ -152,8 +188,8 @@ describe('GET /api/reports/finance/[type]', () => {
     const oh = await GET(req(`${base}/salary-overhead?runId=${runId}`, { auth: adminAuth }), pctx('salary-overhead'));
     expect(oh.status).toBe(200);
     const ohj = await oh.json();
-    expect(ohj.rows[0].gross).toBe(30000);
-    expect(ohj.rows[0].totalCost).toBe(30000 + 1800 + 975 + 10);
+    expect(ohj.rows[0].gross).toBe(55000); // shared 30000 + joiner 25000
+    expect(ohj.rows[0].totalCost).toBe(55000 + 1800 + 975 + 10); // joiner line carries no statutory
 
     const gl = await GET(req(`${base}/general-ledger?runId=${runId}`, { auth: adminAuth }), pctx('general-ledger'));
     const glj = await gl.json();
@@ -222,5 +258,108 @@ describe('GET /api/reports/employee/[type] + /api/compliance/*', () => {
     const rj = await ret.json();
     expect(rj.joined).toBeGreaterThanOrEqual(1);
     expect(rj.headEnd).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('KUN-format reports (movement / comparison / atm / bands / pt-slab / bank-letters)', () => {
+  it('reconciliation-movement: A + additions − deletions + changes = B per pay head', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/reconciliation-movement/route');
+    const res = await GET(req(`http://localhost/api/reports/payroll/reconciliation-movement?year=2026&month=12`, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.previous).toEqual({ year: 2026, month: 11 });
+    expect(j.headcount).toMatchObject({ previous: 2, joined: 1, left: 1, current: 2 });
+    const row = j.rows.find((r: { id: number }) => r.id === salaryComponentId);
+    // A(10000+5000) + additions(7000) − deletions(5000) + changes(12000−10000) = B(12000+7000)
+    expect(row.prevTotal).toBe(15000);
+    expect(row.additions).toBe(7000);
+    expect(row.deletions).toBe(5000);
+    expect(row.changes).toBe(2000);
+    expect(row.currentTotal).toBe(19000);
+    expect(row.prevTotal + row.additions - row.deletions + row.changes).toBe(row.currentTotal);
+    expect(j.totals.prevTotal + j.totals.additions - j.totals.deletions + j.totals.changes).toBe(j.totals.currentTotal);
+  });
+
+  it('salary-comparison: shared/joiner/leaver rows with diffs', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/salary-comparison/route');
+    const res = await GET(req(`http://localhost/api/reports/payroll/salary-comparison?year=2026&month=12`, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    const shared = j.rows.find((r: { id: number }) => r.id === employeeId);
+    expect(shared.prevGross).toBe(30000);
+    expect(shared.curGross).toBe(30000);
+    expect(shared.joinedThisMonth).toBe(false);
+    const joinerRow = j.rows.find((r: { id: number }) => r.id === joinerId);
+    expect(joinerRow.joinedThisMonth).toBe(true);
+    expect(joinerRow.prevGross).toBe(0);
+    const leaverRow = j.rows.find((r: { id: number }) => r.id === leaverId);
+    expect(leaverRow.leftThisMonth).toBe(true);
+    expect(leaverRow.curGross).toBe(0);
+  });
+
+  it('comparison-statement: FY rows with both runs and diff vs first month', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/comparison-statement/route');
+    const res = await GET(req('http://localhost/api/reports/payroll/comparison-statement?financialYear=2026', { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.rows).toHaveLength(12);
+    const nov = j.rows.find((r: { label: string }) => r.label === 'Nov 2026');
+    const dec = j.rows.find((r: { label: string }) => r.label === 'Dec 2026');
+    expect(nov.employees).toBe(2);
+    expect(dec.employees).toBe(2);
+    expect(dec.diffEmployees).toBe(0);
+    const apr = j.rows.find((r: { label: string }) => r.label === 'Apr 2026');
+    expect(apr.employees).toBeNull();
+  });
+
+  it('atm-list: incentive payout rows + missing-bank flags', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/atm-list/route');
+    const res = await GET(req(`http://localhost/api/reports/payroll/atm-list?runId=${runId}`, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.rows.length).toBeGreaterThanOrEqual(1);
+    expect(j.total).toBeGreaterThan(0);
+    expect(j.rows.every((r: { missingBank: boolean }) => r.missingBank === true)).toBe(true);
+  });
+
+  it('salary-bands: dept × band counts with totals', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/salary-bands/route');
+    const res = await GET(req(`http://localhost/api/reports/payroll/salary-bands?runId=${runId}`, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.bands.length).toBe(7);
+    const counted = j.rows.reduce((s: number, r: { total: number }) => s + r.total, 0);
+    expect(counted).toBe(j.totals.reduce((s: number, c: number) => s + c, 0));
+  });
+
+  it('pt-slab: groups by deducted amount', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/pt-slab/route');
+    const res = await GET(req(`http://localhost/api/reports/payroll/pt-slab?runId=${runId}`, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    const g208 = j.rows.find((r: { ptAmount: number }) => r.ptAmount === 208);
+    expect(g208.count).toBe(1);
+    const g0 = j.rows.find((r: { ptAmount: number }) => r.ptAmount === 0);
+    expect(g0.count).toBe(1);
+  });
+
+  it('bank-letters: groups net payable by bank (missing details bucket)', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/bank-letters/route');
+    const res = await GET(req(`http://localhost/api/reports/payroll/bank-letters?runId=${runId}`, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    const missing = j.rows.find((r: { bank: string }) => r.bank === 'Missing bank details');
+    expect(missing.count).toBe(2);
+    expect(missing.totalNet).toBe(25000 + 22000);
+  });
+
+  it('ot-justification: day-grid with OT hours per employee', async () => {
+    const { GET } = await import('@/app/api/reports/attendance/ot-justification/route');
+    const res = await GET(req('http://localhost/api/reports/attendance/ot-justification?year=2026&month=5', { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.dayCount).toBe(31);
+    expect(j.rows.length).toBeGreaterThanOrEqual(1);
+    expect(j.rows[0].dayCells).toHaveLength(31);
   });
 });

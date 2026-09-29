@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { exportCsv } from '@/lib/downloadUrl';
 
 interface MonthRow {
   id: number;
@@ -73,7 +74,11 @@ export default function AttritionReportPage() {
         description="Monthly joins, exits and attrition rate across the financial year."
       />
 
-      <SectionCard title="Financial Year">
+      <SectionCard title="Financial Year" actions={
+          <Button variant="primary" size="sm" onClick={() => exportCsv(`attrition_fy${fy}`, ['Month', 'Headcount (Start)', 'Joined', 'Exited', 'Headcount (End)', 'Attrition %'], months.map((m) => [m.label, m.headStart, m.joined, m.exited, m.headEnd, m.attritionPct]))}>
+            Export CSV
+          </Button>
+        }>
         <div className="w-48">
           <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Financial Year</div>
           <SearchableSelect options={fyOptions} value={fy} onChange={(v) => setFy(Number(v))} />

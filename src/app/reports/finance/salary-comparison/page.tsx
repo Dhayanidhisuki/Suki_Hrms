@@ -1,0 +1,107 @@
+/**
+ * Reports > Finance > Salary Comparison (KUN "10_Salary-comparision") —
+ * per-employee current vs previous month gross and incentive with the
+ * difference and revised %. Joiners and leavers are flagged.
+ */
+
+'use client';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
+import { downloadUrl } from '@/lib/downloadUrl';
+import { inr } from '@/lib/payrollSummaryTypes';
+
+interface ComparisonRow {
+  id: number;
+  employeeCode: string;
+  employeeName: string;
+  department: string | null;
+  designation: string | null;
+  joinedThisMonth: boolean;
+  leftThisMonth: boolean;
+  prevGross: number;
+  curGross: number;
+  grossDiff: number;
+  prevIncentive: number;
+  curIncentive: number;
+  incDiff: number;
+  revisedPct: number | null;
+}
+
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
+
+export default function SalaryComparisonPage() {
+  const toast = useToast();
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [rows, setRows] = useState<ComparisonRow[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/reports/payroll/salary-comparison?year=${year}&month=${month}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? 'Failed to load comparison');
+      setRows(j.rows ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load');
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [year, month, toast]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const columns = useMemo<Column<ComparisonRow>[]>(() => [
+    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
+    { key: 'employeeName', label: 'Employee' },
+    { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
+    { key: 'prevGross', label: 'Gross (Prev)', numeric: true, numericValue: (r) => r.prevGross, render: (r) => inr(r.prevGross) },
+    { key: 'curGross', label: 'Gross (Cur)', numeric: true, numericValue: (r) => r.curGross, render: (r) => inr(r.curGross) },
+    { key: 'grossDiff', label: 'Gross Diff.', numeric: true, numericValue: (r) => r.grossDiff, render: (r) => <span style={{ color: r.grossDiff >= 0 ? 'var(--color-success-text)' : 'var(--color-danger-text)' }}>{r.grossDiff >= 0 ? '+' : ''}{inr(r.grossDiff)}</span> },
+    { key: 'prevIncentive', label: 'Inc. (Prev)', numeric: true, numericValue: (r) => r.prevIncentive, render: (r) => inr(r.prevIncentive) },
+    { key: 'curIncentive', label: 'Inc. (Cur)', numeric: true, numericValue: (r) => r.curIncentive, render: (r) => inr(r.curIncentive) },
+    { key: 'incDiff', label: 'Inc. Diff.', numeric: true, numericValue: (r) => r.incDiff, render: (r) => <span style={{ color: r.incDiff >= 0 ? 'var(--color-success-text)' : 'var(--color-danger-text)' }}>{r.incDiff >= 0 ? '+' : ''}{inr(r.incDiff)}</span> },
+    { key: 'revisedPct', label: 'Revised %', numeric: true, numericValue: (r) => r.revisedPct ?? 0, render: (r) => (r.revisedPct !== null ? `${r.revisedPct >= 0 ? '+' : ''}${r.revisedPct}%` : '—') },
+    {
+      key: 'remark', label: 'Remark',
+      render: (r) => r.joinedThisMonth ? <StatusBadge tone="success">Joined</StatusBadge> : r.leftThisMonth ? <StatusBadge tone="danger">Left</StatusBadge> : (r.grossDiff !== 0 ? <StatusBadge tone="info">Changed</StatusBadge> : null),
+    },
+  ], []);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Reports · Finance"
+        title="Salary Comparison"
+        description="Per-employee salary comparison against the previous month — gross and incentive with differences and revised %."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
+            </div>
+            <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
+            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/payroll/salary-comparison?year=${year}&month=${month}&format=csv`)}>
+              Export CSV
+            </Button>
+          </>
+        }
+      />
+
+      <SectionCard title={`Salary Comparison — ${month}/${year} vs previous month`}>
+        {loading ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : (
+          <DataTable columns={columns} data={rows} emptyMessage="No payroll lines for this period." />
+        )}
+      </SectionCard>
+    </div>
+  );
+}

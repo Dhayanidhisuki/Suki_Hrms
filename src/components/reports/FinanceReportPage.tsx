@@ -53,6 +53,8 @@ interface UnpaidRow {
   status: string;
   holdReason: string | null;
   gross: number;
+  otAmount: number;
+  incentive: number;
   net: number;
 }
 
@@ -151,6 +153,8 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
     { key: 'status', label: 'Status' },
     { key: 'holdReason', label: 'Hold Reason', render: (r) => r.holdReason ?? '—' },
     { key: 'gross', label: 'Gross', numeric: true, numericValue: (r) => r.gross, render: (r) => inr(r.gross) },
+    { key: 'otAmount', label: 'OT', numeric: true, numericValue: (r) => r.otAmount, render: (r) => inr(r.otAmount) },
+    { key: 'incentive', label: 'Incentive', numeric: true, numericValue: (r) => r.incentive, render: (r) => inr(r.incentive) },
     { key: 'net', label: 'Net', numeric: true, numericValue: (r) => r.net, render: (r) => inr(r.net) },
   ], []);
 

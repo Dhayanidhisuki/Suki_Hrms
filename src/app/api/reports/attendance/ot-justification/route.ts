@@ -1,0 +1,109 @@
+/**
+ * GET /api/reports/attendance/ot-justification?year=X&month=Y
+ *
+ * OT Justification Comparison (KUN "OT Justification Comparison" format):
+ * per-employee day-grid of attendance codes (P, OOD, CO, CL, EL, WO, LOP…)
+ * for the month with each day's approved OT hours, department roll-ups and
+ * totals — the justification sheet for overtime worked.
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { getCompanyId } from '@/lib/companyScope';
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export async function GET(request: NextRequest) {
+  const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
+  if (permErr) return permErr;
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+
+  const { searchParams } = new URL(request.url);
+  const year = parseInt(searchParams.get('year') ?? '0');
+  const month = parseInt(searchParams.get('month') ?? '0');
+  const format = searchParams.get('format');
+  if (!year || !month) return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
+
+  const start = new Date(Date.UTC(year, month - 1, 1));
+  const end = new Date(Date.UTC(year, month, 0));
+  const dayCount = end.getUTCDate();
+
+  const [days, employees] = await Promise.all([
+    prisma.dailyAttendance.findMany({
+      where: { employee: { companyId: scope.companyId, deletedAt: null }, date: { gte: start, lte: end } },
+      select: { employeeId: true, date: true, status: true, otMinutesApproved: true },
+    }),
+    prisma.employee.findMany({
+      where: { companyId: scope.companyId, deletedAt: null, status: 'active' },
+      select: {
+        id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
+        jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
+      },
+      orderBy: { employeeCode: 'asc' },
+    }),
+  ]);
+
+  // employeeId → day → { code, otHours }
+  const byEmp = new Map<number, Map<number, { code: string; otHours: number }>>();
+  for (const d of days) {
+    const m = byEmp.get(d.employeeId) ?? new Map<number, { code: string; otHours: number }>();
+    m.set(new Date(d.date).getUTCDate(), { code: d.status, otHours: (d.otMinutesApproved ?? 0) / 60 });
+    byEmp.set(d.employeeId, m);
+  }
+
+  const rows = employees.map((e) => {
+    const grid = byEmp.get(e.id);
+    const dayCells: Array<{ code: string | null; otHours: number | null }> = [...Array(dayCount)].map((_, i) => {
+      const cell = grid?.get(i + 1);
+      return cell ? { code: cell.code, otHours: cell.otHours } : { code: null, otHours: null };
+    });
+    const otHours = dayCells.reduce((s, c) => s + (c.otHours ?? 0), 0);
+    return {
+      id: e.id,
+      employeeCode: e.oldEmployeeCode ?? e.employeeCode,
+      employeeName: `${e.firstName} ${e.lastName}`.trim(),
+      department: e.jobInfos[0]?.department?.name ?? null,
+      dayCells,
+      totalOtHours: Math.round(otHours * 100) / 100,
+      presentDays: dayCells.filter((c) => c.code === 'present' || c.code === 'onduty').length,
+      lopDays: dayCells.filter((c) => c.code === 'lop' || c.code === 'absent').length,
+    };
+  });
+
+  const byDept = new Map<string, { employees: number; otHours: number }>();
+  for (const r of rows) {
+    const d = r.department ?? 'Unassigned';
+    const g = byDept.get(d) ?? { employees: 0, otHours: 0 };
+    g.employees += 1; g.otHours += r.totalOtHours;
+    byDept.set(d, g);
+  }
+  const departmentSummary = [...byDept.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([dept, g], i) => ({
+    id: i, department: dept, employees: g.employees, otHours: Math.round(g.otHours * 100) / 100,
+  }));
+
+  if (format === 'csv') {
+    const head = ['Emp. Code', 'Employee', 'Department', ...Array.from({ length: dayCount }, (_, i) => `${i + 1}`), 'OT Hrs', 'P', 'LOP'];
+    const body = rows.map((r) => [
+      r.employeeCode, r.employeeName, r.department ?? '',
+      ...r.dayCells.map((c) => (c.code ? (c.otHours ? `${c.code}(${c.otHours.toFixed(1)})` : c.code) : '')),
+      r.totalOtHours, r.presentDays, r.lopDays,
+    ]);
+    return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="ot_justification_${year}_${month}.csv"`,
+        'X-Export-Count': String(rows.length),
+      },
+    });
+  }
+
+  return NextResponse.json({
+    period: { year, month, label: `${MONTH_NAMES[month - 1]} ${year}` },
+    dayCount,
+    rows,
+    departmentSummary,
+    totals: { employees: rows.length, otHours: Math.round(rows.reduce((s, r) => s + r.totalOtHours, 0) * 100) / 100 },
+  });
+}

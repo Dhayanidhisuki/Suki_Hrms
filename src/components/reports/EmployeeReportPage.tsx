@@ -6,8 +6,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { exportCsv } from '@/lib/downloadUrl';
 
 export type EmployeeReportType = 'summary' | 'kyc' | 'birthday';
 
@@ -103,7 +104,20 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Reports · Employee" title={cfg.title} description={cfg.description} />
-      <SectionCard title={cfg.title}>
+      <SectionCard title={cfg.title} actions={
+          <Button
+            variant="primary" size="sm"
+            onClick={() =>
+              exportCsv(
+                `employee_${type}`,
+                columns.map((c) => String(c.label)),
+                rows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))))
+              )
+            }
+          >
+            Export CSV
+          </Button>
+        }>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
