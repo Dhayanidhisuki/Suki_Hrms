@@ -50,6 +50,15 @@ export const costCentreSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+// Finance > Project Costing: a customer project employee cost is allocated to
+// (KUN costing sheet — Ametek, Amphenol, Circor…).
+export const projectSchema = z.object({
+  code: z.string().trim().min(1).max(30),
+  name: z.string().trim().min(1).max(150),
+  clientName: optionalText(150),
+  isActive: z.boolean().default(true),
+});
+
 /** Accepted alongside the existing unitSchema / siteSchema on the extended routes. */
 export const unitHierarchyExtension = z.object({ businessUnitId: optionalId.optional() });
 export const siteHierarchyExtension = z.object({ unitId: optionalId.optional() });

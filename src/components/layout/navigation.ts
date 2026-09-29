@@ -106,6 +106,7 @@ export const navigation: NavModule[] = [
           // but Unit already serves that role in this app — kept out of the
           // menu to avoid two masters for the same concept (2026-09-15).
           { label: "Cost Centres", href: "/masters/cost-centres", ready: true },
+          { label: "Projects", href: "/masters/projects", ready: true },
           // Reporting Structure is now a real module (org chart, manager
           // approval stages, bulk reassign) — see /masters/reporting-structure.
           { label: "Reporting Structure", short: "Reporting", href: "/masters/reporting-structure", ready: true },
@@ -377,6 +378,7 @@ export const navigation: NavModule[] = [
         label: "Processing",
         items: [
           { label: "Salary Processing", href: "/payroll/processing/salary", ready: true },
+          { label: "Project Allocations", short: "Project Alloc", href: "/payroll/project-allocations", ready: true },
           { label: "Additions & Deductions", href: "/payroll/processing/additions-deductions", ready: true },
           { label: "Salary Revision", href: "/payroll/processing/revision", ready: true },
           { label: "Arrears", href: "/payroll/processing/arrears", ready: true },
@@ -756,17 +758,18 @@ export const navigation: NavModule[] = [
         label: "Finance",
         items: [
           { label: "Salary to Bank Report", short: "Salary to Bank", href: "/reports/finance/salary-to-bank", ready: true },
-          { label: "Project Cost", href: "/reports/finance/project-cost" },
+          { label: "Project Cost", href: "/reports/finance/project-cost", ready: true },
           { label: "Quarterly TDS Report", short: "Quarterly TDS", href: "/reports/finance/quarterly-tds", ready: true },
           { label: "Headcount", href: "/reports/finance/headcount", ready: true },
           { label: "ATM List", href: "/reports/finance/atm-list", ready: true },
-          { label: "Overall HRMS Budget Comparison", short: "Budget Comparison", href: "/reports/finance/budget-comparison" },
+          { label: "Overall HRMS Budget Comparison", short: "Budget Comparison", href: "/reports/finance/budget-comparison", ready: true },
           { label: "Unpaid Salary & OT List", short: "Unpaid Salary & OT", href: "/reports/finance/unpaid-salary-ot", ready: true },
           { label: "ESI & PF Comparison (FY)", short: "ESI & PF (FY)", href: "/reports/finance/esi-pf-comparison", ready: true },
           { label: "Comparison Statement", short: "Comparison", href: "/reports/finance/comparison-statement", ready: true },
           { label: "TDS 24Q Statement", short: "TDS 24Q", href: "/reports/finance/tds-24q", ready: true },
           { label: "Department-wise Salary Details", short: "Salary by Dept", href: "/reports/finance/department-salary", ready: true },
           { label: "Salary Comparison", href: "/reports/finance/salary-comparison", ready: true },
+          { label: "Salary JV (COPY-TABLE)", short: "Salary JV", href: "/reports/finance/salary-jv", ready: true },
         ],
       },
     ],

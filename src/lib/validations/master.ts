@@ -376,6 +376,10 @@ export const salaryComponentSchema = z.object({
   fnfPayable: z.boolean().default(true),
   fnfProration: z.enum(['PRO_RATA', 'FULL', 'EXCLUDE']).default('PRO_RATA'),
   fnfTaxable: z.boolean().default(true),
+  // Finance > Salary JV (COPY-TABLE): expense-side GL account this component
+  // posts to. null = rolls into the company's default salary-expense GL.
+  glCode: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(30).nullish()),
+  glName: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(150).nullish()),
   isActive: z.boolean().default(true),
   // Optional convenience: setting this here upserts the same GrossSplitRule
   // row the Common Logic > Gross % Split page manages, so an earning

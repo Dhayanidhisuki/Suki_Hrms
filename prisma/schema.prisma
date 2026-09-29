@@ -79,6 +79,7 @@ model Department {
   joiningApprovalMatrices     JoiningApprovalMatrix[]     @relation("JoiningApprovalDept")
   candidates                  Candidate[]                 @relation("CandidateDept")
   internships                 Internship[]                @relation("InternshipDept")
+  budgets                     DepartmentBudget[]
 
   @@map("Department")
 }
@@ -299,6 +300,9 @@ model Company {
   departmentWeeklyOffs       DepartmentWeeklyOff[]
   leaveTypeMasters           LeaveTypeMaster[]
   yearlyLeaveCalendar        YearlyLeaveCalendar[]
+  projects                   Project[]
+  payableGls                 CompanyPayableGl[]
+  departmentBudgets          DepartmentBudget[]
 
   @@map("Company")
 }
@@ -1119,6 +1123,7 @@ model Employee {
   convertedCandidates        Candidate[]                  @relation("ConvertedFromCandidate")
   designationLevelApprover   DesignationLevel[]           @relation("DesigLevelApprover")
   internshipMentor           Internship[]                 @relation("InternshipMentor")
+  projectAllocations         EmployeeProjectAllocation[]
 
   @@unique([companyId, employeeCode])
   @@index([reportingManagerId])
@@ -1855,6 +1860,11 @@ model SalaryComponent {
   // NON_PAYROLL = never touched by payroll (CTC display-only).
   // PAYROLL_HIDDEN = deducted in payroll but hidden on Salary Details.
   grossTier         String    @default("ADDITIONAL") @db.NVarChar(20) // FIXED | ADDITIONAL | NON_PAYROLL | PAYROLL_HIDDEN
+  // Finance > Salary JV (COPY-TABLE): the expense-side GL account this
+  // component posts to. NULL = component rolls into the company's default
+  // salary-expense GL in the JV export.
+  glCode            String?   @db.NVarChar(30)
+  glName            String?   @db.NVarChar(150)
   isActive          Boolean   @default(true)
   deletedAt         DateTime?
   createdAt         DateTime  @default(now())
@@ -8308,4 +8318,88 @@ model IndividualDevelopmentPlan {
   @@index([companyId, employeeId])
   @@index([companyId, status])
   @@map("IndividualDevelopmentPlan")
+}
+
+// ─── Finance: Project Costing (KUN "Final Project Wise General Costing") ────
+// A customer project an employee's cost is allocated to. KUN allocates each
+// employee's monthly gross across ~28 client projects by percentage.
+model Project {
+  id         Int       @id @default(autoincrement())
+  companyId  Int
+  code       String    @db.NVarChar(30)
+  name       String    @db.NVarChar(150)
+  clientName String?   @db.NVarChar(150)
+  isActive   Boolean   @default(true)
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company     Company                     @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  allocations EmployeeProjectAllocation[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("Project")
+}
+
+// One row = one employee's % allocation to one project for one payroll month,
+// split by work category (PRODUCTION vs FAI in the KUN costing sheet).
+// An employee's rows for a month should total 100% — enforced in the API.
+model EmployeeProjectAllocation {
+  id         Int      @id @default(autoincrement())
+  employeeId Int
+  projectId  Int
+  year       Int
+  month      Int
+  percentage Decimal  @db.Decimal(5, 2)
+  category   String   @default("PRODUCTION") @db.NVarChar(20) // PRODUCTION | FAI
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([employeeId, projectId, year, month, category])
+  @@index([projectId, year, month])
+  @@map("EmployeeProjectAllocation")
+}
+
+// Finance > Salary JV (COPY-TABLE): company-level credit-side ledger accounts
+// (PF payable, ESI payable, PT payable, TDS, net-salary accrual…). Debit side
+// comes from SalaryComponent.glCode. `key` is a fixed vocabulary the JV
+// export maps each computed liability bucket to.
+model CompanyPayableGl {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  key       String   @db.NVarChar(40) // PF_PAYABLE | ESI_PAYABLE | PT_PAYABLE | TDS_PAYABLE | NET_SALARY | EMPLOYER_PF | EMPLOYER_ESI | ROUND_OFF
+  glCode    String   @db.NVarChar(30)
+  glName    String   @db.NVarChar(150)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([companyId, key])
+  @@map("CompanyPayableGl")
+}
+
+// Finance > Budget Comparison: budgeted monthly salary cost per department.
+// Actual is derived at read time from payroll lines (gross + employer
+// PF/ESI/LWF), same convention as the salary-overhead report.
+model DepartmentBudget {
+  id           Int      @id @default(autoincrement())
+  companyId    Int
+  departmentId Int
+  year         Int
+  month        Int
+  amount       Decimal  @db.Decimal(14, 2)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([companyId, departmentId, year, month])
+  @@index([companyId, year, month])
+  @@map("DepartmentBudget")
 }

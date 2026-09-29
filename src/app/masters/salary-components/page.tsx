@@ -30,6 +30,8 @@ interface SalaryComponentRow {
   fnfTaxable: boolean;
   isSystemDefined: boolean;
   isActive: boolean;
+  glCode: string | null;
+  glName: string | null;
   percentOfGross: number | null;
   deletedAt?: string | null;
 }
@@ -120,6 +122,14 @@ function buildFields(isEditing: boolean, existing: SalaryComponentRow[]): FieldD
   },
   { name: 'fnfTaxable', label: 'F&F taxable', type: 'checkbox', defaultValue: true },
   {
+    name: 'glCode',
+    label: 'GL Code',
+    type: 'text',
+    placeholder: 'e.g. 502010101001',
+    helpText: 'Finance JV (COPY-TABLE): the ledger account this component posts to. Blank = company default salary-expense GL.',
+  },
+  { name: 'glName', label: 'GL Name', type: 'text', placeholder: 'e.g. INDIRECT PROD. OVERHEAD SALARY' },
+  {
     name: 'grossTier',
     label: 'Gross Tier',
     type: 'select',
@@ -191,7 +201,7 @@ export default function SalaryComponentsPage() {
   }, [toast]);
 
   useEffect(() => {
-    fetchData();
+    void Promise.resolve().then(fetchData);
   }, [fetchData]);
 
   const handleAdd = () => {
@@ -214,6 +224,8 @@ export default function SalaryComponentsPage() {
       fnfPayable: row.fnfPayable,
       fnfProration: row.fnfProration,
       fnfTaxable: row.fnfTaxable,
+      glCode: row.glCode ?? '',
+      glName: row.glName ?? '',
       isActive: row.isActive,
       percentOfGross: row.percentOfGross ?? undefined,
     });

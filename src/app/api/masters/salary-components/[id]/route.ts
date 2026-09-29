@@ -74,6 +74,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         fnfPayable: parsed.data.fnfPayable,
         fnfProration: parsed.data.fnfProration,
         fnfTaxable: parsed.data.fnfTaxable,
+        // GL mapping is finance-only metadata, not payroll-load-bearing —
+        // allowed on system rows so Basic/HRA/etc. can be mapped for the JV.
+        glCode: parsed.data.glCode ?? undefined,
+        glName: parsed.data.glName ?? undefined,
       },
     });
     const appliesPercentSystem = record.type === 'earning' && record.grossTier === 'FIXED';
