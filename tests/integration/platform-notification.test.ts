@@ -1,6 +1,6 @@
 /**
  * Integration: notify() → delivery rows + in-app inbox → dispatchPending().
- * Uses an existing KUNAERO employee that has a login (so an email exists).
+ * Uses an existing SUKI employee that has a login (so an email exists).
  * Event/template rows are created only if the seed has not run; every row
  * this file writes is removed in afterAll.
  */
@@ -21,8 +21,8 @@ const createdEventIds: number[] = [];
 const createdTemplateIds: number[] = [];
 
 beforeAll(async () => {
-  const company = await prisma.company.findFirst({ where: { code: 'KUNAERO' } });
-  if (!company) throw new Error('KUNAERO company missing');
+  const company = await prisma.company.findFirst({ where: { code: 'SUKI' } });
+  if (!company) throw new Error('SUKI company missing');
   companyId = company.id;
 
   const emp = await prisma.employee.findFirst({
@@ -30,7 +30,7 @@ beforeAll(async () => {
     select: { id: true, userId: true },
     orderBy: { id: 'asc' },
   });
-  if (!emp?.userId) throw new Error('No KUNAERO employee with a linked user');
+  if (!emp?.userId) throw new Error('No SUKI employee with a linked user');
   employeeId = emp.id;
   userId = emp.userId;
 

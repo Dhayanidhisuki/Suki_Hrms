@@ -157,5 +157,7 @@ export async function deleteTestEmployee(id: number | undefined | null): Promise
   // still pointing at it) behind in the dev database (found 2026-09-15,
   // after it recurred across three separate test runs).
   await prisma.dailyAttendanceHistory.deleteMany({ where: { employeeId: id } });
+  await prisma.employeeProjectAllocation.deleteMany({ where: { employeeId: id } });
+  await prisma.attendanceSourceDay.deleteMany({ where: { employeeId: id } });
   await prisma.employee.delete({ where: { id } });
 }

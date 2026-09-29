@@ -87,7 +87,14 @@ describe('recruitment handoff and rehire (§9 / §7.4)', () => {
     const m = await baseMasters();
     const manager = created[0];
     const managerCode = (await prisma.employee.findUnique({ where: { id: manager }, select: { employeeCode: true } }))!.employeeCode;
-    const grade = await prisma.grade.findFirst({ where: { deletedAt: null, designationId: null } });
+    // Every grade in this DB is designation-linked, and the route requires
+    // grade.designationId === the submitted designation — so pair the grade
+    // with its own designation instead of assuming a designation-agnostic one.
+    const grade = await prisma.grade.findFirst({
+      where: { deletedAt: null, OR: [{ designationId: null }, { designationId: m.designation.id }] },
+      include: { designation: { select: { code: true } } },
+    });
+    const designationCode = grade?.designation?.code ?? m.designation.code;
     const res = await POST(
       req('http://localhost/api/employees/from-candidate', {
         method: 'POST',
@@ -105,7 +112,7 @@ describe('recruitment handoff and rehire (§9 / §7.4)', () => {
           pan,
           aadhaar,
           departmentCode: m.department.code,
-          designationCode: m.designation.code,
+          designationCode,
           gradeCode: grade?.code ?? 'JE1',
           employeeTypeCode: m.employeeType.code,
           reportingManagerCode: managerCode,

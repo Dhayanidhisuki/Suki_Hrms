@@ -30,7 +30,7 @@ import {
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { readSnapshot, supersedeSnapshot, takeSnapshot, verifySnapshot } from '@/lib/platform/snapshot/service';
 
-const COMPANY_CODE = 'KUNAERO';
+const COMPANY_CODE = 'SUKI';
 const TYPE = 'LEAVE_APPLICATION';
 
 let companyId: number;

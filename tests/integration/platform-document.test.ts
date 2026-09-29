@@ -1,5 +1,5 @@
 /**
- * Document service integration tests against the dev DB (KUNAERO, company
+ * Document service integration tests against the dev DB (SUKI, company
  * 1). Exercises the service directly for the state machine and the route
  * handlers for the HTTP contract. Creates one TEST-AUTO- employee, a
  * temporary role with the platform.document.* grants, and cleans up every
@@ -82,18 +82,18 @@ async function expectDocumentError(p: Promise<unknown>, status: number) {
 }
 
 beforeAll(async () => {
-  const company = await prisma.company.findFirst({ where: { code: 'KUNAERO', deletedAt: null } });
-  if (!company) throw new Error('KUNAERO company not found');
+  const company = await prisma.company.findFirst({ where: { code: 'SUKI', deletedAt: null } });
+  if (!company) throw new Error('SUKI company not found');
   companyId = company.id;
 
   const [adminRole, hrRole] = await Promise.all([
     prisma.role.findFirst({ where: { companyId, code: 'company-admin', isActive: true } }),
     prisma.role.findFirst({ where: { companyId, code: 'hr-admin', isActive: true } }),
   ]);
-  if (!adminRole || !hrRole) throw new Error('company-admin / hr-admin roles missing for KUNAERO');
+  if (!adminRole || !hrRole) throw new Error('company-admin / hr-admin roles missing for SUKI');
   hrRoleId = hrRole.id;
   const adminUser = await prisma.user.findFirst({ where: { companyId, roleId: adminRole.id, isActive: true, deletedAt: null } });
-  if (!adminUser) throw new Error('No company-admin user for KUNAERO');
+  if (!adminUser) throw new Error('No company-admin user for SUKI');
   adminUserId = adminUser.id;
 
   // Permission rows the routes check. Seeded by scripts/seed-platform-permissions.mjs
