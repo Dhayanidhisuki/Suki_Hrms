@@ -122,6 +122,111 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     orderBy: { employee: { employeeCode: 'asc' } },
   });
 
+  // ── PF ECR upload text file (EPFO ECR-II "#~#" layout) ──────────────────
+  // The official EPFO upload file. Establishment identifiers come from query
+  // params (the Company master has no PF establishment fields yet) — members
+  // without a UAN are excluded and counted in the X-Missing-Uan header.
+  if (type.toLowerCase() === 'pf' && format === 'ecr') {
+    const payable = lines.filter((l) => PAYABLE.includes(l.status) && Number(l.pfEmployee) > 0);
+    const empIds = payable.map((l) => l.employeeId);
+    const [kycs, exits] = await Promise.all([
+      prisma.employeeKyc.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, uanNumber: true } }),
+      prisma.exitInterview.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, exitDate: true } }),
+    ]);
+    const uanByEmp = new Map(kycs.map((k) => [k.employeeId, k.uanNumber]));
+    const exitByEmp = new Map(exits.map((e) => [e.employeeId, e.exitDate]));
+
+    const regionCode = searchParams.get('regionCode') ?? '';
+    const officeCode = searchParams.get('officeCode') ?? '';
+    const establishmentId = searchParams.get('establishmentId') ?? '';
+    const wageMonth = String(run.month).padStart(2, '0');
+
+    const header = [12, regionCode, officeCode, establishmentId, 'EMPLOYER', run.year, wageMonth, 0, 0, 0, 0, 0].join('#~#');
+    const records: string[] = [];
+    let missingUan = 0;
+    for (const l of payable) {
+      const uan = uanByEmp.get(l.employeeId);
+      if (!uan) { missingUan += 1; continue; }
+      const eeShare = Number(l.pfEmployee);
+      const epfWages = Math.round(eeShare / 0.12); // 12% EE share → PF wage base (works for capped cases too: 1800 → 15000)
+      const epsWages = Math.min(epfWages, 15000);
+      const edliWages = Math.min(epfWages, 15000);
+      const epsShare = Number(l.epsEmployer) > 0 ? Number(l.epsEmployer) : Math.round(epsWages * 0.0833);
+      const exit = exitByEmp.get(l.employeeId);
+      const exitInRunMonth = exit && exit.getUTCFullYear() === run.year && exit.getUTCMonth() + 1 === run.month;
+      const fields = [
+        uan,
+        `${l.employee.firstName} ${l.employee.lastName}`.trim(),
+        Number(l.grossEarnings).toFixed(0),
+        String(epfWages),
+        String(epsWages),
+        String(edliWages),
+        eeShare.toFixed(0),
+        epsShare.toFixed(0),
+        (eeShare - epsShare).toFixed(0),
+        String(l.lopDays ?? 0),
+        '0',
+        exitInRunMonth
+          ? `${String(exit!.getUTCDate()).padStart(2, '0')}-${String(exit!.getUTCMonth() + 1).padStart(2, '0')}-${exit!.getUTCFullYear()}`
+          : '',
+        ...Array(13).fill(''),
+      ];
+      records.push(fields.join('#~#'));
+    }
+    const content = [header, ...records].join('\n');
+    return new NextResponse(content, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="ECR_${run.year}_${wageMonth}.txt"`,
+        'X-Export-Count': String(records.length),
+        'X-Missing-Uan': String(missingUan),
+      },
+    });
+  }
+
+  // ── ESI MC monthly-contribution upload (the client's ESIC template) ──────
+  // Columns from the KUN sample: IP Number, IP Name, No of Days, Total
+  // Monthly Wages, Reason Code, Last Working Day (reason 2 = left service,
+  // with the last working day; 0 = without reason).
+  if (type.toLowerCase() === 'esi' && format === 'mc') {
+    const covered = lines.filter((l) => PAYABLE.includes(l.status) && l.esiApplicable);
+    const empIds = covered.map((l) => l.employeeId);
+    const [kycs, exits] = await Promise.all([
+      prisma.employeeKyc.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, esiNumber: true } }),
+      prisma.exitInterview.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, exitDate: true } }),
+    ]);
+    const ipByEmp = new Map(kycs.map((k) => [k.employeeId, k.esiNumber]));
+    const exitByEmp = new Map(exits.map((e) => [e.employeeId, e.exitDate]));
+
+    const esc = (v: string | number) => String(v);
+    const head = ['IP Number', 'IP Name', 'No of Days for which wages paid/payable during the month', 'Total Monthly Wages', 'Reason Code for Zero workings days(numeric only; provide 0 for all other reasons- Click on the link for reference)', 'Last Working Day'];
+    const body: string[] = [];
+    let missingIp = 0;
+    for (const l of covered) {
+      const ip = ipByEmp.get(l.employeeId);
+      if (!ip) { missingIp += 1; continue; }
+      const exit = exitByEmp.get(l.employeeId);
+      const exitInRunMonth = exit && exit.getUTCFullYear() === run.year && exit.getUTCMonth() + 1 === run.month;
+      body.push([
+        ip,
+        `"${l.employee.firstName} ${l.employee.lastName}`.trim() + '"',
+        Math.round(Number(l.payableDays)),
+        Number(l.grossEarnings).toFixed(2),
+        exitInRunMonth ? '2' : '0',
+        exitInRunMonth ? `${String(exit!.getUTCDate()).padStart(2, '0')}/${String(exit!.getUTCMonth() + 1).padStart(2, '0')}/${exit!.getUTCFullYear()}` : '',
+      ].map(esc).join(','));
+    }
+    const csv = [head.map((h) => `"${h}"`).join(','), ...body].join('\n');
+    return new NextResponse(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="ESI_MC_${run.year}_${String(run.month).padStart(2, '0')}.csv"`,
+        'X-Export-Count': String(body.length),
+        'X-Missing-Ip': String(missingIp),
+      },
+    });
+  }
+
   const empField = cfg.employee as 'pfEmployee';
   const erField = cfg.employer as 'pfEmployer' | null;
 

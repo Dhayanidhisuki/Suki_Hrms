@@ -120,13 +120,33 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
             />
           </div>
           {run && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`)}
-            >
-              Download CSV
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=csv`)}
+              >
+                Download CSV
+              </Button>
+              {type === 'pf' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=ecr`)}
+                >
+                  Download ECR File
+                </Button>
+              )}
+              {type === 'esi' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=mc`)}
+                >
+                  Download MC File
+                </Button>
+              )}
+            </>
           )}
         </div>
       </SectionCard>

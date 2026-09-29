@@ -18,6 +18,8 @@ interface ColumnDef {
   label?: string;
   width?: number;
   pad?: 'left' | 'right';
+  /** Constant value for every row (e.g. Client_Code, Product_Code) — takes precedence over field lookup. */
+  value?: string;
 }
 
 export async function GET(
@@ -102,7 +104,7 @@ export async function GET(
       payrollRunId: String(run.id),
     };
     const row = columns.map((c) => {
-      const val = fieldValues[c.field] ?? '';
+      const val = c.value !== undefined ? c.value : fieldValues[c.field] ?? '';
       if (c.width && template.fileFormat === 'FIXED_WIDTH') {
         const padChar = ' ';
         return c.pad === 'left' ? val.padStart(c.width, padChar) : val.padEnd(c.width, padChar);

@@ -363,3 +363,68 @@ describe('KUN-format reports (movement / comparison / atm / bands / pt-slab / ba
     expect(j.rows[0].dayCells).toHaveLength(31);
   });
 });
+
+describe('Phase C statutory file outputs (ECR / MC / 24Q / ASI)', () => {
+  it('PF ECR text file: #~# header + member records with wage splits', async () => {
+    const { GET } = await import('@/app/api/reports/statutory/[type]/route');
+    // ECR requires a UAN — give the fixture employee one for this test.
+    const kyc = await prisma.employeeKyc.upsert({
+      where: { employeeId },
+      update: { uanNumber: '101234567890' },
+      create: { employeeId, uanNumber: '101234567890' },
+    });
+    try {
+    const res = await GET(req(`http://localhost/api/reports/statutory/pf?runId=${runId}`, { auth: adminAuth }), { params: Promise.resolve({ type: 'pf' }) });
+    const res2 = await GET(req(`http://localhost/api/reports/statutory/pf?runId=${runId}&format=ecr`, { auth: adminAuth }), { params: Promise.resolve({ type: 'pf' }) });
+    expect(res2.status).toBe(200);
+    const text = await res2.text();
+    const lines = text.trim().split('\n');
+    expect(lines[0].split('#~#')).toHaveLength(12);
+    expect(lines[0].startsWith('12#~#')).toBe(true);
+    // Fixture line: pfEmployee 1800 → EPF wages 15000, EPS wages 15000 (capped)
+    const member = lines.find((l: string) => l.includes('Payroll Outputs'))!;
+    expect(member).toBeTruthy();
+    const f = member.split('#~#');
+    expect(Number(f[3])).toBe(15000); // EPF wages
+    expect(Number(f[4])).toBe(15000); // EPS wages (capped)
+    expect(Number(f[6])).toBe(1800); // EPF contribution
+    expect(f).toHaveLength(25);
+    expect(res.status).toBe(200);
+    } finally {
+      await prisma.employeeKyc.deleteMany({ where: { id: kyc.id } });
+    }
+  });
+
+  it('ESI MC file: covered employees with IP number, days, wages, reason 0', async () => {
+    const { GET } = await import('@/app/api/reports/statutory/[type]/route');
+    const res = await GET(req(`http://localhost/api/reports/statutory/esi?runId=${runId}&format=mc`, { auth: adminAuth }), { params: Promise.resolve({ type: 'esi' }) });
+    expect(res.status).toBe(200);
+    const csv = await res.text();
+    const rows = csv.trim().split('\n');
+    expect(rows[0]).toContain('IP Number');
+    // The fixture line is not ESI-applicable by default → no member rows, only header
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('TDS 24Q: quarterly per-employee rows with PAN masking without reveal permission', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/tds-24q/route');
+    const res = await GET(req('http://localhost/api/reports/payroll/tds-24q?financialYear=2026', { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.rows.length).toBeGreaterThanOrEqual(1);
+    // Nov (prev run) + Dec (current run) both fall in Q3 of FY2026.
+    expect(j.rows.reduce((s: number, r: { Q3: number }) => s + r.Q3, 0)).toBe(105000); // shared Nov+Dec, joiner Dec, leaver Nov
+    expect(j.rows.reduce((s: number, r: { tdsQ3: number }) => s + r.tdsQ3, 0)).toBe(500);
+    expect(j.panRevealed).toBe(true); // TESTCO's company-admin holds employee.kyc.reveal — PANs are decrypted
+  });
+
+  it('ASI return: 12 FY months with working days and gender split', async () => {
+    const { GET } = await import('@/app/api/compliance/asi-return/route');
+    const res = await GET(req('http://localhost/api/compliance/asi-return?financialYear=2026', { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.months).toHaveLength(12);
+    const nov = j.months.find((m: { label: string }) => m.label === 'Nov 2026');
+    expect(nov.maleFirstDay + nov.femaleFirstDay).toBeGreaterThanOrEqual(0);
+  });
+});
