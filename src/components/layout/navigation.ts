@@ -750,7 +750,7 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Attrition Report", short: "Attrition", href: "/reports/business/attrition", ready: true },
           { label: "Increment Report", short: "Increment", href: "/reports/business/increment", ready: true },
-          { label: "Budget Report", short: "Budget", href: "/reports/business/budget" },
+          { label: "Budget Report", short: "Budget", href: "/reports/business/budget", ready: true },
           { label: "Bonus Report", short: "Bonus", href: "/reports/business/bonus", ready: true },
         ],
       },
@@ -811,8 +811,8 @@ export const navigation: NavModule[] = [
         label: "System Settings",
         items: [
           { label: "Email Configuration", short: "Email", href: "/admin/email-configuration", ready: true },
-          { label: "WhatsApp Configuration", short: "WhatsApp", href: "/admin/whatsapp-configuration" },
-          { label: "Utility Settings", short: "Utilities", href: "/admin/utility-settings" },
+          { label: "WhatsApp Configuration", short: "WhatsApp", href: "/admin/whatsapp-configuration", ready: true },
+          { label: "Utility Settings", short: "Utilities", href: "/admin/utility-settings", ready: true },
         ],
       },
     ],

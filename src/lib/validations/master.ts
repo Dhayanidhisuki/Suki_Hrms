@@ -232,6 +232,42 @@ export const tdsSlabSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+// Income Tax Slabs — regime slab table keyed by financial year ("2026-27").
+export const incomeTaxSlabSchema = z.object({
+  code: z.string().min(1).max(20),
+  regime: z.enum(['OLD', 'NEW']).default('NEW'),
+  financialYear: z.string().regex(/^\d{4}-\d{2}$/, 'Use FY format like 2026-27'),
+  minIncome: z.coerce.number().nonnegative(),
+  maxIncome: z.coerce.number().positive().optional().nullable(),
+  ratePercent: z.coerce.number().min(0).max(100),
+  isActive: z.boolean().default(true),
+});
+
+// Admin > WhatsApp Configuration — company-level provider settings. API
+// credentials stay in env, never stored here.
+export const whatsappConfigSchema = z.object({
+  provider: z.enum(['NONE', 'META_CLOUD', 'TWILIO', 'GUPSHUP']).default('NONE'),
+  businessPhoneNumber: z.string().max(20).optional().nullable(),
+  phoneNumberId: z.string().max(50).optional().nullable(),
+  displayName: z.string().max(100).optional().nullable(),
+  defaultCountryCode: z.string().regex(/^\+\d{1,4}$/, 'Country code like +91').default('+91'),
+  notifyPayslip: z.boolean().default(false),
+  notifyLeaveStatus: z.boolean().default(false),
+  notifyAttendance: z.boolean().default(false),
+  isActive: z.boolean().default(false),
+});
+
+// Admin > Utility Settings — company-level formatting/locale utilities.
+export const utilitySettingsSchema = z.object({
+  financialYearStartMonth: z.coerce.number().int().min(1).max(12).default(4),
+  dateFormat: z.enum(['DD-MM-YYYY', 'MM-DD-YYYY', 'YYYY-MM-DD']).default('DD-MM-YYYY'),
+  currencyCode: z.string().min(3).max(5).default('INR'),
+  defaultCountryCode: z.string().regex(/^\+\d{1,4}$/, 'Country code like +91').default('+91'),
+  decimalPlaces: z.coerce.number().int().min(0).max(4).default(2),
+  weekOffDay: z.coerce.number().int().min(0).max(6).default(0),
+  isActive: z.boolean().default(true),
+});
+
 // Deduction Rates (KUN BRD review, 2026-09-10, item 15). Company-scoped
 // (companyId comes from the session, not the body, same convention as
 // every other company-scoped write). `isLop` flags a Loss-of-Pay row.

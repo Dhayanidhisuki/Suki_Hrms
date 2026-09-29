@@ -31,6 +31,7 @@ const PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/grades': 'org',
   '/api/masters/levels': 'org',
   '/api/masters/tds-slabs': 'statutory',
+  '/api/masters/income-tax-slabs': 'statutory',
   '/api/masters/professional-tax-slabs': 'statutory',
   '/api/masters/esi-rates': 'statutory',
   '/api/masters/pf-rates': 'statutory',

@@ -303,6 +303,8 @@ model Company {
   projects                   Project[]
   payableGls                 CompanyPayableGl[]
   departmentBudgets          DepartmentBudget[]
+  whatsAppConfig             WhatsAppConfig?
+  utilitySettings            UtilitySettings?
 
   @@map("Company")
 }
@@ -8402,4 +8404,75 @@ model DepartmentBudget {
   @@unique([companyId, departmentId, year, month])
   @@index([companyId, year, month])
   @@map("DepartmentBudget")
+}
+
+// -----------------------------------------------------------------------------
+// Post-redesign placeholders — the last four nav leaves (2026-10-02).
+// -----------------------------------------------------------------------------
+
+// Masters > Income Tax Slabs — the income-tax regime slab table (old/new
+// regime, per financial year). Not company-scoped: statutory rates are
+// identical for every company, same convention as TDSSlab/ProfessionalTaxSlab.
+model IncomeTaxSlab {
+  id            Int      @id @default(autoincrement())
+  code          String   @db.NVarChar(20)
+  regime        String   @default("NEW") @db.NVarChar(10) // OLD | NEW
+  financialYear String   @db.NVarChar(9) // e.g. "2026-27"
+  minIncome     Decimal  @db.Decimal(18, 2)
+  maxIncome     Decimal? @db.Decimal(18, 2) // NULL = no upper limit
+  ratePercent   Decimal  @db.Decimal(5, 2)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([regime, financialYear])
+  @@index([code])
+  @@map("IncomeTaxSlab")
+}
+
+// Admin > WhatsApp Configuration — company-level provider settings for the
+// WhatsApp notification channel. Credentials (API keys/tokens) are
+// environment-level secrets and are NOT stored here — same rule the email
+// channel follows. Consumed by the WhatsApp transport when it ships; until
+// then the event toggles are stored intent only.
+model WhatsAppConfig {
+  id                  Int      @id @default(autoincrement())
+  companyId           Int      @unique
+  provider            String   @default("NONE") @db.NVarChar(20) // NONE | META_CLOUD | TWILIO | GUPSHUP
+  businessPhoneNumber String?  @db.NVarChar(20)
+  phoneNumberId       String?  @db.NVarChar(50) // provider-side sender/phone-number ID
+  displayName         String?  @db.NVarChar(100)
+  defaultCountryCode  String   @default("+91") @db.NVarChar(6)
+  notifyPayslip       Boolean  @default(false)
+  notifyLeaveStatus   Boolean  @default(false)
+  notifyAttendance    Boolean  @default(false)
+  isActive            Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("WhatsAppConfig")
+}
+
+// Admin > Utility Settings — company-level formatting/locale utilities:
+// financial-year start, display formats, weekly-off default. These are
+// presentation/reference settings surfaced for admin editing; consumers read
+// them as they are wired in.
+model UtilitySettings {
+  id                      Int      @id @default(autoincrement())
+  companyId               Int      @unique
+  financialYearStartMonth Int      @default(4) // 4 = April (Indian FY)
+  dateFormat              String   @default("DD-MM-YYYY") @db.NVarChar(12)
+  currencyCode            String   @default("INR") @db.NVarChar(5)
+  defaultCountryCode      String   @default("+91") @db.NVarChar(6)
+  decimalPlaces           Int      @default(2)
+  weekOffDay              Int      @default(0) // 0 = Sunday … 6 = Saturday
+  isActive                Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("UtilitySettings")
 }
