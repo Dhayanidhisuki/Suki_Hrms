@@ -5,6 +5,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -72,6 +73,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     hostName: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`,
     reason: String(body.reason),
   });
+
+  logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'REJECTED', userId, `Pass ${updated.gatePassNo} rejected`);
 
   return NextResponse.json(updated);
 }

@@ -45,6 +45,7 @@ export default function LevelsPage() {
         }}
         apiPath="/api/masters/levels"
         mastersGroup="org"
+        autoCode
         codeLabel="Level Code"
         nameLabel="Level Name"
         extraFields={[{ name: 'gradeId', label: 'Grade', type: 'select', required: true, options: gradeOptions }]}

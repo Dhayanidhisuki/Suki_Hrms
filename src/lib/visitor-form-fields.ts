@@ -42,6 +42,7 @@ export const STATUS_OPTIONS = [
   { label: 'Rejected', value: 'REJECTED' },
   { label: 'Cancelled', value: 'CANCELLED' },
   { label: 'Expired', value: 'EXPIRED' },
+  { label: 'Returned', value: 'RETURNED' },
 ];
 
 export function formatPassType(passType: string): string {
@@ -59,6 +60,7 @@ export function formatStatus(status: string): string {
     REJECTED: 'Rejected',
     CANCELLED: 'Cancelled',
     EXPIRED: 'Expired',
+    RETURNED: 'Returned for Correction',
   };
   return map[status] ?? status.replace(/_/g, ' ');
 }
@@ -80,6 +82,8 @@ export function statusTone(status: string): { bg: string; fg: string } {
     case 'CANCELLED':
     case 'EXPIRED':
       return { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger)' };
+    case 'RETURNED':
+      return { bg: 'var(--color-warning-bg, var(--bg-subtle))', fg: 'var(--color-warning, var(--text-muted))' };
     default:
       return { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
   }

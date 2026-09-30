@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { levelSchema } from '@/lib/validations/master';
+import { nextSequentialCode } from '@/lib/master-code';
 
 const gradeSelect = { grade: { select: { id: true, name: true } } };
 
@@ -42,13 +43,11 @@ export async function POST(request: NextRequest) {
   const grade = await prisma.grade.findFirst({ where: { id: parsed.data.gradeId, deletedAt: null }, select: { id: true } });
   if (!grade) return NextResponse.json({ error: 'Grade not found' }, { status: 400 });
 
-  // Code is unique per grade — "L1" may exist under several grades.
-  const existing = await prisma.level.findFirst({
-    where: { code: parsed.data.code, gradeId: parsed.data.gradeId, deletedAt: null },
-    select: { id: true },
-  });
-  if (existing) return NextResponse.json({ error: 'Code already exists under this grade' }, { status: 409 });
+  // Code is server-generated (LVL001…). Globally unique scanning keeps the
+  // per-grade unique constraint satisfied.
+  const existingCodes = await prisma.level.findMany({ select: { code: true } });
+  const code = nextSequentialCode(existingCodes.map((c) => c.code), 'LVL');
 
-  const record = await prisma.level.create({ data: parsed.data, include: gradeSelect });
+  const record = await prisma.level.create({ data: { ...parsed.data, code }, include: gradeSelect });
   return NextResponse.json(record, { status: 201 });
 }

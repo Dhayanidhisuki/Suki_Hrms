@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -49,6 +50,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     body: `Visitor ${updated.visitorName} has checked out at ${updated.checkOutTime?.toLocaleString()} (${updated.checkOutGate ?? 'main gate'}).`,
     visitorGatePassId: updated.id,
   });
+
+  logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'CHECKED_OUT', userId, `Out at ${updated.checkOutGate ?? 'gate'}`);
 
   return NextResponse.json(updated);
 }

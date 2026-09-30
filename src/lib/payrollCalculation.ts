@@ -730,11 +730,13 @@ export async function calculatePayrollRun(payrollRunId: number) {
       const lopDays = Math.round(Number(summary.lopDays));
       const lateMin = Number(summary.lateMinutesTotal ?? 0);
       const earlyMin = Number(summary.earlyOutMinutesTotal ?? 0);
+      const clDays = Math.round(Number(summary.clDays ?? 0));
       const payablePercent = totalDays > 0 ? (Number(payableDays) / totalDays) * 100 : 0;
       const qualifies =
         (!attendanceBonusConfig.requiresZeroLop || lopDays === 0) &&
         (!attendanceBonusConfig.requiresZeroLate || lateMin === 0) &&
         (!attendanceBonusConfig.requiresZeroEarlyOut || earlyMin === 0) &&
+        (!attendanceBonusConfig.requiresZeroCl || clDays === 0) &&
         (payablePercent >= Number(attendanceBonusConfig.minPayableDaysPercent));
       if (qualifies) {
         attendanceBonus = Number(attendanceBonusConfig.bonusAmount);

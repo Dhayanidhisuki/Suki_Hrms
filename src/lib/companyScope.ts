@@ -27,7 +27,31 @@ export function getCompanyId(request: NextRequest): { companyId: number } | { er
       ),
     };
   }
+  logCrossCompanyAccess(request, companyId);
   return { companyId };
+}
+
+/**
+ * BRD §1: "All cross-company access must be logged." When the caller's own
+ * company differs from the company the request is scoped to (superadmin
+ * support access), record it — fire-and-forget so it can never slow or
+ * break the request.
+ */
+function logCrossCompanyAccess(request: NextRequest, companyId: number) {
+  const userId = Number(request.headers.get('x-user-id')) || null;
+  if (!userId) return;
+  void (async () => {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { companyId: true } });
+    if (!user || user.companyId === companyId) return;
+    await prisma.crossCompanyAccessLog.create({
+      data: {
+        targetCompanyId: companyId,
+        userId,
+        path: request.nextUrl.pathname.slice(0, 300),
+        method: request.method.slice(0, 10),
+      },
+    });
+  })().catch(() => {});
 }
 
 /**

@@ -4,6 +4,7 @@ import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -23,8 +24,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (pass.status !== 'DRAFT') {
-    return NextResponse.json({ error: 'Only DRAFT requests can be submitted' }, { status: 400 });
+  // RETURNED is a send-back-for-correction state — resubmitting is allowed.
+  if (pass.status !== 'DRAFT' && pass.status !== 'RETURNED') {
+    return NextResponse.json({ error: 'Only DRAFT or RETURNED requests can be submitted' }, { status: 400 });
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
@@ -32,6 +34,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: pass.id },
     data: {
       status: 'PENDING_APPROVAL',
+      returnReason: null,
       updatedBy: userId,
     },
   });
@@ -54,6 +57,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     hostName: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`,
     reason: undefined,
   });
+
+  logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'SUBMITTED', userId, `Pass ${updated.gatePassNo} submitted`);
 
   return NextResponse.json(updated);
 }

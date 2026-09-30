@@ -57,6 +57,7 @@ const PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/shift-masters': 'shift',
   '/api/masters/shift-rotation-plans': 'shift',
   '/api/masters/ot-plans': 'shift',
+  '/api/masters/gate-locations': 'org',
   '/api/masters/dropdown-master': 'dropdown',
   '/api/masters/leave-masters': 'definition',
   '/api/masters/holidays': 'definition',

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkGNRPermission } from '@/lib/rbac-gnr';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -62,6 +63,32 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     body: `Inward movement for GNR ${updated.gnrNo} has been recorded at ${updated.inwardTime?.toLocaleString()}.`,
     gnrId: updated.id,
   });
+
+  // BRD §5 step 6 — notify the configured receiving department contacts for
+  // this movement type (store / purchase / service routing).
+  const routes = await prisma.gNRNotificationRule.findMany({
+    where: { companyId: scope.companyId, movementType: updated.movementType, isActive: true, deletedAt: null },
+    select: { notifyEmpId: true },
+  });
+  if (routes.length) {
+    const emps = await prisma.employee.findMany({
+      where: { id: { in: routes.map((r) => r.notifyEmpId) }, deletedAt: null },
+      select: { user: { select: { email: true } } },
+    });
+    const addrs = emps.map((e) => e.user?.email).filter((e): e is string => !!e);
+    if (addrs.length) {
+      notifyVisitorEvent({
+        companyId: scope.companyId,
+        event: 'GNR_INWARD',
+        recipients: addrs.map((address) => ({ channel: 'IN_APP' as const, address })),
+        subject: `Material inward needs receiving — ${updated.gnrNo}`,
+        body: `GNR ${updated.gnrNo} (DC ${updated.dcNo}, ${updated.movementType}) is at the gate — please receive and acknowledge.`,
+        gnrId: updated.id,
+      });
+    }
+  }
+
+  logVisitorAudit(scope.companyId, 'GNR', updated.id, 'INWARD_RECORDED', userId, `GNR ${updated.gnrNo} inward`);
 
   return NextResponse.json(updated);
 }

@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { logVisitorScan } from '@/lib/visitor-audit';
 
 /**
  * QR token lookup — returns pass summary + validity flag.
  * Used by the gate scan box and QR verification.
  * Access is the same as view permission (any logged-in company user at the gate).
+ *
+ * Every call is a scan event: it is counted on the pass (qrScanCount), logged
+ * to VisitorScanLog (success AND denial — the denied-scan audit the BRD asks
+ * for), and blocked once the per-pass scan cap (qrMaxScans) is exceeded.
  */
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
@@ -13,6 +18,13 @@ export async function GET(request: NextRequest) {
 
   const token = request.nextUrl.searchParams.get('token');
   if (!token) return NextResponse.json({ error: 'Missing token' }, { status: 400 });
+
+  const gate = request.nextUrl.searchParams.get('gate') ?? null;
+  const scannedBy = Number(request.headers.get('x-user-id')) || null;
+  const deny = (reason: string, passId?: number | null) => {
+    logVisitorScan(scope.companyId, 'DENIED', { visitorGatePassId: passId ?? null, token, reason, gateLocation: gate, scannedBy });
+    return NextResponse.json({ error: reason }, { status: 400 });
+  };
 
   const pass = await prisma.visitorGatePass.findFirst({
     where: { qrToken: token, companyId: scope.companyId, deletedAt: null },
@@ -22,9 +34,20 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  if (!pass) return NextResponse.json({ error: 'Invalid QR' }, { status: 404 });
-  if (pass.status !== 'APPROVED') {
-    return NextResponse.json({ error: `Pass status is ${pass.status}; not valid for entry` }, { status: 400 });
+  if (!pass) return deny('Invalid QR');
+
+  // Count this scan attempt and enforce the pass-level scan cap.
+  const counted = await prisma.visitorGatePass.update({
+    where: { id: pass.id },
+    data: { qrScanCount: { increment: 1 } },
+    select: { qrScanCount: true, qrMaxScans: true },
+  });
+  if (counted.qrScanCount > counted.qrMaxScans) {
+    return deny(`Scan limit exceeded (${counted.qrMaxScans})`, pass.id);
+  }
+
+  if (pass.status !== 'APPROVED' && pass.status !== 'CHECKED_IN') {
+    return deny(`Pass status is ${pass.status}; not valid at the gate`, pass.id);
   }
 
   const now = new Date();
@@ -33,9 +56,29 @@ export async function GET(request: NextRequest) {
   const qrExpiresAt = new Date(qrStart.getTime() + pass.qrValidMinutes * 60 * 1000);
   const qrOk = now <= qrExpiresAt;
 
+  // Watchlist flag — a scanned visitor that matches an active watchlist row is
+  // still shown but flagged so Security can deny at the gate.
+  const watchHit = await prisma.visitorWatchlist.findFirst({
+    where: {
+      companyId: scope.companyId, isActive: true, deletedAt: null,
+      OR: [
+        ...(pass.mobileNo ? [{ mobileNo: pass.mobileNo }] : []),
+        ...(pass.identityProofNumber ? [{ identityProofNumber: pass.identityProofNumber }] : []),
+      ],
+    },
+    select: { reason: true },
+  });
+
+  const ok = windowOk && qrOk;
+  const reason = !windowOk ? 'pass not within validity window' : !qrOk ? 'qr expired' : undefined;
+  logVisitorScan(scope.companyId, ok ? 'SUCCESS' : 'DENIED', {
+    visitorGatePassId: pass.id, token, reason: reason ?? null, gateLocation: gate, scannedBy,
+  });
+
   return NextResponse.json({
-    ok: windowOk && qrOk,
-    reason: !windowOk ? 'pass not within validity window' : !qrOk ? 'qr expired' : undefined,
+    ok,
+    reason,
+    watchlist: watchHit ? watchHit.reason : null,
     pass: {
       id: pass.id,
       gatePassNo: pass.gatePassNo,
@@ -45,10 +88,13 @@ export async function GET(request: NextRequest) {
       purposeValue: pass.purposeValue,
       personToMeet: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`,
       status: pass.status,
+      isWalkIn: pass.isWalkIn,
+      photoUrl: pass.photoUrl,
       validFrom: pass.validFrom,
       validTo: pass.validTo,
       checkInTime: pass.checkInTime,
       checkOutTime: pass.checkOutTime,
+      scansLeft: Math.max(0, counted.qrMaxScans - counted.qrScanCount),
     },
   });
 }

@@ -14,6 +14,7 @@ const DEFAULTS = {
   requiresZeroLop: true,
   requiresZeroLate: false,
   requiresZeroEarlyOut: false,
+  requiresZeroCl: false,
   prorateByPayableDays: false,
   minPayableDaysPercent: 100,
   isActive: true,

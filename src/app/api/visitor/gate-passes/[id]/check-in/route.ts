@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,6 +31,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Pass is outside the valid visit window' }, { status: 400 });
   }
 
+  // BRD §4: when the company requires gate photo capture, inward is blocked
+  // until a photo is on the pass (uploaded via .../photo before this call).
+  if (!pass.photoUrl) {
+    const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
+    const cfg = await loadVisitorGateConfig(scope.companyId);
+    if (cfg.photoRequiredOnCheckIn) {
+      return NextResponse.json({ error: 'Visitor photo is required before check-in' }, { status: 400 });
+    }
+  }
+
   const userId = Number(request.headers.get('x-user-id')) || null;
   const updated = await prisma.visitorGatePass.update({
     where: { id: pass.id },
@@ -52,6 +63,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     body: `Visitor ${updated.visitorName} has checked in at ${updated.checkInTime?.toLocaleString()} (${updated.checkInGate ?? 'main gate'}).`,
     visitorGatePassId: updated.id,
   });
+
+  logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'CHECKED_IN', userId, `In at ${updated.checkInGate ?? 'gate'}`);
 
   return NextResponse.json(updated);
 }

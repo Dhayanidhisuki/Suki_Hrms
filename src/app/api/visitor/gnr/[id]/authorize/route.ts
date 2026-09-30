@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkGNRPermission } from '@/lib/rbac-gnr';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -50,6 +51,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     body: `GNR ${updated.gnrNo} for DC ${updated.dcNo} has been authorized for outward movement.`,
     gnrId: updated.id,
   });
+
+  logVisitorAudit(scope.companyId, 'GNR', updated.id, 'AUTHORIZED', userId, `GNR ${updated.gnrNo} authorized`);
 
   return NextResponse.json(updated);
 }

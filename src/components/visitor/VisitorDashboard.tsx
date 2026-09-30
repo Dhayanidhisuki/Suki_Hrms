@@ -2,6 +2,26 @@
 
 import { useEffect, useState } from 'react';
 
+interface InsideVisitor {
+  id: number;
+  gatePassNo: string;
+  visitorName: string;
+  visitorType: string | null;
+  host: string;
+  checkInTime: string | null;
+  checkInGate: string | null;
+  isWalkIn: boolean;
+  overdue: boolean;
+}
+
+interface ExpiringPass {
+  id: number;
+  gatePassNo: string;
+  visitorName: string;
+  validTo: string;
+  host: string;
+}
+
 interface DashboardData {
   visitor: {
     expectedToday: number;
@@ -10,6 +30,11 @@ interface DashboardData {
     overdue: number;
     todaysCheckins: number;
     todaysCheckouts: number;
+    deniedScansToday?: number;
+    avgStayMinutes?: number | null;
+    insideList?: InsideVisitor[];
+    expiringPasses?: ExpiringPass[];
+    gateWise?: { gate: string; count: number }[];
     statusBreakdown: Record<string, number>;
   };
   material: {
@@ -95,12 +120,73 @@ export default function VisitorDashboard() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card title="Today's GNR" value={data.material.todaysGnr} href="/visitor/gnr" tone="default" />
+        <Card title="Denied Scans Today" value={data.visitor.deniedScansToday ?? 0} href="/reports/visitor/gate-audit" tone={data.visitor.deniedScansToday ? 'danger' : 'default'} />
+        {data.visitor.avgStayMinutes != null && (
+          <Card title="Avg Stay Today (min)" value={data.visitor.avgStayMinutes} tone="default" />
+        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Live inside list — visitor, host, inward time, overdue flag (BRD §7) */}
+      <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border-main)' }}>
+          <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Visitors Currently Inside</h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
+                <th className="px-4 py-2 font-medium">Visitor</th>
+                <th className="px-4 py-2 font-medium">Pass No</th>
+                <th className="px-4 py-2 font-medium">Host</th>
+                <th className="px-4 py-2 font-medium">Inward At</th>
+                <th className="px-4 py-2 font-medium">Gate</th>
+                <th className="px-4 py-2 font-medium">Flag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data.visitor.insideList ?? []).map((v) => (
+                <tr key={v.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{v.visitorName}</td>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{v.gatePassNo}</td>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{v.host}</td>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{v.checkInTime ? new Date(v.checkInTime).toLocaleTimeString('en-IN') : '—'}</td>
+                  <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{v.checkInGate ?? '—'}</td>
+                  <td className="px-4 py-2">
+                    {v.overdue
+                      ? <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>Overdue</span>
+                      : v.isWalkIn
+                        ? <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>Walk-in</span>
+                        : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                  </td>
+                </tr>
+              ))}
+              {(data.visitor.insideList ?? []).length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No visitors inside right now.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <StatusList title="Visitor Status Breakdown" data={data.visitor.statusBreakdown} />
         <StatusList title="GNR Status Breakdown" data={data.material.statusBreakdown} />
+        <StatusList title="Inside — By Gate" data={Object.fromEntries((data.visitor.gateWise ?? []).map((g) => [g.gate, g.count]))} />
       </div>
+
+      {(data.visitor.expiringPasses ?? []).length > 0 && (
+        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>Passes Expiring Within 4 Hours</h3>
+          <div className="space-y-2">
+            {data.visitor.expiringPasses!.map((p) => (
+              <div key={p.id} className="flex justify-between text-sm">
+                <span style={{ color: 'var(--text-muted)' }}>{p.visitorName} · {p.gatePassNo} · host {p.host}</span>
+                <span className="font-medium" style={{ color: 'var(--color-warning)' }}>{new Date(p.validTo).toLocaleTimeString('en-IN')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

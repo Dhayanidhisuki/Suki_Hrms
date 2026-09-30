@@ -22,4 +22,7 @@ export async function register() {
 
   const { startLearningScheduler } = await import('./lib/learning/scheduler');
   startLearningScheduler();
+
+  const { startVisitorOverdueScheduler } = await import('./lib/visitorOverdue');
+  startVisitorOverdueScheduler();
 }

@@ -110,6 +110,7 @@ export const navigation: NavModule[] = [
           { label: "Sub Departments", href: "/masters/sub-departments", ready: true },
           { label: "Branch / Unit", href: "/masters/units", ready: true },
           { label: "Site Master", href: "/masters/sites", ready: true },
+          { label: "Gate Locations", href: "/masters/gate-locations", ready: true },
           // Employee Master BRD §5 also defines Business Unit and Location,
           // but Unit already serves that role in this app — kept out of the
           // menu to avoid two masters for the same concept (2026-09-15).
@@ -163,7 +164,9 @@ export const navigation: NavModule[] = [
           { label: "TDS Regime Config", href: "/masters/tds-regime-config", ready: true },
           { label: "Professional Tax Slabs", short: "PT Slabs", href: "/masters/professional-tax-slabs", ready: true },
           { label: "State PT Configs", href: "/masters/state-pt-configs", ready: true },
-          { label: "Income Tax Slabs", href: "/masters/income-tax-slabs" },
+          // TDS Slabs is the income-tax slab master — this entry now opens
+          // the working page (add/edit/delete all supported there).
+          { label: "Income Tax Slabs", href: "/masters/tds-slabs", ready: true },
           { label: "Salary Components", href: "/masters/salary-components", ready: true },
           { label: "Benefit Components", href: "/masters/benefit-rates", ready: true },
           { label: "Bonus Rates", href: "/masters/bonus-rates", ready: true },
@@ -499,6 +502,15 @@ export const navigation: NavModule[] = [
           { label: "Visitor Pass", href: "/visitor/pass", ready: true },
         ],
       },
+      {
+        label: "Configuration",
+        items: [
+          { label: "Watchlist", href: "/visitor/watchlist", requiredRole: "company-admin", ready: true },
+          { label: "Approval Rules", href: "/visitor/approval-rules", requiredRole: "company-admin", ready: true },
+          { label: "GNR Routing", href: "/visitor/gnr-routing", requiredRole: "company-admin", ready: true },
+          { label: "Settings", href: "/visitor/settings", requiredRole: "company-admin", ready: true },
+        ],
+      },
     ],
   },
 
@@ -649,7 +661,6 @@ export const navigation: NavModule[] = [
           { label: "Document Download", short: "Documents", href: "/ess/documents", ready: true },
           { label: "Payslip Download", short: "Payslip", href: "/ess/payslip", ready: true },
           { label: "OT Slip", short: "OT Slip", href: "/ess/ot-slip", ready: true },
-          { label: "Income Tax", short: "Income Tax", href: "/ess/income-tax", ready: true },
           { label: "My Loans", short: "Loans", href: "/ess/loans", ready: true },
           { label: "My Benefits", short: "Benefits", href: "/ess/benefits", ready: true },
           { label: "Full & Final Statement", short: "F&F", href: "/ess/fnf", ready: true },
@@ -713,7 +724,6 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Attendance Summary", short: "Summary", href: "/reports/attendance-summary", ready: true },
           { label: "Attendance Statement", short: "Statement", href: "/reports/attendance/statement", ready: true },
-          { label: "Leave Summary", href: "/reports/leave", ready: true },
           { label: "Leave Report", short: "Leave", href: "/reports/attendance/leave-summary", ready: true },
           { label: "OT Report", short: "Overtime", href: "/reports/attendance/overtime", ready: true },
           { label: "Comp-Off Report", short: "Comp-Off", href: "/reports/attendance/comp-off", ready: true },
@@ -728,7 +738,7 @@ export const navigation: NavModule[] = [
           { label: "Bank Statement", href: "/reports/payroll/bank-statement" },
           { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true },
           { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison" },
-          { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation" },
+          { label: "Salary Reconciliation", href: "/reports/payroll/reconciliation" },
           { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true },
           { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true },
           { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true },
@@ -758,6 +768,7 @@ export const navigation: NavModule[] = [
           { label: "Visitor Register", short: "Visitor Register", href: "/reports/visitor/visitor-register", ready: true },
           { label: "Current Inside", short: "Current Inside", href: "/reports/visitor/current-inside", ready: true },
           { label: "GNR Register", short: "GNR Register", href: "/reports/visitor/gnr-register", ready: true },
+          { label: "Gate Audit Trail", short: "Gate Audit", href: "/reports/visitor/gate-audit", ready: true },
         ],
       },
       {

@@ -23,6 +23,7 @@ interface GNR {
   id: number;
   gnrNo: string;
   dcNo: string;
+  dcDocumentUrl: string | null;
   dcDate: string | null;
   movementType: string;
   status: string;
@@ -79,6 +80,7 @@ const GNR_STATUS_OPTIONS = [
   { label: 'Awaiting Authorization', value: 'AWAITING_AUTHORIZATION' },
   { label: 'Authorized', value: 'AUTHORIZED' },
   { label: 'Inward Recorded', value: 'INWARD_RECORDED' },
+  { label: 'Acknowledged', value: 'ACKNOWLEDGED' },
   { label: 'Outward Recorded', value: 'OUTWARD_RECORDED' },
   { label: 'Completed', value: 'COMPLETED' },
   { label: 'Cancelled', value: 'CANCELLED' },
@@ -166,7 +168,24 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
     fetchGnrs();
   };
 
-  const performAction = async (id: number, action: 'authorize' | 'inward' | 'outward' | 'reject', body?: Record<string, unknown>) => {
+  // DC / supporting document upload (BRD §5 step 4) — straight multipart.
+  const uploadDc = async (gnrId: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`/api/visitor/gnr/${gnrId}/document?which=dc`, { method: 'POST', body: fd });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(json.error ?? 'Upload failed');
+      return;
+    }
+    toast.success('DC document attached');
+    fetchGnrs();
+  };
+
+  const performAction = async (id: number, action: 'authorize' | 'inward' | 'outward' | 'reject' | 'acknowledge', body?: Record<string, unknown>) => {
     const res = await fetch(`/api/visitor/gnr/${id}/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -279,6 +298,23 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
             )}
             {row.movementType === 'MATERIAL_OUTWARD' && row.status === 'AUTHORIZED' && primaryAction === 'outward' && (
               <button onClick={() => performAction(row.id, 'outward')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Record Outward</button>
+            )}
+            {!['COMPLETED', 'CANCELLED', 'REJECTED'].includes(row.status) && !row.dcDocumentUrl && (
+              <label className="rounded-md px-2 py-1 text-xs font-medium cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                Attach DC
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.pdf"
+                  className="hidden"
+                  onChange={(e) => void uploadDc(row.id, e)}
+                />
+              </label>
+            )}
+            {row.dcDocumentUrl && (
+              <a href={row.dcDocumentUrl} target="_blank" rel="noopener noreferrer" title="View DC document" className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--primary)' }}>DC Doc</a>
+            )}
+            {row.status === 'INWARD_RECORDED' && (
+              <button onClick={() => performAction(row.id, 'acknowledge')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Acknowledge</button>
             )}
             {['GNR_CREATED', 'AWAITING_AUTHORIZATION'].includes(row.status) && (
               <RowAction label="Edit" onClick={() => handleEdit(row)}>

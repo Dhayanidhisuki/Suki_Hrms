@@ -9,6 +9,10 @@ import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { gatePassSchema, generateGatePassNo, generateQrToken } from '@/lib/visitor-helpers';
+import { logVisitorAudit } from '@/lib/visitor-audit';
+import { notifyVisitorEvent } from '@/lib/visitor-notifications';
+import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
+import { loadVisitorGateConfig } from '@/lib/visitorConfig';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkVisitorPermission(request, 'view');
@@ -92,11 +96,72 @@ export async function POST(request: NextRequest) {
   // Verify the employee belongs to this company
   const employee = await prisma.employee.findFirst({
     where: { id: data.personToMeetId, companyId, deletedAt: null },
-    select: { id: true, firstName: true, lastName: true },
+    select: {
+      id: true, firstName: true, lastName: true,
+      user: { select: { email: true } },
+      // Department lives on JobInfo — take the latest assignment.
+      jobInfos: { select: { departmentId: true }, orderBy: { id: 'desc' }, take: 1 },
+    },
   });
   if (!employee) {
     return NextResponse.json({ error: 'Person to meet not found in this company' }, { status: 400 });
   }
+
+  // Walk-in exception requires a recorded reason (BRD §4).
+  if (data.isWalkIn && !data.walkInReason?.trim()) {
+    return NextResponse.json({ error: 'Walk-in passes require a reason' }, { status: 400 });
+  }
+
+  // Company-level config: pass-validity defaults + the emergency walk-in
+  // exception policy (walk-in still needs approval unless this is enabled).
+  const gateConfig = await loadVisitorGateConfig(companyId);
+  const emergencyWalkIn = (data.isWalkIn ?? false) && gateConfig.allowEmergencyWalkIn;
+
+  // Watchlist / blacklist rule — an active match on mobile or ID proof blocks
+  // the request outright (BRD §3 step 2).
+  const watchHit = await prisma.visitorWatchlist.findFirst({
+    where: {
+      companyId, isActive: true, deletedAt: null,
+      OR: [
+        ...(data.mobileNo ? [{ mobileNo: data.mobileNo }] : []),
+        ...(data.identityProofNumber ? [{ identityProofNumber: data.identityProofNumber }] : []),
+      ],
+    },
+    select: { id: true, reason: true },
+  });
+  if (watchHit) {
+    return NextResponse.json({ error: `Visitor is on the watchlist — ${watchHit.reason}` }, { status: 403 });
+  }
+
+  // Duplicate active request: same visitor mobile on the same visit date with
+  // a live pass must not be double-registered (BRD §3 step 2).
+  const visitDate = new Date(data.visitDate);
+  const duplicate = await prisma.visitorGatePass.findFirst({
+    where: {
+      companyId, deletedAt: null, mobileNo: data.mobileNo, visitDate,
+      status: { in: ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CHECKED_IN'] },
+    },
+    select: { id: true, gatePassNo: true, status: true },
+  });
+  if (duplicate) {
+    return NextResponse.json(
+      { error: `An active request already exists for this visitor on that date (${duplicate.gatePassNo})` },
+      { status: 409 }
+    );
+  }
+
+  // Configurable approval routing (BRD §2): first matching active rule — most
+  // specific (host) wins, then visitor category, then host's department.
+  const rule = await prisma.visitorApprovalRule.findFirst({
+    where: { companyId, isActive: true, deletedAt: null, hostEmployeeId: data.personToMeetId },
+    select: { approverEmpId: true },
+  }) ?? await prisma.visitorApprovalRule.findFirst({
+    where: { companyId, isActive: true, deletedAt: null, hostEmployeeId: null, visitorTypeValue: data.visitorTypeValue },
+    select: { approverEmpId: true },
+  }) ?? await prisma.visitorApprovalRule.findFirst({
+    where: { companyId, isActive: true, deletedAt: null, hostEmployeeId: null, visitorTypeValue: null, departmentId: employee.jobInfos[0]?.departmentId ?? -1 },
+    select: { approverEmpId: true },
+  });
 
   try {
     const pass = await prisma.$transaction(async (tx) => {
@@ -108,7 +173,10 @@ export async function POST(request: NextRequest) {
           companyId,
           gatePassNo,
           passType: data.passType,
-          status: 'DRAFT',
+          // Walk-ins go straight to PENDING_APPROVAL — security can't let them
+          // in until an approver acts — unless the company enabled the
+          // emergency exception, which admits them as APPROVED immediately.
+          status: emergencyWalkIn ? 'APPROVED' : data.isWalkIn ? 'PENDING_APPROVAL' : 'DRAFT',
           visitorName: data.visitorName,
           mobileNo: data.mobileNo,
           mobilePrefix: data.mobilePrefix,
@@ -136,11 +204,72 @@ export async function POST(request: NextRequest) {
           foodType: data.foodType || null,
           gadgets: data.gadgets || null,
           qrToken,
-          qrValidMinutes: data.qrValidMinutes,
+          qrValidMinutes: data.qrValidMinutes || gateConfig.defaultQrValidMinutes,
+          qrMaxScans: data.qrMaxScans || gateConfig.defaultQrMaxScans,
+          isWalkIn: data.isWalkIn ?? false,
+          walkInReason: data.walkInReason || null,
+          ...(emergencyWalkIn ? { approvedBy: userId, approvedAt: new Date() } : {}),
+          pendingApproverEmpId: rule?.approverEmpId ?? null,
           createdBy: userId,
         },
       });
     });
+
+    logVisitorAudit(
+      companyId, 'VISITOR', pass.id,
+      data.isWalkIn ? 'WALK_IN_CREATED' : 'CREATED',
+      userId,
+      data.isWalkIn ? `Walk-in: ${data.walkInReason}` : `Pass ${pass.gatePassNo} created`
+    );
+
+    // Walk-in: notify the host/approver immediately. Under the emergency
+    // policy the pass lands APPROVED, so the host hears "approved + inbound"
+    // instead of "awaiting approval".
+    if (data.isWalkIn && emergencyWalkIn) {
+      notifyVisitorEvent({
+        companyId,
+        event: 'VISITOR_APPROVED',
+        recipients: [
+          ...(employee.user?.email ? [{ channel: 'IN_APP' as const, address: employee.user.email }] : []),
+        ],
+        subject: `Emergency walk-in admitted — ${pass.gatePassNo}`,
+        body: `Walk-in visitor ${pass.visitorName} was admitted under the emergency exception policy. Reason: ${data.walkInReason}`,
+        visitorGatePassId: pass.id,
+      });
+      await notifyVisitorPass({
+        companyId, action: 'APPROVED', pass,
+        hostName: `${employee.firstName} ${employee.lastName}`,
+      });
+    } else if (data.isWalkIn) {
+      const approver = rule?.approverEmpId
+        ? await prisma.employee.findFirst({ where: { id: rule.approverEmpId }, select: { user: { select: { email: true } } } })
+        : null;
+      notifyVisitorEvent({
+        companyId,
+        event: 'VISITOR_SUBMITTED',
+        recipients: [
+          ...(employee.user?.email ? [{ channel: 'IN_APP' as const, address: employee.user.email }] : []),
+          ...(approver?.user?.email ? [{ channel: 'IN_APP' as const, address: approver.user.email }] : []),
+        ],
+        body: `Walk-in visitor ${pass.visitorName} at the gate needs approval. Reason: ${data.walkInReason}`,
+        visitorGatePassId: pass.id,
+      });
+      await notifyVisitorPass({
+        companyId, action: 'SUBMITTED', pass,
+        hostName: `${employee.firstName} ${employee.lastName}`,
+      });
+    } else if (rule?.approverEmpId) {
+      // A configured approver is assigned — tell them a pass exists in draft.
+      const approver = await prisma.employee.findFirst({ where: { id: rule.approverEmpId }, select: { user: { select: { email: true } } } });
+      if (approver?.user?.email) {
+        notifyVisitorEvent({
+          companyId, event: 'VISITOR_SUBMITTED',
+          recipients: [{ channel: 'IN_APP', address: approver.user.email }],
+          body: `Visitor request ${pass.gatePassNo} for ${pass.visitorName} is assigned to you for approval once submitted.`,
+          visitorGatePassId: pass.id,
+        });
+      }
+    }
 
     return NextResponse.json(pass, { status: 201 });
   } catch (err) {

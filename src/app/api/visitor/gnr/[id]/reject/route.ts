@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkGNRPermission } from '@/lib/rbac-gnr';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,6 +38,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       updatedBy: userId,
     },
   });
+
+  logVisitorAudit(scope.companyId, 'GNR', updated.id, 'REJECTED', userId, `GNR ${updated.gnrNo} rejected`);
 
   return NextResponse.json(updated);
 }

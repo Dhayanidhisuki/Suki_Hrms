@@ -3115,6 +3115,7 @@ model AttendanceBonusConfig {
   requiresZeroLop       Boolean  @default(true)
   requiresZeroLate      Boolean  @default(false)
   requiresZeroEarlyOut  Boolean  @default(false)
+  requiresZeroCl        Boolean  @default(false) // disqualify on any Casual Leave day
   prorateByPayableDays  Boolean  @default(false) // prorate bonus by payableDays/totalDays
   minPayableDaysPercent Decimal  @default(100) @db.Decimal(5, 2) // minimum % of days present to qualify
   isActive              Boolean  @default(true)
@@ -3779,7 +3780,7 @@ model GratuityRecord {
 model VisitorGatePass {
   id         Int    @id @default(autoincrement())
   companyId  Int
-  gatePassNo String @unique @db.NVarChar(50) // GPN/<TYPE>/<seq>
+  gatePassNo String @db.NVarChar(50) // GPN/<TYPE>/<seq> — unique per company (see @@unique)
   passType   String @db.NVarChar(20) // GATE_PASS | WORK_PERMIT
   status     String @default("DRAFT") @db.NVarChar(20)
   // DRAFT | PENDING_APPROVAL | APPROVED | CHECKED_IN | CHECKED_OUT | COMPLETED
@@ -3838,6 +3839,25 @@ model VisitorGatePass {
   // QR - random token + per-pass validity in minutes
   qrToken        String @unique @db.NVarChar(64)
   qrValidMinutes Int    @default(1440)
+  qrScanCount    Int    @default(0)   // each verify/scan attempt increments
+  qrMaxScans     Int    @default(10)  // BRD: maximum permitted scans
+
+  // walk-in exception (BRD §4) — created by Security, needs approval before
+  // inward is allowed; enforced by the existing status flow.
+  isWalkIn     Boolean @default(false)
+  walkInReason String?  @db.NVarChar(500)
+
+  // configurable approval routing (BRD §2) — resolved at submit time from
+  // VisitorApprovalRule; that employee may approve alongside the host.
+  pendingApproverEmpId Int?
+
+  // dedupe guard for the overdue scanner (fires VISITOR_OVERDUE once)
+  overdueNotifiedAt DateTime?
+
+  // gate identity capture (BRD §4): photo taken at check-in, and the
+  // send-back-for-correction reason when status = RETURNED.
+  photoUrl      String?   @db.NVarChar(500)
+  returnReason  String?   @db.NVarChar(500)
 
   createdBy Int?
   createdAt DateTime  @default(now())
@@ -3848,6 +3868,7 @@ model VisitorGatePass {
   company      Company  @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   personToMeet Employee @relation(fields: [personToMeetId], references: [id])
 
+  @@unique([companyId, gatePassNo])
   @@index([companyId, status])
   @@index([companyId, visitDate])
   @@map("VisitorGatePass")
@@ -3989,6 +4010,160 @@ model VisitorNotificationLog {
   @@index([companyId, status])
   @@index([companyId, createdAt])
   @@map("VisitorNotificationLog")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 19d. GATE MANAGEMENT BRD additions
+//      Gate locations, visitor watchlist, scan log, audit trail, approval rules.
+// -----------------------------------------------------------------------------
+
+// Company-configured gate locations (Main Gate, Material Gate, Service Gate…).
+// checkInGate/checkOutGate/GNR.gateId store the gate NAME picked from this list.
+model GateLocation {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+  code      String  @db.NVarChar(20)
+  name      String  @db.NVarChar(100)
+  description String? @db.NVarChar(300)
+
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("GateLocation")
+}
+
+// Blacklist/watchlist — a request matching an active row (by mobile or ID
+// proof) is blocked at create time; a matching QR verify is flagged.
+model VisitorWatchlist {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+
+  visitorName         String? @db.NVarChar(100)
+  mobileNo            String? @db.NVarChar(15)
+  identityProofNumber String? @db.NVarChar(100)
+  reason              String  @db.NVarChar(500)
+
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([companyId, isActive])
+  @@map("VisitorWatchlist")
+}
+
+// Every QR verification attempt — success or denial — lands here so the
+// failed/denied-scan report and "Denied at Gate" audit exist.
+model VisitorScanLog {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+
+  visitorGatePassId Int?
+  token             String?  @db.NVarChar(64)
+  result            String   @db.NVarChar(20) // SUCCESS | DENIED
+  reason            String?  @db.NVarChar(300)
+  gateLocation      String?  @db.NVarChar(50)
+  scannedBy         Int?
+  createdAt         DateTime @default(now())
+
+  @@index([companyId, result])
+  @@index([companyId, createdAt])
+  @@map("VisitorScanLog")
+}
+
+// Per-action audit for visitor passes and GNRs — create/submit/approve/
+// reject/check-in/check-out/edit and GNR lifecycle transitions.
+model VisitorAuditLog {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+
+  entity      String   @db.NVarChar(20)  // VISITOR | GNR
+  entityId    Int
+  action      String   @db.NVarChar(50)  // CREATE | SUBMIT | APPROVE | …
+  actorUserId Int?
+  detail      String?  @db.NVarChar(500)
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, entity, entityId])
+  @@index([companyId, createdAt])
+  @@map("VisitorAuditLog")
+}
+
+// Configurable approval routing (BRD §2): a rule may target a host employee,
+// a visitor category, or a department; the first match at submit time sets
+// VisitorGatePass.pendingApproverEmpId and notifies that approver.
+model VisitorApprovalRule {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+
+  visitorTypeValue String? @db.NVarChar(100) // DropdownMaster value, null = any
+  departmentId     Int?                     // host's department, null = any
+  hostEmployeeId   Int?                     // specific host, null = any
+  approverEmpId    Int                      // employee who must approve
+
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([companyId, isActive])
+  @@map("VisitorApprovalRule")
+}
+
+// Company-level visitor/gate settings (BRD §2): pass-validity defaults, the
+// emergency walk-in exception policy, and the overdue escalation recipient.
+// One row per company — created lazily with defaults on first save/read.
+model VisitorGateConfig {
+  id        Int @id @default(autoincrement())
+  companyId Int @unique
+
+  defaultQrValidMinutes    Int     @default(1440)
+  defaultQrMaxScans        Int     @default(10)
+  allowEmergencyWalkIn     Boolean @default(false) // walk-in bypasses approval
+  photoRequiredOnCheckIn   Boolean @default(false)
+  overdueEscalationEmpId   Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("VisitorGateConfig")
+}
+
+// Material-inward routing (BRD §5): notify this employee when a GNR of the
+// given movement type records inward — store/purchase/service per company.
+model GNRNotificationRule {
+  id        Int @id @default(autoincrement())
+  companyId Int
+
+  movementType String @db.NVarChar(50) // MATERIAL_INWARD | RETURNABLE | …
+  notifyEmpId  Int
+
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([companyId, movementType])
+  @@map("GNRNotificationRule")
+}
+
+// Cross-company access log (BRD §7): superadmin touching another company's
+// data is recorded with path + timestamp. Written from getCompanyId — the
+// single funnel every company-scoped API passes through.
+model CrossCompanyAccessLog {
+  id              Int      @id @default(autoincrement())
+  targetCompanyId Int
+  userId          Int?
+  path            String   @db.NVarChar(300)
+  method          String   @db.NVarChar(10)
+  createdAt       DateTime @default(now())
+
+  @@index([targetCompanyId, createdAt])
+  @@map("CrossCompanyAccessLog")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
