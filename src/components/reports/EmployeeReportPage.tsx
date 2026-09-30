@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { exportCsv } from '@/lib/downloadUrl';
+import EmployeeDossier from '@/components/reports/EmployeeDossier';
 
 export type EmployeeReportType = 'summary' | 'kyc' | 'birthday';
 
@@ -50,7 +51,9 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
   }, [type, toast]);
 
   useEffect(() => {
-    void load();
+    // Defer the load (and its setLoading) out of the effect's synchronous
+    // pass — react-hooks/set-state-in-effect.
+    queueMicrotask(() => void load());
   }, [load]);
 
   const columns = useMemo<Column<Row>[]>(() => {
@@ -124,6 +127,11 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
           <DataTable columns={columns} data={rows} emptyMessage="No employee data for this report." />
         )}
       </SectionCard>
+      {type === 'summary' && (
+        <EmployeeDossier
+          employees={rows.map((r) => ({ id: r.id, label: `${String(r.employeeName)} (${String(r.employeeCode)})` }))}
+        />
+      )}
     </div>
   );
 }

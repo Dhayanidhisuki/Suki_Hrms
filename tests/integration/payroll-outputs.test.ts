@@ -480,3 +480,48 @@ describe('Payslip report — KUN layout data + PDF', () => {
     expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
   });
 });
+
+describe('Employee dossier (KUN Employee Summary workbook)', () => {
+  it('returns the dossier sections and streams a multi-sheet xlsx', async () => {
+    const { GET } = await import('@/app/api/reports/employee/dossier/route');
+    const url = `http://localhost/api/reports/employee/dossier?employeeId=${employeeId}`;
+
+    const res = await GET(req(url, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const { data: d } = await res.json();
+
+    // Sheet 1 — information pairs include name/doj/statutory.
+    const infoMap = new Map(d.info.map(([k, v]: [string, string | null]) => [k, v]));
+    expect(String(infoMap.get('Employee current details'))).toContain('Payroll Outputs');
+    expect(infoMap.get('PF No.') !== undefined || infoMap.get('UAN No.') !== undefined).toBe(true);
+    expect(d).not.toHaveProperty('panNumber');
+
+    // Sheets 3/4 — the fixture has Nov+Dec 2026 lines → one FY block, 2 rows.
+    expect(d.monthly.fys.map((b: { fy: string }) => b.fy)).toEqual(['2026 - 2027']);
+    const block = d.monthly.fys[0];
+    expect(block.rows).toHaveLength(2);
+    expect(block.subTotal.payDays).toBe(block.rows.reduce((s: number, r: { payDays: number }) => s + r.payDays, 0));
+    expect(d.monthly.grandTotal.net).toBe(25000 + 25000); // this employee's Nov + Dec lines
+
+    // Statutory — the Dec line's PF employee share is 1800.
+    const stat = d.statutory.find((s: { fy: string }) => s.fy === '2026 - 2027');
+    expect(stat.employee.pf).toBe(1800);
+
+    // Earnings grid shape is consistent.
+    expect(block.rows[0].earnings).toHaveLength(d.salaryHeads.length);
+
+    // Excel export — a real xlsx (zip magic).
+    const x = await GET(req(`${url}&format=xlsx`, { auth: adminAuth }));
+    expect(x.status).toBe(200);
+    const buf = Buffer.from(await x.arrayBuffer());
+    expect(buf.subarray(0, 2).toString()).toBe('PK');
+  });
+
+  it('400s without employeeId and 404s for an unknown employee', async () => {
+    const { GET } = await import('@/app/api/reports/employee/dossier/route');
+    const missing = await GET(req('http://localhost/api/reports/employee/dossier', { auth: adminAuth }));
+    expect(missing.status).toBe(400);
+    const unknown = await GET(req('http://localhost/api/reports/employee/dossier?employeeId=999999', { auth: adminAuth }));
+    expect(unknown.status).toBe(404);
+  });
+});
