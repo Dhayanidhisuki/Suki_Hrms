@@ -37,11 +37,19 @@ const payslip: PayslipData = {
   totalWorkingDays: 26,
   payableDays: 26,
   lopDays: 0,
-  earnings: [{ name: 'Basic', amount: 30000 }, { name: 'HRA', amount: 12000 }],
+  uanNumber: '100200300400',
+  esiNumber: null,
+  fatherName: 'Test Father',
+  earnings: [
+    { name: 'Basic', actual: 30000, amount: 30000 },
+    { name: 'HRA', actual: 12000, amount: 12000 },
+  ],
   deductions: [{ name: 'PF', amount: 1800 }],
   grossEarnings: 42000,
+  fixedGross: 42000,
   totalDeductions: 1800,
   netSalary: 40200,
+  leaveBalances: [{ label: 'EL', days: 12 }],
 };
 
 describe('generated PDFs are reproducible', () => {

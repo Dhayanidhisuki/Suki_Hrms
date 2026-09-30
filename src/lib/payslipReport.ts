@@ -6,21 +6,25 @@
  */
 
 import { prisma } from '@/lib/prisma';
-import { decryptField } from '@/lib/crypto';
 
-export interface PayslipLine { name: string; amount: number; code?: string }
+export interface PayslipLine { name: string; amount: number; code?: string; actual?: number | null }
 
 export interface PayslipData {
+  companyId: number;
   companyName: string;
   companyAddress: string | null;
+  companyPhone: string | null;
+  companyEmail: string | null;
   factoryRegNo: string | null;
+  year: number;
+  month: number;
   monthLabel: string;
+  employeeId: number;
   employeeCode: string;
   employeeName: string;
   pfNumber: string | null;
   esiNumber: string | null;
   uanNumber: string | null;
-  panNumber: string | null;
   fatherName: string | null;
   designation: string | null;
   department: string | null;
@@ -32,8 +36,11 @@ export interface PayslipData {
   earnings: PayslipLine[];
   deductions: PayslipLine[];
   totalEarnings: number;
+  fixedGross: number;
   totalDeductions: number;
   netPay: number;
+  /** EL/CL closing balances for the run's year — the KUN "Leave In Credit" block. */
+  leaveBalances: { label: string; days: number }[];
 }
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -96,7 +103,7 @@ export async function listPayslipSummaries(companyId: number, year: number, mont
 }
 
 export async function getPayslipData(companyId: number, year: number, month: number, employeeId: number): Promise<PayslipData | null> {
-  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, address: true, factoryRegNo: true } });
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, address: true, factoryRegNo: true, phone: true, email: true } });
   if (!company) return null;
 
   const payrollRun = await prisma.payrollRun.findFirst({ where: { companyId, year, month } });
@@ -104,7 +111,7 @@ export async function getPayslipData(companyId: number, year: number, month: num
 
   const line = await prisma.payrollLine.findUnique({
     where: { payrollRunId_employeeId: { payrollRunId: payrollRun.id, employeeId } },
-    include: { components: { include: { salaryComponent: { select: { code: true, name: true, type: true, grossTier: true, includeInGross: true } } } } },
+    include: { components: { include: { salaryComponent: { select: { id: true, code: true, name: true, type: true, grossTier: true, includeInGross: true } } } } },
   });
   if (!line) return null;
 
@@ -115,9 +122,15 @@ export async function getPayslipData(companyId: number, year: number, month: num
       oldEmployeeCode: true,
       firstName: true,
       lastName: true,
-      kyc: { select: { pfNumber: true, uanNumber: true, esiNumber: true, panNumberEnc: true } },
+      fatherName: true,
+      kyc: { select: { pfNumber: true, uanNumber: true, esiNumber: true } },
       bankDetail: { select: { accountNumber: true } },
       dependents: { where: { relationship: 'father' }, take: 1, select: { name: true } },
+      salaryRevisions: {
+        where: { effectiveTo: null },
+        take: 1,
+        select: { components: { select: { salaryComponentId: true, amount: true } } },
+      },
       jobInfos: {
         where: { effectiveTo: null },
         take: 1,
@@ -155,6 +168,10 @@ export async function getPayslipData(companyId: number, year: number, month: num
     OT_INCENTIVE: 'otIncentiveAmount',
   };
   const mirroredSeen = new Set<string>();
+  // Fixed-structure amounts keyed by component id — the KUN payslip's
+  // "Actual (Rs)" column beside the paid "Earnings (Rs)" column.
+  const fixedByComponent = new Map<number, number>();
+  for (const c of employee.salaryRevisions[0]?.components ?? []) fixedByComponent.set(c.salaryComponentId, Number(c.amount));
   const earnings: PayslipLine[] = line.components
     .filter((c) => c.salaryComponent.type === 'earning')
     .filter((c) => {
@@ -166,10 +183,24 @@ export async function getPayslipData(companyId: number, year: number, month: num
       }
       return true;
     })
-    .map((c) => ({ name: c.salaryComponent.name, amount: Number(c.amount), code: c.salaryComponent.code }));
+    .map((c) => ({ name: c.salaryComponent.name, amount: Number(c.amount), code: c.salaryComponent.code, actual: fixedByComponent.get(c.salaryComponent.id) ?? null }));
+  const componentEarningsTotal = earnings.reduce((s, e) => s + e.amount, 0);
   if (Number(line.performanceIncentive) > 0) earnings.push({ name: 'Performance Incentive (PMS)', amount: Number(line.performanceIncentive) });
   if (Number(line.otAmount) > 0) earnings.push({ name: 'Overtime', amount: Number(line.otAmount) });
   if (Number(line.otIncentiveAmount) > 0) earnings.push({ name: 'OT Incentive Bonus', amount: Number(line.otIncentiveAmount) });
+
+  // "Other Auto Earnings" residual — whatever of otherEarningsTotal isn't
+  // already a displayed row gets one labeled line so the itemised earnings
+  // reconcile to Total Earnings by construction. Same rule as PayslipView's
+  // computeOtherAutoEarnings on screen.
+  const itemisedFromOtherTotal = Math.max(0, componentEarningsTotal - Number(line.grossEarnings));
+  const otherAutoEarnings =
+    Number(line.otherEarningsTotal)
+    - Number(line.performanceIncentive)
+    - Number(line.otAmount)
+    - Number(line.otIncentiveAmount)
+    - itemisedFromOtherTotal;
+  if (otherAutoEarnings > 0.01) earnings.push({ name: 'Other Auto Earnings', amount: Math.round(otherAutoEarnings * 100) / 100 });
 
   const hasCode = (code: string) => line.components.some((c) => c.salaryComponent.code.toUpperCase() === code);
   const deductions: PayslipLine[] = line.components
@@ -217,18 +248,38 @@ export async function getPayslipData(companyId: number, year: number, month: num
   earnings.sort(byCodeAsc);
   deductions.sort(byCodeAsc);
 
+  // Leave in credit — EL/CL closing balances for the run's year, matching
+  // the KUN payslip's closing block. A missing balance row just omits it.
+  const balances = await prisma.leaveBalance.findMany({
+    where: {
+      employeeId,
+      year,
+      OR: [
+        { leaveMaster: { code: { in: ['EL', 'CL'] } } },
+        { leaveMaster: { name: { in: ['Earned Leave', 'Casual Leave'] } } },
+      ],
+    },
+    include: { leaveMaster: { select: { code: true } } },
+  });
+  const leaveBalances = balances.map((b) => ({ label: b.leaveMaster.code.toUpperCase(), days: Number(b.closingBalance) }));
+
   return {
+    companyId,
     companyName: company.name,
     companyAddress: company.address,
+    companyPhone: company.phone,
+    companyEmail: company.email,
     factoryRegNo: company.factoryRegNo,
+    year,
+    month,
     monthLabel: `${MONTH_NAMES[month]}/${year}`,
+    employeeId,
     employeeCode: displayCode,
     employeeName: `${employee.firstName} ${employee.lastName}`.trim(),
     pfNumber: employee.kyc?.pfNumber ?? null,
     esiNumber: employee.kyc?.esiNumber ?? null,
     uanNumber: employee.kyc?.uanNumber ?? null,
-    panNumber: employee.kyc?.panNumberEnc ? decryptField(employee.kyc.panNumberEnc) : null,
-    fatherName: employee.dependents[0]?.name ?? null,
+    fatherName: employee.fatherName ?? employee.dependents[0]?.name ?? null,
     designation: jobInfo?.designation?.name ?? null,
     department: jobInfo?.department?.name ?? null,
     dateOfJoining: jobInfo?.joinDate ? jobInfo.joinDate.toISOString().slice(0, 10) : null,
@@ -239,7 +290,9 @@ export async function getPayslipData(companyId: number, year: number, month: num
     earnings,
     deductions,
     totalEarnings: Math.round(totalEarnings * 100) / 100,
+    fixedGross: Number(line.fixedGross),
     totalDeductions: Math.round(totalDeductions * 100) / 100,
     netPay: Number(line.netSalary),
+    leaveBalances,
   };
 }

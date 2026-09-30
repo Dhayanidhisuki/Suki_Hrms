@@ -83,7 +83,9 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
   }, [type, toast]);
 
   useEffect(() => {
-    if (runId) void load(runId);
+    // Defer the load (and its setLoading) out of the effect's synchronous
+    // pass — react-hooks/set-state-in-effect.
+    if (runId) queueMicrotask(() => void load(runId));
   }, [runId, load]);
 
   const columns = useMemo<Column<RegisterRow>[]>(() => {

@@ -14,10 +14,10 @@ import { prisma } from '@/lib/prisma';
 import type { PlatformActor } from '@/lib/platform/contracts';
 import { ensureDocumentType, indexGeneratedPdf } from '@/lib/platform/document/index-document';
 import { formatKunMonth, readKunLogoBytes } from '@/lib/fnf/kun-statement';
-import { loadCompanyProfile } from '@/lib/company-profile';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 import { ACCENT, wrapToWidth } from '@/lib/letter-template';
 import { amountInWordsInr } from '@/lib/fnf/amount-in-words';
+import { getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/payslipReport';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -48,6 +48,13 @@ function clipped(font: PDFFont, text: string, size: number, maxWidth: number): s
 }
 
 export type PayslipLine = { name: string; amount: number };
+/**
+ * One earnings row of the KUN payslip layout: "Actual (Rs)" is the FIXED
+ * structure amount for that component (the employee's current salary
+ * revision), "Earnings (Rs)" the amount the run actually paid. NULL actual =
+ * the component has no structure row (an ad-hoc earning).
+ */
+export type PayslipEarningLine = { name: string; actual: number | null; amount: number };
 
 export type PayslipData = {
   companyId: number;
@@ -65,77 +72,61 @@ export type PayslipData = {
   totalWorkingDays: number;
   payableDays: number;
   lopDays: number;
-  earnings: PayslipLine[];
+  uanNumber: string | null;
+  esiNumber: string | null;
+  fatherName: string | null;
+  earnings: PayslipEarningLine[];
   deductions: PayslipLine[];
   grossEarnings: number;
+  fixedGross: number;
   totalDeductions: number;
   netSalary: number;
+  /** Leave balances at the run's year, keyed by the KUN sample's labels (EL / CL). */
+  leaveBalances: { label: string; days: number }[];
 };
+
+/**
+ * Adapt the report-side PayslipData (what the Payslip report page + ESS
+ * "My Payslips" already load) to the render shape below. One row-building
+ * implementation — src/lib/payslipReport.ts — feeds every payslip PDF so
+ * the archived document is identical to the one the employee downloads.
+ */
+export function renderDataFromReport(d: ReportPayslipData): PayslipData {
+  return {
+    companyId: d.companyId,
+    companyName: d.companyName,
+    companyAddress: d.companyAddress ?? '',
+    companyPhone: d.companyPhone,
+    companyEmail: d.companyEmail,
+    employeeId: d.employeeId,
+    employeeCode: d.employeeCode,
+    employeeName: d.employeeName,
+    designation: d.designation,
+    department: d.department,
+    month: d.month,
+    year: d.year,
+    totalWorkingDays: d.nodWorking,
+    payableDays: d.nodPayable,
+    lopDays: d.lopDays,
+    uanNumber: d.uanNumber,
+    esiNumber: d.esiNumber,
+    fatherName: d.fatherName,
+    earnings: d.earnings.map((e) => ({ name: e.name, actual: e.actual ?? null, amount: e.amount })),
+    deductions: d.deductions.map((x) => ({ name: x.name, amount: x.amount })),
+    grossEarnings: d.totalEarnings,
+    fixedGross: d.fixedGross,
+    totalDeductions: d.totalDeductions,
+    netSalary: d.netPay,
+    leaveBalances: d.leaveBalances,
+  };
+}
 
 /** Load one employee's payslip for a run. Returns null when there is no line. */
 export async function loadPayslip(companyId: number, runId: number, employeeId: number): Promise<PayslipData | null> {
-  const run = await prisma.payrollRun.findFirst({ where: { id: runId, companyId } });
+  const run = await prisma.payrollRun.findFirst({ where: { id: runId, companyId }, select: { year: true, month: true } });
   if (!run) return null;
-
-  const line = await prisma.payrollLine.findFirst({
-    where: { payrollRunId: runId, employeeId },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          oldEmployeeCode: true,
-          firstName: true,
-          lastName: true,
-          companyId: true,
-          // designation/department are relations, not scalars — take the names.
-          jobInfos: {
-            where: { effectiveTo: null },
-            take: 1,
-            select: { designation: { select: { name: true } }, department: { select: { name: true } } },
-          },
-        },
-      },
-      components: {
-        include: { salaryComponent: { select: { name: true, type: true } } },
-        orderBy: { salaryComponent: { type: 'asc' } },
-      },
-    },
-  });
-  if (!line) return null;
-
-  const company = await loadCompanyProfile(companyId);
-  const emp = line.employee;
-  const earnings = line.components
-    .filter((c) => c.salaryComponent.type === 'earning')
-    .map((c) => ({ name: c.salaryComponent.name, amount: Number(c.amount) }));
-  const deductions = line.components
-    .filter((c) => c.salaryComponent.type === 'deduction')
-    .map((c) => ({ name: c.salaryComponent.name, amount: Number(c.amount) }));
-
-  const totalDeductions = Number(line.grossEarnings) - Number(line.netSalary);
-
-  return {
-    companyId,
-    companyName: company?.name ?? 'Company',
-    companyAddress: company?.address ?? '',
-    companyPhone: company?.phone ?? null,
-    companyEmail: company?.email ?? null,
-    employeeId: emp.id,
-    employeeCode: emp.oldEmployeeCode ?? '',
-    employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
-    designation: emp.jobInfos[0]?.designation?.name ?? null,
-    department: emp.jobInfos[0]?.department?.name ?? null,
-    month: run.month,
-    year: run.year,
-    totalWorkingDays: line.totalWorkingDays,
-    payableDays: Number(line.payableDays),
-    lopDays: line.lopDays,
-    earnings,
-    deductions,
-    grossEarnings: Number(line.grossEarnings),
-    totalDeductions,
-    netSalary: Number(line.netSalary),
-  };
+  const data = await getPayslipData(companyId, run.year, run.month, employeeId);
+  return data ? renderDataFromReport(data) : null;
 }
 
 export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array> {
@@ -162,7 +153,9 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
   const contactLine = [data.companyPhone, data.companyEmail].filter(Boolean).join('  ·  ');
   page.drawText(data.companyAddress, { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
   if (contactLine) right(page, font, contactLine, R - 8, y - 32, 8, MUTED);
-  page.drawText(`Payslip for ${formatKunMonth(data.year, data.month)}`, { x: L + 8, y: y - 46, size: 11, font: bold, color: BLACK });
+  // The Factories Act heading the client's own payslip carries.
+  page.drawText('PAYSLIP / TIME CARD AS PER RULE 103-B', { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
+  right(page, bold, `FOR THE MONTH ${formatKunMonth(data.year, data.month).toUpperCase()}`, R - 8, y - 46, 10);
   page.drawLine({ start: { x: L, y: y - hHeader }, end: { x: R, y: y - hHeader }, thickness: 1, color: ACCENT });
   if (logoImg) {
     const maxH = hHeader - 14;
@@ -178,63 +171,83 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
 
   // ── Employee / attendance grid ────────────────────────────────────────────
   const info: Array<[string, string, string, string]> = [
-    ['Employee name', data.employeeName, 'Working days', String(data.totalWorkingDays)],
-    ['Employee ID', data.employeeCode, 'Payable days', String(data.payableDays)],
-    ['Designation', data.designation ?? '—', 'LOP days', String(data.lopDays)],
-    ['Department', data.department ?? '—', 'Pay period', formatKunMonth(data.year, data.month)],
+    ['Name', data.employeeName, 'Working days', String(data.totalWorkingDays)],
+    ['Code', data.employeeCode, 'Pay days', String(data.payableDays)],
+    ['UAN No', data.uanNumber ?? '—', 'LOP days', String(data.lopDays)],
+    ['ESI No', data.esiNumber ?? '—', 'Designation', data.designation ?? '—'],
+    ['Father Name', data.fatherName ?? '—', 'Department', data.department ?? '—'],
   ];
   for (const [l1, v1, l2, v2] of info) {
     page.drawRectangle({ x: L, y: y - 15, width: R - L, height: 15, borderColor: LINE, borderWidth: 0.6 });
     page.drawText(l1, { x: L + 4, y: y - 11, size: 8, font, color: MUTED });
     page.drawText(clipped(bold, v1, 8, 150), { x: L + 110, y: y - 11, size: 8, font: bold, color: BLACK });
     page.drawText(l2, { x: MID + 30, y: y - 11, size: 8, font, color: MUTED });
-    right(page, bold, v2, R - 6, y - 11, 8);
+    right(page, bold, clipped(bold, v2, 8, 120), R - 6, y - 11, 8);
     y -= 15;
   }
 
   y -= 10;
 
-  // ── Earnings | Deductions, side by side ───────────────────────────────────
+  // ── Earnings (Actual | Earnings dual columns) | Deductions + leave ────────
+  // The client's own layout: the left block carries the FIXED structure
+  // amount ("Actual (Rs)") beside the paid amount ("Earnings (Rs)"); the
+  // right block itemises deductions and closes with the leave-in-credit.
   const bandH = 16;
+  const eActX = L + 118; // "Actual" right edge
+  const eErnX = MID - 6; // "Earnings" right edge
   page.drawRectangle({ x: L, y: y - bandH, width: MID - L, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
-  page.drawRectangle({ x: MID, y: y - bandH, width: R - MID, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
   page.drawText('Earnings', { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
-  right(page, bold, 'Amount', MID - 6, y - 12, 9);
+  right(page, bold, 'Actual (Rs)', eActX, y - 12, 8.5);
+  right(page, bold, 'Earnings (Rs)', eErnX, y - 12, 8.5);
+  page.drawRectangle({ x: MID, y: y - bandH, width: R - MID, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
   page.drawText('Deductions', { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
   right(page, bold, 'Amount', R - 6, y - 12, 9);
   y -= bandH;
 
-  const rows = Math.max(data.earnings.length, data.deductions.length);
+  // Leave-in-credit rows ride under the deductions, aligned with them.
+  const leaveRows = data.leaveBalances.length ? 1 + data.leaveBalances.length : 0;
+  const dedRows = data.deductions.length + leaveRows;
+  const rows = Math.max(data.earnings.length, dedRows);
   const rowH = 14;
   for (let i = 0; i < rows; i++) {
     page.drawRectangle({ x: L, y: y - rowH, width: MID - L, height: rowH, borderColor: LINE, borderWidth: 0.4 });
     page.drawRectangle({ x: MID, y: y - rowH, width: R - MID, height: rowH, borderColor: LINE, borderWidth: 0.4 });
     const e = data.earnings[i];
     if (e) {
-      page.drawText(clipped(font, e.name, 8, 160), { x: L + 6, y: y - 10, size: 8, font, color: BLACK });
-      right(page, font, money(e.amount), MID - 6, y - 10, 8);
+      page.drawText(clipped(font, e.name, 8, 110), { x: L + 6, y: y - 10, size: 8, font, color: BLACK });
+      if (e.actual !== null) right(page, font, money(e.actual), eActX, y - 10, 8);
+      else page.drawText('—', { x: eActX - 8, y: y - 10, size: 8, font, color: MUTED });
+      right(page, font, money(e.amount), eErnX, y - 10, 8);
     }
     const d = data.deductions[i];
     if (d) {
-      page.drawText(clipped(font, d.name, 8, 160), { x: MID + 6, y: y - 10, size: 8, font, color: BLACK });
+      page.drawText(clipped(font, d.name, 8, 150), { x: MID + 6, y: y - 10, size: 8, font, color: BLACK });
       right(page, font, money(d.amount), R - 6, y - 10, 8);
+    } else if (i === data.deductions.length && leaveRows) {
+      page.drawText('Leave In Credit', { x: MID + 6, y: y - 10, size: 8, font: bold, color: BLACK });
+      const first = data.leaveBalances[0];
+      right(page, font, first ? `${first.label} ${first.days}` : '', R - 6, y - 10, 8);
+    } else if (i > data.deductions.length && leaveRows && i - data.deductions.length - 1 < data.leaveBalances.length) {
+      const b = data.leaveBalances[i - data.deductions.length - 1];
+      right(page, font, `${b.label} ${b.days}`, R - 6, y - 10, 8);
     }
     y -= rowH;
   }
 
   // ── Totals ────────────────────────────────────────────────────────────────
   page.drawRectangle({ x: L, y: y - bandH, width: MID - L, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
+  page.drawText('Total', { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
+  right(page, bold, money(data.fixedGross), eActX, y - 12, 8.5);
+  right(page, bold, money(data.grossEarnings), eErnX, y - 12, 8.5);
   page.drawRectangle({ x: MID, y: y - bandH, width: R - MID, height: bandH, color: GRAY, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText('Gross earnings', { x: L + 6, y: y - 12, size: 9, font: bold, color: BLACK });
-  right(page, bold, money(data.grossEarnings), MID - 6, y - 12, 9);
-  page.drawText('Total deductions', { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
+  page.drawText('Total Deductions', { x: MID + 6, y: y - 12, size: 9, font: bold, color: BLACK });
   right(page, bold, money(data.totalDeductions), R - 6, y - 12, 9);
   y -= bandH;
 
   y -= 12;
   const netH = 22;
   page.drawRectangle({ x: L, y: y - netH, width: R - L, height: netH, color: WHITE, borderColor: LINE, borderWidth: 0.8 });
-  page.drawText('Net salary payable', { x: L + 8, y: y - 15, size: 11, font: bold, color: BLACK });
+  page.drawText('Net Salary', { x: L + 8, y: y - 15, size: 11, font: bold, color: BLACK });
   right(page, bold, money(data.netSalary), R - 8, y - 15, 12);
   y -= netH;
 
@@ -245,13 +258,12 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     y -= 11;
   }
 
-  // Same footer rule and note as the letters, so everything filed in the
-  // Document Module reads as one set.
-  page.drawLine({ start: { x: L, y: 72 }, end: { x: R, y: 72 }, thickness: 0.4, color: LINE });
-  page.drawText(
-    'This is a computer-generated payslip and does not require a signature.',
-    { x: L, y: 60, size: 7.5, font, color: MUTED },
-  );
+  // ── Footer: the acknowledgement + seal/signature block the client's payslip carries.
+  page.drawLine({ start: { x: L, y: 92 }, end: { x: R, y: 92 }, thickness: 0.4, color: LINE });
+  page.drawText('Received payment as per Form 25B', { x: L, y: 80, size: 8, font: bold, color: BLACK });
+  page.drawText('Seal Of the Company', { x: L + 180, y: 64, size: 8, font, color: MUTED });
+  right(page, font, 'Signature Of Employee', R - 8, 64, 8, MUTED);
+  page.drawText('This is a computer-generated payslip and does not require a signature.', { x: L, y: 48, size: 7.5, font, color: MUTED });
 
   return doc.save();
 }

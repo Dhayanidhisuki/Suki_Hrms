@@ -444,3 +444,39 @@ describe('Phase C statutory file outputs (ECR / MC / 24Q / ASI)', () => {
     expect(nov.maleFirstDay + nov.femaleFirstDay).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe('Payslip report — KUN layout data + PDF', () => {
+  it('returns the KUN fields, no PAN, and a real %PDF for format=pdf', async () => {
+    const { GET } = await import('@/app/api/reports/payroll/payslip/route');
+    const url = `http://localhost/api/reports/payroll/payslip?year=2026&month=12&employeeId=${employeeId}`;
+
+    const res = await GET(req(url, { auth: adminAuth }));
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+
+    // KUN-layout fields the renderer consumes.
+    expect(data).toHaveProperty('fixedGross');
+    expect(data).toHaveProperty('leaveBalances');
+    expect(Array.isArray(data.leaveBalances)).toBe(true);
+    expect(data.earnings.length).toBeGreaterThanOrEqual(1);
+    expect(data.earnings[0]).toHaveProperty('actual');
+    // The payslip never carries a decrypted PAN.
+    expect(data).not.toHaveProperty('panNumber');
+
+    // Column-backed statutory rows are itemised (fixture: PF 1800 / ESI 225 /
+    // PT 208 / TDS 500 / LWF 10 — none exist as SalaryComponent rows).
+    const names = data.deductions.map((d: { name: string }) => d.name);
+    expect(names).toContain('Provident Fund (PF)');
+    expect(names).toContain('Labour Welfare Fund (LWF)');
+    // PF+ESI+PT+TDS columns + otherDeductionsTotal (0 in this fixture —
+    // the LWF column isn't backed by it, so the itemised rows show one row
+    // more than the authoritative total).
+    expect(data.totalDeductions).toBe(1800 + 225 + 208 + 500);
+
+    const pdf = await GET(req(`${url}&format=pdf`, { auth: adminAuth }));
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get('content-type')).toBe('application/pdf');
+    const buf = Buffer.from(await pdf.arrayBuffer());
+    expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+});
