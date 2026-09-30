@@ -406,6 +406,22 @@ describe('Phase C statutory file outputs (ECR / MC / 24Q / ASI)', () => {
     expect(rows.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('LWF filing CSV: the Labour Welfare Board upload format (aadhaar, name, contact, gender)', async () => {
+    const { GET } = await import('@/app/api/reports/statutory/[type]/route');
+    const res = await GET(req(`http://localhost/api/reports/statutory/lwf?runId=${runId}&format=lwf`, { auth: adminAuth }), { params: Promise.resolve({ type: 'lwf' }) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/csv');
+    const csv = await res.text();
+    const rows = csv.trim().split('\n');
+    // The KUN sample's exact header set.
+    expect(rows[0]).toBe('aadhar_no,employee_name,contact_no,gender,differently abled');
+    // The fixture employee appears with the differently-abled default.
+    const dataRow = rows.slice(1).find((r) => r.includes('Payroll Outputs'));
+    expect(dataRow).toBeTruthy();
+    expect(dataRow!.split(',')).toHaveLength(5);
+    expect(dataRow!.endsWith(',N')).toBe(true);
+  });
+
   it('TDS 24Q: quarterly per-employee rows with PAN masking without reveal permission', async () => {
     const { GET } = await import('@/app/api/reports/payroll/tds-24q/route');
     const res = await GET(req('http://localhost/api/reports/payroll/tds-24q?financialYear=2026', { auth: adminAuth }));

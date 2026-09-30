@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { decryptField } from '@/lib/crypto';
 
 const TYPE_FIELDS: Record<string, { label: string; employee: string; employer: string | null }> = {
   pf:  { label: 'PF',  employee: 'pfEmployee',  employer: 'pfEmployer' },
@@ -225,6 +226,34 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         'X-Missing-Ip': String(missingIp),
       },
     });
+  }
+
+  // ── LWF filing CSV (the Labour Welfare Board's upload format) ────────────
+  // Columns from the KUN sample (LWFDECEMBER.csv): aadhar_no, employee_name,
+  // contact_no, gender, differently abled. Aadhaar is stored encrypted
+  // (EmployeeKyc.aadhaarNumberEnc) — decrypted here for the statutory filing,
+  // the same convention as the TDS-24Q export decrypting PAN. "Differently
+  // abled" has no source field yet — filed as N until one exists.
+  if (type.toLowerCase() === 'lwf' && format === 'lwf') {
+    const payable = lines.filter((l) => PAYABLE.includes(l.status));
+    const empIds = payable.map((l) => l.employeeId);
+    const [kycs, contacts, personals] = await Promise.all([
+      prisma.employeeKyc.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, aadhaarNumberEnc: true } }),
+      prisma.employeeContactDetails.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, permanentMobile: true } }),
+      prisma.personalDetails.findMany({ where: { employeeId: { in: empIds } }, select: { employeeId: true, gender: true } }),
+    ]);
+    const aadhaarByEmp = new Map(kycs.map((k) => [k.employeeId, k.aadhaarNumberEnc ? decryptField(k.aadhaarNumberEnc) : null]));
+    const mobileByEmp = new Map(contacts.map((c) => [c.employeeId, c.permanentMobile]));
+    const genderByEmp = new Map(personals.map((p) => [p.employeeId, p.gender]));
+
+    const rows = payable.map((l) => [
+      aadhaarByEmp.get(l.employeeId) ?? '',
+      `${l.employee.firstName} ${l.employee.lastName}`.trim(),
+      mobileByEmp.get(l.employeeId) ?? '',
+      (genderByEmp.get(l.employeeId) ?? '').charAt(0).toUpperCase(),
+      'N',
+    ] as (string | number | null)[]);
+    return csvResponse(`LWF_${run.year}_${String(run.month).padStart(2, '0')}.csv`, ['aadhar_no', 'employee_name', 'contact_no', 'gender', 'differently abled'], rows);
   }
 
   const empField = cfg.employee as 'pfEmployee';

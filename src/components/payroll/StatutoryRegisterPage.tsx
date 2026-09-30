@@ -146,6 +146,15 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
                   Download MC File
                 </Button>
               )}
+              {type === 'lwf' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => downloadUrl(`/api/reports/statutory/${type}?runId=${run.id}&format=lwf`)}
+                >
+                  Download LWF Filing CSV
+                </Button>
+              )}
             </>
           )}
         </div>
