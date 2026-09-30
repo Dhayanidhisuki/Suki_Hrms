@@ -320,6 +320,61 @@ export function defaultSyncRange(now = new Date()): { rangeStart: Date; rangeEnd
 }
 
 /**
+ * A scheduler window for one feed ('biometric' or 'app'): from the last successful run's end date
+ * (minus the lookback overlap, so late out-punches are re-read) up to today,
+ * so a failed or skipped run never leaves a gap.
+ * BIOMETRIC_SYNC_START_DATE (YYYY-MM-DD) is a floor: until a successful run has
+ * covered that date, the window starts there (one-time backfill).
+ */
+export async function sinceLastRunSyncRange(companyId: number, source: 'biometric' | 'app' = 'biometric', now = new Date()): Promise<{ rangeStart: Date; rangeEnd: Date }> {
+  const { rangeStart: lookbackStart, rangeEnd } = defaultSyncRange(now);
+  const lookback = Math.max(0, Number(process.env.BIOMETRIC_SYNC_LOOKBACK_DAYS ?? 2));
+  // Both feeds keep the same run-log shape; the combined app+device run logs to AttendanceSyncRun (source 'erp-db', formerly 'app').
+  // Each table gets its own typed call: Prisma's two delegates cannot be called through a shared union.
+  const lastSuccess = (): Promise<{ rangeEnd: Date } | null> =>
+    source === 'app'
+      ? prisma.attendanceSyncRun.findFirst({
+          where: { companyId, source: { in: ['erp-db', 'app'] }, status: 'success' },
+          orderBy: { startedAt: 'desc' },
+          select: { rangeEnd: true },
+        })
+      : prisma.biometricSyncRun.findFirst({
+          where: { companyId, status: 'success' },
+          orderBy: { startedAt: 'desc' },
+          select: { rangeEnd: true },
+        });
+  const coveredFloor = async (floorDate: Date): Promise<boolean> => {
+    const row =
+      source === 'app'
+        ? await prisma.attendanceSyncRun.findFirst({
+            where: { companyId, source: { in: ['erp-db', 'app'] }, status: 'success', rangeStart: { lte: floorDate } },
+            select: { id: true },
+          })
+        : await prisma.biometricSyncRun.findFirst({
+            where: { companyId, status: 'success', rangeStart: { lte: floorDate } },
+            select: { id: true },
+          });
+    return row !== null;
+  };
+  const last = await lastSuccess();
+  const configured = process.env.BIOMETRIC_SYNC_START_DATE;
+  const m = configured ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(configured.trim()) : null;
+  const floor = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  let start = lookbackStart;
+  if (last) {
+    const fromLast = utcMidnight(last.rangeEnd);
+    fromLast.setUTCDate(fromLast.getUTCDate() - lookback);
+    if (fromLast < start) start = fromLast;
+  }
+  if (floor && floor < start) {
+    // Backfill: only until a successful run has covered the floor date, after
+    // which runs go back to being incremental.
+    if (!(await coveredFloor(floor))) start = floor;
+  }
+  return { rangeStart: start, rangeEnd };
+}
+
+/**
  * How long after a night shift's scheduled end a lone next-morning punch may
  * still be read as that shift's exit. Deliberately tight: this value decides
  * only whether the pairing is made AUTOMATICALLY, never what anyone is paid.

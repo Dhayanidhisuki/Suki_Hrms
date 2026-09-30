@@ -83,8 +83,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'endDate must be on or after startDate' }, { status: 400 });
   }
   const spanDays = (rangeEnd.getTime() - rangeStart.getTime()) / 86400000 + 1;
-  if (spanDays > 62) {
-    return NextResponse.json({ error: 'Sync at most 62 days at a time' }, { status: 400 });
+  if (spanDays > 366) {
+    return NextResponse.json({ error: 'Sync at most 366 days at a time' }, { status: 400 });
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
