@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import {
-  testTenant, req, ctx, createUser, purgeUser, createEmployee, purgeEmployee, type TestAuth,
+  testTenant, req, ctx, createEmployee, purgeEmployee, type TestAuth,
 } from './employee-helpers';
 
 let companyId: number;
@@ -16,7 +16,7 @@ let employeeId = 0;
 let requestId = 0;
 let runId = 0;
 let createdLineIds: number[] = [];
-let grantedPermIds: number[] = [];
+const grantedPermIds: number[] = [];
 let prevRunId = 0;
 let leaverId = 0;
 let joinerId = 0;
