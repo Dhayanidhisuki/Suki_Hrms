@@ -7,7 +7,7 @@
  *      — one probe request to the device API; returns ok/httpStatus/ms and
  *        a human-readable reason on failure (ECONNREFUSED, timeout, ...).
  * POST /api/biometric/sync  { startDate: 'YYYY-MM-DD', endDate: 'YYYY-MM-DD' }
- *      — run the device sync now for that range (max 62 days), e.g. a
+ *      — run the device sync now for that range (max 366 days), e.g. a
  *        month catch-up before payroll. Same code path as the 8-hourly job.
  */
 
@@ -85,8 +85,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'endDate must be on or after startDate' }, { status: 400 });
   }
   const spanDays = (rangeEnd.getTime() - rangeStart.getTime()) / 86400000 + 1;
-  if (spanDays > 62) {
-    return NextResponse.json({ error: 'Sync at most 62 days at a time' }, { status: 400 });
+  if (spanDays > 366) {
+    return NextResponse.json({ error: 'Sync at most 366 days at a time' }, { status: 400 });
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;

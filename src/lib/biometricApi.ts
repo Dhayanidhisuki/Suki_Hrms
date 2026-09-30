@@ -11,7 +11,9 @@
  * Response: { "daily-attendance": [ { date, userid, username, firstIn, lastOut?, eventCount } ] }
  *   - date / firstIn / lastOut are dd/MM/yyyy[ HH:mm:ss] strings (never
  *     parse these with `new Date(str)` — that reads 04/09 as 9 April).
- *   - lastOut is absent when the person punched only once that day.
+ *   - lastOut is absent when the person punched only once that day — but this
+ *     controller often sends lastOut = shiftEndTime on single-punch days; the
+ *     parser below discards that phantom out (see phantomOut).
  *   - userid is the device enrolment ID as a string ("105", "099", "E062"),
  *     not our employee code — see resolveDeviceUser in biometricSync.ts.
  *
@@ -36,6 +38,7 @@ export interface DeviceDailyRow {
   firstIn?: string; // dd/MM/yyyy HH:mm:ss
   lastOut?: string;
   eventCount?: number;
+  shiftEndTime?: string; // dd/MM/yyyy HH:mm:ss — the device's scheduled shift end
 }
 
 export interface DevicePunch {
@@ -212,13 +215,20 @@ export async function fetchDeviceDailyAttendance(rangeStart: Date, rangeEnd: Dat
   for (const r of rows) {
     const day = parseDeviceDateTime(r.date);
     if (!day || !r.userid) continue; // unparseable row — skipped, counted by the caller via rowsFetched vs parsed
+    const eventCount = Number(r.eventCount ?? 0) || 0;
+    // The controller reports lastOut = the scheduled shift end on many
+    // single-punch days (an auto punch-out, not a real scan). With only one
+    // event there is no real out-punch, so drop it and let the day surface as
+    // a MissingPunch for a mis-punch correction instead of paying phantom
+    // hours/OT. Multi-event days are left as reported.
+    const phantomOut = eventCount <= 1 && !!r.lastOut && !!r.shiftEndTime && r.lastOut.trim() === r.shiftEndTime.trim();
     parsed.push({
       userid: String(r.userid).trim(),
       username: String(r.username ?? '').trim(),
       date: day.date,
       firstIn: parseDeviceDateTime(r.firstIn),
-      lastOut: parseDeviceDateTime(r.lastOut),
-      eventCount: Number(r.eventCount ?? 0) || 0,
+      lastOut: phantomOut ? null : parseDeviceDateTime(r.lastOut),
+      eventCount,
     });
   }
   return parsed;
