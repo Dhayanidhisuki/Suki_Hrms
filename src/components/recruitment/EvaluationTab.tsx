@@ -46,13 +46,13 @@ interface EvalData {
 
 interface ScheduleOption { id: number; candidate: { firstName: string; lastName: string }; interviewLevel: { levelName: string }; scheduledDate: string }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function EvaluationTab() {
   return (
-    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>}>
+    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
       <EvaluationInner />
     </Suspense>
   );
@@ -180,11 +180,11 @@ function EvaluationInner() {
   return (
     <div className="space-y-4">
       <div className="max-w-md">
-        <label className={labelClass} style={{ color: 'var(--foreground)' }}>Select Interview Schedule</label>
+        <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Select Interview Schedule</label>
         <SearchableSelect value={scheduleId} options={scheduleOptions} onChange={(v) => setScheduleId(String(v))} placeholder="Search by candidate or schedule..." />
       </div>
 
-      {loading && <div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading scorecard...</div>}
+      {loading && <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading scorecard...</div>}
 
       {data && !loading && (
         <>
@@ -192,17 +192,17 @@ function EvaluationInner() {
           <div className="card p-4">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Weighted Score</span>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Weighted Score</span>
                 <p className="text-2xl font-bold" style={{ color: liveCalc.result === 'Pass' ? '#16a34a' : '#dc2626' }}>
                   {liveCalc.weighted.toFixed(1)}%
                 </p>
               </div>
               <div className="text-right">
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Passing Score</span>
-                <p className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{liveCalc.passing}%</p>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Passing Score</span>
+                <p className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{liveCalc.passing}%</p>
               </div>
               <div className="text-right">
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Result</span>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Result</span>
                 <p className="text-lg font-semibold" style={{ color: liveCalc.result === 'Pass' ? '#16a34a' : '#dc2626' }}>
                   {liveCalc.result}
                 </p>
@@ -220,18 +220,18 @@ function EvaluationInner() {
 
           {/* Scorecard */}
           <div className="card p-5 space-y-4">
-            <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Scorecard</h3>
+            <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Scorecard</h3>
             <div className="space-y-3">
               {data.criteria.map((c) => (
-                <div key={c.criteriaId} className="grid grid-cols-12 gap-3 items-start rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                <div key={c.criteriaId} className="grid grid-cols-12 gap-3 items-start rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="col-span-4">
-                    <p className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{c.criteriaName}</p>
-                    <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                    <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{c.criteriaName}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                       Max: {c.maxScore} · Weight: {c.weightage}% · Pass: {c.passingScore}%
                     </p>
                   </div>
                   <div className="col-span-2">
-                    <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Score (0-{c.maxScore})</label>
+                    <label className="text-xs" style={{ color: 'var(--text-muted)' }}>Score (0-{c.maxScore})</label>
                     <input
                       type="number"
                       min={0}
@@ -244,7 +244,7 @@ function EvaluationInner() {
                     />
                   </div>
                   <div className="col-span-6">
-                    <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Remarks</label>
+                    <label className="text-xs" style={{ color: 'var(--text-muted)' }}>Remarks</label>
                     <input
                       className={inputClass}
                       style={inputStyle}
@@ -258,9 +258,9 @@ function EvaluationInner() {
             </div>
 
             {/* Summary fields */}
-            <div className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--border)' }}>
+            <div className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Recommendation</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Recommendation</label>
                 <select className={inputClass} style={inputStyle} value={recommendation} onChange={(e) => setRecommendation(e.target.value)}>
                   <option value="">Auto (based on score)</option>
                   <option value="Select">Select</option>
@@ -272,22 +272,22 @@ function EvaluationInner() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--foreground)' }}>Strengths</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Strengths</label>
                   <textarea className={inputClass} style={inputStyle} rows={2} value={strengths} onChange={(e) => setStrengths(e.target.value)} />
                 </div>
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--foreground)' }}>Weaknesses</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Weaknesses</label>
                   <textarea className={inputClass} style={inputStyle} rows={2} value={weaknesses} onChange={(e) => setWeaknesses(e.target.value)} />
                 </div>
               </div>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Final Remarks</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Final Remarks</label>
                 <textarea className={inputClass} style={inputStyle} rows={2} value={finalRemarks} onChange={(e) => setFinalRemarks(e.target.value)} />
               </div>
             </div>
 
             <div className="flex justify-end">
-              <button onClick={submit} disabled={submitting} className="rounded-lg px-6 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: submitting ? 0.6 : 1 }}>
+              <button onClick={submit} disabled={submitting} className="rounded-lg px-6 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}>
                 {submitting ? 'Submitting...' : 'Submit Evaluation'}
               </button>
             </div>

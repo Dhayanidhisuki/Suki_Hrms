@@ -3,7 +3,7 @@
 import { ReactNode } from 'react';
 
 interface SectionCardProps {
-  title?: string;
+  title?: ReactNode;
   description?: string;
   /** Count badge shown next to the title (e.g. number of rows in the queue). */
   count?: number;
@@ -28,15 +28,15 @@ export default function SectionCard({ title, description, count, actions, childr
       style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
     >
       {hasHeader && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
           <div className="min-w-0">
             {title && (
-              <h2 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+              <h2 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {title}
                 {count !== undefined && (
                   <span
                     className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold"
-                    style={{ backgroundColor: count > 0 ? 'var(--accent-soft)' : 'var(--surface-muted)', color: count > 0 ? 'var(--accent)' : 'var(--foreground-muted)' }}
+                    style={{ backgroundColor: count > 0 ? 'var(--primary-light)' : 'var(--bg-subtle)', color: count > 0 ? 'var(--primary)' : 'var(--text-muted)' }}
                   >
                     {count}
                   </span>
@@ -44,7 +44,7 @@ export default function SectionCard({ title, description, count, actions, childr
               </h2>
             )}
             {description && (
-              <p className="mt-0.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {description}
               </p>
             )}

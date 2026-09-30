@@ -83,7 +83,7 @@ export default function FnFOverview({
         </h2>
         <StatusBadge tone={FNF_STATUS_TONE[settlement.status] ?? 'neutral'}>{settlement.status}</StatusBadge>
         {(settlement.paymentDate || settlement.paymentReference) && (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
             Paid {settlement.paymentDate ? String(settlement.paymentDate).slice(0, 10) : ''}
             {settlement.paymentReference ? ` · ${settlement.paymentReference}` : ''}
           </span>
@@ -113,7 +113,7 @@ export default function FnFOverview({
               className="rounded-lg border px-3 py-2"
               value={served ?? ''}
               onChange={(e) => onServedChange?.(e.target.value)}
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -122,7 +122,7 @@ export default function FnFOverview({
               className="rounded-lg border px-3 py-2"
               value={waived ?? ''}
               onChange={(e) => onWaivedChange?.(e.target.value)}
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
             />
           </label>
         </div>
@@ -133,13 +133,13 @@ export default function FnFOverview({
           <FnFKunStatement statement={settlement.kunStatement} />
         </div>
       ) : (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           Open this settlement to load the KUN statement.
         </p>
       )}
 
       {!readOnly && canEdit && editable.length > 0 && (
-        <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)' }}>
+        <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
           <p className="mb-2 text-xs font-semibold">Editable lines</p>
           {editable.map(({ l, i }) => (
             <div key={`${l.code}-${i}`} className="mb-1 grid grid-cols-[1fr_8rem] items-center gap-2">
@@ -148,7 +148,7 @@ export default function FnFOverview({
                 className="rounded-md border px-2 py-1 text-right"
                 value={String(l.amount)}
                 onChange={(e) => onLineAmountChange?.(i, e.target.value)}
-                style={{ borderColor: 'var(--border)' }}
+                style={{ borderColor: 'var(--border-main)' }}
               />
             </div>
           ))}

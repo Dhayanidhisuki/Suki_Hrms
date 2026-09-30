@@ -53,7 +53,7 @@ type SubTab = (typeof SUB_TABS)[number];
 
 export default function Candidate360Tab() {
   return (
-    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>}>
+    <Suspense fallback={<div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
       <Candidate360Inner />
     </Suspense>
   );
@@ -120,7 +120,7 @@ function Candidate360Inner() {
     return (
       <div className="max-w-xl space-y-4">
         <div>
-          <label className="block text-sm font-medium mb-2" style={{ color: 'var(--foreground)' }}>Search candidate to view 360°</label>
+          <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text-primary)' }}>Search candidate to view 360°</label>
           <SearchableSelect
             value={selectedId}
             options={candidateOptions}
@@ -128,14 +128,14 @@ function Candidate360Inner() {
             placeholder="Search by application no or name..."
           />
         </div>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           Or click a row in the Applicant Pipeline tab to open a candidate{String.fromCharCode(39)}s 360° profile.
         </p>
       </div>
     );
   }
 
-  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading 360°...</div>;
+  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading 360°...</div>;
   if (!data) return null;
 
   const s = data.currentStatus;
@@ -157,17 +157,17 @@ function Candidate360Inner() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-3">
-              <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{data.fullName}</h2>
+              <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{data.fullName}</h2>
               {s && (
                 <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: (s.color ?? '#6b7280') + '20', color: s.color ?? '#6b7280' }}>
                   {s.statusName}
                 </span>
               )}
             </div>
-            <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
               {data.applicationNo} · {data.mobile} · {data.email}
             </p>
-            <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
               {data.department?.name ?? '—'} / {data.designation?.name ?? '—'}
               {data.jobPosting ? ` · ${data.jobPosting.title}` : ''}
               {data.sourceChannel ? ` · ${data.sourceChannel.channelName}` : ''}
@@ -189,15 +189,15 @@ function Candidate360Inner() {
       </div>
 
       {/* Sub-tabs */}
-      <div className="flex gap-1 overflow-x-auto rounded-lg border p-1" style={{ borderColor: 'var(--border)' }}>
+      <div className="flex gap-1 overflow-x-auto rounded-lg border p-1" style={{ borderColor: 'var(--border-main)' }}>
         {SUB_TABS.map((t) => (
           <button
             key={t}
             onClick={() => setSubTab(t)}
             className="whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition"
             style={{
-              backgroundColor: subTab === t ? 'var(--accent)' : 'transparent',
-              color: subTab === t ? '#fff' : 'var(--foreground-muted)',
+              backgroundColor: subTab === t ? 'var(--primary)' : 'transparent',
+              color: subTab === t ? '#fff' : 'var(--text-muted)',
             }}
           >
             {t}
@@ -209,7 +209,7 @@ function Candidate360Inner() {
       <div className="card p-5">
         {subTab === 'Overview' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Summary</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Summary</h3>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <InfoRow label="Application No" value={data.applicationNo} />
               <InfoRow label="Applied Date" value={new Date(data.createdAt).toLocaleDateString()} />
@@ -228,11 +228,11 @@ function Candidate360Inner() {
             </div>
 
             {/* Candidate Self-Service Portal link generator (BRD §10.6) */}
-            <div className="rounded-lg border p-3 mt-2" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+            <div className="rounded-lg border p-3 mt-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
               <div className="flex justify-between items-center">
                 <div>
-                  <h4 className="text-xs font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>Candidate Portal Link</h4>
-                  <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>Generate a token-based link the candidate can use to view status, upload documents, accept/reject offers, and message HR.</p>
+                  <h4 className="text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Candidate Portal Link</h4>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Generate a token-based link the candidate can use to view status, upload documents, accept/reject offers, and message HR.</p>
                 </div>
                 <button
                   onClick={async () => {
@@ -254,7 +254,7 @@ function Candidate360Inner() {
                   }}
                   disabled={portalLoading}
                   className="rounded-lg px-3 py-1.5 text-xs font-medium text-white"
-                  style={{ backgroundColor: 'var(--accent)', opacity: portalLoading ? 0.6 : 1 }}
+                  style={{ backgroundColor: 'var(--primary)', opacity: portalLoading ? 0.6 : 1 }}
                 >
                   {portalLoading ? 'Generating...' : 'Generate Link'}
                 </button>
@@ -265,13 +265,13 @@ function Candidate360Inner() {
                     readOnly
                     value={portalLink}
                     className="flex-1 rounded border px-2 py-1 text-xs"
-                    style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
                     onFocus={(e) => e.currentTarget.select()}
                   />
                   <button
                     onClick={() => { navigator.clipboard.writeText(portalLink); toast.success('Link copied to clipboard'); }}
                     className="rounded px-2 py-1 text-xs font-medium"
-                    style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                    style={{ backgroundColor: 'var(--primary)', color: '#fff' }}
                   >
                     Copy
                   </button>
@@ -283,7 +283,7 @@ function Candidate360Inner() {
 
         {subTab === 'Personal' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Personal Details</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Personal Details</h3>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <InfoRow label="Title" value={data.title ?? '—'} />
               <InfoRow label="Full Name" value={data.fullName} />
@@ -294,7 +294,7 @@ function Candidate360Inner() {
             </div>
             {data.detail && (
               <>
-                <h4 className="text-xs font-semibold uppercase pt-3" style={{ color: 'var(--foreground-muted)' }}>Extended Details</h4>
+                <h4 className="text-xs font-semibold uppercase pt-3" style={{ color: 'var(--text-muted)' }}>Extended Details</h4>
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <InfoRow label="Gender" value={data.detail.gender ?? '—'} />
                   <InfoRow label="Blood Group" value={data.detail.bloodGroup ?? '—'} />
@@ -310,7 +310,7 @@ function Candidate360Inner() {
 
         {subTab === 'Application' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Application Information</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Application Information</h3>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <InfoRow label="Application No" value={data.applicationNo} />
               <InfoRow label="Applied On" value={new Date(data.createdAt).toLocaleDateString()} />
@@ -322,7 +322,7 @@ function Candidate360Inner() {
             </div>
             {data.detail && (
               <>
-                <h4 className="text-xs font-semibold uppercase pt-3" style={{ color: 'var(--foreground-muted)' }}>Profile Summary</h4>
+                <h4 className="text-xs font-semibold uppercase pt-3" style={{ color: 'var(--text-muted)' }}>Profile Summary</h4>
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <InfoRow label="Total Experience" value={data.detail.totalExperience ?? '—'} />
                   <InfoRow label="Current Company" value={data.detail.currentCompany ?? '—'} />
@@ -333,8 +333,8 @@ function Candidate360Inner() {
                 </div>
                 {data.detail.skills && (
                   <div className="pt-2">
-                    <span className="text-xs font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>Skills</span>
-                    <p className="text-sm mt-1" style={{ color: 'var(--foreground)' }}>{data.detail.skills}</p>
+                    <span className="text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Skills</span>
+                    <p className="text-sm mt-1" style={{ color: 'var(--text-primary)' }}>{data.detail.skills}</p>
                   </div>
                 )}
               </>
@@ -344,19 +344,19 @@ function Candidate360Inner() {
 
         {subTab === 'Call' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Call History ({data.callInterviews?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Call History ({data.callInterviews?.length ?? 0})</h3>
             {(data.callInterviews?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No calls logged yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No calls logged yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.callInterviews!.map((c) => (
-                  <div key={c.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={c.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{c.callOutcome}</span>
-                      <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{new Date(c.callDate).toLocaleDateString()} {c.callTime}</span>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{c.callOutcome}</span>
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(c.callDate).toLocaleDateString()} {c.callTime}</span>
                     </div>
-                    {c.remarks && <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{c.remarks}</p>}
-                    {c.nextAction && <p className="text-xs mt-1" style={{ color: 'var(--accent)' }}>Next: {c.nextAction}</p>}
+                    {c.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{c.remarks}</p>}
+                    {c.nextAction && <p className="text-xs mt-1" style={{ color: 'var(--primary)' }}>Next: {c.nextAction}</p>}
                   </div>
                 ))}
               </div>
@@ -366,26 +366,26 @@ function Candidate360Inner() {
 
         {subTab === 'Interview' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Interview History ({data.interviewSchedules?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Interview History ({data.interviewSchedules?.length ?? 0})</h3>
             {(data.interviewSchedules?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No interviews scheduled yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No interviews scheduled yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.interviewSchedules!.map((i) => (
-                  <div key={i.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={i.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                         {i.interviewLevel?.levelName} · {i.interviewType?.typeName}
                       </span>
                       <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.status === 'Completed' ? '#dcfce7' : i.status === 'Pending' ? '#fef3c7' : '#fee2e2', color: i.status === 'Completed' ? '#166534' : i.status === 'Pending' ? '#92400e' : '#991b1b' }}>
                         {i.status}
                       </span>
                     </div>
-                    <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>
+                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                       {new Date(i.scheduledDate).toLocaleDateString()} {i.startTime} · {i.interviewer ? `${i.interviewer.firstName} ${i.interviewer.lastName}` : '—'} · {i.mode}
                     </p>
                     {i.evaluationSummary && (
-                      <p className="text-xs mt-1" style={{ color: 'var(--accent)' }}>
+                      <p className="text-xs mt-1" style={{ color: 'var(--primary)' }}>
                         Score: {i.evaluationSummary.totalScore}/{i.evaluationSummary.maxScore ?? '?'} · {i.evaluationSummary.result} · {i.evaluationSummary.recommendation}
                       </p>
                     )}
@@ -398,16 +398,16 @@ function Candidate360Inner() {
 
         {subTab === 'Documents' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Documents ({data.documents?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Documents ({data.documents?.length ?? 0})</h3>
             {(data.documents?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No documents uploaded yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No documents uploaded yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.documents!.map((d) => (
-                  <div key={d.id} className="rounded-lg border p-3 flex justify-between items-center" style={{ borderColor: 'var(--border)' }}>
+                  <div key={d.id} className="rounded-lg border p-3 flex justify-between items-center" style={{ borderColor: 'var(--border-main)' }}>
                     <div>
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{d.documentType?.documentName ?? 'Unknown'}</span>
-                      <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{d.fileName ?? 'No filename'}</p>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{d.documentType?.documentName ?? 'Unknown'}</span>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.fileName ?? 'No filename'}</p>
                     </div>
                     <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: d.status === 'Verified' ? '#dcfce7' : d.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: d.status === 'Verified' ? '#166534' : d.status === 'Rejected' ? '#991b1b' : '#92400e' }}>
                       {d.status}
@@ -421,26 +421,26 @@ function Candidate360Inner() {
 
         {subTab === 'Evaluation' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Evaluation Summaries</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Evaluation Summaries</h3>
             {(data.interviewSchedules?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No evaluations yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No evaluations yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.interviewSchedules!.filter((i) => i.evaluationSummary).map((i) => (
-                  <div key={i.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={i.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                         {i.interviewLevel?.levelName} · {i.interviewType?.typeName}
                       </span>
                       <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.evaluationSummary!.result === 'Pass' ? '#dcfce7' : i.evaluationSummary!.result === 'Fail' ? '#fee2e2' : '#fef3c7', color: i.evaluationSummary!.result === 'Pass' ? '#166534' : i.evaluationSummary!.result === 'Fail' ? '#991b1b' : '#92400e' }}>
                         {i.evaluationSummary!.result}
                       </span>
                     </div>
-                    <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>
+                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                       Score: {i.evaluationSummary!.totalScore}/{i.evaluationSummary!.maxScore ?? '?'}
                     </p>
                     {i.evaluationSummary!.recommendation && (
-                      <p className="text-xs mt-1" style={{ color: 'var(--accent)' }}>Recommendation: {i.evaluationSummary!.recommendation}</p>
+                      <p className="text-xs mt-1" style={{ color: 'var(--primary)' }}>Recommendation: {i.evaluationSummary!.recommendation}</p>
                     )}
                   </div>
                 ))}
@@ -451,31 +451,31 @@ function Candidate360Inner() {
 
         {subTab === 'Offer' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Offer Letters ({data.offerLetters?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Offer Letters ({data.offerLetters?.length ?? 0})</h3>
             {(data.offerLetters?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No offers issued yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No offers issued yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.offerLetters!.map((o) => (
-                  <div key={o.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={o.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{o.offerNo}</span>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{o.offerNo}</span>
                       <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: o.status === 'Accepted' ? '#dcfce7' : o.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: o.status === 'Accepted' ? '#166534' : o.status === 'Rejected' ? '#991b1b' : '#92400e' }}>{o.status}</span>
                     </div>
-                    {o.proposedSalary && <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>Proposed CTC: ₹{o.proposedSalary.toLocaleString()}</p>}
+                    {o.proposedSalary && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Proposed CTC: ₹{o.proposedSalary.toLocaleString()}</p>}
                   </div>
                 ))}
               </div>
             )}
-            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--foreground)' }}>Appointment Orders ({data.appointmentOrders?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Appointment Orders ({data.appointmentOrders?.length ?? 0})</h3>
             {(data.appointmentOrders?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No appointment orders issued yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No appointment orders issued yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.appointmentOrders!.map((a) => (
-                  <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{a.apptNo}</span>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{a.apptNo}</span>
                       <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: a.status === 'Accepted' ? '#dcfce7' : a.status === 'Declined' ? '#fee2e2' : '#fef3c7', color: a.status === 'Accepted' ? '#166534' : a.status === 'Declined' ? '#991b1b' : '#92400e' }}>{a.status}</span>
                     </div>
                   </div>
@@ -487,55 +487,55 @@ function Candidate360Inner() {
 
         {subTab === 'Joining' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Joining Status</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Joining Status</h3>
             {data.joining ? (
-              <div className="rounded-lg border p-3 space-y-2" style={{ borderColor: 'var(--border)' }}>
+              <div className="rounded-lg border p-3 space-y-2" style={{ borderColor: 'var(--border-main)' }}>
                 <div className="flex justify-between">
-                  <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Joining #{data.joining.id}</span>
+                  <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Joining #{data.joining.id}</span>
                   <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: data.joining.joiningStatus === 'Joined' ? '#dcfce7' : '#fef3c7', color: data.joining.joiningStatus === 'Joined' ? '#166534' : '#92400e' }}>{data.joining.joiningStatus}</span>
                 </div>
-                {data.joining.joiningDate && <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Planned: {new Date(data.joining.joiningDate).toLocaleDateString()}</p>}
+                {data.joining.joiningDate && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Planned: {new Date(data.joining.joiningDate).toLocaleDateString()}</p>}
               </div>
             ) : (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No joining record yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No joining record yet.</p>
             )}
 
-            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--foreground)' }}>Joining Checklist ({data.checklistItems?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Joining Checklist ({data.checklistItems?.length ?? 0})</h3>
             {(data.checklistItems?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No checklist items.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No checklist items.</p>
             ) : (
               <div className="space-y-1">
                 {data.checklistItems!.map((c) => (
-                  <div key={c.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-                    <span style={{ color: 'var(--foreground)' }}>{c.checklistMaster?.itemName ?? 'Unknown'}</span>
+                  <div key={c.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                    <span style={{ color: 'var(--text-primary)' }}>{c.checklistMaster?.itemName ?? 'Unknown'}</span>
                     <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: c.status === 'Received' || c.status === 'Verified' ? '#dcfce7' : c.status === 'Not Required' ? '#e5e7eb' : '#fef3c7', color: c.status === 'Received' || c.status === 'Verified' ? '#166534' : c.status === 'Not Required' ? '#6b7280' : '#92400e' }}>{c.status}</span>
                   </div>
                 ))}
               </div>
             )}
 
-            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--foreground)' }}>BGV Records ({data.bgvRecords?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>BGV Records ({data.bgvRecords?.length ?? 0})</h3>
             {(data.bgvRecords?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No BGV records.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No BGV records.</p>
             ) : (
               <div className="space-y-1">
                 {data.bgvRecords!.map((b) => (
-                  <div key={b.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-                    <span style={{ color: 'var(--foreground)' }}>{b.bgvStep?.stepName ?? 'Unknown'}</span>
+                  <div key={b.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                    <span style={{ color: 'var(--text-primary)' }}>{b.bgvStep?.stepName ?? 'Unknown'}</span>
                     <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: b.status === 'Completed' ? '#dcfce7' : b.status === 'Failed' ? '#fee2e2' : '#fef3c7', color: b.status === 'Completed' ? '#166534' : b.status === 'Failed' ? '#991b1b' : '#92400e' }}>{b.status}</span>
                   </div>
                 ))}
               </div>
             )}
 
-            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--foreground)' }}>Internships ({data.internships?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Internships ({data.internships?.length ?? 0})</h3>
             {(data.internships?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No internship records.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No internship records.</p>
             ) : (
               <div className="space-y-1">
                 {data.internships!.map((i) => (
-                  <div key={i.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-                    <span style={{ color: 'var(--foreground)' }}>{i.internId}</span>
+                  <div key={i.id} className="flex justify-between text-sm rounded border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                    <span style={{ color: 'var(--text-primary)' }}>{i.internId}</span>
                     <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.status === 'Completed' ? '#dcfce7' : i.status === 'Terminated' ? '#fee2e2' : '#fef3c7', color: i.status === 'Completed' ? '#166534' : i.status === 'Terminated' ? '#991b1b' : '#92400e' }}>{i.status}</span>
                   </div>
                 ))}
@@ -546,21 +546,21 @@ function Candidate360Inner() {
 
         {subTab === 'Activity' && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Activity Log ({data.activityLogs?.length ?? 0})</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Activity Log ({data.activityLogs?.length ?? 0})</h3>
             {(data.activityLogs?.length ?? 0) === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No activity logged yet.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No activity logged yet.</p>
             ) : (
               <div className="space-y-2">
                 {data.activityLogs!.map((a) => (
-                  <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{a.action}</span>
-                      <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{new Date(a.createdAt).toLocaleString()}</span>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{a.action}</span>
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(a.createdAt).toLocaleString()}</span>
                     </div>
                     {a.fromStatus && a.toStatus && (
-                      <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{a.fromStatus} → {a.toStatus}</p>
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{a.fromStatus} → {a.toStatus}</p>
                     )}
-                    {a.remarks && <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{a.remarks}</p>}
+                    {a.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{a.remarks}</p>}
                   </div>
                 ))}
               </div>
@@ -572,22 +572,22 @@ function Candidate360Inner() {
   );
 }
 
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{label}</span>
-      <p className="font-medium" style={{ color: 'var(--foreground)' }}>{value}</p>
+      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{label}</span>
+      <p className="font-medium" style={{ color: 'var(--text-primary)' }}>{value}</p>
     </div>
   );
 }
 
 function StatBox({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-lg border p-3 text-center" style={{ borderColor: 'var(--border)' }}>
-      <p className="text-lg font-bold" style={{ color: 'var(--accent)' }}>{value}</p>
-      <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{label}</p>
+    <div className="rounded-lg border p-3 text-center" style={{ borderColor: 'var(--border-main)' }}>
+      <p className="text-lg font-bold" style={{ color: 'var(--primary)' }}>{value}</p>
+      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{label}</p>
     </div>
   );
 }

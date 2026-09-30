@@ -6,7 +6,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SectionCard, useToast, type Column } from '@/components/ui';
+import { displayName } from '@/lib/displayName';
 
 interface ActivityItem {
   id: number;
@@ -57,14 +58,15 @@ export default function EmployeeActivityPage() {
     {
       key: 'activityAt',
       label: 'Date/Time',
+      className: 'whitespace-nowrap',
       render: (row) => new Date(row.activityAt).toLocaleString(),
     },
     {
       key: 'employee',
       label: 'Employee',
       render: (row) => (
-        <Link href={`/employees/${row.employee.id}`} className="hover:underline" style={{ color: 'var(--accent)' }}>
-          {row.employee.firstName} {row.employee.lastName} ({row.employee.employeeCode})
+        <Link href={`/employees/${row.employee.id}`} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+          {displayName(row.employee)} ({row.employee.employeeCode})
         </Link>
       ),
     },
@@ -76,29 +78,29 @@ export default function EmployeeActivityPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Employee Activity
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Read-only chronological timeline of changes across all employees.
-        </p>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={items}
-        pagination={pagination}
-        loading={loading}
-        searchValue={search}
-        searchPlaceholder="Search by employee code or name..."
-        onSearchChange={(v) => {
-          setSearch(v);
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        emptyMessage="No activity recorded yet."
+      <PageHeader
+        eyebrow="Employees · Profile"
+        title="Employee Activity"
+        description="Read-only chronological timeline of changes across all employees."
       />
+
+      <SectionCard title="Activity" count={loading ? undefined : pagination.total} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={items}
+          pagination={pagination}
+          loading={loading}
+          searchValue={search}
+          searchPlaceholder="Search by employee code or name..."
+          onSearchChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
+          onPageChange={setPage}
+          emptyMessage="No activity recorded yet."
+        />
+      </SectionCard>
     </div>
   );
 }

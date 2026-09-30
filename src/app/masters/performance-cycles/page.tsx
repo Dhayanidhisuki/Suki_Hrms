@@ -131,7 +131,7 @@ export default function PerformanceCyclesPage() {
       render: (row) => (
         <div className="leading-tight">
           <div className="font-medium">{row.name}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{row.cycleType.replace('_', '-')}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{row.cycleType.replace('_', '-')}</div>
         </div>
       ),
     },
@@ -171,7 +171,7 @@ export default function PerformanceCyclesPage() {
           filters={
             <select
               className="rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
-              style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+              style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
               value={status}
               onChange={(e) => setStatus(e.target.value)}
             >
@@ -194,6 +194,7 @@ export default function PerformanceCyclesPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
       <ConfirmDialog
         isOpen={deleteId != null}

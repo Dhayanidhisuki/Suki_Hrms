@@ -17,6 +17,12 @@ interface Props {
   lastName: string;
   photoPath: string | null;
   size?: number;
+  /**
+   * Upload/remove URL. Defaults to the HR-side `/api/employees/<id>/photo`;
+   * self-service surfaces (ESS profile) pass `/api/workforce/my-profile/photo`
+   * since their session resolves the employee, not the id + edit permission.
+   */
+  endpoint?: string;
   /** Called with the new path (or null after a remove) once the server confirms it. */
   onChanged: (photoPath: string | null) => void;
 }
@@ -39,10 +45,11 @@ const TrashIcon = () => (
   </svg>
 );
 
-export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, photoPath, size = 88, onChanged }: Props) {
+export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, photoPath, size = 88, endpoint, onChanged }: Props) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const url = endpoint ?? `/api/employees/${employeeId}/photo`;
 
   const handlePick = () => inputRef.current?.click();
 
@@ -55,7 +62,7 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await fetch(`/api/employees/${employeeId}/photo`, { method: 'POST', body: formData });
+      const res = await fetch(url, { method: 'POST', body: formData });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Upload failed');
       onChanged(json.profilePhotoPath);
@@ -70,7 +77,7 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
   const handleRemove = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/employees/${employeeId}/photo`, { method: 'DELETE' });
+      const res = await fetch(url, { method: 'DELETE' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Remove failed');
       onChanged(null);
@@ -101,7 +108,7 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
         aria-label={photoPath ? 'Change profile photo' : 'Upload profile photo'}
         title={photoPath ? 'Change profile photo' : 'Upload profile photo'}
         className="absolute bottom-0 right-0 inline-flex h-7 w-7 items-center justify-center rounded-full text-white shadow-md transition hover:opacity-90 disabled:opacity-60"
-        style={{ backgroundColor: 'var(--accent)', border: '2px solid var(--surface)' }}
+        style={{ backgroundColor: 'var(--primary)', border: '2px solid var(--bg-card)' }}
       >
         <CameraIcon />
       </button>
@@ -113,7 +120,7 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
           aria-label="Remove profile photo"
           title="Remove profile photo"
           className="absolute -top-1 -right-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-white shadow-md transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--danger)', border: '2px solid var(--surface)' }}
+          style={{ backgroundColor: 'var(--color-danger)', border: '2px solid var(--bg-card)' }}
         >
           <TrashIcon />
         </button>

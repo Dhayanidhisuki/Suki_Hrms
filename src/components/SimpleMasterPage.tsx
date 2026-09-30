@@ -8,10 +8,28 @@
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Boxes, CircleCheck } from 'lucide-react';
-import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, type Column, type FieldDef, KPICard, KPIGrid } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
+import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { useModuleStats } from '@/hooks/useModuleStats';
+import type { MasterGroup } from '@/lib/rbac-masters';
 
-interface SimpleMaster {
+/** One KPI card, computed client-side from the loaded rows — see `kpis`. */
+export interface MasterKpi {
+  label: string;
+  value: string | number;
+  tone?: 'default' | 'success' | 'warning' | 'danger';
+  icon?: IconName;
+}
+
+const KPI_TONE: Record<NonNullable<MasterKpi['tone']>, KPITone> = {
+  default: 'info',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+};
+
+export interface SimpleMaster {
   id: number;
   code: string;
   name: string;
@@ -35,11 +53,13 @@ const activeField: FieldDef = { name: 'isActive', label: 'Active', type: 'checkb
 interface SimpleMasterPageProps {
   title: string;
   apiPath: string;
+  /** Which masters permission group this table belongs to (org/statutory/shift/dropdown/definition — see src/lib/rbac-masters.ts's PATH_TO_GROUP, keyed by apiPath). Gates Add/Edit/Delete: an HR Viewer role (view-only in this group) never sees them. */
+  mastersGroup: MasterGroup;
   addLabel?: string;
-  /** One-line description under the title, matching the masters page pattern. */
-  subtitle?: string;
   /** Icon for the KPI cards (Total/Active share it; the third card takes its own). */
   icon?: ReactNode;
+  /** Module name for the server-driven /api/stats/<module> KPI row (Total/Active + optional extraStat). Mutually exclusive with `kpis`. */
+  statsModule?: string;
   /**
    * A third KPI card driven by data the caller already has (e.g. mapped
    * designations, mapped workforce). Optional because it means something
@@ -63,29 +83,63 @@ interface SimpleMasterPageProps {
    * it. Hides the Code field on Add; shows it disabled (for reference) on Edit.
    */
   autoCode?: boolean;
-  /** Module name for KPI stats (e.g., 'departments', 'designations'). If provided, KPI cards are shown. */
-  statsModule?: string;
+  /**
+   * Computes KPI cards from the currently loaded rows — client-side, no
+   * extra fetch. Omit (or return an empty array) for no KPI row at all,
+   * which is the default: a repeated Total/Active pair on every master
+   * wasn't information, just noise. Opt in only where a number actually
+   * means something for that master.
+   */
+  kpis?: (rows: SimpleMaster[]) => MasterKpi[];
   /** Custom label for the Code column/field. Defaults to "Code". */
   codeLabel?: string;
   /** Custom label for the Name column/field. Defaults to "Name". */
   nameLabel?: string;
+  codePlaceholder?: string;
+  namePlaceholder?: string;
+  /** Fields rendered after Name and before Description, in both modes — the
+   * record's own details (headcount, GST no., address). `extraFields` stays
+   * the lookup slot before Code. */
+  detailFields?: FieldDef[];
+  /** Last word on the request body — turn '' into null for optional
+   * columns, inject a scoping FK, etc. Receives the values after the
+   * default description→null. */
+  transformPayload?: (values: Record<string, unknown>) => Record<string, unknown>;
+  /** Extra query-string params on the list fetch (e.g. a parent-master scope). */
+  queryParams?: Record<string, string>;
+  /** Initial values for the Add form beyond `isActive: true` (e.g. the
+   * scoped parent pre-selected). */
+  addDefaults?: Record<string, FieldValue | undefined>;
+  /** One-line description rendered under the title, matching the masters page pattern. */
+  subtitle?: ReactNode;
+  /** Override the default soft-delete confirm copy. */
+  deleteDialog?: { title: string; message: string; confirmLabel?: string };
 }
 
 export default function SimpleMasterPage({
   title,
   apiPath,
+  mastersGroup,
   addLabel,
   subtitle,
   icon,
+  statsModule,
   extraStat,
   embedded = false,
   extraFields = [],
   extraColumns = [],
   extraInitialValues,
   autoCode = false,
-  statsModule,
+  kpis,
   codeLabel = 'Code',
   nameLabel = 'Name',
+  codePlaceholder = 'e.g. MGR',
+  namePlaceholder = 'e.g. Manager',
+  detailFields = [],
+  transformPayload,
+  queryParams,
+  addDefaults,
+  deleteDialog,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,38 +151,66 @@ export default function SimpleMasterPage({
   const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // null = not yet determined. Every current master comfortably fits in one
+  // 500-row fetch (the largest today is 45 rows) — client-side sort/search/
+  // status-filter only give correct results against the whole dataset, so
+  // this is tried first; the server-paged fallback below only kicks in if a
+  // master ever legitimately exceeds it.
+  const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
 
-  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: 'e.g. MGR' };
+  const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder };
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
-  const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: 'e.g. Manager' };
+  const nameField: FieldDef = { name: 'name', label: nameLabel, type: 'text', required: true, placeholder: namePlaceholder };
 
+  const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
+  const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
   const { stats } = useModuleStats(statsModule || '');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
+  const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  // Serialised so a caller passing a fresh object literal each render
+  // doesn't recreate fetchData (and refetch) on every render.
+  const scopeQuery = queryParams ? new URLSearchParams(queryParams).toString() : '';
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: '20',
-        ...(search ? { search } : {}),
-        ...(status ? { status } : {}),
-      });
-      const res = await fetch(`${apiPath}?${params}`);
+      const bulkParams = new URLSearchParams(scopeQuery);
+      bulkParams.set('page', '1');
+      bulkParams.set('limit', '500');
+      if (status) bulkParams.set('status', status);
+      const res = await fetch(`${apiPath}?${bulkParams}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
-      setRecords(json.data);
-      setPagination(json.pagination);
+      if (json.pagination.totalPages <= 1) {
+        setRecords(json.data);
+        setPagination(json.pagination);
+        setFitsOnOnePage(true);
+        return;
+      }
+      // Fallback: more records exist than one fetch covers. Client-side
+      // sort/search/filter would silently miss rows, so fall back to the
+      // original server-paged fetch instead of showing wrong results.
+      setFitsOnOnePage(false);
+      const params = new URLSearchParams(scopeQuery);
+      params.set('page', String(page));
+      params.set('limit', '20');
+      if (search) params.set('search', search);
+      if (status) params.set('status', status);
+      const res2 = await fetch(`${apiPath}?${params}`);
+      if (!res2.ok) throw new Error('Failed to fetch');
+      const json2: ApiResponse = await res2.json();
+      setRecords(json2.data);
+      setPagination(json2.pagination);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [apiPath, page, search, status, toast]);
+  }, [apiPath, page, search, status, scopeQuery, toast]);
 
   useEffect(() => {
     fetchData();
@@ -136,7 +218,7 @@ export default function SimpleMasterPage({
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true });
+    setInitialValues({ isActive: true, ...(addDefaults ?? {}) });
     setModalOpen(true);
   };
 
@@ -153,7 +235,12 @@ export default function SimpleMasterPage({
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    const payload = { ...values, description: values.description || null };
+    // Defense in depth — the server rejects via checkMasterPermission
+    // regardless; this just avoids a confusing error toast if a stale UI
+    // state somehow lets a read-only user reach submit.
+    if (!canEdit) throw new Error('You do not have permission to edit this.');
+    const base: Record<string, unknown> = { ...values, description: values.description || null };
+    const payload = transformPayload ? transformPayload(base) : base;
     const url = editingId ? `${apiPath}/${editingId}` : apiPath;
     const method = editingId ? 'PUT' : 'POST';
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -166,6 +253,7 @@ export default function SimpleMasterPage({
   };
 
   const handleDelete = async (id: number) => {
+    if (!canEdit) return;
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) {
       const err = await res.json();
@@ -175,6 +263,8 @@ export default function SimpleMasterPage({
     fetchData();
     toast.success('Deleted successfully.');
   };
+
+  const kpiCards = kpis?.(records) ?? [];
 
   const columns: Column<SimpleMaster>[] = [
     { key: 'code', label: codeLabel, sortable: true, className: 'font-medium' },
@@ -188,8 +278,8 @@ export default function SimpleMasterPage({
         <span
           className="px-2 py-0.5 text-xs font-medium rounded-full"
           style={{
-            backgroundColor: row.isActive ? 'var(--success-soft)' : 'var(--danger-soft)',
-            color: row.isActive ? 'var(--success)' : 'var(--danger)',
+            backgroundColor: row.isActive ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
+            color: row.isActive ? 'var(--color-success-text)' : 'var(--color-danger-text)',
           }}
         >
           {row.isActive ? 'Active' : 'Inactive'}
@@ -203,11 +293,11 @@ export default function SimpleMasterPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           {embedded ? (
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
               {title}
             </h2>
           ) : (
-            <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
               {title}
             </h1>
           )}
@@ -217,16 +307,19 @@ export default function SimpleMasterPage({
             </p>
           )}
         </div>
-        <button
-          onClick={handleAdd}
-          className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
-        </button>
+        {canEdit && (
+          <button
+            onClick={handleAdd}
+            className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+            style={{ backgroundColor: 'var(--primary)' }}
+          >
+            + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
+          </button>
+        )}
       </div>
 
-      {/* KPI Cards */}
+      {/* KPI Cards — statsModule fetches server-side counts; kpis computes
+          them from loaded rows. Mutually exclusive per page. */}
       {statsModule && (
         <KPIGrid columns={extraStat ? 3 : 2}>
           <KPICard
@@ -258,6 +351,20 @@ export default function SimpleMasterPage({
         </KPIGrid>
       )}
 
+      {kpiCards.length > 0 && (
+        <KPIGrid columns={2}>
+          {kpiCards.map((k) => (
+            <KPICard
+              key={k.label}
+              label={k.label}
+              value={k.value}
+              tone={KPI_TONE[k.tone ?? 'default']}
+              icon={k.icon ? <Icon name={k.icon} /> : undefined}
+            />
+          ))}
+        </KPIGrid>
+      )}
+
       <DataTable
         columns={columns}
         data={records}
@@ -285,27 +392,31 @@ export default function SimpleMasterPage({
           setPage(1);
         }}
         onPageChange={setPage}
-        onEdit={handleEdit}
-        onDelete={(row) => setDeleteId(row.id)}
+        onEdit={canEdit ? handleEdit : undefined}
+        onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
+        clientPaging={fitsOnOnePage === true}
+        clientPageSize={20}
       />
 
       <FormModal
         title={editingId ? `Edit ${title.replace(/s$/, '')}` : `Add ${title.replace(/s$/, '')}`}
         fields={
           autoCode
-            ? [...(editingId ? [autoCodeField] : []), nameField, descriptionField, ...extraFields, activeField]
-            : [...extraFields, codeField, nameField, descriptionField, activeField]
+            ? [...(editingId ? [autoCodeField] : []), nameField, ...detailFields, descriptionField, ...extraFields, activeField]
+            : [...extraFields, codeField, nameField, ...detailFields, descriptionField, activeField]
         }
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog
-        title={`Delete ${title.replace(/s$/, '')}`}
-        message={`Are you sure you want to soft-delete this ${title.replace(/s$/, '').toLowerCase()}? It will be marked inactive and hidden from lists.`}
+        title={deleteDialog?.title ?? `Delete ${title.replace(/s$/, '')}`}
+        message={deleteDialog?.message ?? `Are you sure you want to soft-delete this ${title.replace(/s$/, '').toLowerCase()}? It will be marked inactive and hidden from lists.`}
+        confirmLabel={deleteDialog?.confirmLabel}
         isOpen={deleteId !== null}
         onConfirm={() => deleteId && handleDelete(deleteId)}
         onClose={() => setDeleteId(null)}

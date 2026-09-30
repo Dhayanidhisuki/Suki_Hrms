@@ -126,7 +126,7 @@ export default function DocVerificationTab() {
   return (
     <div className="space-y-4">
       <div className="max-w-md">
-        <label className="block text-sm font-medium mb-1" style={{ color: 'var(--foreground)' }}>Select Candidate</label>
+        <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Select Candidate</label>
         <SearchableSelect value={selectedCandidate} options={candidateOptions} onChange={(v) => setSelectedCandidate(String(v))} placeholder="Search candidate..." />
       </div>
 
@@ -134,14 +134,14 @@ export default function DocVerificationTab() {
         <>
           {/* Upload form */}
           <div className="card p-5 space-y-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Upload Document</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Upload Document</h3>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Document Type *</label>
+                <label className="text-xs" style={{ color: 'var(--text-muted)' }}>Document Type *</label>
                 <SearchableSelect value={uploadDocType} options={docTypeOptions} onChange={(v) => setUploadDocType(String(v))} placeholder="Select type" />
               </div>
               <div>
-                <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>File *</label>
+                <label className="text-xs" style={{ color: 'var(--text-muted)' }}>File *</label>
                 <input
                   type="file"
                   className="w-full text-sm"
@@ -149,7 +149,7 @@ export default function DocVerificationTab() {
                 />
               </div>
               <div>
-                <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Remarks</label>
+                <label className="text-xs" style={{ color: 'var(--text-muted)' }}>Remarks</label>
                 <input
                   className="w-full rounded-lg border px-3 py-2 text-sm"
                   style={inputStyle}
@@ -159,7 +159,7 @@ export default function DocVerificationTab() {
               </div>
             </div>
             <div className="flex justify-end">
-              <button onClick={upload} disabled={uploading} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: uploading ? 0.6 : 1 }}>
+              <button onClick={upload} disabled={uploading} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: uploading ? 0.6 : 1 }}>
                 {uploading ? 'Uploading...' : 'Upload'}
               </button>
             </div>
@@ -196,4 +196,4 @@ export default function DocVerificationTab() {
   );
 }
 
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;

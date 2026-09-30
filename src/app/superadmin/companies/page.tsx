@@ -14,7 +14,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { CompanyModulePanel } from '@/components/superadmin/CompanyModulePanel';
 
 interface Company {
   id: number;
@@ -88,10 +89,20 @@ const EyeOffIcon = () => (
 );
 
 const passwordFields: FieldDef[] = [
+  // Admin Email is its own editable field — the login address can be changed
+  // here (default admin@<code>.suki.hrms is prefilled by the modal). Keep it
+  // out of the Role select; it is not a role.
+  { name: 'adminEmail', label: 'Admin Email', type: 'email', required: true, placeholder: 'e.g. admin@kunaero.suki.hrms' },
   { name: 'role', label: 'Role', type: 'select', required: true, options: ROLE_OPTIONS, defaultValue: 'company-admin' },
   { name: 'password', label: 'New Password', type: 'password', required: true, placeholder: 'At least 6 characters' },
   { name: 'confirmPassword', label: 'Confirm Password', type: 'password', required: true },
 ];
+
+// Same derivation the bootstrap-admin API uses for a company's default
+// login address — prefilled so the common case is read-only, still editable.
+function derivedAdminEmail(code: string): string {
+  return `admin@${code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.suki.hrms`;
+}
 
 export default function SuperadminCompaniesPage() {
   const toast = useToast();
@@ -108,6 +119,9 @@ export default function SuperadminCompaniesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [passwordModalRow, setPasswordModalRow] = useState<Company | null>(null);
   const [toggleBusyId, setToggleBusyId] = useState<number | null>(null);
+  // Clicking a company name drops its module-access panel down below the
+  // table — the same CompanyModulePanel the dedicated /modules page renders.
+  const [expandedCompany, setExpandedCompany] = useState<Company | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -129,9 +143,27 @@ export default function SuperadminCompaniesPage() {
     fetchData();
   }, [fetchData]);
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     setEditingRow(null);
-    setInitialValues({ role: 'company-admin' });
+    // Auto-generate the next sequential code (CC01, CC02, ...) from every
+    // existing company code — fetches beyond the current page so the number
+    // can't collide. Still editable if the superadmin wants a custom one.
+    let nextCode = 'CC01';
+    try {
+      const res = await fetch('/api/superadmin/companies?limit=500');
+      if (res.ok) {
+        const json = await res.json();
+        let max = 0;
+        for (const c of json.data ?? []) {
+          const m = /^CC(\d+)$/i.exec(String(c.code ?? ''));
+          if (m) max = Math.max(max, parseInt(m[1], 10));
+        }
+        nextCode = `CC${String(max + 1).padStart(2, '0')}`;
+      }
+    } catch {
+      // fall back to CC01
+    }
+    setInitialValues({ role: 'company-admin', code: nextCode });
     setModalOpen(true);
   };
 
@@ -269,7 +301,11 @@ export default function SuperadminCompaniesPage() {
     const res = await fetch(`/api/superadmin/companies/${passwordModalRow.id}/bootstrap-admin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password, role: String(values.role ?? 'company-admin') }),
+      body: JSON.stringify({
+        password,
+        role: String(values.role ?? 'company-admin'),
+        email: String(values.adminEmail ?? '').trim() || undefined,
+      }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error ?? 'Failed to set admin login password');
@@ -280,21 +316,29 @@ export default function SuperadminCompaniesPage() {
 
   const columns: Column<Company>[] = [
     { key: 'code', label: 'Code', sortable: true, className: 'font-medium' },
-    { key: 'name', label: 'Name' },
+    {
+      key: 'name',
+      label: 'Name',
+      render: (row) => (
+        <button
+          onClick={() => setExpandedCompany((cur) => (cur?.id === row.id ? null : row))}
+          className="flex items-center gap-1.5 text-left font-medium hover:underline"
+          style={{ color: 'var(--accent)' }}
+          title="Module access — expand the toggle panel below"
+        >
+          <span>{row.name}</span>
+          <span className="text-[10px]">{expandedCompany?.id === row.id ? '▲' : '▼'}</span>
+        </button>
+      ),
+    },
     { key: 'description', label: 'Description', render: (row) => row.description ?? '—' },
     {
       key: 'isActive',
       label: 'Status',
       render: (row) => (
-        <span
-          className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
+        <StatusBadge tone={row.isActive ? 'success' : 'danger'}>
           {row.isActive ? 'Active' : 'Inactive'}
-        </span>
+        </StatusBadge>
       ),
     },
     {
@@ -303,10 +347,10 @@ export default function SuperadminCompaniesPage() {
       render: (row) => (
         <div className="flex flex-col gap-0.5">
           {row.admin && (
-            <span className="text-xs" style={{ color: 'var(--foreground)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-primary)' }}>
               {row.admin.email}
               {!row.admin.isActive && (
-                <span className="ml-1" style={{ color: '#991b1b' }}>
+                <span className="ml-1" style={{ color: 'var(--color-danger-text)' }}>
                   (inactive)
                 </span>
               )}
@@ -314,8 +358,8 @@ export default function SuperadminCompaniesPage() {
           )}
           <button
             onClick={() => setPasswordModalRow(row)}
-            className="text-left text-xs font-medium hover:underline"
-            style={{ color: 'var(--accent)' }}
+            className="cursor-pointer text-left text-xs font-medium hover:underline"
+            style={{ color: 'var(--primary)' }}
           >
             {row.admin ? 'Reset Password' : 'Create Login'}
           </button>
@@ -326,20 +370,19 @@ export default function SuperadminCompaniesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Companies
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Company
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Platform"
+        title="Companies"
+        description="Tenant companies on this HRMS instance — each gets a company-admin login at creation."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Company
+          </Button>
+        }
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
@@ -352,13 +395,40 @@ export default function SuperadminCompaniesPage() {
         onPageChange={setPage}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
+        renderExpandedRow={(row) =>
+          expandedCompany?.id === row.id ? (
+            <div
+              className="rounded-2xl border p-5 shadow-sm"
+              style={{
+                borderColor: 'var(--border, #e2e8f0)',
+                backgroundColor: 'var(--card, #fff)',
+                borderLeft: '3px solid var(--accent)',
+              }}
+            >
+              <div className="mb-4 flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--border, #e2e8f0)' }}>
+                <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+                  Module Management
+                </h2>
+                <button
+                  onClick={() => setExpandedCompany(null)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-sm transition hover:opacity-70"
+                  style={{ color: 'var(--muted-foreground, #64748b)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 35%, transparent)' }}
+                  title="Close"
+                >
+                  ✕
+                </button>
+              </div>
+              <CompanyModulePanel companyId={row.id} companyName={row.name} />
+            </div>
+          ) : null
+        }
         renderRowActions={(row) => (
           <button
             onClick={() => handleToggleActive(row)}
             disabled={toggleBusyId === row.id}
             title={row.isActive ? 'Deactivate — blocks this company\'s logins' : 'Activate'}
-            className="hover:opacity-70 disabled:opacity-40"
-            style={{ color: row.isActive ? '#166534' : '#991b1b' }}
+            className="cursor-pointer hover:opacity-70 disabled:opacity-40"
+            style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
           >
             {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
           </button>
@@ -386,7 +456,10 @@ export default function SuperadminCompaniesPage() {
       <FormModal
         title={passwordModalRow ? `${passwordModalRow.name} — ${passwordModalRow.admin ? 'Reset' : 'Set'} Admin Password` : ''}
         fields={passwordFields}
-        initialValues={{ role: 'company-admin' }}
+        initialValues={{
+          role: 'company-admin',
+          adminEmail: passwordModalRow?.admin?.email ?? (passwordModalRow ? derivedAdminEmail(passwordModalRow.code) : ''),
+        }}
         isOpen={passwordModalRow !== null}
         onClose={() => setPasswordModalRow(null)}
         onSubmit={async (values) => {

@@ -8,13 +8,16 @@
  * (see resolveEmployeeShiftConfig in src/lib/biometricConversion.ts), not
  * stored per-day.
  *
- * Doesn't reuse the generic FormModal pattern the other masters use — the
- * ordered shift list needs its own add/remove/reorder UI, which a flat form
- * can't express.
+ * The ordered shift list needs its own add/remove UI a flat field can't
+ * express (no reorder support in the shared repeater type), so it stays a
+ * custom section rendered via FormModal's `children` slot rather than a
+ * repeater field — everything else (Code/Name/Anchor Date/Description/
+ * Active) is a normal FormModal field.
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, SearchableSelect, ConfirmDialog, useToast, type Column, StatusPillTabs } from '@/components/ui';
+import { DataTable, SearchableSelect, ConfirmDialog, FormModal, PageHeader, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface ShiftRef {
@@ -62,13 +65,8 @@ export default function ShiftRotationPlansPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [anchorDate, setAnchorDate] = useState(todayIso());
-  const [description, setDescription] = useState('');
-  const [isActive, setIsActive] = useState(true);
+  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [cycle, setCycle] = useState<number[]>([]); // ordered shiftMasterIds
-  const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -105,22 +103,20 @@ export default function ShiftRotationPlansPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setCode('');
-    setName('');
-    setAnchorDate(todayIso());
-    setDescription('');
-    setIsActive(true);
+    setInitialValues({ anchorDate: todayIso(), isActive: true });
     setCycle([]);
     setModalOpen(true);
   };
 
   const handleEdit = (row: RotationPlan) => {
     setEditingId(row.id);
-    setCode(row.code);
-    setName(row.name);
-    setAnchorDate(row.anchorDate.slice(0, 10));
-    setDescription(row.description ?? '');
-    setIsActive(row.isActive);
+    setInitialValues({
+      code: row.code,
+      name: row.name,
+      anchorDate: row.anchorDate.slice(0, 10),
+      description: row.description ?? '',
+      isActive: row.isActive,
+    });
     setCycle(row.slots.map((s) => s.shiftMasterId));
     setModalOpen(true);
   };
@@ -135,31 +131,30 @@ export default function ShiftRotationPlansPage() {
     fetchData();
   };
 
-  const handleSave = async () => {
+  const handleSave = async (values: Record<string, string | number | boolean>) => {
     if (cycle.length < 2) {
-      toast.warning('Add at least 2 shifts to the rotation cycle.');
-      return;
+      throw new Error('Add at least 2 shifts to the rotation cycle.');
     }
-    setSaving(true);
-    try {
-      const url = editingId ? `/api/masters/shift-rotation-plans/${editingId}` : '/api/masters/shift-rotation-plans';
-      const method = editingId ? 'PUT' : 'POST';
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, name, anchorDate, description: description || null, isActive, shiftMasterIds: cycle }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error ?? 'Save failed');
-      }
-      setModalOpen(false);
-      fetchData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Save failed');
-    } finally {
-      setSaving(false);
+    const url = editingId ? `/api/masters/shift-rotation-plans/${editingId}` : '/api/masters/shift-rotation-plans';
+    const method = editingId ? 'PUT' : 'POST';
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: values.code,
+        name: values.name,
+        anchorDate: values.anchorDate,
+        description: values.description || null,
+        isActive: values.isActive,
+        shiftMasterIds: cycle,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error ?? 'Save failed');
     }
+    setModalOpen(false);
+    fetchData();
   };
 
   const shiftLabel = (id: number) => {
@@ -182,7 +177,10 @@ export default function ShiftRotationPlansPage() {
       render: (row) => (
         <span
           className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{ backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2', color: row.isActive ? '#166534' : '#991b1b' }}
+          style={{
+            backgroundColor: row.isActive ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
+            color: row.isActive ? 'var(--color-success-text)' : 'var(--color-danger-text)',
+          }}
         >
           {row.isActive ? 'Active' : 'Inactive'}
         </span>
@@ -190,44 +188,48 @@ export default function ShiftRotationPlansPage() {
     },
   ];
 
-  const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm';
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
+  const fields: FieldDef[] = [
+    { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. ROT-3W' },
+    { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. 3-Week Rotation' },
+    {
+      name: 'anchorDate',
+      label: 'Anchor Date',
+      type: 'date',
+      required: true,
+      span: 'full',
+      helpText: 'The week containing this date uses the first shift below; the cycle repeats every week after that.',
+    },
+    { name: 'description', label: 'Description', type: 'textarea', placeholder: 'Optional' },
+    { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
+  ];
 
   return (
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Shift Rotation Plans</h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Rotation Plan
-        </button>
-      </div>
-      <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-        Defines a weekly shift cycle (e.g. Shift 1 → Shift 2 → Shift 3 → back to Shift 1). Assign it to an employee via Employees &gt; Job
-        Profile &gt; Shift Assignment = Rotational — the applicable shift for any day is calculated automatically from the anchor date.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusPillTabs
-          items={[
-            { value: '', label: 'All' },
-            { value: 'active', label: 'Active', tone: 'success' },
-            { value: 'inactive', label: 'Inactive', tone: 'neutral' },
-          ]}
-          value={status}
-          onChange={(v) => { setStatus(v as '' | 'active' | 'inactive'); setPage(1); }}
-          idPrefix="shift-rotation-plans-status"
-        />
-      </div>
+      <PageHeader
+        title="Shift Rotation Plans"
+        description="Defines a weekly shift cycle (e.g. Shift 1 → Shift 2 → Shift 3 → back to Shift 1). Assign it to an employee via Employees > Job Profile > Shift Assignment = Rotational — the applicable shift for any day is calculated automatically from the anchor date."
+        actions={<Button variant="primary" onClick={handleAdd}>+ Add Rotation Plan</Button>}
+      />
 
       <DataTable
         columns={columns}
         data={records}
         pagination={pagination}
         loading={loading}
+        filtersLead
+        filters={
+          <StatusPillTabs
+            items={[
+              { value: '', label: 'All' },
+              { value: 'active', label: 'Active', tone: 'success' },
+              { value: 'inactive', label: 'Inactive', tone: 'neutral' },
+            ]}
+            value={status}
+            onChange={(v) => { setStatus(v as '' | 'active' | 'inactive'); setPage(1); }}
+            idPrefix="shift-rotation-plans-status"
+          />
+        }
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}
@@ -235,102 +237,55 @@ export default function ShiftRotationPlansPage() {
         onDelete={(row) => setDeleteId(row.id)}
       />
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div
-            className="w-full max-w-lg rounded-lg border p-5 space-y-4 max-h-[90vh] overflow-y-auto"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      <FormModal
+        title={editingId ? 'Edit Rotation Plan' : 'Add Rotation Plan'}
+        fields={fields}
+        initialValues={initialValues}
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleSave}
+        submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
+      >
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Weekly Cycle * (in order)</label>
+          {cycle.map((shiftId, idx) => (
+            <div key={idx} className="flex items-center gap-2">
+              <span className="text-xs w-14" style={{ color: 'var(--text-muted)' }}>Week {idx + 1}</span>
+              <div className="flex-1">
+                <SearchableSelect
+                  value={shiftId}
+                  options={shiftOptions.map((s) => ({ label: `${s.code} — ${s.name} (${s.startTime}-${s.endTime})`, value: s.id }))}
+                  onChange={(v) => setCycle((prev) => prev.map((id, i) => (i === idx ? Number(v) : id)))}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setCycle((prev) => prev.filter((_, i) => i !== idx))}
+                className="p-1.5 rounded"
+                style={{ color: 'var(--color-danger)' }}
+                aria-label={`Remove week ${idx + 1}`}
+              >
+                <Icon name="delete" size={14} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => setCycle((prev) => [...prev, shiftOptions[0]?.id ?? 0])}
+            disabled={shiftOptions.length === 0}
+            className="rounded-lg border px-3 py-2 text-sm font-medium self-start disabled:opacity-50"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-              {editingId ? 'Edit Rotation Plan' : 'Add Rotation Plan'}
-            </h2>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Code *</label>
-                <input value={code} onChange={(e) => setCode(e.target.value)} className={inputClass} style={inputStyle} placeholder="e.g. ROT-3W" />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Name *</label>
-                <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} style={inputStyle} placeholder="e.g. 3-Week Rotation" />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Anchor Date *</label>
-              <input type="date" value={anchorDate} onChange={(e) => setAnchorDate(e.target.value)} className={inputClass} style={inputStyle} />
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                The week containing this date uses the first shift below; the cycle repeats every week after that.
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Weekly Cycle * (in order)</label>
-              {cycle.map((shiftId, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <span className="text-xs w-14" style={{ color: 'var(--foreground-muted)' }}>Week {idx + 1}</span>
-                  <div className="flex-1">
-                    <SearchableSelect
-                      value={shiftId}
-                      options={shiftOptions.map((s) => ({ label: `${s.code} — ${s.name} (${s.startTime}-${s.endTime})`, value: s.id }))}
-                      onChange={(v) => setCycle((prev) => prev.map((id, i) => (i === idx ? Number(v) : id)))}
-                    />
-                  </div>
-                  <button
-                    onClick={() => setCycle((prev) => prev.filter((_, i) => i !== idx))}
-                    className="text-sm px-2 py-1 rounded"
-                    style={{ color: '#dc2626' }}
-                    aria-label={`Remove week ${idx + 1}`}
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))}
-              <button
-                onClick={() => setCycle((prev) => [...prev, shiftOptions[0]?.id ?? 0])}
-                disabled={shiftOptions.length === 0}
-                className="rounded-lg border px-3 py-2 text-sm font-medium self-start disabled:opacity-50"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                + Add week to cycle
-              </button>
-              {cycle.length > 0 && (
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  Preview: {cycle.map(shiftLabel).join(' → ')} → (repeats)
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Description</label>
-              <textarea value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} style={inputStyle} rows={2} />
-            </div>
-
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="h-4 w-4 rounded" style={{ accentColor: 'var(--accent)' }} />
-              <span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Active</span>
-            </label>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg border px-4 py-2 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !code || !name}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {saving ? 'Saving...' : editingId ? 'Update' : 'Create'}
-              </button>
-            </div>
-          </div>
+            + Add week to cycle
+          </button>
+          {cycle.length > 0 && (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Preview: {cycle.map(shiftLabel).join(' → ')} → (repeats)
+            </span>
+          )}
         </div>
-      )}
+      </FormModal>
 
       <ConfirmDialog
         title="Delete Rotation Plan"

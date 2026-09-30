@@ -315,26 +315,26 @@ export function PayslipView({
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex items-center justify-between print:hidden">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payslip</h1>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Payslip</h1>
         <div className="flex gap-2">
           {headerActions}
           <button
             onClick={() => window.print()}
             className="rounded-lg px-3 py-2 text-sm font-medium text-white"
-            style={{ backgroundColor: 'var(--accent)' }}
+            style={{ backgroundColor: 'var(--primary)' }}
           >
             Print
           </button>
         </div>
       </div>
 
-      <div className="rounded-lg border p-5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="rounded-lg border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <p className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
               {line.employee.employeeCode} — {line.employee.firstName} {line.employee.lastName}
             </p>
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {new Date(2000, line.payrollRun.month - 1, 1).toLocaleString('default', { month: 'long' })} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (LOP {line.lopDays})
             </p>
           </div>
@@ -347,16 +347,16 @@ export function PayslipView({
 
         <div className="grid grid-cols-2 gap-6">
           <div>
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--success, #22b573)' }}>Earnings</h2>
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-success, #22b573)' }}>Earnings</h2>
             <table className="w-full text-sm">
               <tbody>
                 {earnings.map((c, idx) => (
-                  <tr key={`e-${idx}`} style={c.isGross ? { borderTop: '2px solid var(--border)', borderBottom: '1px solid var(--border)' } : c.isSubtotal ? { borderTop: '1px solid var(--border)' } : undefined}>
-                    <td className="py-1" style={{ color: 'var(--foreground)', fontWeight: c.isSubtotal || c.isGross ? 600 : 400, paddingLeft: c.isSubtotal ? '0.5rem' : 0 }}>
+                  <tr key={`e-${idx}`} style={c.isGross ? { borderTop: '2px solid var(--border-main)', borderBottom: '1px solid var(--border-main)' } : c.isSubtotal ? { borderTop: '1px solid var(--border-main)' } : undefined}>
+                    <td className="py-1" style={{ color: 'var(--text-primary)', fontWeight: c.isSubtotal || c.isGross ? 600 : 400, paddingLeft: c.isSubtotal ? '0.5rem' : 0 }}>
                       {c.label}
-                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>(ad-hoc)</span>}
+                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>(ad-hoc)</span>}
                     </td>
-                    <td className="py-1 pr-1 text-right" style={{ color: 'var(--success, #22b573)', fontWeight: c.isSubtotal || c.isGross ? 600 : 500 }}>
+                    <td className="py-1 pr-1 text-right" style={{ color: 'var(--color-success, #22b573)', fontWeight: c.isSubtotal || c.isGross ? 600 : 500 }}>
                       +{fmt(c.amount)}
                     </td>
                     <td className="py-1 pl-1 text-right print:hidden">
@@ -366,9 +366,9 @@ export function PayslipView({
                     </td>
                   </tr>
                 ))}
-                <tr style={{ borderTop: '1px solid var(--border)' }}>
-                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--foreground)' }}>Total Earnings</td>
-                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--success, #22b573)' }}>+{fmt(totalEarnings)}</td>
+                <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Total Earnings</td>
+                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--color-success, #22b573)' }}>+{fmt(totalEarnings)}</td>
                   <td />
                 </tr>
               </tbody>
@@ -376,16 +376,16 @@ export function PayslipView({
           </div>
 
           <div>
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--warning, #f0b429)' }}>Deductions</h2>
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-warning, #f0b429)' }}>Deductions</h2>
             <table className="w-full text-sm">
               <tbody>
                 {deductions.map((c, idx) => (
                   <tr key={`d-${idx}`}>
-                    <td className="py-1" style={{ color: 'var(--foreground)', opacity: c.amount > 0 ? 1 : 0.5 }}>
+                    <td className="py-1" style={{ color: 'var(--text-primary)', opacity: c.amount > 0 ? 1 : 0.5 }}>
                       {c.label}
-                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>(ad-hoc)</span>}
+                      {c.isAdhoc && <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>(ad-hoc)</span>}
                     </td>
-                    <td className="py-1 pr-1 text-right" style={{ color: c.amount > 0 ? 'var(--warning, #f0b429)' : 'var(--foreground-muted)', fontWeight: c.amount > 0 ? 500 : 400 }}>
+                    <td className="py-1 pr-1 text-right" style={{ color: c.amount > 0 ? 'var(--color-warning, #f0b429)' : 'var(--text-muted)', fontWeight: c.amount > 0 ? 500 : 400 }}>
                       {c.amount > 0 ? `-${fmt(c.amount)}` : '—'}
                     </td>
                     <td className="py-1 pl-1 text-right print:hidden">
@@ -395,9 +395,9 @@ export function PayslipView({
                     </td>
                   </tr>
                 ))}
-                <tr style={{ borderTop: '1px solid var(--border)' }}>
-                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--foreground)' }}>Total Deductions</td>
-                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--warning, #f0b429)' }}>-{fmt(totalDeductions)}</td>
+                <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                  <td className="py-1.5 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Total Deductions</td>
+                  <td className="py-1.5 pr-1 text-right font-semibold" style={{ color: 'var(--color-warning, #f0b429)' }}>-{fmt(totalDeductions)}</td>
                   <td />
                 </tr>
               </tbody>
@@ -405,12 +405,12 @@ export function PayslipView({
           </div>
         </div>
 
-        <div className="mt-5 flex items-center justify-between rounded-lg px-4 py-3" style={{ backgroundColor: 'var(--surface-hover)' }}>
+        <div className="mt-5 flex items-center justify-between rounded-lg px-4 py-3" style={{ backgroundColor: 'var(--bg-hover)' }}>
           <div className="space-y-1">
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{fmt(totalEarnings)} − {fmt(totalDeductions)}</p>
-            <span className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Net Salary</span>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{fmt(totalEarnings)} − {fmt(totalDeductions)}</p>
+            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Net Salary</span>
           </div>
-          <span className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>₹{fmt(net)}</span>
+          <span className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>₹{fmt(net)}</span>
         </div>
       </div>
     </div>

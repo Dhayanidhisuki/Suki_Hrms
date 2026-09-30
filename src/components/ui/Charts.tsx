@@ -27,7 +27,7 @@ export function MiniBarChart({
   series: { name: string; color?: string }[];
   height?: number;
 }) {
-  if (data.length === 0) return <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No data.</p>;
+  if (data.length === 0) return <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No data.</p>;
   const max = Math.max(1, ...data.flatMap((d) => d.values));
   const slot = 100 / data.length;
   const barW = Math.min(10, (slot * 0.7) / series.length);
@@ -56,10 +56,10 @@ export function MiniBarChart({
           </g>
         ))}
       </svg>
-      <div className="mt-1 flex justify-between text-[10px]" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
         {data.map((d) => <span key={d.label}>{d.label}</span>)}
       </div>
-      <div className="mt-2 flex flex-wrap gap-3 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="mt-2 flex flex-wrap gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
         {series.map((s, i) => (
           <span key={s.name} className="flex items-center gap-1">
             <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: s.color ?? PALETTE[i % PALETTE.length] }} />
@@ -73,7 +73,7 @@ export function MiniBarChart({
 
 export function DonutChart({ data, size = 120 }: { data: DonutDatum[]; size?: number }) {
   const total = data.reduce((s, d) => s + d.value, 0);
-  if (total === 0) return <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No data.</p>;
+  if (total === 0) return <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No data.</p>;
 
   const r = 15.9;
   const cx = 21;
@@ -84,7 +84,7 @@ export function DonutChart({ data, size = 120 }: { data: DonutDatum[]; size?: nu
   return (
     <div className="flex items-center gap-4">
       <svg viewBox="0 0 42 42" style={{ width: size, height: size }}>
-        <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--surface-muted)" strokeWidth={6} />
+        <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--bg-subtle)" strokeWidth={6} />
         {data.map((d, i) => {
           const pct = (d.value / total) * 100;
           return (
@@ -100,11 +100,11 @@ export function DonutChart({ data, size = 120 }: { data: DonutDatum[]; size?: nu
             </circle>
           );
         })}
-        <text x={cx} y={cx} textAnchor="middle" dominantBaseline="middle" fontSize={7} fill="var(--foreground)" fontWeight={600}>
+        <text x={cx} y={cx} textAnchor="middle" dominantBaseline="middle" fontSize={7} fill="var(--text-primary)" fontWeight={600}>
           {total}
         </text>
       </svg>
-      <div className="space-y-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="space-y-1 text-xs" style={{ color: 'var(--text-muted)' }}>
         {data.map((d, i) => (
           <div key={d.name} className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: PALETTE[i % PALETTE.length] }} />

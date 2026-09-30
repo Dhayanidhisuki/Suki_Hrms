@@ -50,12 +50,12 @@ function fmtTime(t: string | null) {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  Present: 'var(--success)',
-  Absent: 'var(--danger)',
-  LOP: 'var(--danger)',
-  Leave: 'var(--info)',
-  WeeklyOff: 'var(--foreground-muted)',
-  Holiday: 'var(--foreground-muted)',
+  Present: 'var(--color-success)',
+  Absent: 'var(--color-danger)',
+  LOP: 'var(--color-danger)',
+  Leave: 'var(--color-info)',
+  WeeklyOff: 'var(--text-muted)',
+  Holiday: 'var(--text-muted)',
   MissingPunch: '#ec4899',
   HalfDay: '#f5a623',
 };
@@ -85,8 +85,8 @@ export default function TeamMemberAttendancePage() {
     return () => { cancelled = true; };
   }, [params.id, year, month]);
 
-  const fg = { color: 'var(--foreground)' };
-  const muted = { color: 'var(--foreground-muted)' };
+  const fg = { color: 'var(--text-primary)' };
+  const muted = { color: 'var(--text-muted)' };
 
   const columns: Column<DayRow>[] = [
     {
@@ -102,7 +102,7 @@ export default function TeamMemberAttendancePage() {
       key: 'status',
       label: 'Status',
       render: (d) => (
-        <span className="font-medium" style={{ color: STATUS_COLOR[d.status] ?? 'var(--foreground)' }}>
+        <span className="font-medium" style={{ color: STATUS_COLOR[d.status] ?? 'var(--text-primary)' }}>
           {d.status}
         </span>
       ),
@@ -113,7 +113,7 @@ export default function TeamMemberAttendancePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <button onClick={() => router.push('/ess/team')} className="text-xs font-medium hover:underline" style={{ color: 'var(--info)' }}>
+          <button onClick={() => router.push('/ess/team')} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-info)' }}>
             ← Back to My Team
           </button>
           <h1 className="mt-1 text-xl font-semibold" style={fg}>
@@ -130,7 +130,7 @@ export default function TeamMemberAttendancePage() {
             value={month}
             onChange={(e) => setMonth(Number(e.target.value))}
             className="rounded-lg border bg-transparent px-3 py-2 text-sm outline-none"
-            style={{ borderColor: 'var(--border)', ...fg }}
+            style={{ borderColor: 'var(--border-main)', ...fg }}
           >
             {MONTH_NAMES.map((m, i) => (
               <option key={m} value={i + 1}>{m}</option>
@@ -140,7 +140,7 @@ export default function TeamMemberAttendancePage() {
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             className="rounded-lg border bg-transparent px-3 py-2 text-sm outline-none"
-            style={{ borderColor: 'var(--border)', ...fg }}
+            style={{ borderColor: 'var(--border-main)', ...fg }}
           >
             {[now.getUTCFullYear(), now.getUTCFullYear() - 1].map((y) => (
               <option key={y} value={y}>{y}</option>

@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { KPICard, KPIGrid, useToast } from '@/components/ui';
+import { Users, Layers, ListChecks } from 'lucide-react';
+import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, EmptyState, OverlayModal, useToast } from '@/components/ui';
 
 interface BenefitEmployee {
   id: number;
@@ -60,107 +61,99 @@ export default function BenefitsOverviewPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Benefits Overview</h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Counts of employees enrolled per benefit component. Click a benefit card to view enrolled employees.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Benefits"
+        title="Benefits Overview"
+        description="Counts of employees enrolled per benefit component. Click a benefit card to view enrolled employees."
+      />
 
       {data && (
         <KPIGrid columns={3}>
-          <KPICard label="Total Employees" value={data.totalEmployees} tone="info" />
-          <KPICard label="Benefit Components" value={data.totalBenefits} tone="success" />
-          <KPICard label="Total Assignments" value={data.totalAssignments} tone="warning" />
+          <KPICard label="Total Employees" value={data.totalEmployees} tone="info" icon={<Users />} />
+          <KPICard label="Benefit Components" value={data.totalBenefits} tone="success" icon={<Layers />} />
+          <KPICard label="Total Assignments" value={data.totalAssignments} tone="warning" icon={<ListChecks />} />
         </KPIGrid>
       )}
 
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search benefit name, code, or employee type…"
-          className="w-full max-w-md rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-        />
-      </div>
-
-      {loading ? (
-        <div className="py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : filteredBenefits.length === 0 ? (
-        <div className="py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>No benefit components found.</div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {filteredBenefits.map((b) => (
-            <button
-              key={b.id}
-              onClick={() => setSelectedBenefit(b)}
-              className="text-left rounded-lg border p-4 transition hover:opacity-80"
-              style={{ backgroundColor: 'var(--surface)', borderColor: selectedBenefit?.id === b.id ? 'var(--accent)' : 'var(--border)' }}
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <div className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{b.name}</div>
-                  <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{b.code} · {b.employeeType}</div>
+      <SectionCard
+        title="Benefit Components"
+        count={loading ? undefined : filteredBenefits.length}
+        actions={
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search benefit name, code, or employee type…"
+            className="w-full max-w-md rounded-lg border px-3 py-2 text-sm"
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+          />
+        }
+      >
+        {loading ? (
+          <div className="py-8 text-center" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
+        ) : filteredBenefits.length === 0 ? (
+          <EmptyState title="No benefit components found" description={search ? 'Try a different search term.' : undefined} />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredBenefits.map((b) => (
+              <button
+                key={b.id}
+                onClick={() => setSelectedBenefit(b)}
+                className="text-left rounded-lg border p-4 transition hover:opacity-80"
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: selectedBenefit?.id === b.id ? 'var(--primary)' : 'var(--border-main)' }}
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{b.name}</div>
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{b.code} · {b.employeeType}</div>
+                  </div>
+                  <StatusBadge tone="accent">
+                    {b.employeeCount} {b.employeeCount === 1 ? 'employee' : 'employees'}
+                  </StatusBadge>
                 </div>
-                <span
-                  className="rounded-full px-2 py-0.5 text-xs font-medium"
-                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                >
-                  {b.employeeCount} {b.employeeCount === 1 ? 'employee' : 'employees'}
-                </span>
-              </div>
-              <div className="mt-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                ₹{b.amount.toFixed(2)}/mo per eligible employee
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+                <div className="mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  ₹{b.amount.toFixed(2)}/mo per eligible employee
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </SectionCard>
 
       {/* Employee detail dialog */}
       {selectedBenefit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setSelectedBenefit(null)}>
-          <div className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-lg border p-4 shadow-lg" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-                  {selectedBenefit.name} — Enrolled Employees
-                </h3>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {selectedBenefit.code} · {selectedBenefit.employeeType} · ₹{selectedBenefit.amount.toFixed(2)}/mo
-                </p>
-              </div>
-              <button onClick={() => setSelectedBenefit(null)} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
-            </div>
-
+        <OverlayModal
+          open
+          onClose={() => setSelectedBenefit(null)}
+          title={`${selectedBenefit.name} — Enrolled Employees`}
+          subtitle={`${selectedBenefit.code} · ${selectedBenefit.employeeType} · ₹${selectedBenefit.amount.toFixed(2)}/mo`}
+          size="lg"
+        >
+          <div className="pb-4">
             {selectedBenefit.employees.length === 0 ? (
-              <p className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>No employees enrolled in this benefit.</p>
+              <EmptyState compact title="No employees enrolled" description="No one is currently enrolled in this benefit." />
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Employee Code</th>
-                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Ref Code</th>
-                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Name</th>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Employee Code</th>
+                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Ref Code</th>
+                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedBenefit.employees.map((e) => (
-                    <tr key={e.id} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{e.oldEmployeeCode ?? '—'}</td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>{e.employeeCode}</td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{e.name}</td>
+                  {selectedBenefit.employees.map((e, i) => (
+                    <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.oldEmployeeCode ?? '—'}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
           </div>
-        </div>
+        </OverlayModal>
       )}
     </div>
   );

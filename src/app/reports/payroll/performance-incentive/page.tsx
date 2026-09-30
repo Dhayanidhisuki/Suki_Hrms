@@ -12,9 +12,11 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { useToast } from '@/components/ui';
+import {
+  Alert, Button, Checkbox, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
+} from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface Row {
@@ -83,6 +85,7 @@ export default function PerformanceIncentiveReportPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
   const yearOptions = (() => {
@@ -90,20 +93,30 @@ export default function PerformanceIncentiveReportPage() {
     return [y - 2, y - 1, y, y + 1];
   })();
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const loadData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams({ year: String(year), month: String(month) });
       const res = await fetch(`/api/reports/payroll/performance-incentive?${qs.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? 'Failed to load');
-      setRows(json.data ?? []);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
+      setRows(json?.data ?? []);
       setSelectedIds(new Set());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load';
+      setError(message);
+      toast.error(message);
       setRows([]);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
 
@@ -162,185 +175,189 @@ export default function PerformanceIncentiveReportPage() {
     XLSX.writeFile(wb, `performance-incentive-${year}-${String(month).padStart(2, '0')}${scopeTag}.xlsx`);
   };
 
-  const inputStyle: CSSProperties = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Performance Incentive Report</h1>
-        <div className="flex items-center gap-2">
-          {selectedIds.size > 0 && (
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{selectedIds.size} selected</span>
-          )}
-          <button
-            onClick={downloadExcel}
-            disabled={exportRows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-            style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-          >
-            Download Excel
-          </button>
-          <button
-            onClick={downloadPdf}
-            disabled={exportRows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-            style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-          >
-            Download PDF
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Reports"
+        title="Performance Incentive Report"
+        description="Computed PMS incentive per employee for the period — attendance- and ESI-adjusted, matching the PMS Incentives Register export."
+        actions={
+          <>
+            {selectedIds.size > 0 && (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{selectedIds.size} selected</span>
+            )}
+            <Button variant="primary" size="sm" onClick={downloadExcel} disabled={exportRows.length === 0}>
+              Download Excel
+            </Button>
+            <Button variant="secondary" size="sm" onClick={downloadPdf} disabled={exportRows.length === 0}>
+              Download PDF
+            </Button>
+          </>
+        }
+      />
 
-      <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <SectionCard title="Filters">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Year</label>
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
-            </select>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Year</label>
+            <SearchableSelect
+              value={year}
+              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+              onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+              placeholder="Year"
+            />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Month</label>
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              {MONTH_OPTIONS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Month</label>
+            <SearchableSelect
+              value={month}
+              options={MONTH_OPTIONS}
+              onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+              placeholder="Month"
+            />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>View</label>
-            <select value={view} onChange={(e) => setView(e.target.value as 'overall' | 'employee')} className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              <option value="overall">Overall</option>
-              <option value="employee">Employee-wise</option>
-            </select>
+            <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>View</label>
+            <SearchableSelect
+              value={view}
+              options={[
+                { value: 'overall', label: 'Overall' },
+                { value: 'employee', label: 'Employee-wise' },
+              ]}
+              onChange={(v) => { if (v !== '') setView(v as 'overall' | 'employee'); }}
+              placeholder="View"
+            />
           </div>
           {view === 'employee' && (
             <div className="flex flex-col gap-1 sm:col-span-2">
-              <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Employee</label>
-              <select
+              <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Employee</label>
+              <SearchableSelect
                 value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value === '' ? '' : Number(e.target.value))}
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                <option value="">Select employee…</option>
-                {rows.map((r) => (
-                  <option key={r.employeeId} value={r.employeeId}>{r.employeeCode} — {r.employeeName}</option>
-                ))}
-              </select>
+                options={rows.map((r) => ({ value: r.employeeId, label: `${r.employeeCode} — ${r.employeeName}` }))}
+                onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
+                placeholder="Select employee…"
+              />
             </div>
           )}
         </div>
-      </section>
+      </SectionCard>
 
-      <section className="rounded-xl border p-3 overflow-x-auto" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <table className="text-sm" style={{ minWidth: '2260px' }}>
-          <thead>
-            <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-              {view === 'overall' && (
-                <th className="px-3 py-2 text-left">
-                  <input
-                    type="checkbox"
-                    checked={displayRows.length > 0 && selectedIds.size === displayRows.length}
-                    onChange={toggleAll}
-                    aria-label="Select all"
-                  />
-                </th>
-              )}
-              <Th>Sl No</Th>
-              <Th>Emp ID</Th>
-              <Th>Employee Name</Th>
-              <Th>Month/Yr</Th>
-              <Th>Department</Th>
-              <Th>Designation</Th>
-              <Th>DOJ</Th>
-              <Th>Category</Th>
-              <ThRight>PMS INC FI</ThRight>
-              <ThRight>Sal Cal Days</ThRight>
-              <ThRight>LOP Availed</ThRight>
-              <ThRight>Pay Days</ThRight>
-              <ThRight>PMS Inc Earning</ThRight>
-              <ThRight>PMS %</ThRight>
-              <ThRight>PMS Incent</ThRight>
-              <Th>ESI</Th>
-              <ThRight>PMS EMPESI(0.75%)</ThRight>
-              <ThRight>PMS EMPloyer(3.25%)</ThRight>
-              <ThRight>PMS NET</ThRight>
-              <Th>Bank A/c No</Th>
-              <Th>Bank IFSC</Th>
-              <Th>Bank Name</Th>
-              <Th>Remarks</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={24} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>Loading...</td></tr>
-            ) : displayRows.length === 0 ? (
-              <tr><td colSpan={24} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                {view === 'employee' && employeeId === '' ? 'Select an employee.' : 'No data for this period.'}
-              </td></tr>
-            ) : (
-              displayRows.map((r, idx) => (
-                <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border)' }}>
-                  {view === 'overall' && (
-                    <td className="px-3 py-1.5">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(r.employeeId)}
-                        onChange={() => toggleOne(r.employeeId)}
-                        aria-label={`Select ${r.employeeCode}`}
-                      />
-                    </td>
-                  )}
-                  <Td>{idx + 1}</Td>
-                  <Td>{r.employeeCode}</Td>
-                  <Td>{r.employeeName}</Td>
-                  <Td>{r.monthYearLabel}</Td>
-                  <Td>{r.department ?? ''}</Td>
-                  <Td>{r.designation ?? ''}</Td>
-                  <Td>{r.dateOfJoining ?? ''}</Td>
-                  <Td>{r.category ?? ''}</Td>
-                  <TdRight>{r.ctcAmount.toFixed(2)}</TdRight>
-                  <TdRight>{r.daysInMonth.toFixed(2)}</TdRight>
-                  <TdRight>{r.lopDays.toFixed(2)}</TdRight>
-                  <TdRight>{r.presentDays.toFixed(2)}</TdRight>
-                  <TdRight>{r.pmsIncEarning.toFixed(2)}</TdRight>
-                  <TdRight>{r.percent === null ? '—' : r.percent.toFixed(2)}</TdRight>
-                  <TdRight>{r.pmsIncent.toFixed(2)}</TdRight>
-                  <Td>{r.esiEligible ? 'Yes' : 'No'}</Td>
-                  <TdRight>{r.esiEligible ? r.esiEmployeeDeduction.toFixed(2) : '0.00'}</TdRight>
-                  <TdRight>{r.esiEligible ? r.esiEmployerContribution.toFixed(2) : '0.00'}</TdRight>
-                  <TdRight><span className="font-medium">{r.finalAmount.toFixed(2)}</span></TdRight>
-                  <Td>{r.bankAccountNo ?? ''}</Td>
-                  <Td>{r.bankIfsc ?? ''}</Td>
-                  <Td>{r.bankName ?? ''}</Td>
-                  <Td>{r.remarks}</Td>
-                </tr>
-              ))
-            )}
-          </tbody>
-          {displayRows.length > 0 && (
-            <tfoot>
-              <tr style={{ borderTop: '2px solid var(--border)' }}>
-                <td colSpan={view === 'overall' ? 19 : 18} className="px-3 py-2 text-right font-semibold" style={{ color: 'var(--foreground)' }}>Total ({displayRows.length} employee{displayRows.length === 1 ? '' : 's'})</td>
-                <td className="px-3 py-2 text-right font-semibold" style={{ color: 'var(--foreground)' }}>{total.toFixed(2)}</td>
-                <td colSpan={4}></td>
+      <SectionCard title="Register" count={loading ? undefined : displayRows.length} flush>
+        <div className="overflow-x-auto">
+          <table className="text-sm" style={{ minWidth: '2260px' }}>
+            <thead>
+              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                {view === 'overall' && (
+                  <th className="px-3 py-2 text-left">
+                    <Checkbox
+                      checked={displayRows.length > 0 && selectedIds.size === displayRows.length}
+                      onChange={toggleAll}
+                      aria-label="Select all"
+                    />
+                  </th>
+                )}
+                <Th>Sl No</Th>
+                <Th>Emp ID</Th>
+                <Th>Employee Name</Th>
+                <Th>Month/Yr</Th>
+                <Th>Department</Th>
+                <Th>Designation</Th>
+                <Th>DOJ</Th>
+                <Th>Category</Th>
+                <ThRight>PMS INC FI</ThRight>
+                <ThRight>Sal Cal Days</ThRight>
+                <ThRight>LOP Availed</ThRight>
+                <ThRight>Pay Days</ThRight>
+                <ThRight>PMS Inc Earning</ThRight>
+                <ThRight>PMS %</ThRight>
+                <ThRight>PMS Incent</ThRight>
+                <Th>ESI</Th>
+                <ThRight>PMS EMPESI(0.75%)</ThRight>
+                <ThRight>PMS EMPloyer(3.25%)</ThRight>
+                <ThRight>PMS NET</ThRight>
+                <Th>Bank A/c No</Th>
+                <Th>Bank IFSC</Th>
+                <Th>Bank Name</Th>
+                <Th>Remarks</Th>
               </tr>
-            </tfoot>
-          )}
-        </table>
-      </section>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={24} className="px-3 py-8"><div className="flex justify-center"><Spinner /></div></td></tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={24} className="px-3 py-8">
+                    <Alert tone="danger">{error}</Alert>
+                  </td>
+                </tr>
+              ) : displayRows.length === 0 ? (
+                <tr><td colSpan={24} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                  {view === 'employee' && employeeId === '' ? 'Select an employee.' : 'No data for this period.'}
+                </td></tr>
+              ) : (
+                displayRows.map((r, idx) => (
+                  <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                    {view === 'overall' && (
+                      <td className="px-3 py-1.5">
+                        <Checkbox
+                          checked={selectedIds.has(r.employeeId)}
+                          onChange={() => toggleOne(r.employeeId)}
+                          aria-label={`Select ${r.employeeCode}`}
+                        />
+                      </td>
+                    )}
+                    <Td>{idx + 1}</Td>
+                    <Td>{r.employeeCode}</Td>
+                    <Td>{r.employeeName}</Td>
+                    <Td>{r.monthYearLabel}</Td>
+                    <Td>{r.department ?? ''}</Td>
+                    <Td>{r.designation ?? ''}</Td>
+                    <Td>{r.dateOfJoining ?? ''}</Td>
+                    <Td>{r.category ?? ''}</Td>
+                    <TdRight>{r.ctcAmount.toFixed(2)}</TdRight>
+                    <TdRight>{r.daysInMonth.toFixed(2)}</TdRight>
+                    <TdRight>{r.lopDays.toFixed(2)}</TdRight>
+                    <TdRight>{r.presentDays.toFixed(2)}</TdRight>
+                    <TdRight>{r.pmsIncEarning.toFixed(2)}</TdRight>
+                    <TdRight>{r.percent === null ? '—' : r.percent.toFixed(2)}</TdRight>
+                    <TdRight>{r.pmsIncent.toFixed(2)}</TdRight>
+                    <Td>{r.esiEligible ? 'Yes' : 'No'}</Td>
+                    <TdRight>{r.esiEligible ? r.esiEmployeeDeduction.toFixed(2) : '0.00'}</TdRight>
+                    <TdRight>{r.esiEligible ? r.esiEmployerContribution.toFixed(2) : '0.00'}</TdRight>
+                    <TdRight><span className="font-medium">{r.finalAmount.toFixed(2)}</span></TdRight>
+                    <Td>{r.bankAccountNo ?? ''}</Td>
+                    <Td>{r.bankIfsc ?? ''}</Td>
+                    <Td>{r.bankName ?? ''}</Td>
+                    <Td>{r.remarks}</Td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {displayRows.length > 0 && (
+              <tfoot>
+                <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+                  <td colSpan={view === 'overall' ? 19 : 18} className="px-3 py-2 text-right font-semibold" style={{ color: 'var(--text-primary)' }}>Total ({displayRows.length} employee{displayRows.length === 1 ? '' : 's'})</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)}</td>
+                  <td colSpan={4}></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </SectionCard>
     </div>
   );
 }
 
 function Th({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>{children}</th>;
+  return <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
 }
 function ThRight({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>{children}</th>;
+  return <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
 }
 function Td({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground)' }}>{children}</td>;
+  return <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{children}</td>;
 }
 function TdRight({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-1.5 text-right" style={{ color: 'var(--foreground)' }}>{children}</td>;
+  return <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{children}</td>;
 }

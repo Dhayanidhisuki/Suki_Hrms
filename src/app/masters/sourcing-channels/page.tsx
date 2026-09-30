@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Sourcing Channels"
       apiPath="/api/masters/sourcing-channels"
+      mastersGroup="definition"
       codeLabel="Channel Code"
       nameLabel="Channel Name"
     />

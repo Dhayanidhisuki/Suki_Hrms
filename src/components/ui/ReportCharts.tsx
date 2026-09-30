@@ -432,6 +432,7 @@ export function ReportLineChart({
           strokeWidth={2}
           dot={{ r: 3, fill: stroke, strokeWidth: 0 }}
           activeDot={{ r: 5 }}
+          isAnimationActive={false}
         />
       </LineChart>
     </ResponsiveContainer>
@@ -559,7 +560,7 @@ export function ReportMultiLineChart({
               strokeWidth={3}
               strokeLinecap="round"
               dot={false}
-              activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--surface)" }}
+              activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--bg-card)" }}
             />
           );
         })}
@@ -633,6 +634,7 @@ export function ReportAreaChart({
           fill={`url(#${gradientId})`}
           strokeWidth={2}
           dot={{ r: 3, fill: stroke, strokeWidth: 0 }}
+          isAnimationActive={false}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -731,7 +733,7 @@ export function ReportDonutChart({
               stroke="none"
               label={showBadges ? donutBadgeLabel : undefined}
               labelLine={false}
-              isAnimationActive
+              isAnimationActive={false}
             >
               {chartData.map((entry, idx) => (
                 <Cell

@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface PendingEmployee {
   id: number;
@@ -134,7 +134,7 @@ export default function ConfirmationApprovalPage() {
       render: (r) => (
         <div>
           <div className="font-medium">{r.firstName} {r.lastName}</div>
-          <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
             {r.employeeCode}
           </div>
         </div>
@@ -164,16 +164,14 @@ export default function ConfirmationApprovalPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>
-          Confirmation Approval
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Probation confirmation — two-stage: Manager recommendation, then HR approval.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Confirmation Approval"
+        description="Probation confirmation — two-stage: Manager recommendation, then HR approval."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={employees}
         loading={loading}
@@ -183,14 +181,14 @@ export default function ConfirmationApprovalPage() {
             <button
               onClick={() => setRecommendId(row.id)}
               className="mr-3 text-xs font-medium hover:underline"
-              style={{ color: '#2563eb' }}
+              style={{ color: 'var(--primary)' }}
             >
               Recommend
             </button>
             <button
               onClick={() => setApproveId(row.id)}
               className="text-xs font-medium hover:underline"
-              style={{ color: '#166534' }}
+              style={{ color: 'var(--color-success)' }}
             >
               Approve
             </button>

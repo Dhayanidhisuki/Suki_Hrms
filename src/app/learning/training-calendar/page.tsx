@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, Tabs, toneColors } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface TrainingSchedule {
   id: number;
@@ -45,6 +45,14 @@ interface ApiResponse {
 
 const statuses = ['PENDING', 'SCHEDULED', 'COMPLETED', 'CANCELLED'];
 const methods = ['CLASSROOM', 'ONLINE', 'OJT', 'SEMINAR', 'WORKSHOP'];
+
+// Schedule-status → badge tone, shared by the Status column and every calendar view's colour coding.
+const SCHEDULE_TONE: Record<string, BadgeTone> = {
+  SCHEDULED: 'info',
+  COMPLETED: 'success',
+  PENDING: 'warning',
+  CANCELLED: 'danger',
+};
 
 export default function TrainingCalendarPage() {
   const [records, setRecords] = useState<TrainingSchedule[]>([]);
@@ -381,14 +389,10 @@ export default function TrainingCalendarPage() {
     setRefresh((n) => n + 1);
   };
 
+  // bg/text pair for calendar cells — the same CSS variables StatusBadge uses.
   const statusColor = (s: string) => {
-    switch (s) {
-      case 'SCHEDULED': return { bg: '#dbeafe', text: '#1e40af' };
-      case 'COMPLETED': return { bg: '#dcfce7', text: '#166534' };
-      case 'PENDING': return { bg: '#fef9c3', text: '#854d0e' };
-      case 'CANCELLED': return { bg: '#fee2e2', text: '#991b1b' };
-      default: return { bg: '#e5e7eb', text: '#374151' };
-    }
+    const t = toneColors(SCHEDULE_TONE[s] ?? 'neutral');
+    return { bg: t.bg, text: t.fg };
   };
 
   const columns: Column<TrainingSchedule>[] = [
@@ -398,26 +402,25 @@ export default function TrainingCalendarPage() {
     { key: 'startTime', label: 'Time', render: (row) => [row.startTime, row.endTime].filter(Boolean).join(' - ') || '—' },
     { key: 'method', label: 'Method', render: (row) => row.method || '—' },
     { key: 'maxParticipants', label: 'Max', render: (row) => row.maxParticipants ?? '—' },
-    { key: 'status', label: 'Status', render: (row) => {
-      const c = statusColor(row.status);
-      return <span className="rounded px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: c.bg, color: c.text }}>{row.status}</span>;
-    } },
+    { key: 'status', label: 'Status', render: (row) => (
+      <StatusBadge tone={SCHEDULE_TONE[row.status] ?? 'neutral'} dot>{row.status}</StatusBadge>
+    ) },
     { key: 'checklistId', label: 'Checklist', render: (row) =>
       row.checklistId ? (
-        <button onClick={() => void openChecklist(row)} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: 'var(--accent)' }}>
+        <Button size="xs" variant="primary" onClick={() => void openChecklist(row)}>
           View
-        </button>
+        </Button>
       ) : '—',
     },
     { key: 'id', label: 'Costs', render: (row) => (
-      <button onClick={() => void openCosts(row)} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#7c3aed' }}>
+      <Button size="xs" variant="secondary" onClick={() => void openCosts(row)}>
         Costs
-      </button>
+      </Button>
     ) },
     { key: 'status2', label: 'Attend.', render: (row) => (
-      <button onClick={() => void openAttendance(row)} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: '#059669' }}>
+      <Button size="xs" variant="success" onClick={() => void openAttendance(row)}>
         Mark
-      </button>
+      </Button>
     ) },
   ];
 
@@ -478,16 +481,16 @@ export default function TrainingCalendarPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Calendar</h1>
-        <button
-          onClick={() => { setEditing(null); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Schedule
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Calendar"
+        description="Schedule sessions, track checklists and costs, and mark attendance."
+        actions={
+          <Button variant="primary" onClick={() => { setEditing(null); setModalOpen(true); }}>
+            + Add Schedule
+          </Button>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Upcoming" value={kpis.upcoming} tone="info" />
@@ -496,56 +499,47 @@ export default function TrainingCalendarPage() {
         <KPICard label="Cancelled" value={kpis.cancelled} tone="danger" />
       </KPIGrid>
 
-      {error && (
-        <div
-          className="rounded-lg px-3 py-2 text-sm"
-          style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="month"
-          value={month}
-          onChange={(e) => { setMonth(e.target.value); setPage(1); }}
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        />
-        <select
-          value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        >
-          <option value="">All statuses</option>
-          {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <button
-          onClick={() => setAvailOpen(true)}
-          className="rounded-lg px-3 py-2 text-xs font-medium"
-          style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-        >
+        <div className="w-44">
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => { setMonth(e.target.value); setPage(1); }}
+            className="form-control"
+          />
+        </div>
+        <div className="w-44">
+          <SearchableSelect
+            value={status}
+            options={statuses.map((s) => ({ label: s, value: s }))}
+            onChange={(v) => { setStatus(String(v)); setPage(1); }}
+            placeholder="All statuses"
+          />
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => setAvailOpen(true)}>
           Availability
-        </button>
-        <div className="ml-auto flex rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-          {(['list', 'grid', 'week', 'day', 'year'] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              className="rounded-lg px-3 py-1.5 text-xs font-medium"
-              style={{
-                backgroundColor: view === v ? 'var(--accent)' : 'transparent',
-                color: view === v ? '#fff' : 'var(--foreground-muted)',
-              }}
-            >
-              {v === 'list' ? '☰ List' : v === 'grid' ? '▦ Month' : v === 'week' ? 'Week' : v === 'day' ? 'Day' : 'Year'}
-            </button>
-          ))}
+        </Button>
+        <div className="ml-auto">
+          <Tabs<'list' | 'grid' | 'week' | 'day' | 'year'>
+            variant="segmented"
+            active={view}
+            onChange={setView}
+            tabs={[
+              { key: 'list', label: '☰ List' },
+              { key: 'grid', label: '▦ Month' },
+              { key: 'week', label: 'Week' },
+              { key: 'day', label: 'Day' },
+              { key: 'year', label: 'Year' },
+            ]}
+          />
         </div>
       </div>
 
       {view === 'list' && (
         <DataTable
+          variant="card"
           columns={columns}
           data={records}
           pagination={pagination}
@@ -579,264 +573,265 @@ export default function TrainingCalendarPage() {
       />
 
       {checklistFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="w-full max-w-lg rounded-xl p-5" style={{ backgroundColor: 'var(--surface)' }}>
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>
-                  {checklistData?.checklistName ?? 'Checklist'}
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {checklistFor.title ?? checklistFor.trainingProgram.name} — {checklistFor.scheduledDate ? new Date(checklistFor.scheduledDate).toLocaleDateString() : 'unscheduled'}
-                </p>
-              </div>
-              <button onClick={() => { setChecklistFor(null); setChecklistData(null); }} className="rounded px-2 py-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>✕</button>
+        <OverlayModal
+          open
+          size="md"
+          title={checklistData?.checklistName ?? 'Checklist'}
+          subtitle={`${checklistFor.title ?? checklistFor.trainingProgram.name} — ${checklistFor.scheduledDate ? new Date(checklistFor.scheduledDate).toLocaleDateString() : 'unscheduled'}`}
+          onClose={() => { setChecklistFor(null); setChecklistData(null); }}
+        >
+          {checklistLoading && (
+            <div className="flex justify-center py-6">
+              <Spinner size={28} />
             </div>
+          )}
 
-            {checklistLoading && <p className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>}
+          {!checklistLoading && checklistData && checklistData.items.length === 0 && (
+            <EmptyState compact title="No checklist attached to this schedule." />
+          )}
 
-            {!checklistLoading && checklistData && checklistData.items.length === 0 && (
-              <p className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>No checklist attached to this schedule.</p>
-            )}
-
-            {!checklistLoading && checklistData && checklistData.items.length > 0 && (
-              <>
-                <div className="mb-3 flex gap-4 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  <span>{checklistData.completedCount ?? 0}/{checklistData.items.length} done</span>
-                  {(checklistData.mandatoryPending ?? 0) > 0 && (
-                    <span style={{ color: '#dc2626' }}>{checklistData.mandatoryPending} mandatory pending</span>
-                  )}
-                </div>
-                <ul className="max-h-80 space-y-1 overflow-y-auto">
-                  {checklistData.items.map((it) => (
-                    <li key={it.itemId} className="flex items-center gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-                      {it.auto ? (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: it.done ? '#16a34a' : '#cbd5e1' }} title="Auto-verified by system">
-                          {it.done ? '✓' : '…'}
-                        </span>
-                      ) : (
-                        <input
-                          type="checkbox"
-                          checked={it.done}
-                          onChange={(e) => void toggleChecklistItem(it.itemId, e.target.checked)}
-                          className="h-4 w-4"
-                        />
-                      )}
-                      <span className="flex-1 text-sm" style={{ color: 'var(--foreground)', textDecoration: it.done ? 'line-through' : 'none', opacity: it.done ? 0.7 : 1 }}>
-                        {it.label}
+          {!checklistLoading && checklistData && checklistData.items.length > 0 && (
+            <>
+              <div className="mb-3 flex gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
+                <span>{checklistData.completedCount ?? 0}/{checklistData.items.length} done</span>
+                {(checklistData.mandatoryPending ?? 0) > 0 && (
+                  <span style={{ color: 'var(--color-danger)' }}>{checklistData.mandatoryPending} mandatory pending</span>
+                )}
+              </div>
+              <ul className="max-h-80 space-y-1 overflow-y-auto">
+                {checklistData.items.map((it) => (
+                  <li key={it.itemId} className="flex items-center gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                    {it.auto ? (
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: it.done ? 'var(--color-success)' : 'var(--border-main)' }} title="Auto-verified by system">
+                        {it.done ? '✓' : '…'}
                       </span>
-                      {it.isMandatory && <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>REQ</span>}
-                      {it.auto && <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: '#dbeafe', color: '#1e40af' }}>AUTO</span>}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        </div>
+                    ) : (
+                      <Checkbox
+                        checked={it.done}
+                        onChange={(c) => void toggleChecklistItem(it.itemId, c)}
+                      />
+                    )}
+                    <span className="flex-1 text-sm" style={{ color: 'var(--text-primary)', textDecoration: it.done ? 'line-through' : 'none', opacity: it.done ? 0.7 : 1 }}>
+                      {it.label}
+                    </span>
+                    {it.isMandatory && <StatusBadge tone="danger">REQ</StatusBadge>}
+                    {it.auto && <StatusBadge tone="info">AUTO</StatusBadge>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </OverlayModal>
       )}
 
       {costsFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="w-full max-w-lg rounded-xl p-5" style={{ backgroundColor: 'var(--surface)' }}>
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Training Costs</h2>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {costsFor.title ?? costsFor.trainingProgram.name} — {costsFor.scheduledDate ? new Date(costsFor.scheduledDate).toLocaleDateString() : 'unscheduled'}
-                </p>
-              </div>
-              <button onClick={() => { setCostsFor(null); setCosts([]); }} className="rounded px-2 py-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>✕</button>
+        <OverlayModal
+          open
+          size="md"
+          title="Training Costs"
+          subtitle={`${costsFor.title ?? costsFor.trainingProgram.name} — ${costsFor.scheduledDate ? new Date(costsFor.scheduledDate).toLocaleDateString() : 'unscheduled'}`}
+          onClose={() => { setCostsFor(null); setCosts([]); }}
+        >
+          {costsLoading && (
+            <div className="flex justify-center py-6">
+              <Spinner size={28} />
             </div>
+          )}
 
-            {costsLoading && <p className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>}
-
-            {!costsLoading && (
-              <>
-                <table className="mb-3 w-full text-left text-sm">
-                  <thead>
-                    <tr style={{ color: 'var(--foreground-muted)' }}>
-                      <th className="py-1 font-medium">Head</th>
-                      <th className="py-1 font-medium">Description</th>
-                      <th className="py-1 text-right font-medium">Amount</th>
-                      <th className="py-1" />
+          {!costsLoading && (
+            <>
+              {/* Hand-rolled: the totals footer row can't be expressed as a DataTable column. */}
+              <table className="mb-3 w-full text-left text-sm">
+                <thead>
+                  <tr style={{ color: 'var(--text-muted)' }}>
+                    <th className="py-1 font-medium">Head</th>
+                    <th className="py-1 font-medium">Description</th>
+                    <th className="py-1 text-right font-medium">Amount</th>
+                    <th className="py-1" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {costs.map((c) => (
+                    <tr key={c.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                      <td className="py-1.5 pr-2 text-xs font-medium">{c.head.replace(/_/g, ' ')}</td>
+                      <td className="py-1.5 pr-2 text-xs">{c.description ?? '—'}</td>
+                      <td className="py-1.5 pr-2 text-right">{Number(c.amount).toLocaleString()}</td>
+                      <td className="py-1.5 text-right">
+                        <Button size="xs" variant="danger" onClick={() => void removeCost(c.id)}>✕</Button>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {costs.map((c) => (
-                      <tr key={c.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                        <td className="py-1.5 pr-2 text-xs font-medium">{c.head.replace(/_/g, ' ')}</td>
-                        <td className="py-1.5 pr-2 text-xs">{c.description ?? '—'}</td>
-                        <td className="py-1.5 pr-2 text-right">{Number(c.amount).toLocaleString()}</td>
-                        <td className="py-1.5 text-right">
-                          <button onClick={() => void removeCost(c.id)} className="rounded px-1.5 py-0.5 text-[10px] text-white" style={{ backgroundColor: '#dc2626' }}>✕</button>
-                        </td>
-                      </tr>
-                    ))}
-                    {costs.length === 0 && <tr><td colSpan={4} className="py-4 text-center" style={{ color: 'var(--foreground-muted)' }}>No cost items yet.</td></tr>}
-                    {costs.length > 0 && (
-                      <tr className="border-t font-semibold" style={{ borderColor: 'var(--border)' }}>
-                        <td className="py-1.5" colSpan={2}>Total</td>
-                        <td className="py-1.5 text-right">{costs.reduce((s, c) => s + Number(c.amount), 0).toLocaleString()}</td>
-                        <td />
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                  ))}
+                  {costs.length === 0 && <tr><td colSpan={4} className="py-4 text-center" style={{ color: 'var(--text-muted)' }}>No cost items yet.</td></tr>}
+                  {costs.length > 0 && (
+                    <tr className="border-t font-semibold" style={{ borderColor: 'var(--border-main)' }}>
+                      <td className="py-1.5" colSpan={2}>Total</td>
+                      <td className="py-1.5 text-right">{costs.reduce((s, c) => s + Number(c.amount), 0).toLocaleString()}</td>
+                      <td />
+                    </tr>
+                  )}
+                </tbody>
+              </table>
 
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                  <select value={costForm.head} onChange={(e) => setCostForm((f) => ({ ...f, head: e.target.value }))} className="rounded border bg-transparent px-2 py-1.5 text-xs">
-                    {COST_HEADS.map((h) => <option key={h} value={h}>{h.replace(/_/g, ' ')}</option>)}
-                  </select>
-                  <input type="number" value={costForm.amount} onChange={(e) => setCostForm((f) => ({ ...f, amount: e.target.value }))} placeholder="Amount" className="w-28 rounded border bg-transparent px-2 py-1.5 text-xs" />
-                  <input type="text" value={costForm.description} onChange={(e) => setCostForm((f) => ({ ...f, description: e.target.value }))} placeholder="Description" className="flex-1 rounded border bg-transparent px-2 py-1.5 text-xs" />
-                  <button onClick={() => void addCost()} disabled={!costForm.amount} className="rounded px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50" style={{ backgroundColor: 'var(--accent)' }}>
-                    + Add
-                  </button>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="w-40">
+                  <SearchableSelect
+                    value={costForm.head}
+                    options={COST_HEADS.map((h) => ({ label: h.replace(/_/g, ' '), value: h }))}
+                    onChange={(v) => { if (v !== '') setCostForm((f) => ({ ...f, head: String(v) })); }}
+                  />
                 </div>
-              </>
-            )}
-          </div>
-        </div>
+                <div className="w-28">
+                  <input type="number" value={costForm.amount} onChange={(e) => setCostForm((f) => ({ ...f, amount: e.target.value }))} placeholder="Amount" className="form-control" />
+                </div>
+                <div className="min-w-32 flex-1">
+                  <input type="text" value={costForm.description} onChange={(e) => setCostForm((f) => ({ ...f, description: e.target.value }))} placeholder="Description" className="form-control" />
+                </div>
+                <Button size="sm" variant="primary" onClick={() => void addCost()} disabled={!costForm.amount}>
+                  + Add
+                </Button>
+              </div>
+            </>
+          )}
+        </OverlayModal>
       )}
 
       {attFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-2xl rounded-xl p-5" style={{ backgroundColor: 'var(--background)' }}>
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Mark Attendance</h2>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {attFor.title ?? attFor.trainingProgram.name} — {attFor.scheduledDate ? new Date(attFor.scheduledDate).toLocaleDateString() : 'unscheduled'}
-                </p>
-              </div>
-              <button onClick={() => { setAttFor(null); setAttRows([]); setAttNotice(null); }} className="rounded px-2 py-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>✕</button>
+        <OverlayModal
+          open
+          size="lg"
+          title="Mark Attendance"
+          subtitle={`${attFor.title ?? attFor.trainingProgram.name} — ${attFor.scheduledDate ? new Date(attFor.scheduledDate).toLocaleDateString() : 'unscheduled'}`}
+          onClose={() => { setAttFor(null); setAttRows([]); setAttNotice(null); }}
+          footer={!attLoading && attRows.length > 0 ? (
+            <>
+              <Button
+                variant="secondary"
+                className="mr-auto"
+                onClick={() => void pullHrms()}
+                title="Pre-fill rows from HRMS daily attendance for this date"
+              >
+                ⇣ Pull HRMS
+              </Button>
+              <Button variant="ghost" onClick={() => { setAttFor(null); setAttRows([]); }}>Cancel</Button>
+              <Button variant="primary" onClick={() => void saveAttendance()}>Save Attendance</Button>
+            </>
+          ) : undefined}
+        >
+          {attNotice && <Alert tone="success" className="mb-3">{attNotice}</Alert>}
+
+          {attLoading && (
+            <div className="flex justify-center py-6">
+              <Spinner size={28} />
             </div>
+          )}
 
-            {attNotice && (
-              <p className="mb-3 rounded-lg px-3 py-2 text-xs" style={{ backgroundColor: '#f0fdf4', color: '#166534' }}>{attNotice}</p>
-            )}
+          {!attLoading && attRows.length === 0 && (
+            <EmptyState compact title="No confirmed nominations for this schedule." />
+          )}
 
-            {attLoading && <p className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>}
-
-            {!attLoading && attRows.length === 0 && (
-              <p className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>No confirmed nominations for this schedule.</p>
-            )}
-
-            {!attLoading && attRows.length > 0 && (
-              <>
-                <table className="mb-4 w-full text-left text-sm">
-                  <thead>
-                    <tr style={{ color: 'var(--foreground-muted)' }}>
-                      <th className="py-1 font-medium">Employee</th>
-                      <th className="py-1 font-medium">Status</th>
-                      <th className="py-1 font-medium">Hrs</th>
-                      <th className="py-1 font-medium">Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {attRows.map((r, i) => (
-                      <tr key={r.employeeId} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                        <td className="py-1.5 pr-2 text-xs font-medium">{r.name}</td>
-                        <td className="py-1.5 pr-2">
-                          <select
-                            value={r.status}
-                            onChange={(e) => setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, status: e.target.value } : x)))}
-                            className="rounded border bg-transparent px-2 py-1 text-xs"
-                          >
-                            {ATT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                          </select>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <input
-                            type="number" min={0} step="0.5" value={r.attendedDuration}
-                            onChange={(e) => setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, attendedDuration: e.target.value } : x)))}
-                            className="w-16 rounded border bg-transparent px-2 py-1 text-xs"
-                          />
-                        </td>
-                        <td className="py-1.5">
-                          <input
-                            type="text" value={r.remarks}
-                            onChange={(e) => setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, remarks: e.target.value } : x)))}
-                            className="w-full rounded border bg-transparent px-2 py-1 text-xs"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="flex justify-end gap-2">
-                  <button
-                    onClick={() => void pullHrms()}
-                    title="Pre-fill rows from HRMS daily attendance for this date"
-                    className="mr-auto rounded-lg px-4 py-2 text-sm font-medium"
-                    style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-                  >
-                    ⇣ Pull HRMS
-                  </button>
-                  <button onClick={() => { setAttFor(null); setAttRows([]); }} className="rounded-lg px-4 py-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>Cancel</button>
-                  <button onClick={() => void saveAttendance()} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>Save Attendance</button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+          {!attLoading && attRows.length > 0 && (
+            /* Hand-rolled: each row carries three inline editors — not expressible as DataTable columns. */
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr style={{ color: 'var(--text-muted)' }}>
+                  <th className="py-1 font-medium">Employee</th>
+                  <th className="py-1 font-medium">Status</th>
+                  <th className="py-1 font-medium">Hrs</th>
+                  <th className="py-1 font-medium">Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attRows.map((r, i) => (
+                  <tr key={r.employeeId} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                    <td className="py-1.5 pr-2 text-xs font-medium">{r.name}</td>
+                    <td className="py-1.5 pr-2">
+                      <div className="w-32">
+                        <SearchableSelect
+                          value={r.status}
+                          options={ATT_STATUSES.map((s) => ({ label: s, value: s }))}
+                          onChange={(v) => { if (v !== '') setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, status: String(v) } : x))); }}
+                        />
+                      </div>
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <div className="w-20">
+                        <input
+                          type="number" min={0} step="0.5" value={r.attendedDuration}
+                          onChange={(e) => setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, attendedDuration: e.target.value } : x)))}
+                          className="form-control"
+                        />
+                      </div>
+                    </td>
+                    <td className="py-1.5">
+                      <input
+                        type="text" value={r.remarks}
+                        onChange={(e) => setAttRows((rows) => rows.map((x, j) => (j === i ? { ...x, remarks: e.target.value } : x)))}
+                        className="form-control"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </OverlayModal>
       )}
 
       {/* §19: venue/resource availability browser. */}
       {availOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-xl p-5" style={{ backgroundColor: 'var(--background)' }}>
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>Venue &amp; Resource Availability</h2>
-              <button onClick={() => setAvailOpen(false)} className="rounded px-2 py-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>✕</button>
-            </div>
-            <div className="mb-4 flex items-center gap-3">
+        <OverlayModal
+          open
+          size="lg"
+          title="Venue & Resource Availability"
+          onClose={() => setAvailOpen(false)}
+        >
+          <div className="mb-4 flex items-center gap-3">
+            <div className="w-44">
               <input
                 type="date"
                 value={availDate}
                 onChange={(e) => { setAvailDate(e.target.value); void loadAvailability(e.target.value); }}
-                className="rounded border bg-transparent px-3 py-2 text-sm"
+                className="form-control"
               />
-              {!availData && !availLoading && (
-                <button onClick={() => void loadAvailability(availDate)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>Check</button>
-              )}
-              {availLoading && <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Loading…</span>}
             </div>
-            {availData && (
-              <div className="grid gap-4 md:grid-cols-2">
-                <div>
-                  <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Venues</h3>
-                  <ul className="space-y-1 text-xs">
-                    {availData.venues.map((v) => (
-                      <li key={v.id} className="flex items-center justify-between rounded border px-2 py-1.5" style={{ borderColor: 'var(--border)' }}>
-                        <span>{v.name}{v.capacity ? ` (${v.capacity})` : ''}</span>
-                        {v.available
-                          ? <span className="rounded px-2 py-0.5 font-medium" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>Free</span>
-                          : <span className="rounded px-2 py-0.5 font-medium" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }} title={v.bookings.map((b) => `${b.title} ${b.startTime ?? ''}-${b.endTime ?? ''}`).join('; ')}>Booked ({v.bookings.length})</span>}
-                      </li>
-                    ))}
-                    {availData.venues.length === 0 && <li className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No venues configured.</li>}
-                  </ul>
-                </div>
-                <div>
-                  <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Resources</h3>
-                  <ul className="space-y-1 text-xs">
-                    {availData.resources.map((r) => (
-                      <li key={r.id} className="flex items-center justify-between rounded border px-2 py-1.5" style={{ borderColor: 'var(--border)' }}>
-                        <span>{r.name}{r.resourceType ? ` · ${r.resourceType}` : ''}</span>
-                        {r.available
-                          ? <span className="rounded px-2 py-0.5 font-medium" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>{r.remaining}/{r.quantity} free</span>
-                          : <span className="rounded px-2 py-0.5 font-medium" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>{r.status !== 'AVAILABLE' ? r.status : 'Fully booked'}</span>}
-                      </li>
-                    ))}
-                    {availData.resources.length === 0 && <li className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No resources configured.</li>}
-                  </ul>
-                </div>
-              </div>
+            {!availData && !availLoading && (
+              <Button variant="primary" size="sm" onClick={() => void loadAvailability(availDate)}>Check</Button>
             )}
+            {availLoading && <Spinner size={20} label="Checking availability" />}
           </div>
-        </div>
+          {availData && (
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Venues</h3>
+                <ul className="space-y-1 text-xs">
+                  {availData.venues.map((v) => (
+                    <li key={v.id} className="flex items-center justify-between rounded border px-2 py-1.5" style={{ borderColor: 'var(--border-main)' }}>
+                      <span>{v.name}{v.capacity ? ` (${v.capacity})` : ''}</span>
+                      {v.available
+                        ? <StatusBadge tone="success">Free</StatusBadge>
+                        : <StatusBadge tone="danger" title={v.bookings.map((b) => `${b.title} ${b.startTime ?? ''}-${b.endTime ?? ''}`).join('; ')}>Booked ({v.bookings.length})</StatusBadge>}
+                    </li>
+                  ))}
+                  {availData.venues.length === 0 && <li className="text-xs" style={{ color: 'var(--text-muted)' }}>No venues configured.</li>}
+                </ul>
+              </div>
+              <div>
+                <h3 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Resources</h3>
+                <ul className="space-y-1 text-xs">
+                  {availData.resources.map((r) => (
+                    <li key={r.id} className="flex items-center justify-between rounded border px-2 py-1.5" style={{ borderColor: 'var(--border-main)' }}>
+                      <span>{r.name}{r.resourceType ? ` · ${r.resourceType}` : ''}</span>
+                      {r.available
+                        ? <StatusBadge tone="success">{r.remaining}/{r.quantity} free</StatusBadge>
+                        : <StatusBadge tone="danger">{r.status !== 'AVAILABLE' ? r.status : 'Fully booked'}</StatusBadge>}
+                    </li>
+                  ))}
+                  {availData.resources.length === 0 && <li className="text-xs" style={{ color: 'var(--text-muted)' }}>No resources configured.</li>}
+                </ul>
+              </div>
+            </div>
+          )}
+        </OverlayModal>
       )}
     </div>
   );
@@ -881,10 +876,10 @@ function MonthGrid({
   const isToday = (d: number) => today.getFullYear() === y && today.getMonth() === m - 1 && today.getDate() === d;
 
   return (
-    <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
-      <div className="grid grid-cols-7 text-center text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+    <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+      <div className="grid grid-cols-7 text-center text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-          <div key={d} className="border-b py-2" style={{ borderColor: 'var(--border)' }}>{d}</div>
+          <div key={d} className="border-b py-2" style={{ borderColor: 'var(--border-main)' }}>{d}</div>
         ))}
       </div>
       <div className="grid grid-cols-7">
@@ -892,11 +887,11 @@ function MonthGrid({
           <div
             key={i}
             className="min-h-24 border-b border-r p-1"
-            style={{ borderColor: 'var(--border)', backgroundColor: day && isToday(day) ? 'var(--accent-soft, rgba(59,130,246,0.06))' : 'transparent' }}
+            style={{ borderColor: 'var(--border-main)', backgroundColor: day && isToday(day) ? 'var(--primary-light)' : 'transparent' }}
           >
             {day && (
               <>
-                <div className="mb-1 text-xs font-medium" style={{ color: isToday(day) ? 'var(--accent)' : 'var(--foreground-muted)' }}>
+                <div className="mb-1 text-xs font-medium" style={{ color: isToday(day) ? 'var(--primary)' : 'var(--text-muted)' }}>
                   {day}
                 </div>
                 <div className="space-y-1">
@@ -921,7 +916,7 @@ function MonthGrid({
           </div>
         ))}
       </div>
-      <div className="flex gap-3 px-3 py-2 text-[10px]" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="flex gap-3 px-3 py-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>
         {['SCHEDULED', 'PENDING', 'COMPLETED', 'CANCELLED'].map((s) => {
           const c = statusColor(s);
           return (
@@ -976,22 +971,22 @@ function WeekGrid({
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
-      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-        <button onClick={() => shift(-1)} className="rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>‹ Prev</button>
-        <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+    <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+        <Button size="xs" variant="secondary" onClick={() => shift(-1)}>‹ Prev</Button>
+        <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
           Week of {iso(weekStart)} — {iso(days[6])}
         </span>
-        <button onClick={() => shift(1)} className="rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>Next ›</button>
-        <button onClick={() => onAnchor(today)} className="ml-auto rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>Today</button>
+        <Button size="xs" variant="secondary" onClick={() => shift(1)}>Next ›</Button>
+        <Button size="xs" variant="secondary" className="ml-auto" onClick={() => onAnchor(today)}>Today</Button>
       </div>
       <div className="grid grid-cols-7">
         {days.map((d) => {
           const key = iso(d);
           const items = byDay.get(key) ?? [];
           return (
-            <div key={key} className="min-h-40 border-r p-1.5 last:border-r-0" style={{ borderColor: 'var(--border)', backgroundColor: key === today ? 'var(--accent-soft, rgba(59,130,246,0.06))' : 'transparent' }}>
-              <div className="mb-1 text-xs font-medium" style={{ color: key === today ? 'var(--accent)' : 'var(--foreground-muted)' }}>
+            <div key={key} className="min-h-40 border-r p-1.5 last:border-r-0" style={{ borderColor: 'var(--border-main)', backgroundColor: key === today ? 'var(--primary-light)' : 'transparent' }}>
+              <div className="mb-1 text-xs font-medium" style={{ color: key === today ? 'var(--primary)' : 'var(--text-muted)' }}>
                 {d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}
               </div>
               <div className="space-y-1">
@@ -1043,26 +1038,28 @@ function DayView({
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
-      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-        <button onClick={() => shift(-1)} className="rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>‹ Prev</button>
-        <input type="date" value={anchor} onChange={(e) => onAnchor(e.target.value)} className="rounded border bg-transparent px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }} />
-        <button onClick={() => shift(1)} className="rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>Next ›</button>
-        <button onClick={() => onAnchor(today)} className="ml-auto rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>Today</button>
+    <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+        <Button size="xs" variant="secondary" onClick={() => shift(-1)}>‹ Prev</Button>
+        <div className="w-36">
+          <input type="date" value={anchor} onChange={(e) => onAnchor(e.target.value)} className="form-control h-7 text-xs" />
+        </div>
+        <Button size="xs" variant="secondary" onClick={() => shift(1)}>Next ›</Button>
+        <Button size="xs" variant="secondary" className="ml-auto" onClick={() => onAnchor(today)}>Today</Button>
       </div>
       {items.length === 0 && (
-        <p className="py-8 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>No trainings on this day.</p>
+        <EmptyState compact title="No trainings on this day." />
       )}
-      <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+      <div className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
         {items.map((r) => {
           const c = statusColor(r.status);
           return (
             <button key={r.id} onClick={() => onAttend(r)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:opacity-80">
-              <span className="w-24 font-mono text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <span className="w-24 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
                 {r.startTime ?? '—'}{r.endTime ? `–${r.endTime}` : ''}
               </span>
               <span className="rounded px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: c.bg, color: c.text }}>{r.status}</span>
-              <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                 {r.trainingProgram.name}{r.title ? ` — ${r.title}` : ''}
               </span>
             </button>
@@ -1097,11 +1094,11 @@ function YearGrid({
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   return (
-    <div className="rounded-xl border" style={{ borderColor: 'var(--border)' }}>
-      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-        <button onClick={() => onYear(year - 1)} className="rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>‹ {year - 1}</button>
-        <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>{year}</span>
-        <button onClick={() => onYear(year + 1)} className="rounded border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>{year + 1} ›</button>
+    <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+      <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+        <Button size="xs" variant="secondary" onClick={() => onYear(year - 1)}>‹ {year - 1}</Button>
+        <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>{year}</span>
+        <Button size="xs" variant="secondary" onClick={() => onYear(year + 1)}>{year + 1} ›</Button>
       </div>
       <div className="grid grid-cols-4 gap-3 p-3">
         {monthNames.map((name, i) => {
@@ -1109,10 +1106,10 @@ function YearGrid({
           const counts = new Map<string, number>();
           for (const r of items) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
           return (
-            <div key={name} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+            <div key={name} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-xs font-semibold" style={{ color: 'var(--foreground)' }}>{name}</span>
-                <span className="text-[10px]" style={{ color: 'var(--foreground-muted)' }}>{items.length} session{items.length === 1 ? '' : 's'}</span>
+                <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{name}</span>
+                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{items.length} session{items.length === 1 ? '' : 's'}</span>
               </div>
               <div className="flex flex-wrap gap-1">
                 {[...counts.entries()].map(([s, n]) => {
@@ -1123,7 +1120,7 @@ function YearGrid({
                     </span>
                   );
                 })}
-                {items.length === 0 && <span className="text-[10px]" style={{ color: 'var(--foreground-muted)' }}>—</span>}
+                {items.length === 0 && <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>—</span>}
               </div>
             </div>
           );

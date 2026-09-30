@@ -11,9 +11,9 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
-import { useToast } from '@/components/ui';
-import { clearCurrentUser } from '@/lib/currentUser';
+import { Checkbox, useToast } from '@/components/ui';
 
 const BLUE = '#1d6fbf';
 const BLUE_DEEP = '#0c4ea3';
@@ -21,6 +21,7 @@ const INK = '#1f2a37';
 const MUTED = '#6b7280';
 
 export default function LoginPage() {
+  const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,11 +52,8 @@ export default function LoginPage() {
         throw new Error(message);
       }
 
-      // Drop any pre-login /api/auth/me cache (often null → "Not signed in")
-      // and hard-navigate so the shell remounts with the new cookie.
-      clearCurrentUser();
-      window.location.assign('/');
-      return;
+      router.push('/');
+      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -144,13 +142,10 @@ export default function LoginPage() {
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor="login-remember" className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
-                  <input
-                    id="login-remember"
-                    type="checkbox"
+                <label className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
+                  <Checkbox
                     checked={remember}
-                    onChange={(e) => setRemember(e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 accent-[#1d6fbf]"
+                    onChange={setRemember}
                   />
                   Remember for 30 days
                 </label>
@@ -268,7 +263,7 @@ function HrmsTablet() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute bottom-[-6%] right-[-6%] w-[92%] max-w-[860px] xl:bottom-[-4%] xl:right-[-2%]"
+      className="pointer-events-none absolute bottom-[-22%] right-[-12%] w-[85%] max-w-[860px] xl:bottom-[-14%] xl:right-[-6%]"
       style={{ transform: 'perspective(1400px) rotateY(-18deg) rotateX(6deg) rotateZ(-2deg)', transformOrigin: '70% 60%' }}
     >
       <div className="rounded-[28px] bg-[#111827] p-2.5 shadow-[0_50px_90px_-24px_rgba(4,20,50,0.7)]">

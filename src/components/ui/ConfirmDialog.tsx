@@ -1,8 +1,11 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 interface ConfirmDialogProps {
   title: string;
-  message: string;
+  /** Plain text, or a node for a multi-line summary (e.g. what a workflow action will do). */
+  message: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   isOpen: boolean;
@@ -35,7 +38,7 @@ export default function ConfirmDialog({
           <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
             {title}
           </h2>
-          <p className="mt-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
             {message}
           </p>
         </div>

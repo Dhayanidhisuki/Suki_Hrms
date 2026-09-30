@@ -12,6 +12,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { doubleMachineUpsertSchema } from '@/lib/validations/payroll';
 import { logActivity } from '@/lib/activity-log';
+import { displayName } from '@/lib/displayName';
 import { checkPeriodEditable } from '@/lib/payrollGuard';
 
 const STATUS_FILTER: Record<string, string[]> = {
@@ -169,7 +170,7 @@ export async function GET(request: NextRequest) {
       employeeCode: displayCode(emp),
       oldEmployeeCode: emp.oldEmployeeCode,
       referenceCode: emp.employeeCode,
-      employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
+      employeeName: displayName(emp),
       department: emp.jobInfos[0]?.department ?? null,
       designation: emp.jobInfos[0]?.designation ?? null,
       year,

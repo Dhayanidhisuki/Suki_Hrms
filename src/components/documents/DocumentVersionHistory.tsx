@@ -36,34 +36,34 @@ export default function DocumentVersionHistory({ doc, onClose, onOpen }: Props) 
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
       <div
         className="w-full max-w-lg rounded-xl shadow-2xl"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
           <h2 className="text-base font-semibold">Version history</h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
             {doc.documentTypeName} · old versions are kept
           </p>
         </div>
         <div className="max-h-[60vh] overflow-y-auto px-5 py-3">
-          {loading && <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>}
-          {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
+          {loading && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>}
+          {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
           <ol className="space-y-3">
             {rows.map((row, idx) => (
-              <li key={row.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+              <li key={row.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium">v{row.versionNo} {idx === 0 ? '· latest' : ''}</span>
                   <StatusBadge tone={STATUS_TONE[row.verificationStatus] ?? 'neutral'}>
                     {STATUS_LABEL[row.verificationStatus] ?? row.verificationStatus}
                   </StatusBadge>
                 </div>
-                <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
                   {row.documentRef} · {formatDate(row.uploadedAt)} · {row.originalFileName}
                 </p>
                 <button
                   type="button"
                   className="mt-2 text-xs font-medium"
-                  style={{ color: 'var(--accent)' }}
+                  style={{ color: 'var(--primary)' }}
                   onClick={() => onOpen(row)}
                 >
                   Open
@@ -72,7 +72,7 @@ export default function DocumentVersionHistory({ doc, onClose, onOpen }: Props) 
             ))}
           </ol>
         </div>
-        <div className="flex justify-end px-5 py-3 border-t" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex justify-end px-5 py-3 border-t" style={{ borderColor: 'var(--border-main)' }}>
           <button type="button" className="text-sm" onClick={onClose}>Close</button>
         </div>
       </div>

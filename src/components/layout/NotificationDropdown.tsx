@@ -83,25 +83,37 @@ export default function NotificationDropdown() {
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // this dropdown is mounted on every page via the shared layout, so React
+  // dev-mode's StrictMode double-invoke fired two real requests on every
+  // page load. Same fetchSeqRef pattern as Daily Attendance / Shift Change
+  // Notifications.
+  const fetchSeqRef = useRef(0);
+
   const fetchNotifications = useCallback(async (silent = false) => {
+    const seq = ++fetchSeqRef.current;
     if (!silent) setLoading(true);
     setError(null);
     try {
       // The platform inbox — every module's notifications (announcements,
       // approvals awaiting the reader, outcomes on their own requests).
       const res = await fetch(`/api/platform/notification/inbox?unread=true&limit=${PAGE_SIZE}`);
+      const json = await res.json().catch(() => null);
+      if (seq !== fetchSeqRef.current) return;
       if (!res.ok) {
-        setNotifications([]);
-        setTotal(0);
-      } else {
-        const json = await res.json();
-        setNotifications(json.data ?? []);
-        setTotal(json.unreadCount ?? 0);
+        // An error response used to be treated the same as "zero
+        // notifications" — the bell just quietly showed "No new
+        // notifications," with no signal that the request had actually
+        // failed. Surface it like the exception-catch below does.
+        throw new Error(json?.error ?? 'Failed to load notifications');
       }
+      setNotifications(json?.data ?? []);
+      setTotal(json?.unreadCount ?? 0);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       if (!silent) setError(err instanceof Error ? err.message : 'Failed to load');
     } finally {
-      if (!silent) setLoading(false);
+      if (seq === fetchSeqRef.current && !silent) setLoading(false);
     }
   }, []);
 
@@ -165,8 +177,8 @@ export default function NotificationDropdown() {
         type="button"
         aria-label={hasUnread ? `Notifications, ${total} unread` : 'Notifications'}
         onClick={() => setOpen((v) => !v)}
-        className="relative grid h-11 w-11 place-items-center rounded-full border transition hover:bg-[color:var(--surface-hover)]"
-        style={{ borderColor: hasUnread ? 'var(--danger)' : 'var(--border)', color: hasUnread ? 'var(--foreground)' : 'var(--foreground-muted)' }}
+        className="relative grid h-11 w-11 place-items-center rounded-full border transition hover:bg-[color:var(--bg-hover)]"
+        style={{ borderColor: hasUnread ? 'var(--color-danger)' : 'var(--border-main)', color: hasUnread ? 'var(--text-primary)' : 'var(--text-muted)' }}
       >
         <span className={hasUnread ? 'bell-ringing inline-flex' : 'inline-flex'}>
           <Icon name="bell" size={18} />
@@ -174,7 +186,7 @@ export default function NotificationDropdown() {
         {countText && (
           <span
             className="bell-badge-live absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold ring-2"
-            style={{ background: 'var(--danger)', color: '#fff', ['--tw-ring-color' as string]: 'var(--surface)' }}
+            style={{ background: 'var(--color-danger)', color: '#fff', ['--tw-ring-color' as string]: 'var(--bg-card)' }}
           >
             {countText}
           </span>
@@ -184,15 +196,15 @@ export default function NotificationDropdown() {
       {open && (
         <div
           className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-80 rounded-xl border p-2 shadow-lg"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
         >
-          <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: 'var(--border)' }}>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Notifications</h3>
+          <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Notifications</h3>
             {notifications.length > 0 && (
               <button
                 onClick={markAllRead}
                 className="text-xs font-medium"
-                style={{ color: 'var(--accent)' }}
+                style={{ color: 'var(--primary)' }}
               >
                 Mark all read
               </button>
@@ -201,13 +213,13 @@ export default function NotificationDropdown() {
 
           <div className="max-h-80 overflow-y-auto">
             {loading && (
-              <div className="px-3 py-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>
+              <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>
             )}
             {!loading && error && (
-              <div className="px-3 py-4 text-sm" style={{ color: 'var(--danger)' }}>{error}</div>
+              <div className="px-3 py-4 text-sm" style={{ color: 'var(--color-danger)' }}>{error}</div>
             )}
             {!loading && !error && notifications.length === 0 && (
-              <div className="px-3 py-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>No new notifications.</div>
+              <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>No new notifications.</div>
             )}
             {!loading &&
               notifications.map((n) => {
@@ -216,22 +228,22 @@ export default function NotificationDropdown() {
                   <div
                     key={n.id}
                     className="group flex items-start justify-between gap-2 border-b px-3 py-2 last:border-b-0"
-                    style={{ borderColor: 'var(--border)' }}
+                    style={{ borderColor: 'var(--border-main)' }}
                   >
                     <button
                       type="button"
                       onClick={() => openNotification(n)}
-                      className="min-w-0 flex-1 rounded-md text-left transition hover:bg-[color:var(--surface-hover)]"
+                      className="min-w-0 flex-1 rounded-md text-left transition hover:bg-[color:var(--bg-hover)]"
                       title={target ? `Open ${target}` : undefined}
                     >
-                      <p className="truncate text-xs font-semibold" style={{ color: 'var(--foreground)' }}>
+                      <p className="truncate text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
                         {eventLabel(n.eventCode)}
-                        {target && <span className="ml-1 font-normal" style={{ color: 'var(--accent)' }}>›</span>}
+                        {target && <span className="ml-1 font-normal" style={{ color: 'var(--primary)' }}>›</span>}
                       </p>
-                      <p className="truncate text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                      <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
                         {n.title ?? n.body ?? ''}
                       </p>
-                      <p className="mt-0.5 text-[10px]" style={{ color: 'var(--foreground-muted)' }}>
+                      <p className="mt-0.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>
                         {new Date(n.createdAt).toLocaleString('en-IN')}
                       </p>
                     </button>
@@ -239,7 +251,7 @@ export default function NotificationDropdown() {
                       <button
                         onClick={() => markRead(n.id)}
                         className="shrink-0 text-[10px] font-medium opacity-0 group-hover:opacity-100"
-                        style={{ color: 'var(--accent)' }}
+                        style={{ color: 'var(--primary)' }}
                       >
                         Mark read
                       </button>

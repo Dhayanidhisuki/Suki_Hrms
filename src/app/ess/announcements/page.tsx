@@ -8,9 +8,9 @@
 
 'use client';
 
-import { Suspense, useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useToast } from '@/components/ui';
+import { Alert, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
 
 interface Announcement {
   id: number;
@@ -23,10 +23,10 @@ interface Announcement {
   readAt: string | null;
 }
 
-const CATEGORY_TONE: Record<string, { bg: string; fg: string }> = {
-  POLICY: { bg: '#dbeafe', fg: '#1e40af' },
-  CIRCULAR: { bg: '#fef3c7', fg: '#92400e' },
-  GENERAL: { bg: '#f1f5f9', fg: '#475569' },
+const CATEGORY_TONE: Record<string, BadgeTone> = {
+  POLICY: 'info',
+  CIRCULAR: 'warning',
+  GENERAL: 'neutral',
 };
 
 function fullDate(iso: string | null) {
@@ -47,9 +47,17 @@ function AnnouncementsList() {
   const [canMarkRead, setCanMarkRead] = useState(true);
   const [openId, setOpenId] = useState<number | null>(linkedId);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount and (on failure) shows the error toast twice. Same
+  // fetchSeqRef pattern as Daily Attendance / Shift Change Notifications.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/workforce/my-announcements');
       if (!res.ok) {
@@ -57,13 +65,17 @@ function AnnouncementsList() {
         throw new Error(j.error ?? 'Failed to load announcements');
       }
       const json = await res.json();
+      if (seq !== fetchSeqRef.current) return;
       setItems(json.data ?? []);
       setUnreadCount(json.unreadCount ?? 0);
       setCanMarkRead(json.canMarkRead !== false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load announcements');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load announcements';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [toast]);
 
@@ -99,49 +111,47 @@ function AnnouncementsList() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Announcements &amp; Circulars
-        </h1>
-        {unreadCount > 0 && (
-          <span
-            className="rounded-full px-3 py-1 text-xs font-semibold"
-            style={{ background: 'var(--info-soft)', color: 'var(--info)' }}
-          >
-            {unreadCount} unread
-          </span>
-        )}
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Announcements &amp; Circulars"
+        description="Policy updates and internal circulars from HR."
+        actions={
+          unreadCount > 0 ? (
+            <StatusBadge tone="info" size="sm" dot>
+              {unreadCount} unread
+            </StatusBadge>
+          ) : undefined
+        }
+      />
 
       {!loading && !canMarkRead && (
-        <div
-          className="rounded-lg border p-3 text-sm"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
-        >
+        <Alert tone="info">
           This login has no employee record, so your reading is not recorded against the read receipts.
-        </div>
+        </Alert>
       )}
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : items.length === 0 ? (
-        <div
-          className="rounded-lg border p-6 text-center text-sm"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
-        >
-          No announcements have been published yet.
+        <div className="flex justify-center py-10">
+          <Spinner />
         </div>
+      ) : error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : items.length === 0 ? (
+        <SectionCard>
+          <EmptyState title="No announcements have been published yet." />
+        </SectionCard>
       ) : (
         <div className="space-y-3">
           {items.map((a) => {
-            const tone = CATEGORY_TONE[a.category] ?? CATEGORY_TONE.GENERAL;
+            const tone = CATEGORY_TONE[a.category] ?? 'neutral';
             const isOpen = openId === a.id;
             return (
               <div
                 key={a.id}
-                className="rounded-lg border"
+                className="rounded-xl border"
                 style={{
-                  borderColor: a.priority === 'IMPORTANT' ? 'var(--warning, #d97706)' : 'var(--border)',
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: a.priority === 'IMPORTANT' ? 'var(--color-warning)' : 'var(--border-main)',
                 }}
               >
                 <button
@@ -153,43 +163,33 @@ function AnnouncementsList() {
                       so it comes first rather than trailing the row. */}
                   <span
                     className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: !canMarkRead || a.readAt ? 'transparent' : 'var(--info)' }}
+                    style={{ background: !canMarkRead || a.readAt ? 'transparent' : 'var(--color-info)' }}
                   />
                   <span
                     className="text-sm font-semibold"
-                    style={{ color: 'var(--foreground)' }}
+                    style={{ color: 'var(--text-primary)' }}
                   >
                     {a.title}
                   </span>
-                  <span
-                    className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                    style={{ backgroundColor: tone.bg, color: tone.fg }}
-                  >
-                    {a.category}
-                  </span>
+                  <StatusBadge tone={tone}>{a.category}</StatusBadge>
                   {a.priority === 'IMPORTANT' && (
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-                      style={{ backgroundColor: '#fee2e2', color: '#b91c1c' }}
-                    >
-                      IMPORTANT
-                    </span>
+                    <StatusBadge tone="danger">IMPORTANT</StatusBadge>
                   )}
-                  <span className="ml-auto text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                  <span className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
                     {fullDate(a.publishedAt)}
                   </span>
                 </button>
 
                 {isOpen && (
-                  <div className="border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+                  <div className="border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
                     <p
                       className="whitespace-pre-wrap text-sm"
-                      style={{ color: 'var(--foreground)' }}
+                      style={{ color: 'var(--text-primary)' }}
                     >
                       {a.body}
                     </p>
                     {a.expiresAt && (
-                      <p className="mt-3 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                      <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                         Valid until {fullDate(a.expiresAt)}
                       </p>
                     )}
@@ -212,7 +212,11 @@ function AnnouncementsList() {
 export default function EssAnnouncementsPage() {
   return (
     <Suspense
-      fallback={<div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}
+      fallback={
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
+      }
     >
       <AnnouncementsList />
     </Suspense>

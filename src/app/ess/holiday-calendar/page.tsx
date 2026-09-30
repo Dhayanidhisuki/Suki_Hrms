@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { SectionCard, StatusBadge, EmptyState, useToast } from '@/components/ui';
+import { EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
 
 interface Holiday {
   id: number;
@@ -27,11 +27,11 @@ interface YearlyLeaveEntry {
   leaveTypeMaster: { id: number; code: string; name: string; color: string };
 }
 
-const TYPE_TONE: Record<string, { bg: string; fg: string }> = {
-  COMPANY: { bg: '#dbeafe', fg: '#1e40af' },
-  FESTIVAL: { bg: '#fef3c7', fg: '#92400e' },
-  GOVERNMENT: { bg: '#dcfce7', fg: '#166534' },
-  OTHER: { bg: '#f1f5f9', fg: '#475569' },
+const TYPE_TONE: Record<string, BadgeTone> = {
+  COMPANY: 'info',
+  FESTIVAL: 'warning',
+  GOVERNMENT: 'success',
+  OTHER: 'neutral',
 };
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -84,7 +84,9 @@ export default function EssHolidayCalendarPage() {
     date: string;
     name: string;
     typeLabel: string;
-    tone: { bg: string; fg: string };
+    tone?: BadgeTone;
+    /** Leave-type colour from the master — overrides tone when set. */
+    color?: string;
   }
   const declaredRows: DeclaredRow[] = useMemo(() => {
     const fromHolidays: DeclaredRow[] = holidays.map((h) => ({
@@ -92,14 +94,14 @@ export default function EssHolidayCalendarPage() {
       date: h.date,
       name: h.name,
       typeLabel: h.holidayType,
-      tone: TYPE_TONE[h.holidayType] ?? TYPE_TONE.OTHER,
+      tone: TYPE_TONE[h.holidayType] ?? 'neutral',
     }));
     const fromYearly: DeclaredRow[] = yearlyLeave.map((e) => ({
       key: `y-${e.id}`,
       date: e.date,
       name: e.name,
       typeLabel: e.leaveTypeMaster.name,
-      tone: { bg: `${e.leaveTypeMaster.color}22`, fg: e.leaveTypeMaster.color },
+      color: e.leaveTypeMaster.color,
     }));
     return [...fromHolidays, ...fromYearly].sort((a, b) => a.date.localeCompare(b.date));
   }, [holidays, yearlyLeave]);
@@ -146,37 +148,36 @@ export default function EssHolidayCalendarPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Holiday Calendar</h1>
-        <input
-          type="number"
-          value={year}
-          onChange={(e) => { setYear(Number(e.target.value)); setMonth(0); }}
-          className="w-24 rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-        />
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="Holiday Calendar"
+        description="Company-declared holidays and the yearly leave calendar."
+        actions={
+          <input
+            type="number"
+            value={year}
+            onChange={(e) => { setYear(Number(e.target.value)); setMonth(0); }}
+            className="form-control w-24"
+            aria-label="Year"
+          />
+        }
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total Holidays ({year})</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{declaredRows.length}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Upcoming</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{upcomingCount}</div>
-            </div>
-          </div>
+          <KPIGrid columns={2}>
+            <KPICard label={`Total Holidays (${year})`} value={declaredRows.length} tone="accent" />
+            <KPICard label="Upcoming" value={upcomingCount} tone="info" />
+          </KPIGrid>
 
-          <div className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-            <div className="border-b px-4 py-2 text-sm font-semibold" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Declared Holidays</div>
+          <SectionCard title="Declared Holidays" count={declaredRows.length} flush>
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
                   <th className="px-4 py-2">Date</th>
                   <th className="px-4 py-2">Day</th>
                   <th className="px-4 py-2">Occasion</th>
@@ -185,34 +186,34 @@ export default function EssHolidayCalendarPage() {
               </thead>
               <tbody>
                 {declaredRows.length === 0 && (
-                  <tr><td colSpan={4} className="px-4 py-6 text-center" style={{ color: 'var(--foreground-muted)' }}>No holidays declared for {year}.</td></tr>
+                  <tr><td colSpan={4} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No holidays declared for {year}.</td></tr>
                 )}
-                {declaredRows.map((r) => (
-                  <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border)' }}>
+                {declaredRows.map((r, i) => (
+                  <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                     <td className="px-4 py-2 font-medium">{fullDate(r.date)}</td>
-                    <td className="px-4 py-2" style={{ color: 'var(--foreground-muted)' }}>{weekday(r.date)}</td>
+                    <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{weekday(r.date)}</td>
                     <td className="px-4 py-2">{r.name}</td>
                     <td className="px-4 py-2">
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: r.tone.bg, color: r.tone.fg }}>{r.typeLabel}</span>
+                      <StatusBadge tone={r.tone ?? 'neutral'} color={r.color}>{r.typeLabel}</StatusBadge>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </SectionCard>
 
           {/* Yearly Leave Calendar — read-only calendar grid + legend, mirroring Masters > Holidays */}
           <div>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Yearly Leave Calendar</h2>
+            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Yearly Leave Calendar</h2>
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_320px]">
               <SectionCard flush>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="flex items-center gap-2">
-                    <button onClick={() => setYear(year - 1)} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous year">«</button>
-                    <button onClick={goPrevMonth} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous month">‹</button>
-                    <span className="min-w-[170px] text-center text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{MONTH_NAMES[month]} {year}</span>
-                    <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next month">›</button>
-                    <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next year">»</button>
+                    <button onClick={() => setYear(year - 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous year">«</button>
+                    <button onClick={goPrevMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous month">‹</button>
+                    <span className="min-w-[170px] text-center text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{MONTH_NAMES[month]} {year}</span>
+                    <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next month">›</button>
+                    <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next year">»</button>
                   </div>
                   <StatusBadge tone="accent">{yearlyLeave.length} leave days in {year}</StatusBadge>
                 </div>
@@ -220,10 +221,10 @@ export default function EssHolidayCalendarPage() {
                 <div className="p-3">
                   <div className="grid grid-cols-7 gap-1.5">
                     {DAYS_OF_WEEK.map((d, i) => (
-                      <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--danger)' : 'var(--foreground-muted)' }}>{d}</div>
+                      <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--color-danger)' : 'var(--text-muted)' }}>{d}</div>
                     ))}
                     {calendarDays.map((day, idx) => {
-                      if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--surface-muted)', opacity: 0.5 }} />;
+                      if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--bg-subtle)', opacity: 0.5 }} />;
                       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                       const entry = entryMap.get(dateStr);
                       const isToday = dateStr === todayStr;
@@ -236,16 +237,16 @@ export default function EssHolidayCalendarPage() {
                           title={entry ? `${entry.name} · ${entry.leaveTypeMaster.name}` : undefined}
                           className="relative flex h-20 flex-col rounded-lg border p-1.5 text-left"
                           style={{
-                            backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--surface-muted)' : 'var(--surface)',
-                            borderColor: isToday ? 'var(--accent)' : color ? `${color}66` : 'var(--border)',
-                            boxShadow: isToday ? '0 0 0 1px var(--accent) inset' : undefined,
+                            backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-card)',
+                            borderColor: isToday ? 'var(--primary)' : color ? `${color}66` : 'var(--border-main)',
+                            boxShadow: isToday ? '0 0 0 1px var(--primary) inset' : undefined,
                           }}
                         >
                           <span
                             className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
                             style={{
-                              backgroundColor: isToday ? 'var(--accent)' : 'transparent',
-                              color: isToday ? '#fff' : isWeekend && !color ? 'var(--danger)' : 'var(--foreground)',
+                              backgroundColor: isToday ? 'var(--primary)' : 'transparent',
+                              color: isToday ? '#fff' : isWeekend && !color ? 'var(--color-danger)' : 'var(--text-primary)',
                             }}
                           >
                             {day}
@@ -269,12 +270,12 @@ export default function EssHolidayCalendarPage() {
                   ) : (
                     <ul className="space-y-2">
                       {leaveTypes.map((lt) => (
-                        <li key={lt.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                        <li key={lt.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                           <div className="flex min-w-0 items-center gap-2.5">
                             <span className="h-3.5 w-3.5 shrink-0 rounded-sm" style={{ backgroundColor: lt.color }} />
                             <div className="min-w-0 leading-tight">
-                              <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{lt.name}</div>
-                              <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{lt.code}</div>
+                              <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{lt.name}</div>
+                              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{lt.code}</div>
                             </div>
                           </div>
                           <StatusBadge color={lt.color}>{countByType.get(lt.id) ?? 0} days</StatusBadge>
@@ -288,7 +289,7 @@ export default function EssHolidayCalendarPage() {
                   {monthEntries.length === 0 ? (
                     <EmptyState compact title="No leave this month" description="Nothing declared for this month yet." />
                   ) : (
-                    <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+                    <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
                       {monthEntries.map((e) => {
                         const d = new Date(e.date);
                         return (
@@ -298,8 +299,8 @@ export default function EssHolidayCalendarPage() {
                               <span className="text-sm font-bold tabular-nums">{d.getUTCDate()}</span>
                             </div>
                             <div className="min-w-0 leading-tight">
-                              <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{e.name}</div>
-                              <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{e.leaveTypeMaster.name}</div>
+                              <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{e.name}</div>
+                              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{e.leaveTypeMaster.name}</div>
                             </div>
                           </li>
                         );

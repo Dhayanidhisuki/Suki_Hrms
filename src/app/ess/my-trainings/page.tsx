@@ -11,7 +11,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, type Column, type FieldDef } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface ScheduleLite {
   id: number;
@@ -110,28 +110,23 @@ interface TakeState {
   attemptCount: number;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  PENDING: { bg: '#fef9c3', fg: '#854d0e' },
-  NOMINATED: { bg: '#fef9c3', fg: '#854d0e' },
-  SUBMITTED: { bg: '#fef9c3', fg: '#854d0e' },
-  DRAFT: { bg: '#f1f5f9', fg: '#475569' },
-  RETURNED: { bg: '#ffedd5', fg: '#9a3412' },
-  PLANNED: { bg: '#dbeafe', fg: '#1e40af' },
-  RESOLVED: { bg: '#dcfce7', fg: '#166534' },
-  APPROVED: { bg: '#dcfce7', fg: '#166534' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
-  CANCELLED: { bg: '#f1f5f9', fg: '#475569' },
-  COMPLETED: { bg: '#dcfce7', fg: '#166534' },
-  SCHEDULED: { bg: '#dbeafe', fg: '#1e40af' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  PENDING: 'warning',
+  NOMINATED: 'warning',
+  SUBMITTED: 'warning',
+  DRAFT: 'neutral',
+  RETURNED: 'warning',
+  PLANNED: 'info',
+  RESOLVED: 'success',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'neutral',
+  COMPLETED: 'success',
+  SCHEDULED: 'info',
 };
 
-function StatusBadge({ status }: { status: string }) {
-  const tone = STATUS_TONE[status] ?? { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
-  return (
-    <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-      {status}
-    </span>
-  );
+function TrainingStatusBadge({ status }: { status: string }) {
+  return <StatusBadge tone={STATUS_TONE[status] ?? statusTone(status)} dot>{status}</StatusBadge>;
 }
 
 export default function MyTrainingsPage() {
@@ -415,7 +410,7 @@ export default function MyTrainingsPage() {
     { key: 'programName', label: 'Requested', render: (r) => r.programName ?? r.competencyName ?? '—' },
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
     { key: 'priority', label: 'Priority' },
-    { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <TrainingStatusBadge status={r.status} /> },
     { key: 'createdAt', label: 'Requested On', render: (r) => r.createdAt?.slice(0, 10) ?? '—' },
   ];
 
@@ -434,7 +429,7 @@ export default function MyTrainingsPage() {
     },
     { key: 'method', label: 'Method', render: (r) => r.schedule?.method ?? '—' },
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
-    { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <TrainingStatusBadge status={r.status} /> },
     {
       key: 'checkin',
       label: 'Check-in',
@@ -443,14 +438,14 @@ export default function MyTrainingsPage() {
         const isToday = r.schedule?.scheduledDate?.slice(0, 10) === today;
         const canCheckIn = isToday && ['APPROVED', 'NOMINATED'].includes(r.status) && ['SCHEDULED', 'IN_PROGRESS'].includes(r.schedule?.status ?? '');
         return canCheckIn ? (
-          <button
+          <Button
+            size="xs"
+            variant="success"
             onClick={() => checkIn(r.trainingScheduleId)}
-            disabled={checkingIn === r.trainingScheduleId}
-            className="rounded px-2 py-0.5 text-xs font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: '#16a34a' }}
+            loading={checkingIn === r.trainingScheduleId}
           >
             {checkingIn === r.trainingScheduleId ? 'Checking…' : 'Check In'}
-          </button>
+          </Button>
         ) : '—';
       },
     },
@@ -459,13 +454,9 @@ export default function MyTrainingsPage() {
       label: 'Feedback',
       render: (r) =>
         r.schedule?.status === 'COMPLETED' ? (
-          <button
-            onClick={() => setFeedbackModal(r.trainingScheduleId)}
-            className="rounded px-2 py-0.5 text-xs font-medium text-white"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
+          <Button size="xs" variant="primary" onClick={() => setFeedbackModal(r.trainingScheduleId)}>
             Give Feedback
-          </button>
+          </Button>
         ) : '—',
     },
   ];
@@ -479,39 +470,82 @@ export default function MyTrainingsPage() {
     { key: 'result', label: 'Result' },
   ];
 
+  const assessmentColumns: Column<AssessmentRow>[] = [
+    { key: 'title', label: 'Assessment', render: (a) => <span className="font-medium">{a.title}</span> },
+    {
+      key: 'details',
+      label: 'Details',
+      render: (a) => (
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          {a.assessmentType} · {a.questionCount} questions · pass {a.passingScore}%{a.durationMinutes ? ` · ${a.durationMinutes} min` : ''}
+        </span>
+      ),
+    },
+    { key: 'attempts', label: 'Attempts', render: (a) => <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{a.attemptCount}/{a.maxAttempts} attempts</span> },
+    {
+      key: 'result',
+      label: 'Result',
+      render: (a) => {
+        const submitted = a.latestAttempt?.submittedAt;
+        const result = a.latestAttempt?.result;
+        return submitted && result ? (
+          <>
+            <TrainingStatusBadge status={result === 'GRADING_PENDING' ? 'PENDING' : result} />
+            {result !== 'GRADING_PENDING' && (
+              <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>{a.latestAttempt?.scorePercent}%</span>
+            )}
+          </>
+        ) : '—';
+      },
+    },
+    {
+      key: 'action',
+      label: '',
+      render: (a) => {
+        const submitted = a.latestAttempt?.submittedAt;
+        const canTake = !submitted && a.attemptCount < a.maxAttempts;
+        const grading = a.latestAttempt?.result === 'GRADING_PENDING';
+        return (
+          <div className="text-right">
+            {canTake ? (
+              <Button size="xs" variant="primary" onClick={() => void openTake(a.id)}>
+                {a.latestAttempt && !submitted ? 'Resume' : 'Take Test'}
+              </Button>
+            ) : grading ? (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting grading</span>
+            ) : null}
+          </div>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Trainings</h1>
-        <button
-          onClick={() => setRequestModal(true)}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Request Training
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Trainings"
+        description="Your nominations, upcoming sessions, assessments, induction and training history."
+        actions={
+          <Button variant="primary" onClick={() => setRequestModal(true)}>
+            + Request Training
+          </Button>
+        }
+      />
 
-      {error && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0' }}>
-          {notice}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
 
       {data.mandatoryPending.length > 0 && (
-        <section className="rounded-xl border p-4" style={{ borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}>
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold" style={{ color: '#991b1b' }}>
+        <section className="rounded-xl border p-4" style={{ borderColor: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)' }}>
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--color-danger)' }}>
             Mandatory Trainings Due
-            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white" style={{ backgroundColor: '#dc2626' }}>
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white" style={{ backgroundColor: 'var(--color-danger)' }}>
               {data.mandatoryPending.length}
             </span>
           </h2>
           <DataTable
+            variant="card"
             columns={nominationColumns}
             data={data.mandatoryPending}
             loading={loading}
@@ -521,38 +555,34 @@ export default function MyTrainingsPage() {
       )}
 
       {inductions.length > 0 && (
-        <section className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>My Induction</h2>
+        <SectionCard title="My Induction" count={inductions.length}>
           <div className="space-y-3">
             {inductions.map((a) => {
               let items: ChecklistTopic[] = [];
               try { items = JSON.parse(a.checklistJson ?? '[]'); } catch { /* ignore */ }
               return (
-                <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="mb-2 flex items-center justify-between">
                     <div>
-                      <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                         {a.program?.name ?? `Induction #${a.id}`}
                       </span>
-                      <em className="ml-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                      <em className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                         {a.program?.durationDays ? `${a.program.durationDays}d` : ''} {a.targetDate ? `· due ${a.targetDate.slice(0, 10)}` : ''}
                       </em>
                     </div>
-                    <StatusBadge status={a.status} />
+                    <TrainingStatusBadge status={a.status} />
                   </div>
                   {items.length > 0 && (
                     <div className="mb-2 space-y-1">
                       {items.map((it, i) => (
-                        <label key={i} className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-                          <input
-                            type="checkbox"
+                        <label key={i} className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+                          <Checkbox
                             checked={!!it.done}
                             disabled={a.status === 'COMPLETED' || a.status === 'CANCELLED'}
                             onChange={() => void inductionAction(a.id, 'CHECK_ITEM', i)}
-                            className="h-4 w-4"
-                            style={{ accentColor: 'var(--accent)' }}
                           />
-                          <span style={{ textDecoration: it.done ? 'line-through' : 'none', color: it.done ? 'var(--foreground-muted)' : 'var(--foreground)' }}>
+                          <span style={{ textDecoration: it.done ? 'line-through' : 'none', color: it.done ? 'var(--text-muted)' : 'var(--text-primary)' }}>
                             {it.topic ?? `Item ${i + 1}`}
                           </span>
                         </label>
@@ -561,108 +591,70 @@ export default function MyTrainingsPage() {
                   )}
                   <div className="flex gap-2">
                     {a.status === 'PENDING' && (
-                      <button onClick={() => void inductionAction(a.id, 'START')} className="rounded px-3 py-1 text-xs font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>
+                      <Button size="xs" variant="primary" onClick={() => void inductionAction(a.id, 'START')}>
                         Start Induction
-                      </button>
+                      </Button>
                     )}
                     {a.status !== 'COMPLETED' && a.status !== 'CANCELLED' && !a.employeeConfirmed && (
-                      <button onClick={() => void inductionAction(a.id, 'CONFIRM')} className="rounded px-3 py-1 text-xs font-medium text-white" style={{ backgroundColor: '#059669' }}>
+                      <Button size="xs" variant="success" onClick={() => void inductionAction(a.id, 'CONFIRM')}>
                         Confirm Completed
-                      </button>
+                      </Button>
                     )}
-                    {a.employeeConfirmed && <span className="text-xs" style={{ color: '#059669' }}>✓ Confirmed</span>}
+                    {a.employeeConfirmed && <span className="text-xs" style={{ color: 'var(--color-success)' }}>✓ Confirmed</span>}
                   </div>
                 </div>
               );
             })}
           </div>
-        </section>
+        </SectionCard>
       )}
 
       {assessments.length > 0 && (
         <section>
-          <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>My Assessments</h2>
-          <div className="overflow-hidden rounded-xl border" style={{ borderColor: 'var(--border)' }}>
-            <table className="w-full text-sm">
-              <tbody>
-                {assessments.map((a) => {
-                  const submitted = a.latestAttempt?.submittedAt;
-                  const result = a.latestAttempt?.result;
-                  const canTake = !submitted && a.attemptCount < a.maxAttempts;
-                  const grading = result === 'GRADING_PENDING';
-                  return (
-                    <tr key={a.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-3 py-2 font-medium" style={{ color: 'var(--foreground)' }}>{a.title}</td>
-                      <td className="px-3 py-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                        {a.assessmentType} · {a.questionCount} questions · pass {a.passingScore}%{a.durationMinutes ? ` · ${a.durationMinutes} min` : ''}
-                      </td>
-                      <td className="px-3 py-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                        {a.attemptCount}/{a.maxAttempts} attempts
-                      </td>
-                      <td className="px-3 py-2">
-                        {submitted && result ? (
-                          <StatusBadge status={result === 'GRADING_PENDING' ? 'PENDING' : result} />
-                        ) : '—'}
-                        {submitted && result && result !== 'GRADING_PENDING' && (
-                          <span className="ml-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>{a.latestAttempt?.scorePercent}%</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {canTake ? (
-                          <button
-                            onClick={() => void openTake(a.id)}
-                            className="rounded px-3 py-1 text-xs font-medium text-white"
-                            style={{ backgroundColor: 'var(--accent)' }}
-                          >
-                            {a.latestAttempt && !submitted ? 'Resume' : 'Take Test'}
-                          </button>
-                        ) : grading ? (
-                          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting grading</span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>My Assessments</h2>
+          <DataTable
+            variant="card"
+            columns={assessmentColumns}
+            data={assessments}
+            loading={loading}
+            emptyMessage="No assessments assigned."
+          />
         </section>
       )}
 
       {(data.mentoring?.length ?? 0) > 0 && (
-        <section>
-          <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>My Mentoring — Sessions I Mentor</h2>
+        <SectionCard title="My Mentoring — Sessions I Mentor">
           <div className="space-y-3">
             {(data.mentoring ?? []).map((m) => (
-              <div key={m.schedule.id} className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
+              <div key={m.schedule.id} className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
                 <div className="mb-2 flex items-center justify-between">
                   <div>
-                    <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                    <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {m.schedule.trainingProgram?.name ?? m.schedule.title ?? `Session #${m.schedule.id}`}
                     </span>
-                    <em className="ml-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                    <em className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                       {m.schedule.scheduledDate?.slice(0, 10) ?? ''}
                     </em>
                   </div>
-                  <StatusBadge status={m.schedule.status} />
+                  <TrainingStatusBadge status={m.schedule.status} />
                 </div>
                 {m.mentees.length === 0 ? (
-                  <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No mentees nominated yet.</p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No mentees nominated yet.</p>
                 ) : (
                   <div className="space-y-1">
                     {m.mentees.map((e) => (
                       <div key={e.employeeId} className="flex items-center justify-between text-sm">
-                        <span style={{ color: 'var(--foreground)' }}>{e.employeeName}</span>
+                        <span style={{ color: 'var(--text-primary)' }}>{e.employeeName}</span>
                         {e.evaluated ? (
-                          <span className="text-xs" style={{ color: '#059669' }}>✓ Evaluated</span>
+                          <span className="text-xs" style={{ color: 'var(--color-success)' }}>✓ Evaluated</span>
                         ) : (
-                          <button
+                          <Button
+                            size="xs"
+                            variant="primary"
                             onClick={() => setEvalTarget({ scheduleId: m.schedule.id, employeeId: e.employeeId, employeeName: e.employeeName })}
-                            className="rounded px-3 py-1 text-xs font-medium text-white"
-                            style={{ backgroundColor: 'var(--accent)' }}
                           >
                             Evaluate
-                          </button>
+                          </Button>
                         )}
                       </div>
                     ))}
@@ -671,12 +663,13 @@ export default function MyTrainingsPage() {
               </div>
             ))}
           </div>
-        </section>
+        </SectionCard>
       )}
 
       <section>
-        <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Upcoming & Pending</h2>
+        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Upcoming & Pending</h2>
         <DataTable
+          variant="card"
           columns={nominationColumns}
           data={data.nominations}
           loading={loading}
@@ -686,8 +679,9 @@ export default function MyTrainingsPage() {
 
       {data.myRequests.length > 0 && (
         <section>
-          <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>My Training Requests</h2>
+          <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>My Training Requests</h2>
           <DataTable
+            variant="card"
             columns={requestColumns}
             data={data.myRequests}
             loading={loading}
@@ -697,8 +691,9 @@ export default function MyTrainingsPage() {
       )}
 
       <section>
-        <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Training History</h2>
+        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Training History</h2>
         <DataTable
+          variant="card"
           columns={historyColumns}
           data={data.history}
           loading={loading}
@@ -735,133 +730,119 @@ export default function MyTrainingsPage() {
 
       {/* §26: result banner after a submitted attempt. */}
       {testResult && (
-        <div className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit rounded-lg px-4 py-2 text-sm font-medium text-white shadow-lg" style={{ backgroundColor: testResult.result === 'PASS' ? '#16a34a' : testResult.result === 'FAIL' ? '#dc2626' : '#2563eb' }}>
+        <div className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit rounded-lg px-4 py-2 text-sm font-medium text-white shadow-lg" style={{ backgroundColor: testResult.result === 'PASS' ? 'var(--color-success)' : testResult.result === 'FAIL' ? 'var(--color-danger)' : 'var(--color-info)' }}>
           {testResult.result === 'GRADING_PENDING'
             ? 'Submitted — awaiting trainer grading'
             : `${testResult.result} — ${testResult.scorePercent}%`}
-          <button className="ml-3 underline" onClick={() => setTestResult(null)}>Dismiss</button>
+          <Button size="xs" variant="ghost" className="ml-3 underline" style={{ color: '#fff' }} onClick={() => setTestResult(null)}>Dismiss</Button>
         </div>
       )}
 
       {/* §24/§26: take-test modal — questions rendered per type, countdown timer. */}
-      {take && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-6" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="w-full max-w-2xl rounded-xl p-5" style={{ backgroundColor: 'var(--surface, #fff)' }}>
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{take.assessment.title}</h2>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {take.assessment.assessmentType} · {take.questions.length} questions · pass {take.assessment.passingScore}%
-                </p>
-              </div>
-              {secondsLeft != null && (
-                <span className="rounded-lg px-3 py-1 font-mono text-sm font-bold" style={{ backgroundColor: secondsLeft < 60 ? '#fee2e2' : 'var(--surface-muted)', color: secondsLeft < 60 ? '#dc2626' : 'var(--foreground)' }}>
-                  {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
-                </span>
-              )}
-            </div>
-
-            <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
-              {take.questions.map((q, i) => {
-                const type = (q.questionType ?? 'MCQ').toUpperCase();
-                let opts: string[] = [];
-                try { opts = JSON.parse(q.options ?? '[]'); } catch { /* ignore */ }
-                const val = answers[q.id] ?? '';
-                const set = (v: string) => setAnswers((prev) => ({ ...prev, [q.id]: v }));
-                return (
-                  <div key={q.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                    <p className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
-                      {i + 1}. {q.question} <span className="text-xs font-normal" style={{ color: 'var(--foreground-muted)' }}>({q.maxScore} mark{q.maxScore > 1 ? 's' : ''})</span>
-                    </p>
-                    {(type === 'MCQ' || type === 'MULTI_SELECT' || type === 'MULTIPLE_SELECT') && (
-                      <div className="space-y-1">
-                        {opts.map((o) => {
-                          const multi = type !== 'MCQ';
-                          const checked = multi ? val.split(',').map((s) => s.trim()).includes(o) : val === o;
-                          return (
-                            <label key={o} className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-                              <input
-                                type={multi ? 'checkbox' : 'radio'}
-                                name={`q${q.id}`}
-                                checked={checked}
-                                onChange={() => {
-                                  if (!multi) { set(o); return; }
-                                  const cur = val ? val.split(',').map((s) => s.trim()).filter(Boolean) : [];
-                                  set(checked ? cur.filter((x) => x !== o).join(',') : [...cur, o].join(','));
-                                }}
-                                style={{ accentColor: 'var(--accent)' }}
-                              />
-                              {o}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {type === 'TRUE_FALSE' && (
-                      <div className="flex gap-4">
-                        {['True', 'False'].map((o) => (
-                          <label key={o} className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-                            <input type="radio" name={`q${q.id}`} checked={val === o} onChange={() => set(o)} style={{ accentColor: 'var(--accent)' }} />
+      <OverlayModal
+        open={take !== null}
+        title={take?.assessment.title ?? ''}
+        subtitle={take ? `${take.assessment.assessmentType} · ${take.questions.length} questions · pass ${take.assessment.passingScore}%` : undefined}
+        onClose={() => { setTake(null); setSecondsLeft(null); }}
+        size="lg"
+        headerAction={
+          secondsLeft != null ? (
+            <span className="rounded-lg px-3 py-1 font-mono text-sm font-bold" style={{ backgroundColor: secondsLeft < 60 ? 'var(--color-danger-bg)' : 'var(--bg-subtle)', color: secondsLeft < 60 ? 'var(--color-danger)' : 'var(--text-primary)' }}>
+              {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
+            </span>
+          ) : undefined
+        }
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setTake(null); setSecondsLeft(null); }}>
+              Close
+            </Button>
+            <Button variant="success" onClick={() => void submitTake()} loading={submitting}>
+              {submitting ? 'Submitting…' : 'Submit Test'}
+            </Button>
+          </div>
+        }
+      >
+        {take && (
+          <div className="space-y-4 pb-4">
+            {take.questions.map((q, i) => {
+              const type = (q.questionType ?? 'MCQ').toUpperCase();
+              let opts: string[] = [];
+              try { opts = JSON.parse(q.options ?? '[]'); } catch { /* ignore */ }
+              const val = answers[q.id] ?? '';
+              const set = (v: string) => setAnswers((prev) => ({ ...prev, [q.id]: v }));
+              return (
+                <div key={q.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                  <p className="mb-2 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                    {i + 1}. {q.question} <span className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>({q.maxScore} mark{q.maxScore > 1 ? 's' : ''})</span>
+                  </p>
+                  {(type === 'MCQ' || type === 'MULTI_SELECT' || type === 'MULTIPLE_SELECT') && (
+                    <div className="space-y-1">
+                      {opts.map((o) => {
+                        const multi = type !== 'MCQ';
+                        const checked = multi ? val.split(',').map((s) => s.trim()).includes(o) : val === o;
+                        return (
+                          <label key={o} className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+                            <input
+                              type={multi ? 'checkbox' : 'radio'}
+                              name={`q${q.id}`}
+                              checked={checked}
+                              onChange={() => {
+                                if (!multi) { set(o); return; }
+                                const cur = val ? val.split(',').map((s) => s.trim()).filter(Boolean) : [];
+                                set(checked ? cur.filter((x) => x !== o).join(',') : [...cur, o].join(','));
+                              }}
+                              style={{ accentColor: 'var(--primary)' }}
+                            />
                             {o}
                           </label>
-                        ))}
-                      </div>
-                    )}
-                    {type === 'RATING' && (
-                      <select
+                        );
+                      })}
+                    </div>
+                  )}
+                  {type === 'TRUE_FALSE' && (
+                    <div className="flex gap-4">
+                      {['True', 'False'].map((o) => (
+                        <label key={o} className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
+                          <input type="radio" name={`q${q.id}`} checked={val === o} onChange={() => set(o)} style={{ accentColor: 'var(--primary)' }} />
+                          {o}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {type === 'RATING' && (
+                    <div className="w-40">
+                      <SearchableSelect
                         value={val}
-                        onChange={(e) => set(e.target.value)}
-                        className="rounded border px-2 py-1 text-sm"
-                        style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'transparent' }}
-                      >
-                        <option value="">— Rate —</option>
-                        {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                      </select>
-                    )}
-                    {(type === 'FILL_BLANK' || type === 'SHORT_ANSWER') && (
-                      <input
-                        value={val}
-                        onChange={(e) => set(e.target.value)}
-                        className="w-full rounded border px-2 py-1 text-sm"
-                        style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'transparent' }}
-                        placeholder="Your answer"
+                        options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))}
+                        onChange={(v) => { if (v !== '') set(String(v)); }}
+                        placeholder="— Rate —"
                       />
-                    )}
-                    {(type === 'DESCRIPTIVE' || type === 'SCENARIO' || type === 'PRACTICAL' || !['MCQ', 'MULTI_SELECT', 'MULTIPLE_SELECT', 'TRUE_FALSE', 'RATING', 'FILL_BLANK', 'SHORT_ANSWER'].includes(type)) && (
-                      <textarea
-                        value={val}
-                        onChange={(e) => set(e.target.value)}
-                        rows={3}
-                        className="w-full rounded border px-2 py-1 text-sm"
-                        style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'transparent' }}
-                        placeholder="Your answer (graded by trainer)"
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={() => { setTake(null); setSecondsLeft(null); }}
-                className="rounded-lg px-4 py-2 text-sm font-medium"
-                style={{ color: 'var(--foreground-muted)', border: '1px solid var(--border)' }}
-              >
-                Close
-              </button>
-              <button
-                onClick={() => void submitTake()}
-                disabled={submitting}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: '#16a34a' }}
-              >
-                {submitting ? 'Submitting…' : 'Submit Test'}
-              </button>
-            </div>
+                    </div>
+                  )}
+                  {(type === 'FILL_BLANK' || type === 'SHORT_ANSWER') && (
+                    <input
+                      value={val}
+                      onChange={(e) => set(e.target.value)}
+                      className="form-control"
+                      placeholder="Your answer"
+                    />
+                  )}
+                  {(type === 'DESCRIPTIVE' || type === 'SCENARIO' || type === 'PRACTICAL' || !['MCQ', 'MULTI_SELECT', 'MULTIPLE_SELECT', 'TRUE_FALSE', 'RATING', 'FILL_BLANK', 'SHORT_ANSWER'].includes(type)) && (
+                    <textarea
+                      value={val}
+                      onChange={(e) => set(e.target.value)}
+                      rows={3}
+                      className="form-control"
+                      placeholder="Your answer (graded by trainer)"
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
-      )}
+        )}
+      </OverlayModal>
     </div>
   );
 }

@@ -5,8 +5,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
@@ -17,21 +18,41 @@ interface ReportData {
   holdReasons: Array<{ employeeCode: string; name: string; holdReason: string | null }>;
 }
 
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
+
 export default function PayrollSummaryReportPage() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/reports/payroll-summary?year=${year}&month=${month}`);
-      if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error ?? 'Failed'); }
-      setData(await res.json());
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
-    finally { setLoading(false); }
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed');
+      if (seq !== fetchSeqRef.current) return;
+      setData(json);
+    } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Error';
+      setError(message);
+      toast.error(message);
+    } finally {
+      if (seq === fetchSeqRef.current) setLoading(false);
+    }
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
@@ -39,73 +60,94 @@ export default function PayrollSummaryReportPage() {
   const handleExport = () => { downloadUrl(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`); };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payroll Summary Report</h1>
-        <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>)}
-          </select>
-          <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-24 rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-          <button onClick={handleExport} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>Export CSV</button>
-        </div>
-      </div>
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : data ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-3 gap-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total Employees</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{data.headcount.total}</div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Reports"
+        title="Payroll Summary Report"
+        description="Company-level totals by component type, headcount, gross/net, and statutory breakdown."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                placeholder="Month"
+              />
             </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>OK</div>
-              <div className="text-2xl font-bold text-green-600">{data.headcount.ok}</div>
+            <div className="w-24">
+              <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
             </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>HOLD</div>
-              <div className="text-2xl font-bold text-red-600">{data.headcount.hold}</div>
-            </div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Totals</h2>
+            <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
+              Export CSV
+            </Button>
+          </>
+        }
+      />
+      {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : data ? (
+        <div className="space-y-4">
+          <KPIGrid columns={3}>
+            <KPICard label="Total Employees" value={data.headcount.total} tone="info" />
+            <KPICard label="OK" value={data.headcount.ok} tone="success" />
+            <KPICard label="HOLD" value={data.headcount.hold} tone="danger" />
+          </KPIGrid>
+          <SectionCard title="Totals" flush>
             <table className="w-full text-sm">
               <tbody>
-                {Object.entries(data.totals).map(([key, val]) => (
-                  <tr key={key} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="py-2 capitalize" style={{ color: 'var(--foreground-muted)' }}>{key.replace(/([A-Z])/g, ' $1').trim()}</td>
-                    <td className="py-2 text-right font-medium" style={{ color: 'var(--foreground)' }}>{val.toFixed(2)}</td>
+                {Object.entries(data.totals).map(([key, val], i) => (
+                  <tr key={key} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                    <td className="px-4 py-2 capitalize" style={{ color: 'var(--text-secondary)' }}>{key.replace(/([A-Z])/g, ' $1').trim()}</td>
+                    <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{val.toFixed(2)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>By Department</h2>
+          </SectionCard>
+          <SectionCard title="By Department" count={data.byDepartment.length} flush>
             <table className="w-full text-sm">
-              <thead><tr className="border-b" style={{ borderColor: 'var(--border)' }}><th className="py-2 text-left">Department</th><th className="py-2 text-right">Count</th><th className="py-2 text-right">Gross</th><th className="py-2 text-right">Net</th></tr></thead>
+              <thead>
+                <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Department</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Count</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Gross</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Net</th>
+                </tr>
+              </thead>
               <tbody>
-                {data.byDepartment.map((d) => (
-                  <tr key={d.department} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="py-2">{d.department}</td><td className="py-2 text-right">{d.count}</td><td className="py-2 text-right">{d.gross.toFixed(2)}</td><td className="py-2 text-right">{d.net.toFixed(2)}</td>
+                {data.byDepartment.map((d, i) => (
+                  <tr key={d.department} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                    <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{d.department}</td>
+                    <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{d.count}</td>
+                    <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{d.gross.toFixed(2)}</td>
+                    <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.net.toFixed(2)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </SectionCard>
           {data.holdReasons.length > 0 && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold text-red-600">Hold Reasons</h2>
+            <SectionCard title="Hold Reasons" count={data.holdReasons.length} flush>
               <table className="w-full text-sm">
-                <thead><tr className="border-b" style={{ borderColor: 'var(--border)' }}><th className="py-2 text-left">Code</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Reason</th></tr></thead>
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Reason</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {data.holdReasons.map((h, i) => (
-                    <tr key={i} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{h.employeeCode}</td><td className="py-2">{h.name}</td><td className="py-2 text-red-600">{h.holdReason ?? 'N/A'}</td>
+                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{h.employeeCode}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{h.name}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--color-danger)' }}>{h.holdReason ?? 'N/A'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </SectionCard>
           )}
         </div>
       ) : null}

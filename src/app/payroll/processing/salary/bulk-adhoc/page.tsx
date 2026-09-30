@@ -12,11 +12,13 @@
 
 'use client';
 
-import { useState, useMemo, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
-import { DataTable, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, StatusBadge, type BadgeTone, type Column } from '@/components/ui';
+import FilePicker from '@/components/ui/FilePicker';
+import Icon from '@/components/layout/NavIcons';
 
 interface RunLine {
   id: number;
@@ -47,29 +49,54 @@ interface UploadRow {
 
 const TEMPLATE_COLUMNS = ['Employee Code', 'Component Code', 'Amount'];
 
+const UPLOAD_ROW_TONE: Record<UploadRow['status'], BadgeTone> = {
+  ready: 'info',
+  applying: 'warning',
+  applied: 'success',
+  failed: 'danger',
+};
+
 function BulkAdhocContent() {
   const runId = useSearchParams().get('runId');
   const [run, setRun] = useState<RunResponse | null>(null);
   const [components, setComponents] = useState<SalaryComponentOption[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [running, setRunning] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [applyConfirmOpen, setApplyConfirmOpen] = useState(false);
 
-  const load = useMemo(
-    () => async () => {
-      if (!runId) return;
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
+
+  const fetchData = useCallback(async () => {
+    if (!runId) return;
+    const seq = ++fetchSeqRef.current;
+    setError(null);
+    try {
       const [runRes, compRes] = await Promise.all([fetch(`/api/payroll/runs/${runId}`), fetch('/api/masters/salary-components?limit=500')]);
-      setRun(await runRes.json());
-      const compJson = await compRes.json();
+      const runJson = await runRes.json().catch(() => null);
+      if (!runRes.ok) throw new Error(runJson?.error ?? 'Failed to load payroll run');
+      const compJson = await compRes.json().catch(() => null);
+      if (!compRes.ok) throw new Error(compJson?.error ?? 'Failed to load salary components');
+      if (seq !== fetchSeqRef.current) return;
+      setRun(runJson);
       setComponents((compJson.data ?? []).filter((c: SalaryComponentOption) => c.type === 'earning' || c.type === 'deduction'));
       setLoaded(true);
-    },
-    [runId]
-  );
-  useState(() => {
-    load();
-  });
+    } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to load');
+      setLoaded(true);
+    }
+  }, [runId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const downloadTemplate = () => {
     const wb = XLSX.utils.book_new();
@@ -162,69 +189,82 @@ function BulkAdhocContent() {
     { key: 'employeeCode', label: 'Employee Code', render: (r) => `${r.employeeCode}${r.employeeName ? ` — ${r.employeeName}` : ''}` },
     { key: 'componentCode', label: 'Component' },
     { key: 'amount', label: 'Amount' },
-    { key: 'status', label: 'Status' },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => <StatusBadge tone={UPLOAD_ROW_TONE[r.status]} dot>{r.status}</StatusBadge>,
+    },
     { key: 'error', label: 'Details', render: (r) => r.error ?? '' },
   ];
 
-  if (!runId) return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Open this page from Salary Processing (needs a runId).</p>;
-  if (!loaded) return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>;
+  if (!runId) return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Open this page from Salary Processing (needs a runId).</p>;
+  if (error) {
+    return <Alert tone="danger">{error}</Alert>;
+  }
+  if (!loaded) return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>;
 
   const readyCount = rows.filter((r) => r.status === 'ready').length;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Bulk Upload Benefits
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            One row per employee — applies as an ad-hoc line on their payslip for this run only.
-          </p>
-        </div>
-        <Link href="/payroll/processing/salary" className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-          Back to Salary Processing
-        </Link>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Payroll"
+        title="Bulk Upload Benefits"
+        description="One row per employee — applies as an ad-hoc line on their payslip for this run only."
+        actions={
+          <Link
+            href="/payroll/processing/salary"
+            className="inline-flex items-center rounded-xl border px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+          >
+            Back to Salary Processing
+          </Link>
+        }
+      />
 
-      <div className="card p-5 space-y-3">
-        <button onClick={downloadTemplate} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>
-          Download Template
-        </button>
-        <input
-          type="file"
-          accept=".xlsx,.xls"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) handleFile(f);
-          }}
-          className="block text-sm"
-        />
-        {fileError && (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626' }}>
-            {fileError}
+      <SectionCard title="Upload file" description="Download the template, fill one row per employee, then choose the completed file.">
+        <div className="space-y-3">
+          <div>
+            <Button variant="primary" size="sm" leftIcon={<Icon name="download" size={14} />} onClick={downloadTemplate}>
+              Download Template
+            </Button>
           </div>
-        )}
-      </div>
+          <FilePicker
+            accept=".xlsx,.xls"
+            fileName={fileName}
+            hint=".xlsx or .xls — columns: Employee Code, Component Code, Amount"
+            onChange={(f) => {
+              setFileName(f?.name ?? null);
+              if (f) handleFile(f);
+            }}
+          />
+          {fileError && <Alert tone="danger">{fileError}</Alert>}
+        </div>
+      </SectionCard>
 
       {rows.length > 0 && (
-        <div className="card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-              {rows.length} row(s), {readyCount} ready
-            </h2>
-            <button
-              onClick={runUpload}
-              disabled={running || readyCount === 0}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
+        <SectionCard
+          title="Upload preview"
+          count={rows.length}
+          description={`${readyCount} ready to apply`}
+          actions={
+            <Button variant="primary" size="sm" loading={running} disabled={running || readyCount === 0} onClick={() => setApplyConfirmOpen(true)}>
               {running ? 'Applying…' : `Apply ${readyCount} Line(s)`}
-            </button>
-          </div>
+            </Button>
+          }
+        >
           <DataTable columns={columns} data={rows} emptyMessage="No rows." />
-        </div>
+        </SectionCard>
       )}
+
+      <ConfirmDialog
+        title="Apply Ad-hoc Entries"
+        message={`Apply ${readyCount} ad-hoc entries to this payroll run?`}
+        isOpen={applyConfirmOpen}
+        onConfirm={runUpload}
+        onClose={() => setApplyConfirmOpen(false)}
+        confirmLabel="Apply"
+      />
     </div>
   );
 }

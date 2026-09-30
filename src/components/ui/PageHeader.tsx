@@ -4,7 +4,7 @@ import { ReactNode } from 'react';
 
 interface PageHeaderProps {
   title: string;
-  description?: string;
+  description?: ReactNode;
   /** Right-aligned controls (buttons, selects, badges). */
   actions?: ReactNode;
   /** Small eyebrow label rendered above the title, e.g. "Time Office". */

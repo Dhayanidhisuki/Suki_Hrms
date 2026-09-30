@@ -12,7 +12,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
+import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, ConfirmDialog, OverlayModal, useToast } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import Icon from '@/components/layout/NavIcons';
 
 interface ShiftPlanRow {
   employeeId: number;
@@ -95,6 +97,7 @@ export default function ShiftPlanPage() {
   const [selectedShiftId, setSelectedShiftId] = useState<number | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ employeeId: number; date: string; employeeName: string } | null>(null);
 
   // Keep these as *strings* in the dependency graph: a fresh Date object on every
   // render changes fetchPlan's identity and puts the loading effect in a loop.
@@ -203,6 +206,7 @@ export default function ShiftPlanPage() {
   };
 
   const handleDeleteOverride = async (employeeId: number, date: string) => {
+    setDeleteTarget(null);
     try {
       const res = await fetch('/api/workforce/shift-plan', {
         method: 'DELETE',
@@ -236,20 +240,21 @@ export default function ShiftPlanPage() {
 
   const periodLabel =
     view === 'week'
-      ? `${weekStart.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – ${addDays(weekStart, 6).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
-      : monthDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      ? `${weekStart.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${addDays(weekStart, 6).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
+      : monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
   const navBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-md border text-sm transition hover:brightness-95';
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Time Office"
         title="Shift Plan"
         description="Weekly rotation resolved per employee. Click any cell to set a one-off manual override; outlined cells are overrides."
         actions={
           <>
-            <Link href="/workforce/bulk-shift-upload" className="inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--surface)' }}>
+            <Link href="/workforce/bulk-shift-upload" className="inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}>
               Bulk Upload
             </Link>
             <Tabs
@@ -270,11 +275,11 @@ export default function ShiftPlanPage() {
 
       <SectionCard flush>
         {/* Toolbar: period nav + legend + search */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
           <div className="flex items-center gap-2">
-            <button onClick={goPrev} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous">‹</button>
-            <span className="min-w-[200px] text-center text-sm font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{periodLabel}</span>
-            <button onClick={goNext} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next">›</button>
+            <button onClick={goPrev} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous"><Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} /></button>
+            <span className="min-w-[200px] text-center text-sm font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{periodLabel}</span>
+            <button onClick={goNext} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next"><Icon name="chevron" size={14} /></button>
             <Button size="sm" onClick={goToday}>Today</Button>
           </div>
 
@@ -286,7 +291,7 @@ export default function ShiftPlanPage() {
                 {s.nightAllowed && <MoonIcon />}
               </span>
             ))}
-            <span className="inline-flex items-center gap-1.5 rounded-full border-2 px-2 py-0.5 text-[11px] font-medium" style={{ borderColor: 'var(--warning)', color: 'var(--foreground-muted)' }}>
+            <span className="inline-flex items-center gap-1.5 rounded-full border-2 px-2 py-0.5 text-[11px] font-medium" style={{ borderColor: 'var(--color-warning)', color: 'var(--text-secondary)' }}>
               Override
             </span>
           </div>
@@ -297,12 +302,12 @@ export default function ShiftPlanPage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter employee…"
             className="w-44 rounded-lg border px-3 py-1.5 text-xs focus:outline-none focus:ring-2"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           />
         </div>
 
         {loading ? (
-          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading shift plan…</div>
+          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading shift plan…</div>
         ) : employees.length === 0 ? (
           <EmptyState title="No employees to show" description={search ? 'No employee matches your filter.' : 'No active employees have a shift assignment in this period.'} />
         ) : (
@@ -312,7 +317,7 @@ export default function ShiftPlanPage() {
                 <tr>
                   <th
                     className="sticky left-0 z-20 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide"
-                    style={{ backgroundColor: 'var(--surface-hover)', color: 'var(--foreground-muted)', borderBottom: '1px solid var(--border)', minWidth: 200 }}
+                    style={{ backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-main)', minWidth: 200 }}
                   >
                     Employee
                   </th>
@@ -325,13 +330,13 @@ export default function ShiftPlanPage() {
                         key={ds}
                         className="px-1.5 py-2 text-center font-semibold"
                         style={{
-                          backgroundColor: isToday ? 'var(--accent-soft)' : isWeekend ? 'var(--surface-muted)' : 'var(--surface-hover)',
-                          color: isToday ? 'var(--accent)' : isWeekend ? 'var(--foreground-muted)' : 'var(--foreground)',
-                          borderBottom: isToday ? '2px solid var(--accent)' : '1px solid var(--border)',
+                          backgroundColor: isToday ? 'var(--primary-light)' : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-hover)',
+                          color: isToday ? 'var(--primary)' : isWeekend ? 'var(--text-secondary)' : 'var(--text-primary)',
+                          borderBottom: isToday ? '2px solid var(--primary)' : '1px solid var(--border-main)',
                           minWidth: view === 'week' ? 110 : 72,
                         }}
                       >
-                        <div className="text-[10px] uppercase tracking-wide opacity-80">{d.toLocaleDateString(undefined, { weekday: 'short' })}</div>
+                        <div className="text-[10px] uppercase tracking-wide opacity-80">{d.toLocaleDateString('en-GB', { weekday: 'short' })}</div>
                         <div className="text-sm tabular-nums">{d.getUTCDate()}</div>
                       </th>
                     );
@@ -342,15 +347,15 @@ export default function ShiftPlanPage() {
                 {employees.map((empId, rowIdx) => {
                   const empRows = empMap.get(empId) ?? [];
                   const empInfo = empRows[0];
-                  const rowBg = rowIdx % 2 === 0 ? 'var(--surface)' : 'var(--surface-hover)';
+                  const rowBg = rowIdx % 2 === 0 ? 'var(--bg-card)' : 'var(--bg-hover)';
                   return (
                     <tr key={empId}>
                       <td
                         className="sticky left-0 z-10 px-3 py-1.5"
-                        style={{ backgroundColor: rowBg, borderBottom: '1px solid var(--border)', boxShadow: '2px 0 0 var(--border)' }}
+                        style={{ backgroundColor: rowBg, borderBottom: '1px solid var(--border-main)', boxShadow: '2px 0 0 var(--border-main)' }}
                       >
-                        <div className="font-medium leading-tight" style={{ color: 'var(--foreground)' }}>{empInfo.employeeName}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{empInfo.employeeCode}</div>
+                        <div className="font-medium leading-tight" style={{ color: 'var(--text-primary)' }}>{empInfo.employeeName}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empInfo.employeeCode}</div>
                       </td>
                       {dates.map((d) => {
                         const dateStr = formatDate(d);
@@ -358,7 +363,7 @@ export default function ShiftPlanPage() {
                         const isToday = dateStr === todayStr;
                         if (!row || !row.shiftCode) {
                           return (
-                            <td key={dateStr} className="px-1.5 py-1.5 text-center" style={{ backgroundColor: isToday ? 'var(--accent-soft)' : rowBg, borderBottom: '1px solid var(--border)', color: 'var(--foreground-muted)' }}>
+                            <td key={dateStr} className="px-1.5 py-1.5 text-center" style={{ backgroundColor: isToday ? 'var(--primary-light)' : rowBg, borderBottom: '1px solid var(--border-main)', color: 'var(--text-secondary)' }}>
                               —
                             </td>
                           );
@@ -367,7 +372,7 @@ export default function ShiftPlanPage() {
                           <td
                             key={dateStr}
                             className="p-1"
-                            style={{ backgroundColor: isToday ? 'var(--accent-soft)' : rowBg, borderBottom: '1px solid var(--border)' }}
+                            style={{ backgroundColor: isToday ? 'var(--primary-light)' : rowBg, borderBottom: '1px solid var(--border-main)' }}
                           >
                             <button
                               type="button"
@@ -381,7 +386,7 @@ export default function ShiftPlanPage() {
                               style={{
                                 backgroundColor: shiftBg(row.shiftCode),
                                 color: shiftFg(row.shiftCode),
-                                outline: row.isOverride ? '2px solid var(--warning)' : '1px solid transparent',
+                                outline: row.isOverride ? '2px solid var(--color-warning)' : '1px solid transparent',
                                 outlineOffset: -1,
                               }}
                             >
@@ -394,13 +399,13 @@ export default function ShiftPlanPage() {
                                 <span
                                   role="button"
                                   tabIndex={0}
-                                  onClick={(e) => { e.stopPropagation(); handleDeleteOverride(empId, dateStr); }}
-                                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); handleDeleteOverride(empId, dateStr); } }}
-                                  className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold text-white group-hover:flex"
-                                  style={{ backgroundColor: 'var(--danger)' }}
+                                  onClick={(e) => { e.stopPropagation(); setDeleteTarget({ employeeId: empId, date: dateStr, employeeName: empInfo.employeeName }); }}
+                                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setDeleteTarget({ employeeId: empId, date: dateStr, employeeName: empInfo.employeeName }); } }}
+                                  className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full font-bold text-white group-hover:flex"
+                                  style={{ backgroundColor: 'var(--color-danger)' }}
                                   title="Remove override"
                                 >
-                                  ✕
+                                  <Icon name="close" size={9} strokeWidth={3} />
                                 </span>
                               )}
                             </button>
@@ -417,18 +422,22 @@ export default function ShiftPlanPage() {
       </SectionCard>
 
       {/* Edit override modal */}
-      {editingCell && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <div className="w-full max-w-md space-y-4 rounded-xl border p-5 shadow-xl" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-            <div>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Change Shift</h2>
-              <p className="mt-0.5 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-                {editingCell.employeeName} · {new Date(editingCell.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-              </p>
-            </div>
-
+      <OverlayModal
+        open={editingCell !== null}
+        title="Change Shift"
+        subtitle={editingCell ? `${editingCell.employeeName} · ${new Date(editingCell.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}` : undefined}
+        onClose={() => { setEditingCell(null); setSelectedShiftId(null); setOverrideReason(''); }}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => { setEditingCell(null); setSelectedShiftId(null); setOverrideReason(''); }}>Cancel</Button>
+            <Button variant="primary" disabled={!selectedShiftId} onClick={handleSaveOverride}>Save Override</Button>
+          </>
+        }
+      >
+        <div className="space-y-4 pb-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Shift</label>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Shift</label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {shifts.map((s) => {
                   const active = s.id === selectedShiftId;
@@ -439,18 +448,18 @@ export default function ShiftPlanPage() {
                       onClick={() => setSelectedShiftId(s.id)}
                       className="flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition"
                       style={{
-                        borderColor: active ? 'var(--accent)' : 'var(--border)',
-                        backgroundColor: active ? 'var(--accent-soft)' : 'var(--surface)',
-                        boxShadow: active ? '0 0 0 1px var(--accent) inset' : 'none',
+                        borderColor: active ? 'var(--primary)' : 'var(--border-main)',
+                        backgroundColor: active ? 'var(--primary-light)' : 'var(--bg-card)',
+                        boxShadow: active ? '0 0 0 1px var(--primary) inset' : 'none',
                       }}
                     >
                       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: shiftDot(s.code) }} />
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="flex items-center gap-1 text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                        <span className="flex items-center gap-1 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                           {s.code}
-                          {s.nightAllowed && <span style={{ color: 'var(--foreground-muted)' }}><MoonIcon /></span>}
+                          {s.nightAllowed && <span style={{ color: 'var(--text-secondary)' }}><MoonIcon /></span>}
                         </span>
-                        <span className="block truncate text-[11px] tabular-nums" style={{ color: 'var(--foreground-muted)' }}>{s.name} · {s.startTime}–{s.endTime}</span>
+                        <span className="block truncate text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>{s.name} · {s.startTime}–{s.endTime}</span>
                       </span>
                     </button>
                   );
@@ -459,24 +468,28 @@ export default function ShiftPlanPage() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Reason (optional)</label>
+              <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Reason (optional)</label>
               <input
                 type="text"
                 value={overrideReason}
                 onChange={(e) => setOverrideReason(e.target.value)}
                 placeholder="Why is this shift being changed?"
                 className="rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
-                style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-1">
-              <Button onClick={() => { setEditingCell(null); setSelectedShiftId(null); setOverrideReason(''); }}>Cancel</Button>
-              <Button variant="primary" disabled={!selectedShiftId} onClick={handleSaveOverride}>Save Override</Button>
-            </div>
-          </div>
         </div>
-      )}
+      </OverlayModal>
+
+      <ConfirmDialog
+        title="Remove Shift Override"
+        message={deleteTarget ? `Remove the manual shift override for ${deleteTarget.employeeName} on ${new Date(deleteTarget.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}? This employee will go back to their automatic rotation for that day.` : ''}
+        isOpen={deleteTarget !== null}
+        onConfirm={() => { if (deleteTarget) handleDeleteOverride(deleteTarget.employeeId, deleteTarget.date); }}
+        onClose={() => setDeleteTarget(null)}
+        confirmLabel="Remove Override"
+      />
     </div>
   );
 }

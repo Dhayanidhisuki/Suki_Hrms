@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard } from '@/components/ui';
+import { Button, EmptyState, KPIGrid, KPICard, PageHeader, SectionCard, Spinner } from '@/components/ui';
 
 interface OrgNode {
   id: number;
@@ -42,33 +42,33 @@ function OrgBox({ node, depth, expanded, onToggle }: {
       <div
         onClick={() => hasChildren && onToggle(node.id)}
         style={{
-          border: '1px solid #ccc',
-          borderRadius: 6,
+          border: '1px solid var(--border-main)',
+          borderRadius: 10,
           padding: '10px 14px',
           minWidth: 180,
           maxWidth: 240,
           textAlign: 'center',
           cursor: hasChildren ? 'pointer' : 'default',
-          background: depth === 0 ? '#e6f3ff' : '#fff',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+          background: depth === 0 ? 'var(--primary-light)' : 'var(--bg-card)',
+          boxShadow: '0 1px 2px var(--border-main)',
           marginBottom: 8,
         }}
       >
-        <div style={{ fontWeight: 600, fontSize: 13 }}>{fullName}</div>
-        <div style={{ fontSize: 11, color: '#666' }}>{node.designation ?? '—'}</div>
+        <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-primary)' }}>{fullName}</div>
+        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{node.designation ?? '—'}</div>
         {node.department && (
-          <div style={{ fontSize: 10, color: '#999' }}>{node.department}</div>
+          <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{node.department}</div>
         )}
-        <div style={{ fontSize: 10, color: '#0066cc', marginTop: 4 }}>
+        <div style={{ fontSize: 10, color: 'var(--color-info)', marginTop: 4 }}>
           {node.headcount > 0 ? `${node.headcount} reports` : 'No direct reports'}
         </div>
         {node.totalSalaryCost > 0 && (
-          <div style={{ fontSize: 10, color: '#888' }}>
+          <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
             Cost: {formatCurrency(node.totalSalaryCost)}
           </div>
         )}
         {hasChildren && (
-          <div style={{ fontSize: 10, color: '#999', marginTop: 2 }}>
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
             {isExpanded ? '▼ collapse' : '▶ expand'}
           </div>
         )}
@@ -150,41 +150,52 @@ export default function OrganizationChartPage() {
 
   const collapseAll = () => setExpanded(new Set());
 
-  if (loading) return <div style={{ padding: 24 }}>Loading organization chart…</div>;
-
   return (
-    <div style={{ padding: 24 }}>
-      <h1 style={{ fontSize: 24, fontWeight: 600, marginBottom: 16 }}>Organization Chart</h1>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Admin"
+        title="Organization Chart"
+        description="The reporting tree with headcount and salary cost rolled up per manager — click a node to expand or collapse it."
+        actions={
+          <>
+            <Button size="sm" onClick={expandAll}>
+              Expand All
+            </Button>
+            <Button size="sm" onClick={collapseAll}>
+              Collapse All
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid>
         <KPICard label="Total Headcount" value={totalHeadcount} tone="info" />
         <KPICard label="Total Monthly Salary Cost" value={formatCurrency(totalCost)} tone="success" />
       </KPIGrid>
 
-      <div style={{ margin: '16px 0', display: 'flex', gap: 8 }}>
-        <button onClick={expandAll} style={{ padding: '6px 12px' }}>Expand All</button>
-        <button onClick={collapseAll} style={{ padding: '6px 12px' }}>Collapse All</button>
-      </div>
-
-      <div style={{ overflowX: 'auto', padding: 16 }}>
-        {tree.length === 0 ? (
-          <div style={{ textAlign: 'center', color: '#888', padding: 40 }}>
-            No active employees found.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', justifyContent: 'center' }}>
-            {tree.map((node) => (
-              <OrgBox
-                key={node.id}
-                node={node}
-                depth={0}
-                expanded={expanded}
-                onToggle={handleToggle}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      <SectionCard title="Reporting structure" flush>
+        <div className="overflow-x-auto p-4">
+          {loading ? (
+            <div className="flex justify-center py-10">
+              <Spinner label="Loading organization chart" />
+            </div>
+          ) : tree.length === 0 ? (
+            <EmptyState title="No active employees found." compact />
+          ) : (
+            <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {tree.map((node) => (
+                <OrgBox
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  expanded={expanded}
+                  onToggle={handleToggle}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </SectionCard>
     </div>
   );
 }

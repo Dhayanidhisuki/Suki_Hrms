@@ -10,7 +10,21 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, StatusPillTabs, OverlayModal, useToast, useConfirm, type Column } from '@/components/ui';
+import {
+  Button,
+  DataTable,
+  MultiSelect,
+  OverlayModal,
+  PageHeader,
+  SearchableSelect,
+  SectionCard,
+  StatusBadge,
+  StatusPillTabs,
+  useConfirm,
+  useToast,
+  type BadgeTone,
+  type Column,
+} from '@/components/ui';
 
 interface Announcement {
   id: number;
@@ -48,10 +62,10 @@ const AUDIENCE_SCOPES: Array<{ value: string; label: string; endpoint: string }>
 ];
 const AUDIENCE_LABEL: Record<string, string> = Object.fromEntries(AUDIENCE_SCOPES.map((s) => [s.value, s.label]));
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#f1f5f9', fg: '#475569' },
-  PUBLISHED: { bg: '#dcfce7', fg: '#166534' },
-  ARCHIVED: { bg: '#fee2e2', fg: '#b91c1c' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  DRAFT: 'neutral',
+  PUBLISHED: 'success',
+  ARCHIVED: 'danger',
 };
 
 const EMPTY_FORM = {
@@ -288,24 +302,16 @@ export default function AdminAnnouncementsPage() {
     if (a.audienceScopeType) await loadAudienceOptions(a.audienceScopeType);
   };
 
-  const inputStyle = {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-    borderColor: 'var(--border)',
-  };
+  const labelClass = 'mb-1 block text-xs font-medium';
 
   const columns: Column<Announcement>[] = [
     {
       key: 'title',
       label: 'Title',
       render: (a) => (
-        <span className="font-medium" style={{ color: 'var(--foreground)' }}>
+        <span className="inline-flex items-center gap-2 font-medium">
           {a.title}
-          {a.priority === 'IMPORTANT' && (
-            <span className="ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#fee2e2', color: '#b91c1c' }}>
-              IMPORTANT
-            </span>
-          )}
+          {a.priority === 'IMPORTANT' && <StatusBadge tone="danger">IMPORTANT</StatusBadge>}
         </span>
       ),
     },
@@ -318,14 +324,7 @@ export default function AdminAnnouncementsPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (a) => {
-        const tone = STATUS_TONE[a.status] ?? STATUS_TONE.DRAFT;
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {a.status}
-          </span>
-        );
-      },
+      render: (a) => <StatusBadge tone={STATUS_TONE[a.status] ?? 'neutral'}>{a.status}</StatusBadge>,
     },
     { key: 'publishedAt', label: 'Published', render: (a) => fullDate(a.publishedAt) },
     {
@@ -335,140 +334,135 @@ export default function AdminAnnouncementsPage() {
         a.status === 'DRAFT' ? (
           '—'
         ) : (
-          <button type="button" onClick={() => void openReads(a)} className="hover:underline" style={{ color: 'var(--accent)' }}>
+          <Button size="xs" variant="ghost" onClick={() => void openReads(a)} className="hover:underline" style={{ color: 'var(--primary)' }}>
             {a.readCount} of {a.audienceSize}
-          </button>
+          </Button>
         ),
     },
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Announcements &amp; Circulars
-        </h1>
-        <button
-          type="button"
-          onClick={() => (showForm ? resetForm() : setShowForm(true))}
-          className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
-          style={{ background: 'var(--accent)' }}
-        >
-          {showForm ? 'Cancel' : '+ New Announcement'}
-        </button>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Admin"
+        title="Announcements & Circulars"
+        description="Drafts stay editable until published — publishing freezes the text employees already saw."
+        actions={
+          <Button variant="primary" onClick={() => (showForm ? resetForm() : setShowForm(true))}>
+            {showForm ? 'Cancel' : '+ New Announcement'}
+          </Button>
+        }
+      />
 
       {showForm && (
-        <div className="space-y-3 rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-          <input
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder="Title"
-            className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={inputStyle}
-          />
-          <textarea
-            value={form.body}
-            onChange={(e) => setForm({ ...form, body: e.target.value })}
-            placeholder="Announcement text…"
-            rows={6}
-            className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={inputStyle}
-          />
-          <div className="flex flex-wrap gap-3">
-            <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Category
-              <select
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-            <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Priority
-              <select
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                {PRIORITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
-            <label className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Valid until (optional)
-              <input
-                type="date"
-                value={form.expiresAt}
-                onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              />
-            </label>
-          </div>
+        <SectionCard title={editingId ? 'Edit Draft' : 'New Announcement'}>
+          <div className="space-y-3">
+            <input
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="Title"
+              className="form-control"
+            />
+            <textarea
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              placeholder="Announcement text…"
+              rows={6}
+              className="form-control"
+            />
+            <div className="flex flex-wrap gap-4">
+              <div>
+                <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  Category
+                </span>
+                <SearchableSelect
+                  value={form.category}
+                  options={CATEGORIES.map((c) => ({ label: c, value: c }))}
+                  onChange={(v) => {
+                    if (v !== '') setForm({ ...form, category: String(v) });
+                  }}
+                />
+              </div>
+              <div>
+                <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  Priority
+                </span>
+                <SearchableSelect
+                  value={form.priority}
+                  options={PRIORITIES.map((c) => ({ label: c, value: c }))}
+                  onChange={(v) => {
+                    if (v !== '') setForm({ ...form, priority: String(v) });
+                  }}
+                />
+              </div>
+              <div>
+                <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                  Valid until (optional)
+                </span>
+                <input
+                  type="date"
+                  value={form.expiresAt}
+                  onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
+                  className="form-control"
+                />
+              </div>
+            </div>
 
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-            <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
-              Send to
-              <select
+            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+              <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                Send to
+              </span>
+              <SearchableSelect
                 value={form.audienceScopeType}
-                onChange={(e) => {
-                  const scopeType = e.target.value;
+                options={[
+                  { label: 'All employees', value: '' },
+                  ...AUDIENCE_SCOPES.map((s) => ({ label: s.label, value: s.value })),
+                ]}
+                placeholder="All employees"
+                onChange={(v) => {
+                  const scopeType = String(v);
                   setForm({ ...form, audienceScopeType: scopeType, audienceScopeValues: [] });
                   void loadAudienceOptions(scopeType);
                 }}
-                className="mt-1 block rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                <option value="">All employees</option>
-                {AUDIENCE_SCOPES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-              </select>
-            </label>
+              />
 
-            {form.audienceScopeType && (
-              <div className="mt-2">
-                <p className="mb-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {audienceOptionsLoading ? 'Loading options…' : `Select one or more ${AUDIENCE_LABEL[form.audienceScopeType]?.toLowerCase()}(s)`}
-                </p>
-                <select
-                  multiple
-                  value={form.audienceScopeValues}
-                  onChange={(e) => setForm({ ...form, audienceScopeValues: Array.from(e.target.selectedOptions).map((o) => o.value) })}
-                  className="block w-full rounded-lg border px-3 py-2 text-sm"
-                  style={{ ...inputStyle, minHeight: '7rem' }}
-                >
-                  {audienceOptions.map((o) => (
-                    <option key={o.code} value={o.code}>{o.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+              {form.audienceScopeType && (
+                <div className="mt-2">
+                  <p className="mb-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {audienceOptionsLoading ? 'Loading options…' : `Select one or more ${AUDIENCE_LABEL[form.audienceScopeType]?.toLowerCase()}(s)`}
+                  </p>
+                  <MultiSelect
+                    values={form.audienceScopeValues}
+                    options={audienceOptions.map((o) => ({ value: o.code, label: o.name }))}
+                    onChange={(v) => setForm({ ...form, audienceScopeValues: v })}
+                    loading={audienceOptionsLoading}
+                    placeholder={`Choose ${AUDIENCE_LABEL[form.audienceScopeType]?.toLowerCase()}(s)…`}
+                  />
+                </div>
+              )}
+            </div>
+
+            <Button
+              variant="primary"
+              disabled={
+                busy ||
+                form.title.trim().length < 3 ||
+                !form.body.trim() ||
+                (Boolean(form.audienceScopeType) && form.audienceScopeValues.length === 0)
+              }
+              onClick={() => void save()}
+            >
+              {editingId ? 'Save Draft' : 'Create Draft'}
+            </Button>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Saved as a draft. Nothing reaches employees until you publish it.
+            </p>
           </div>
-
-          <button
-            type="button"
-            disabled={
-              busy ||
-              form.title.trim().length < 3 ||
-              !form.body.trim() ||
-              (Boolean(form.audienceScopeType) && form.audienceScopeValues.length === 0)
-            }
-            onClick={() => void save()}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-            style={{ background: 'var(--accent)' }}
-          >
-            {editingId ? 'Save Draft' : 'Create Draft'}
-          </button>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-            Saved as a draft. Nothing reaches employees until you publish it.
-          </p>
-        </div>
+        </SectionCard>
       )}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={items}
         pagination={pagination}
@@ -487,15 +481,15 @@ export default function AdminAnnouncementsPage() {
               onChange={(v) => { setStatus(v); setPage(1); }}
               idPrefix="announcements-status"
             />
-            <select
+            <SearchableSelect
               value={category}
-              onChange={(e) => { setCategory(e.target.value); setPage(1); }}
-              className="rounded-lg border px-2.5 py-1 text-xs"
-              style={inputStyle}
-            >
-              <option value="">All categories</option>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+              options={[
+                { label: 'All categories', value: '' },
+                ...CATEGORIES.map((c) => ({ label: c, value: c })),
+              ]}
+              placeholder="All categories"
+              onChange={(v) => { setCategory(String(v)); setPage(1); }}
+            />
           </>
         }
         searchValue={search}
@@ -504,26 +498,54 @@ export default function AdminAnnouncementsPage() {
         onPageChange={setPage}
         emptyMessage="No announcements yet."
         renderRowActions={(a) => (
-          <div className="flex items-center justify-end gap-3 whitespace-nowrap">
+          <>
             {a.status === 'DRAFT' && (
               <>
-                <button type="button" disabled={busy} onClick={() => void startEdit(a)} className="text-xs font-semibold" style={{ color: 'var(--info)' }}>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void startEdit(a)}
+                  className="hover:underline"
+                  style={{ color: 'var(--color-info)' }}
+                >
                   Edit
-                </button>
-                <button type="button" disabled={busy} onClick={() => void publish(a)} className="text-xs font-semibold" style={{ color: 'var(--success)' }}>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void publish(a)}
+                  className="hover:underline"
+                  style={{ color: 'var(--color-success)' }}
+                >
                   Publish
-                </button>
+                </Button>
               </>
             )}
-            <button type="button" disabled={busy} onClick={() => void clone(a)} className="text-xs font-semibold" style={{ color: 'var(--foreground-muted)' }}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void clone(a)}
+              className="hover:underline"
+              style={{ color: 'var(--text-muted)' }}
+            >
               Clone
-            </button>
+            </Button>
             {a.status !== 'ARCHIVED' && (
-              <button type="button" disabled={busy} onClick={() => void remove(a)} className="text-xs font-semibold text-red-600">
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void remove(a)}
+                className="hover:underline"
+                style={{ color: 'var(--color-danger)' }}
+              >
                 {a.status === 'DRAFT' ? 'Delete' : 'Archive'}
-              </button>
+              </Button>
             )}
-          </div>
+          </>
         )}
       />
 
@@ -535,31 +557,31 @@ export default function AdminAnnouncementsPage() {
         size="md"
       >
         {readsLoading || !readsDetail ? (
-          <div className="py-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+          <div className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--success)' }}>
+              <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--color-success)' }}>
                 Read ({readsDetail.reads.length})
               </h3>
               <ul className="max-h-72 space-y-1 overflow-y-auto text-sm">
-                {readsDetail.reads.length === 0 && <li style={{ color: 'var(--foreground-muted)' }}>No one yet.</li>}
+                {readsDetail.reads.length === 0 && <li style={{ color: 'var(--text-muted)' }}>No one yet.</li>}
                 {readsDetail.reads.map((r) => (
                   <li key={r.employeeId} className="flex justify-between gap-2">
-                    <span>{r.name} <span style={{ color: 'var(--foreground-muted)' }}>({r.employeeCode})</span></span>
+                    <span>{r.name} <span style={{ color: 'var(--text-muted)' }}>({r.employeeCode})</span></span>
                   </li>
                 ))}
               </ul>
             </div>
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--danger)' }}>
+              <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--color-danger)' }}>
                 Not yet read ({readsDetail.notRead.length})
               </h3>
               <ul className="max-h-72 space-y-1 overflow-y-auto text-sm">
-                {readsDetail.notRead.length === 0 && <li style={{ color: 'var(--foreground-muted)' }}>Everyone has read this.</li>}
+                {readsDetail.notRead.length === 0 && <li style={{ color: 'var(--text-muted)' }}>Everyone has read this.</li>}
                 {readsDetail.notRead.map((r) => (
                   <li key={r.employeeId} className="flex justify-between gap-2">
-                    <span>{r.name} <span style={{ color: 'var(--foreground-muted)' }}>({r.employeeCode})</span></span>
+                    <span>{r.name} <span style={{ color: 'var(--text-muted)' }}>({r.employeeCode})</span></span>
                   </li>
                 ))}
               </ul>

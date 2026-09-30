@@ -7,8 +7,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { DataTable, ConfirmDialog, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface OfferRow {
   id: number;
@@ -26,6 +26,7 @@ interface OfferRow {
 export default function OfferApprovalPage() {
   const [records, setRecords] = useState<OfferRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -65,7 +66,7 @@ export default function OfferApprovalPage() {
   const columns: Column<OfferRow>[] = [
     { key: 'offerNo', label: 'Offer No' },
     { key: 'candidate', label: 'Candidate', render: (r) => `${r.candidate.applicationNo} — ${r.candidate.firstName} ${r.candidate.lastName}` },
-    { key: 'status', label: 'Status', render: (r) => <span className="px-2 py-0.5 rounded-full text-xs" style={{ backgroundColor: r.status === 'Accepted' ? '#dcfce7' : r.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: r.status === 'Accepted' ? '#166534' : r.status === 'Rejected' ? '#991b1b' : '#92400e' }}>{r.status}</span> },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(r.status)} dot>{r.status}</StatusBadge> },
     { key: 'proposedSalary', label: 'Proposed CTC', render: (r) => (r.proposedSalary ? `₹${r.proposedSalary.toLocaleString()}` : '—') },
     { key: 'joiningDate', label: 'Joining Date', render: (r) => (r.joiningDate ? new Date(r.joiningDate).toLocaleDateString() : '—') },
     { key: 'sentAt', label: 'Sent At', render: (r) => (r.sentAt ? new Date(r.sentAt).toLocaleDateString() : '—') },
@@ -73,12 +74,14 @@ export default function OfferApprovalPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Offer Approval</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Offers awaiting candidate response and accepted offers pending HR confirmation (BRD §5.15).</p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Offer Approval"
+        description="Offers awaiting candidate response and accepted offers pending HR confirmation (BRD §5.15)."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         loading={loading}
@@ -86,13 +89,32 @@ export default function OfferApprovalPage() {
         renderRowActions={(row) => (
           <>
             {row.status === 'Accepted' && (
-              <button onClick={() => updateStatus(row.id, 'Closed')} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>Close & Enable Joining</button>
+              <button onClick={() => setConfirm({
+                title: 'Close & Enable Joining',
+                message: `Close offer ${row.offerNo} for ${row.candidate.firstName} ${row.candidate.lastName} and enable the joining process?`,
+                confirmLabel: 'Close & Enable',
+                run: () => updateStatus(row.id, 'Closed'),
+              })} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Close & Enable Joining</button>
             )}
             {row.status === 'Sent' && (
-              <button onClick={() => updateStatus(row.id, 'Expired')} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>Mark Expired</button>
+              <button onClick={() => setConfirm({
+                title: 'Mark Expired',
+                message: `Expire offer ${row.offerNo} for ${row.candidate.firstName} ${row.candidate.lastName}? The candidate can no longer accept it.`,
+                confirmLabel: 'Mark Expired',
+                run: () => updateStatus(row.id, 'Expired'),
+              })} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Mark Expired</button>
             )}
           </>
         )}
+      />
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+        onConfirm={() => { void confirm?.run(); }}
+        onClose={() => setConfirm(null)}
       />
     </div>
   );

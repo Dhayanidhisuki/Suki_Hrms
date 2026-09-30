@@ -67,9 +67,19 @@ export async function GET(request: NextRequest) {
     case 'SubDepartment':
       data = await prisma.subDepartment.findMany({ where, select, orderBy: { name: 'asc' } });
       break;
-    case 'Designation':
-      data = await prisma.designation.findMany({ where, select, orderBy: { name: 'asc' } });
+    case 'Designation': {
+      // Optional departmentId (UI-redesign scope exception — see CLAUDE.md):
+      // Designation has no departmentId FK of its own, so "designations used
+      // in this department" is derived from JobInfo's current rows instead.
+      // Absent departmentId behaves exactly as before — every existing caller
+      // of this table is unaffected.
+      const departmentId = searchParams.get('departmentId');
+      const designationWhere = departmentId
+        ? { ...where, jobInfos: { some: { departmentId: parseInt(departmentId), effectiveTo: null } } }
+        : where;
+      data = await prisma.designation.findMany({ where: designationWhere, select, orderBy: { name: 'asc' } });
       break;
+    }
     case 'EmployeeType':
       data = await prisma.employeeType.findMany({ where, select, orderBy: { name: 'asc' } });
       break;

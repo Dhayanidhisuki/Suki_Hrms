@@ -12,14 +12,19 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Trash2 } from 'lucide-react';
 import {
+  Alert,
+  Button,
   DataTable,
   FormModal,
-  Button,
   GaugeCard,
   GAUGE_TONES,
+  OverlayModal,
   PageBreadcrumb,
+  SectionCard,
+  StatusBadge,
   useToast,
   useConfirm,
+  type BadgeTone,
   type Column,
   type FieldDef,
 } from '@/components/ui';
@@ -59,12 +64,15 @@ interface LeaveApplicationRow {
 
 interface CompOffBalance { available: number; earned: number; used: number; expired: number }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  cancelled: { bg: '#f1f5f9', fg: '#475569' },
+// The two pending stages stay visually distinct — pending_hr reads as
+// "past the manager, with HR now" — same colouring the merged Comp-Off
+// history uses for the same statuses.
+const STATUS_TONE: Record<string, BadgeTone> = {
+  pending_manager: 'warning',
+  pending_hr: 'info',
+  approved: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -369,14 +377,11 @@ export default function EssLeavePage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => (
+        <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>
+          {STATUS_LABEL[r.status] ?? r.status}
+        </StatusBadge>
+      ),
     },
   ];
 
@@ -423,10 +428,10 @@ export default function EssLeavePage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">{gaugeCards}</div>
       )}
 
-      <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>My Requests</h2>
-          <div className="flex flex-wrap items-center gap-2">
+      <SectionCard
+        title="My Requests"
+        actions={
+          <>
             <Button variant="ghost" size="sm" onClick={() => exportLeaveData('csv')} disabled={applications.length === 0}>CSV</Button>
             <Button variant="ghost" size="sm" onClick={() => exportLeaveData('excel')} disabled={applications.length === 0}>Excel</Button>
             <Button variant="ghost" size="sm" onClick={() => exportLeaveData('pdf')} disabled={applications.length === 0}>PDF</Button>
@@ -446,9 +451,9 @@ export default function EssLeavePage() {
             >
               Submit Request
             </Button>
-          </div>
-        </div>
-
+          </>
+        }
+      >
         <DataTable
           variant="card"
           columns={columns}
@@ -460,7 +465,7 @@ export default function EssLeavePage() {
               <button
                 onClick={() => cancelApplication(row.id)}
                 title="Cancel this request"
-                className="rounded-md p-1.5 text-[var(--danger)] transition hover:bg-[var(--danger-soft)]"
+                className="rounded-md p-1.5 text-[var(--color-danger)] transition hover:bg-[var(--color-danger-bg)]"
               >
                 <Trash2 size={14} />
               </button>
@@ -490,7 +495,7 @@ export default function EssLeavePage() {
             </div>
           }
         />
-      </div>
+      </SectionCard>
 
       <FormModal
         title="Submit Leave Request"
@@ -517,7 +522,7 @@ export default function EssLeavePage() {
         }}
       >
         {previewDays > 0 && (
-          <div className="text-xs" style={{ color: remainingAfter !== undefined && remainingAfter < 0 ? '#991b1b' : 'var(--text-muted)' }}>
+          <div className="text-xs" style={{ color: remainingAfter !== undefined && remainingAfter < 0 ? 'var(--color-danger-text)' : 'var(--text-muted)' }}>
             {previewDays} working day{previewDays !== 1 ? 's' : ''} will be requested
             {serverPreview && serverPreview.skippedDates.length > 0 && (
               <> ({serverPreview.skippedDates.map((d) => `${fmtShort(d.date)} ${d.reason === 'WeeklyOff' ? 'weekly off' : 'holiday'}`).join(', ')} skipped)</>
@@ -534,10 +539,10 @@ export default function EssLeavePage() {
           </div>
         )}
         {serverPreview && serverPreview.count === 0 && (
-          <div className="text-xs" style={{ color: '#991b1b' }}>Every date in this range is a weekly off or holiday — nothing to apply for.</div>
+          <div className="text-xs" style={{ color: 'var(--color-danger-text)' }}>Every date in this range is a weekly off or holiday — nothing to apply for.</div>
         )}
         {serverPreview && (formHalfDay ? serverPreview.workedFullDayDates : serverPreview.punchedDates).length > 0 && (
-          <div className="text-xs" style={{ color: '#991b1b' }}>
+          <div className="text-xs" style={{ color: 'var(--color-danger-text)' }}>
             Attendance is already punched on {(formHalfDay ? serverPreview.workedFullDayDates : serverPreview.punchedDates).map(fmtShort).join(', ')} — leave cannot be applied for a worked day.
           </div>
         )}
@@ -559,19 +564,19 @@ export default function EssLeavePage() {
               </span>
             </div>
             {previewDays > compOffBalance.available && (
-              <div className="mt-1" style={{ color: '#854d0e' }}>
+              <div className="mt-1" style={{ color: 'var(--color-warning-text)' }}>
                 This request ({previewDays} day{previewDays !== 1 ? 's' : ''}) exceeds your available balance — it will be refused at submission.
               </div>
             )}
             {(compOffWorkedDate || compOffLeaveDate) && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {compOffWorkedDate && (
-                  <span className="rounded-full px-2.5 py-1 font-medium" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>
+                  <span className="rounded-full px-2.5 py-1 font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success-text)' }}>
                     Worked: {compOffWorkedDate}
                   </span>
                 )}
                 {compOffLeaveDate && (
-                  <span className="rounded-full px-2.5 py-1 font-medium" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
+                  <span className="rounded-full px-2.5 py-1 font-medium" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)' }}>
                     Off: {compOffLeaveDate}
                   </span>
                 )}
@@ -579,7 +584,7 @@ export default function EssLeavePage() {
                   type="button"
                   onClick={openCompOffModal}
                   className="text-xs font-medium underline"
-                  style={{ color: 'var(--primary, #2563eb)' }}
+                  style={{ color: 'var(--primary)' }}
                 >
                   Change dates
                 </button>
@@ -589,233 +594,229 @@ export default function EssLeavePage() {
         )}
       </FormModal>
 
-      {compOffModalOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setCompOffModalOpen(false)}>
-          <div
-            className="w-full max-w-md rounded-xl shadow-2xl"
-            style={{ backgroundColor: 'var(--surface, #fff)', border: '1px solid var(--border, #e5e7eb)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border, #e5e7eb)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground, #111827)' }}>Compensatory Off</h2>
-              <button onClick={() => setCompOffModalOpen(false)} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted, #6b7280)' }}>×</button>
+      <OverlayModal
+        open={compOffModalOpen}
+        onClose={() => {
+          setCompOffModalOpen(false);
+          if (!compOffLeaveDate) {
+            setFormInitialValues({ ...formInitialValues, leaveMasterId: '' });
+            setFormLeaveMasterId('');
+          }
+        }}
+        title="Compensatory Off"
+        size="md"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button
+              type="button"
+              onClick={() => {
+                setCompOffModalOpen(false);
+                if (!compOffLeaveDate) {
+                  setFormInitialValues({ ...formInitialValues, leaveMasterId: '' });
+                  setFormLeaveMasterId('');
+                }
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!compOffWorkedDate || !compOffLeaveDate}
+              onClick={() => {
+                setFormInitialValues({
+                  leaveMasterId: String(compOffTypeId ?? ''),
+                  fromDate: compOffLeaveDate,
+                  toDate: compOffLeaveDate,
+                  isHalfDay: false,
+                  // LeaveApplication has no worked-date column of its own
+                  // (only the older, separate CompOffRequest table does)
+                  // — encoded into reason so the merged Comp-Off history
+                  // view (/api/workforce/comp-off-request) can parse it
+                  // back out for the "Worked On" column instead of
+                  // showing "—" for every calendar-flow request.
+                  reason: `Worked on ${compOffWorkedDate}`,
+                });
+                setFormFromDate(compOffLeaveDate);
+                setFormToDate(compOffLeaveDate);
+                setFormHalfDay(false);
+                setCompOffModalOpen(false);
+              }}
+            >
+              Confirm
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Alert tone="info">
+            Available Comp-Off balance:{' '}
+            <strong>{compOffBalance ? compOffBalance.available : 0} day{compOffBalance?.available === 1 ? '' : 's'}</strong>
+          </Alert>
+
+          {compOffWorkedDate && compOffExpiryMonths > 0 && (
+            <Alert tone="warning">
+              Must be taken by{' '}
+              <strong>
+                {new Date(
+                  new Date(compOffWorkedDate).setUTCMonth(new Date(compOffWorkedDate).getUTCMonth() + compOffExpiryMonths)
+                ).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })}
+              </strong>{' '}
+              ({compOffExpiryMonths} month{compOffExpiryMonths === 1 ? '' : 's'} policy) or it will expire.
+            </Alert>
+          )}
+
+          {/* Pick-mode toggle — click a dot to choose which date the
+              calendar's next click sets. Picking a worked date
+              auto-advances to off-date mode. */}
+          <div className="flex items-center gap-3 text-sm">
+            <button
+              type="button"
+              onClick={() => setCompOffPickMode('worked')}
+              className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition"
+              style={{
+                borderColor: compOffPickMode === 'worked' ? 'var(--color-success)' : 'var(--border-main)',
+                color: 'var(--text-primary)',
+                backgroundColor: compOffPickMode === 'worked' ? 'var(--color-success-bg)' : 'transparent',
+              }}
+            >
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: 'var(--color-success)' }} />
+              Date Worked
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompOffPickMode('off')}
+              className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition"
+              style={{
+                borderColor: compOffPickMode === 'off' ? 'var(--color-danger)' : 'var(--border-main)',
+                color: 'var(--text-primary)',
+                backgroundColor: compOffPickMode === 'off' ? 'var(--color-danger-bg)' : 'transparent',
+              }}
+            >
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: 'var(--color-danger)' }} />
+              Date Off
+            </button>
+          </div>
+
+          {/* Inline calendar — click a date to set whichever dot is
+              active above. Worked dates show green, the off date red. */}
+          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="mb-2 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => { if (compOffCalMonth === 0) { setCompOffCalMonth(11); setCompOffCalYear(compOffCalYear - 1); } else setCompOffCalMonth(compOffCalMonth - 1); }}
+                className="rounded-md px-2 py-1 text-sm hover:opacity-70"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                ‹
+              </button>
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {CAL_MONTH_NAMES[compOffCalMonth]} {compOffCalYear}
+              </span>
+              <button
+                type="button"
+                onClick={() => { if (compOffCalMonth === 11) { setCompOffCalMonth(0); setCompOffCalYear(compOffCalYear + 1); } else setCompOffCalMonth(compOffCalMonth + 1); }}
+                className="rounded-md px-2 py-1 text-sm hover:opacity-70"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                ›
+              </button>
             </div>
-
-            <div className="space-y-4 px-5 py-4">
-              <div className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border, #e5e7eb)', backgroundColor: 'rgba(59,130,246,0.06)' }}>
-                Available Comp-Off balance:{' '}
-                <strong>{compOffBalance ? compOffBalance.available : 0} day{compOffBalance?.available === 1 ? '' : 's'}</strong>
-              </div>
-
-              {compOffWorkedDate && compOffExpiryMonths > 0 && (
-                <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border, #e5e7eb)', backgroundColor: 'rgba(220,38,38,0.06)', color: '#991b1b' }}>
-                  Must be taken by{' '}
-                  <strong>
-                    {new Date(
-                      new Date(compOffWorkedDate).setUTCMonth(new Date(compOffWorkedDate).getUTCMonth() + compOffExpiryMonths)
-                    ).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })}
-                  </strong>{' '}
-                  ({compOffExpiryMonths} month{compOffExpiryMonths === 1 ? '' : 's'} policy) or it will expire.
-                </div>
-              )}
-
-              {/* Pick-mode toggle — click a dot to choose which date the
-                  calendar's next click sets. Picking a worked date
-                  auto-advances to off-date mode. */}
-              <div className="flex items-center gap-3 text-sm">
-                <button
-                  type="button"
-                  onClick={() => setCompOffPickMode('worked')}
-                  className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition"
-                  style={{
-                    borderColor: compOffPickMode === 'worked' ? '#16a34a' : 'var(--border, #e5e7eb)',
-                    color: 'var(--foreground, #111827)',
-                    backgroundColor: compOffPickMode === 'worked' ? '#dcfce7' : 'transparent',
-                  }}
-                >
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#16a34a' }} />
-                  Date Worked
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompOffPickMode('off')}
-                  className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition"
-                  style={{
-                    borderColor: compOffPickMode === 'off' ? '#dc2626' : 'var(--border, #e5e7eb)',
-                    color: 'var(--foreground, #111827)',
-                    backgroundColor: compOffPickMode === 'off' ? '#fee2e2' : 'transparent',
-                  }}
-                >
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#dc2626' }} />
-                  Date Off
-                </button>
-              </div>
-
-              {/* Inline calendar — click a date to set whichever dot is
-                  active above. Worked dates show green, the off date red. */}
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border, #e5e7eb)' }}>
-                <div className="mb-2 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => { if (compOffCalMonth === 0) { setCompOffCalMonth(11); setCompOffCalYear(compOffCalYear - 1); } else setCompOffCalMonth(compOffCalMonth - 1); }}
-                    className="rounded-md px-2 py-1 text-sm hover:opacity-70"
-                    style={{ color: 'var(--foreground, #111827)' }}
-                  >
-                    ‹
-                  </button>
-                  <span className="text-sm font-semibold" style={{ color: 'var(--foreground, #111827)' }}>
-                    {CAL_MONTH_NAMES[compOffCalMonth]} {compOffCalYear}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => { if (compOffCalMonth === 11) { setCompOffCalMonth(0); setCompOffCalYear(compOffCalYear + 1); } else setCompOffCalMonth(compOffCalMonth + 1); }}
-                    className="rounded-md px-2 py-1 text-sm hover:opacity-70"
-                    style={{ color: 'var(--foreground, #111827)' }}
-                  >
-                    ›
-                  </button>
-                </div>
-                <div className="grid grid-cols-7 gap-1 text-center">
-                  {CAL_DOW.map((d) => (
-                    <div key={d} className="py-1 text-[11px] font-semibold uppercase" style={{ color: 'var(--foreground-muted, #6b7280)' }}>{d}</div>
-                  ))}
-                  {(() => {
-                    const firstDow = new Date(Date.UTC(compOffCalYear, compOffCalMonth, 1)).getUTCDay();
-                    const daysInMonth = new Date(Date.UTC(compOffCalYear, compOffCalMonth + 1, 0)).getUTCDate();
-                    const todayIso = new Date().toISOString().slice(0, 10);
-                    const cells: (number | null)[] = [...Array(firstDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
-                    // The eligible-worked-dates list is attendance-based
-                    // (every OT-approved weekly-off/holiday day not yet
-                    // settled as comp-off) and has no 1:1 link to the
-                    // aggregate CompOffBalance pool — there can be more
-                    // eligible dates than days actually available to spend.
-                    // Only offer as many as the balance can back, earliest
-                    // first, so the calendar never dangles a date the
-                    // request would just fail on.
-                    const spendableWorkedDates = compOffEligibleDates
-                      .slice()
-                      .sort()
-                      .slice(0, Math.floor(compOffBalance?.available ?? 0));
-                    return cells.map((day, idx) => {
-                      if (day === null) return <div key={`e${idx}`} />;
-                      const dateStr = isoOf(compOffCalYear, compOffCalMonth, day);
-                      const isWorked = dateStr === compOffWorkedDate;
-                      const isOff = dateStr === compOffLeaveDate;
-                      // "Eligible" worked dates are earning-eligibility (an
-                      // OT-approved weekly-off/holiday day not yet settled as
-                      // comp-off) — a separate concept from spend-eligibility
-                      // (the aggregate CompOffBalance actually has a day to
-                      // give). A date can look eligible here while the
-                      // balance is still 0 if that day was never actually
-                      // credited — so nothing is pickable at all once the
-                      // balance runs out, regardless of what the calendar
-                      // would otherwise highlight.
-                      const hasNoBalance = !compOffBalance || compOffBalance.available <= 0;
-                      const isEligibleWorked = spendableWorkedDates.includes(dateStr);
-                      const disallowWorked = hasNoBalance || (compOffPickMode === 'worked' && !isEligibleWorked);
-                      const offMaxIso = (() => {
-                        if (!compOffWorkedDate || compOffExpiryMonths <= 0) return null;
-                        const d = new Date(compOffWorkedDate);
-                        d.setUTCMonth(d.getUTCMonth() + compOffExpiryMonths);
-                        return d.toISOString().slice(0, 10);
-                      })();
-                      const disallowOff =
-                        compOffPickMode === 'off' &&
-                        (dateStr < todayIso || (offMaxIso !== null && dateStr > offMaxIso));
-                      return (
-                        <button
-                          key={dateStr}
-                          type="button"
-                          disabled={disallowWorked || disallowOff}
-                          onClick={() => {
-                            if (compOffPickMode === 'worked') {
-                              setCompOffWorkedDate(dateStr);
-                              if (compOffLeaveDate && compOffLeaveDate <= dateStr) setCompOffLeaveDate('');
-                              setCompOffPickMode('off');
-                            } else {
-                              setCompOffLeaveDate(dateStr);
-                            }
-                          }}
-                          className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium transition disabled:opacity-30"
-                          style={{
-                            backgroundColor: isWorked ? '#16a34a' : isOff ? '#dc2626' : 'transparent',
-                            color: isWorked || isOff ? '#fff' : 'var(--foreground, #111827)',
-                            boxShadow: !isWorked && !isOff && isEligibleWorked ? 'inset 0 0 0 1.5px #16a34a' : undefined,
-                          }}
-                        >
-                          {day}
-                        </button>
-                      );
-                    });
-                  })()}
-                </div>
-              </div>
-
-              {(compOffWorkedDate || compOffLeaveDate) && (
-                <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
-                  <span className="rounded-full px-2.5 py-1 font-semibold" style={{ backgroundColor: compOffWorkedDate ? '#dcfce7' : 'var(--bg-subtle, #f3f4f6)', color: compOffWorkedDate ? '#166534' : 'var(--foreground-muted, #6b7280)' }}>
-                    {compOffWorkedDate ? new Date(compOffWorkedDate).getUTCDate() : '—'}
-                  </span>
-                  <span style={{ color: 'var(--foreground-muted, #6b7280)' }}>→</span>
-                  <span className="rounded-full px-2.5 py-1 font-semibold" style={{ backgroundColor: compOffLeaveDate ? '#fee2e2' : 'var(--bg-subtle, #f3f4f6)', color: compOffLeaveDate ? '#991b1b' : 'var(--foreground-muted, #6b7280)' }}>
-                    {compOffLeaveDate ? new Date(compOffLeaveDate).getUTCDate() : '—'}
-                  </span>
-                </div>
-              )}
-
-              {compOffBalance && compOffBalance.available <= 0 && (
-                <p className="text-xs font-medium" style={{ color: '#dc2626' }}>
-                  You have no Comp-Off balance available right now.
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCompOffModalOpen(false);
-                    if (!compOffLeaveDate) {
-                      setFormInitialValues({ ...formInitialValues, leaveMasterId: '' });
-                      setFormLeaveMasterId('');
-                    }
-                  }}
-                  className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-                  style={{ borderColor: 'var(--border, #e5e7eb)', color: 'var(--foreground, #111827)' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!compOffWorkedDate || !compOffLeaveDate}
-                  onClick={() => {
-                    setFormInitialValues({
-                      leaveMasterId: String(compOffTypeId ?? ''),
-                      fromDate: compOffLeaveDate,
-                      toDate: compOffLeaveDate,
-                      isHalfDay: false,
-                      // LeaveApplication has no worked-date column of its own
-                      // (only the older, separate CompOffRequest table does)
-                      // — encoded into reason so the merged Comp-Off history
-                      // view (/api/workforce/comp-off-request) can parse it
-                      // back out for the "Worked On" column instead of
-                      // showing "—" for every calendar-flow request.
-                      reason: `Worked on ${compOffWorkedDate}`,
-                    });
-                    setFormFromDate(compOffLeaveDate);
-                    setFormToDate(compOffLeaveDate);
-                    setFormHalfDay(false);
-                    setCompOffModalOpen(false);
-                  }}
-                  className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--primary, #2563eb)' }}
-                >
-                  Confirm
-                </button>
-              </div>
+            <div className="grid grid-cols-7 gap-1 text-center">
+              {CAL_DOW.map((d) => (
+                <div key={d} className="py-1 text-[11px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{d}</div>
+              ))}
+              {(() => {
+                const firstDow = new Date(Date.UTC(compOffCalYear, compOffCalMonth, 1)).getUTCDay();
+                const daysInMonth = new Date(Date.UTC(compOffCalYear, compOffCalMonth + 1, 0)).getUTCDate();
+                const todayIso = new Date().toISOString().slice(0, 10);
+                const cells: (number | null)[] = [...Array(firstDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+                // The eligible-worked-dates list is attendance-based
+                // (every OT-approved weekly-off/holiday day not yet
+                // settled as comp-off) and has no 1:1 link to the
+                // aggregate CompOffBalance pool — there can be more
+                // eligible dates than days actually available to spend.
+                // Only offer as many as the balance can back, earliest
+                // first, so the calendar never dangles a date the
+                // request would just fail on.
+                const spendableWorkedDates = compOffEligibleDates
+                  .slice()
+                  .sort()
+                  .slice(0, Math.floor(compOffBalance?.available ?? 0));
+                return cells.map((day, idx) => {
+                  if (day === null) return <div key={`e${idx}`} />;
+                  const dateStr = isoOf(compOffCalYear, compOffCalMonth, day);
+                  const isWorked = dateStr === compOffWorkedDate;
+                  const isOff = dateStr === compOffLeaveDate;
+                  // "Eligible" worked dates are earning-eligibility (an
+                  // OT-approved weekly-off/holiday day not yet settled as
+                  // comp-off) — a separate concept from spend-eligibility
+                  // (the aggregate CompOffBalance actually has a day to
+                  // give). A date can look eligible here while the
+                  // balance is still 0 if that day was never actually
+                  // credited — so nothing is pickable at all once the
+                  // balance runs out, regardless of what the calendar
+                  // would otherwise highlight.
+                  const hasNoBalance = !compOffBalance || compOffBalance.available <= 0;
+                  const isEligibleWorked = spendableWorkedDates.includes(dateStr);
+                  const disallowWorked = hasNoBalance || (compOffPickMode === 'worked' && !isEligibleWorked);
+                  const offMaxIso = (() => {
+                    if (!compOffWorkedDate || compOffExpiryMonths <= 0) return null;
+                    const d = new Date(compOffWorkedDate);
+                    d.setUTCMonth(d.getUTCMonth() + compOffExpiryMonths);
+                    return d.toISOString().slice(0, 10);
+                  })();
+                  const disallowOff =
+                    compOffPickMode === 'off' &&
+                    (dateStr < todayIso || (offMaxIso !== null && dateStr > offMaxIso));
+                  return (
+                    <button
+                      key={dateStr}
+                      type="button"
+                      disabled={disallowWorked || disallowOff}
+                      onClick={() => {
+                        if (compOffPickMode === 'worked') {
+                          setCompOffWorkedDate(dateStr);
+                          if (compOffLeaveDate && compOffLeaveDate <= dateStr) setCompOffLeaveDate('');
+                          setCompOffPickMode('off');
+                        } else {
+                          setCompOffLeaveDate(dateStr);
+                        }
+                      }}
+                      className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium transition disabled:opacity-30"
+                      style={{
+                        backgroundColor: isWorked ? 'var(--color-success)' : isOff ? 'var(--color-danger)' : 'transparent',
+                        color: isWorked || isOff ? '#fff' : 'var(--text-primary)',
+                        boxShadow: !isWorked && !isOff && isEligibleWorked ? 'inset 0 0 0 1.5px var(--color-success)' : undefined,
+                      }}
+                    >
+                      {day}
+                    </button>
+                  );
+                });
+              })()}
             </div>
           </div>
+
+          {(compOffWorkedDate || compOffLeaveDate) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+              <span className="rounded-full px-2.5 py-1 font-semibold" style={{ backgroundColor: compOffWorkedDate ? 'var(--color-success-bg)' : 'var(--bg-subtle)', color: compOffWorkedDate ? 'var(--color-success-text)' : 'var(--text-muted)' }}>
+                {compOffWorkedDate ? new Date(compOffWorkedDate).getUTCDate() : '—'}
+              </span>
+              <span style={{ color: 'var(--text-muted)' }}>→</span>
+              <span className="rounded-full px-2.5 py-1 font-semibold" style={{ backgroundColor: compOffLeaveDate ? 'var(--color-danger-bg)' : 'var(--bg-subtle)', color: compOffLeaveDate ? 'var(--color-danger-text)' : 'var(--text-muted)' }}>
+                {compOffLeaveDate ? new Date(compOffLeaveDate).getUTCDate() : '—'}
+              </span>
+            </div>
+          )}
+
+          {compOffBalance && compOffBalance.available <= 0 && (
+            <p className="text-xs font-medium" style={{ color: 'var(--color-danger)' }}>
+              You have no Comp-Off balance available right now.
+            </p>
+          )}
         </div>
-      )}
+      </OverlayModal>
     </div>
   );
 }

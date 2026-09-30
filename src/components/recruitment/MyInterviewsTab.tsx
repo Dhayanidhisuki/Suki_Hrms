@@ -93,7 +93,7 @@ export default function MyInterviewsTab() {
         </div>
         <select
           className="rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
         >
@@ -104,7 +104,7 @@ export default function MyInterviewsTab() {
 
       {!selectedInterviewer ? (
         <div className="card p-8 text-center">
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Select an interviewer to view their queue.</p>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Select an interviewer to view their queue.</p>
         </div>
       ) : (
         <DataTable
@@ -118,7 +118,7 @@ export default function MyInterviewsTab() {
               <button
                 onClick={() => router.push(`/recruitment/interviews?tab=evaluation&scheduleId=${row.id}`)}
                 className="text-xs font-medium hover:underline"
-                style={{ color: 'var(--accent)' }}
+                style={{ color: 'var(--primary)' }}
               >
                 Evaluate
               </button>
@@ -126,7 +126,7 @@ export default function MyInterviewsTab() {
               <button
                 onClick={() => router.push(`/recruitment/interviews?tab=evaluation&scheduleId=${row.id}`)}
                 className="text-xs font-medium hover:underline"
-                style={{ color: 'var(--accent)' }}
+                style={{ color: 'var(--primary)' }}
               >
                 View
               </button>

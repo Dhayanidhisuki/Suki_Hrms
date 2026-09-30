@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, Button, PageBreadcrumb, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, FormModal, PageHeader, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OnDutyRow {
   id: number;
@@ -50,11 +50,11 @@ function captureLocation(): Promise<{ latitude: number; longitude: number } | nu
   });
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  pending_manager: 'warning',
+  pending_hr: 'info',
+  approved: 'success',
+  rejected: 'danger',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -151,14 +151,11 @@ export default function OnDutyPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => (
+        <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>
+          {STATUS_LABEL[r.status] ?? r.status}
+        </StatusBadge>
+      ),
     },
     {
       key: 'remarks',
@@ -168,18 +165,12 @@ export default function OnDutyPage() {
   ];
 
   return (
-    <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'On-Duty Requests' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>On-Duty Requests</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
-          Apply when performing official duty outside your normal workplace. Approved days are counted as present, not absent.
-        </p>
-      </div>
-
-      <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>My Requests</h2>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Self Service"
+        title="On-Duty (OD) Applications"
+        description="Apply when performing official duty outside your normal workplace. Approved days are counted as present, not absent."
+        actions={
           <Button
             variant="primary"
             onClick={() => {
@@ -187,12 +178,12 @@ export default function OnDutyPage() {
               setModalOpen(true);
             }}
           >
-            Submit Request
+            + Apply for On-Duty
           </Button>
-        </div>
+        }
+      />
 
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No On-Duty applications yet." />
-      </div>
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No On-Duty applications yet." />
 
       <FormModal
         title="Apply for On-Duty"
@@ -207,7 +198,7 @@ export default function OnDutyPage() {
         }}
       >
         {formDurationType !== 'full_day' && (
-          <div className="text-xs" style={{ color: '#854d0e' }}>
+          <div className="text-xs" style={{ color: 'var(--color-warning)' }}>
             A {DURATION_LABEL[formDurationType] ?? formDurationType} On-Duty should be confirmed with your reporting manager before applying.
           </div>
         )}

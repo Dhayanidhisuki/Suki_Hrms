@@ -7,7 +7,7 @@
  */
 
 import { useState } from 'react';
-import { DataTable, SectionCard } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
@@ -76,58 +76,61 @@ export default function TrainingReportsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Reports</h1>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Reports"
+        description="Pick a report type and an optional date range, then export the result."
+      />
 
-      <SectionCard>
+      <SectionCard title="Filters">
         <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="mb-1 block text-xs" style={{ color: 'var(--foreground-muted)' }}>Report</label>
-            <select value={type} onChange={(e) => setType(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
-              {REPORTS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
+          <div className="flex w-72 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Report</label>
+            <SearchableSelect
+              value={type}
+              options={REPORTS.map((r) => ({ value: r.value, label: r.label }))}
+              onChange={(v) => { if (v !== '') setType(String(v)); }}
+            />
           </div>
-          <div>
-            <label className="mb-1 block text-xs" style={{ color: 'var(--foreground-muted)' }}>From</label>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>From</label>
+            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="form-control" />
           </div>
-          <div>
-            <label className="mb-1 block text-xs" style={{ color: 'var(--foreground-muted)' }}>To</label>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To</label>
+            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="form-control" />
           </div>
-          <button onClick={run} disabled={loading} className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ backgroundColor: 'var(--accent)' }}>
+          <Button variant="primary" onClick={run} loading={loading}>
             {loading ? 'Running…' : 'Run Report'}
-          </button>
+          </Button>
           {report && (
             <>
-              <button
+              <Button
                 onClick={() => exportCsv(`${type}.csv`, tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id'))))}
-                className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
               >
                 Export CSV
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={() => exportXlsx(`${type}.xlsx`, tableData.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id'))), String(type))}
-                className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
               >
                 Export Excel
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={() => window.print()}
-                className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
                 title="Print or save as PDF via the browser print dialog"
               >
                 Print / PDF
-              </button>
+              </Button>
             </>
           )}
         </div>
       </SectionCard>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       {report && (
         <SectionCard title={REPORTS.find((r) => r.value === type)?.label} count={report.rows.length} flush>
-          <DataTable columns={cols} data={tableData} loading={loading} emptyMessage="No rows for this report." />
+          <DataTable variant="card" clientPaging columns={cols} data={tableData} loading={loading} emptyMessage="No rows for this report." />
         </SectionCard>
       )}
     </div>

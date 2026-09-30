@@ -6,8 +6,14 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import Link from 'next/link';
+import { CircleHelp, ExternalLink } from 'lucide-react';
+import { DataTable, FormModal, ModuleKpiRow, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, type Column, type FieldDef } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+
+/** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
+const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
 
 interface EmployeeOption {
   id: number;
@@ -45,6 +51,47 @@ interface AttendanceRow {
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
 
+/**
+ * Statuses ambiguous enough to be worth a "why" lookup — Present/OnDuty/
+ * WeeklyOff/Holiday are self-explanatory from the status cell alone.
+ */
+const NEEDS_WHY = new Set(['Absent', 'LOP', 'HalfDay', 'MissingPunch', 'Leave', 'Permission']);
+
+interface WhyMispunch {
+  id: number;
+  requestedInTime: string | null;
+  requestedOutTime: string | null;
+  reason: string;
+}
+
+interface WhyPermission {
+  id: number;
+  fromTime: string;
+  toTime: string;
+  hours: number;
+  reason: string | null;
+}
+
+interface WhyLeave {
+  id: number;
+  fromDate: string;
+  toDate: string;
+  numberOfDays: number;
+  status: string;
+  reason: string | null;
+  leaveMaster: { name: string } | null;
+}
+
+interface WhyResult {
+  /** Only 'pending_hr' is visible to an HR/admin viewer looking up someone else's record — see fetchWhy. */
+  mispunchPendingHr: WhyMispunch | null;
+  mispunchError: string | null;
+  permissionPendingHr: WhyPermission | null;
+  permissionError: string | null;
+  leaves: WhyLeave[];
+  leaveError: string | null;
+}
+
 const STATUS_OPTIONS = [
   'Present',
   'Absent',
@@ -80,17 +127,38 @@ function formatWallClockTime(iso: string | null): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
+/** A plain YYYY-MM-DD calendar date, not a UTC instant — format with timeZone: 'UTC' so it never shifts by a day for a viewer on a negative UTC offset. */
+function isoDateLabel(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** Small "App"/"Bio" tag under a punch time when the merge recorded which feed supplied it. */
 function SourceTag({ source }: { source: string | null }) {
   if (!source) return null;
   const label = source === 'app' ? 'App' : source === 'biometric' ? 'Bio' : source;
   return (
     <span
-      className="mt-0.5 inline-block rounded px-1 text-[10px] font-medium"
-      style={{ backgroundColor: 'var(--border)', color: 'var(--muted-foreground, var(--foreground))' }}
+      className="mt-0.5 inline-block rounded border px-1 text-[10px] font-medium"
+      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
     >
       {label}
     </span>
+  );
+}
+
+function WhySection({ title, error, empty, children }: { title: string; error: string | null; empty: string; children: ReactNode }) {
+  return (
+    <div>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+        {title}
+      </h3>
+      {error ? (
+        <p className="text-sm italic" style={{ color: 'var(--text-secondary)' }}>{error}</p>
+      ) : children ?? (
+        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{empty}</p>
+      )}
+    </div>
   );
 }
 
@@ -113,6 +181,80 @@ export default function DailyAttendancePage() {
   const [editingRow, setEditingRow] = useState<AttendanceRow | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
 
+  const [whyRow, setWhyRow] = useState<AttendanceRow | null>(null);
+  const [whyLoading, setWhyLoading] = useState(false);
+  const [whyResult, setWhyResult] = useState<WhyResult | null>(null);
+
+  /**
+   * Cross-queries the HR-facing mispunch/permission/leave endpoints for one
+   * employee's record on the selected date, so "why is this person LOP"
+   * doesn't require leaving the page. Deliberately scoped to what those
+   * endpoints can actually answer for an HR/admin viewer looking up someone
+   * else's record: mispunch and permission only expose a caller's own
+   * pending_hr queue at 'hr' scope (pending_manager and any already-decided
+   * history are visible only to 'mine'/'manager' scope, which don't apply
+   * here) — leave applications have no such restriction and come back with
+   * full history. filteredEmployee is checked on every response before
+   * trusting it, since the API silently falls back to an unfiltered list
+   * when the id doesn't resolve, per its own documented contract.
+   */
+  const fetchWhy = useCallback(async (row: AttendanceRow) => {
+    setWhyRow(row);
+    setWhyLoading(true);
+    setWhyResult(null);
+    const [mispunchRes, permissionRes, leaveRes] = await Promise.allSettled([
+      fetch(`/api/workforce/mispunch?scope=hr&employeeId=${row.employeeId}`),
+      fetch(`/api/workforce/permission?scope=hr&employeeId=${row.employeeId}`),
+      fetch(`/api/workforce/leave/applications?employeeId=${row.employeeId}`),
+    ]);
+    // row.date is the full ISO datetime the attendance API returns for this
+    // row (e.g. "2026-09-10T00:00:00.000Z"), not the plain YYYY-MM-DD page
+    // date — every comparison below needs it sliced down to match.
+    const rowDate = row.date.slice(0, 10);
+
+    const readMispunch = async (): Promise<{ record: WhyMispunch | null; error: string | null }> => {
+      if (mispunchRes.status !== 'fulfilled') return { record: null, error: 'Could not reach the mispunch service.' };
+      const res = mispunchRes.value;
+      const json = await res.json().catch(() => null);
+      if (!res.ok) return { record: null, error: json?.error ?? 'Not permitted to view mispunch requests.' };
+      if (json?.filteredEmployee?.id !== row.employeeId) return { record: null, error: null };
+      const match = (json.data ?? []).find((r: { date: string }) => r.date.slice(0, 10) === rowDate);
+      return { record: match ?? null, error: null };
+    };
+
+    const readPermission = async (): Promise<{ record: WhyPermission | null; error: string | null }> => {
+      if (permissionRes.status !== 'fulfilled') return { record: null, error: 'Could not reach the permission service.' };
+      const res = permissionRes.value;
+      const json = await res.json().catch(() => null);
+      if (!res.ok) return { record: null, error: json?.error ?? 'Not permitted to view permission requests.' };
+      if (json?.filteredEmployee?.id !== row.employeeId) return { record: null, error: null };
+      const match = (json.data ?? []).find((r: { date: string }) => r.date.slice(0, 10) === rowDate);
+      return { record: match ?? null, error: null };
+    };
+
+    const readLeave = async (): Promise<{ records: WhyLeave[]; error: string | null }> => {
+      if (leaveRes.status !== 'fulfilled') return { records: [], error: 'Could not reach the leave service.' };
+      const res = leaveRes.value;
+      const json = await res.json().catch(() => null);
+      if (!res.ok) return { records: [], error: json?.error ?? 'Not permitted to view leave applications.' };
+      const matches = (json.data ?? []).filter(
+        (r: { fromDate: string; toDate: string }) => r.fromDate.slice(0, 10) <= rowDate && rowDate <= r.toDate.slice(0, 10)
+      );
+      return { records: matches, error: null };
+    };
+
+    const [mispunch, permission, leave] = await Promise.all([readMispunch(), readPermission(), readLeave()]);
+    setWhyResult({
+      mispunchPendingHr: mispunch.record,
+      mispunchError: mispunch.error,
+      permissionPendingHr: permission.record,
+      permissionError: permission.error,
+      leaves: leave.records,
+      leaveError: leave.error,
+    });
+    setWhyLoading(false);
+  }, []);
+
   useEffect(() => {
     fetch('/api/employees?limit=200')
       .then((r) => r.json())
@@ -124,17 +266,30 @@ export default function DailyAttendancePage() {
       .catch(() => {});
   }, []);
 
+  /**
+   * The mount effect below can call setDate() from ?date= right after the
+   * initial render, so fetchData fires once for the default (today) and
+   * again for the deep-linked date in quick succession — whichever response
+   * lands last wins, which isn't necessarily the one for the date currently
+   * on screen. fetchSeqRef discards any response that isn't from the most
+   * recently issued call, so a slow today's-date request can never clobber
+   * a faster one for the date the user actually navigated to.
+   */
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const res = await fetch(`/api/workforce/attendance/daily?date=${date}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: { data: AttendanceRow[] } = await res.json();
+      if (seq !== fetchSeqRef.current) return;
       setRecords(json.data);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [date, toast]);
 
@@ -221,7 +376,11 @@ export default function DailyAttendancePage() {
   const columns: Column<AttendanceRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'shiftMaster', label: 'Shift', render: (r) => r.shiftMaster?.code ?? 'General' },
-    { key: 'status', label: 'Status' },
+    {
+      key: 'status', label: 'Status',
+      render: (r) => <StatusBadge tone={attendanceStatusTone(r.status)}>{r.status}</StatusBadge>,
+    },
+    // In / Out / Work(min) — one cluster.
     {
       key: 'inTime',
       label: 'In',
@@ -242,40 +401,202 @@ export default function DailyAttendancePage() {
         </span>
       ),
     },
-    { key: 'workingMinutes', label: 'Work (min)' },
-    { key: 'lateMinutes', label: 'Late (min)' },
-    { key: 'earlyOutMinutes', label: 'Early (min)' },
-    { key: 'otMinutesCalculated', label: 'OT Raw (min)' },
-    { key: 'otPayableMinutes', label: 'OT Pay (min)' },
-    { key: 'lomMinutes', label: 'LOM (min)' },
+    { key: 'workingMinutes', label: 'Work (min)', numeric: true },
+    // Late / Early / OT Raw / OT Pay / LOM — second cluster, set off by a divider.
+    { key: 'lateMinutes', label: 'Late (min)', numeric: true, className: CLUSTER_DIVIDER },
+    { key: 'earlyOutMinutes', label: 'Early (min)', numeric: true },
+    { key: 'otMinutesCalculated', label: 'OT Raw (min)', numeric: true },
+    { key: 'otPayableMinutes', label: 'OT Pay (min)', numeric: true },
+    { key: 'lomMinutes', label: 'LOM (min)', numeric: true },
     { key: 'remarks', label: 'Remarks', render: (r) => r.remarks ?? '—' },
   ];
 
+  const [statusFilter, setStatusFilter] = useState('');
+  const filteredRecords = useMemo(
+    () => records.filter((r) => !statusFilter || r.status === statusFilter),
+    [records, statusFilter]
+  );
+
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  // selectedIds can carry ids that are no longer in view (date changed,
+  // filter narrowed, a refetch removed the row) — rather than an effect to
+  // prune it, derive the view-relevant subset here so the toolbar count and
+  // the rows a bulk action actually touches never drift apart, and stale
+  // ids just sit inert in state until the next toggle overwrites them.
+  const visibleSelectedIds = useMemo(() => {
+    const visible = new Set(filteredRecords.map((r) => r.id));
+    return new Set([...selectedIds].filter((id) => visible.has(id)));
+  }, [filteredRecords, selectedIds]);
+
+  const toggleRow = (row: AttendanceRow) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(row.id)) next.delete(row.id);
+      else next.add(row.id);
+      return next;
+    });
+  };
+  const toggleAll = (checked: boolean) => {
+    setSelectedIds(checked ? new Set(filteredRecords.map((r) => r.id)) : new Set());
+  };
+
+  const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkRemarks, setBulkRemarks] = useState('');
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const selectedRows = filteredRecords.filter((r) => visibleSelectedIds.has(r.id));
+
+  /**
+   * Reuses the same single-row POST every "Mark"/"Correct" already goes
+   * through, once per selected row, rather than a new bulk endpoint — that
+   * endpoint already handles shift-based recalculation, freeze checks, and
+   * DailyAttendanceHistory snapshotting, and duplicating that logic here
+   * would risk it drifting out of sync. Every field except `status` and
+   * `remarks` is carried over unchanged from the row's current values —
+   * workingMinutes/lateMinutes/earlyOutMinutes/otMinutesCalculated default
+   * to 0 in the API's schema when omitted, so leaving them out would silently
+   * zero out real metrics instead of preserving them.
+   */
+  const handleBulkApply = async () => {
+    setBulkSubmitting(true);
+    const targets = selectedRows;
+    const results = await Promise.allSettled(
+      targets.map((row) =>
+        fetch('/api/workforce/attendance/daily', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            employeeId: row.employeeId,
+            date,
+            shiftMasterId: row.shiftMaster?.id ?? null,
+            status: bulkStatus,
+            inTime: row.inTime,
+            outTime: row.outTime,
+            workingMinutes: row.workingMinutes,
+            lateMinutes: row.lateMinutes,
+            earlyOutMinutes: row.earlyOutMinutes,
+            otMinutesCalculated: row.otMinutesCalculated,
+            remarks: bulkRemarks,
+          }),
+        }).then(async (res) => {
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(`${row.employee.employeeCode} — ${err.error ?? 'failed'}`);
+          }
+        })
+      )
+    );
+
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    setBulkSubmitting(false);
+    setBulkModalOpen(false);
+    setSelectedIds(new Set());
+    setBulkStatus('');
+    setBulkRemarks('');
+    if (failed.length === 0) {
+      toast.success(`Marked ${targets.length} record${targets.length === 1 ? '' : 's'} as ${bulkStatus}.`);
+    } else {
+      const firstReason = failed[0].reason instanceof Error ? failed[0].reason.message : 'failed';
+      toast.error(
+        `${targets.length - failed.length} updated, ${failed.length} failed. ${firstReason}${failed.length > 1 ? ` (+${failed.length - 1} more)` : ''}`
+      );
+    }
+    fetchData();
+  };
+
+  // Computed client-side from the rows already loaded for this date — no extra query.
+  const summary = useMemo(() => {
+    const count = (status: string) => filteredRecords.filter((r) => r.status === status).length;
+    return [
+      { id: 'present', label: 'Present', value: count('Present') },
+      { id: 'absent', label: 'Absent', value: count('Absent') },
+      { id: 'lop', label: 'LOP', value: count('LOP') },
+      { id: 'leave', label: 'Leave', value: count('Leave') },
+    ];
+  }, [filteredRecords]);
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Daily Attendance
-        </h1>
-        <div className="flex items-center gap-3">
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <button
-            onClick={handleAdd}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            + Mark Attendance
-          </button>
-        </div>
-      </div>
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
+      <PageHeader
+        eyebrow="Attendance"
+        title="Daily Attendance"
+        actions={
+          <div className="flex items-center gap-3">
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <div className="w-40">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(String(v))}
+                placeholder="All Statuses"
+                options={STATUS_OPTIONS}
+              />
+            </div>
+            <Button variant="primary" onClick={handleAdd}>+ Mark Attendance</Button>
+          </div>
+        }
+      />
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={handleEdit} emptyMessage={`No attendance marked for ${date} yet.`} />
+      {!loading && records.length > 0 && (
+        <ModuleKpiRow items={summary} variant="simple" columns={4} className="mb-0" />
+      )}
+
+      {visibleSelectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)' }}>
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            {visibleSelectedIds.size} selected
+          </span>
+          <div className="w-40">
+            <SearchableSelect
+              value={bulkStatus}
+              onChange={(v) => setBulkStatus(String(v))}
+              placeholder="Mark as…"
+              options={STATUS_OPTIONS}
+            />
+          </div>
+          <Button variant="primary" size="sm" onClick={() => setBulkModalOpen(true)} disabled={!bulkStatus}>
+            Apply
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+            Clear selection
+          </Button>
+        </div>
+      )}
+
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={filteredRecords}
+        loading={loading}
+        onEdit={handleEdit}
+        selectedKeys={visibleSelectedIds}
+        onToggleRow={toggleRow}
+        onToggleAll={toggleAll}
+        renderRowActions={(row) => (
+          <div className="flex items-center gap-1">
+            {NEEDS_WHY.has(row.status) && (
+              <button
+                onClick={() => fetchWhy(row)}
+                title="Why this status?"
+                aria-label="Why this status?"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <CircleHelp size={15} />
+              </button>
+            )}
+          </div>
+        )}
+        actionStyle="icon"
+        zebra
+        emptyMessage={statusFilter ? `No ${statusFilter} records for ${date}.` : `No attendance marked for ${date} yet.`}
+      />
 
       <FormModal
         title={editingRow ? 'Correct Attendance' : 'Mark Attendance'}
@@ -286,6 +607,137 @@ export default function DailyAttendancePage() {
         onSubmit={handleSubmit}
         submitLabel={editingRow ? 'Save Correction' : 'Mark'}
       />
+
+      <OverlayModal
+        open={whyRow !== null}
+        onClose={() => { setWhyRow(null); setWhyResult(null); }}
+        title={whyRow ? `Why ${whyRow.status}?` : ''}
+        subtitle={whyRow ? `${whyRow.employee.employeeCode} — ${whyRow.employee.firstName} ${whyRow.employee.lastName} · ${isoDateLabel(whyRow.date)}` : undefined}
+        size="md"
+      >
+        {whyLoading || !whyResult ? (
+          <div className="py-8 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Looking for linked requests…</div>
+        ) : (
+          <div className="space-y-4 pb-4">
+            <WhySection
+              title="Mispunch correction"
+              error={whyResult.mispunchError}
+              empty="No mispunch correction awaiting HR approval for this date."
+            >
+              {whyResult.mispunchPendingHr && (
+                <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                  <StatusBadge tone="warning" dot>Pending HR Approval</StatusBadge>
+                  <p className="mt-2" style={{ color: 'var(--text-primary)' }}>
+                    Requested {formatWallClockTime(whyResult.mispunchPendingHr.requestedInTime)} – {formatWallClockTime(whyResult.mispunchPendingHr.requestedOutTime)}
+                  </p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{whyResult.mispunchPendingHr.reason}</p>
+                </div>
+              )}
+            </WhySection>
+
+            <WhySection
+              title="Permission request"
+              error={whyResult.permissionError}
+              empty="No permission request awaiting HR approval for this date."
+            >
+              {whyResult.permissionPendingHr && (
+                <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                  <StatusBadge tone="warning" dot>Pending HR Approval</StatusBadge>
+                  <p className="mt-2" style={{ color: 'var(--text-primary)' }}>
+                    {formatWallClockTime(whyResult.permissionPendingHr.fromTime)} – {formatWallClockTime(whyResult.permissionPendingHr.toTime)} ({whyResult.permissionPendingHr.hours}h)
+                  </p>
+                  {whyResult.permissionPendingHr.reason && (
+                    <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{whyResult.permissionPendingHr.reason}</p>
+                  )}
+                </div>
+              )}
+            </WhySection>
+
+            <div>
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+                Leave application
+              </h3>
+              {whyResult.leaveError ? (
+                <p className="text-sm italic" style={{ color: 'var(--text-secondary)' }}>{whyResult.leaveError}</p>
+              ) : whyResult.leaves.length === 0 ? (
+                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No leave application covers this date.</p>
+              ) : (
+                <div className="space-y-2">
+                  {whyResult.leaves.map((lv) => (
+                    <div key={lv.id} className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge tone={leaveStatusTone(lv.status)} dot>{lv.status.replace('_', ' ')}</StatusBadge>
+                        <span style={{ color: 'var(--text-primary)' }}>{lv.leaveMaster?.name ?? 'Leave'}</span>
+                      </div>
+                      <p className="mt-1" style={{ color: 'var(--text-primary)' }}>
+                        {isoDateLabel(lv.fromDate)} – {isoDateLabel(lv.toDate)} ({lv.numberOfDays} day{lv.numberOfDays === 1 ? '' : 's'})
+                      </p>
+                      {lv.reason && <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{lv.reason}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {!whyResult.mispunchPendingHr && !whyResult.permissionPendingHr && whyResult.leaves.length === 0 && !whyResult.mispunchError && !whyResult.permissionError && !whyResult.leaveError && (
+              <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
+                Nothing open or on file for this date. If a request was already approved, rejected, or is still awaiting the reporting manager, it won&apos;t show here — check the full history links below.
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-4 border-t pt-3 text-xs font-medium" style={{ borderColor: 'var(--border-main)' }}>
+              <Link href={`/workforce/mispunch?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--primary)' }}>
+                Full mispunch history <ExternalLink size={12} />
+              </Link>
+              <Link href={`/approvals/workforce/permission?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--primary)' }}>
+                Full permission history <ExternalLink size={12} />
+              </Link>
+            </div>
+          </div>
+        )}
+      </OverlayModal>
+
+      <OverlayModal
+        open={bulkModalOpen}
+        onClose={() => !bulkSubmitting && setBulkModalOpen(false)}
+        title={`Mark ${selectedRows.length} record${selectedRows.length === 1 ? '' : 's'} as ${bulkStatus}?`}
+        subtitle={isoDateLabel(date)}
+        size="md"
+      >
+        <div className="space-y-4 pb-4">
+          <div className="max-h-40 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+            {selectedRows.map((r) => (
+              <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                <span style={{ color: 'var(--text-primary)' }}>{r.employee.employeeCode} — {r.employee.firstName} {r.employee.lastName}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{r.status} → {bulkStatus}</span>
+              </div>
+            ))}
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Reason (required — saved to every record&apos;s remarks and correction history)
+            </label>
+            <textarea
+              value={bulkRemarks}
+              onChange={(e) => setBulkRemarks(e.target.value)}
+              rows={3}
+              className="w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+          </div>
+          <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
+            Only status changes — in/out times, shift, and worked minutes are left as they are for every row. A record in a finalized or frozen month will be rejected individually rather than blocking the rest.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setBulkModalOpen(false)} disabled={bulkSubmitting}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleBulkApply} disabled={bulkSubmitting || !bulkRemarks.trim()} loading={bulkSubmitting}>
+              {bulkSubmitting ? 'Applying…' : `Confirm — mark ${selectedRows.length} as ${bulkStatus}`}
+            </Button>
+          </div>
+        </div>
+      </OverlayModal>
     </div>
   );
 }

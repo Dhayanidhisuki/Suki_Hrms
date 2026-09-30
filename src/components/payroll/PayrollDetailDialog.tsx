@@ -185,8 +185,8 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
   if (loading) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-        <div className="w-full max-w-5xl rounded-xl p-6" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>
+        <div className="w-full max-w-5xl rounded-xl p-6" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
         </div>
       </div>
     );
@@ -195,7 +195,7 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
   if (!data) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-        <div className="w-full max-w-5xl rounded-xl p-6" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="w-full max-w-5xl rounded-xl p-6" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
           <p className="text-sm" style={{ color: '#dc2626' }}>Failed to load payroll details</p>
           <button onClick={onClose} className="mt-4 rounded-lg border px-4 py-2 text-sm font-medium">Close</button>
         </div>
@@ -211,15 +211,15 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
       <div
         className="w-full max-w-6xl rounded-xl shadow-2xl overflow-hidden"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', maxHeight: '90vh' }}
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)', maxHeight: '90vh' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--border-main)' }}>
           <div>
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+            <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
               Salary Details — {line.employee.employeeCode} {line.employee.firstName} {line.employee.lastName} -
             </h2>
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {monthName} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (LOP {line.lopDays})
             </p>
           </div>
@@ -229,11 +229,11 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
               target="_blank"
               rel="noreferrer"
               className="text-xs font-medium hover:underline"
-              style={{ color: 'var(--accent)' }}
+              style={{ color: 'var(--primary)' }}
             >
               Open payslip
             </a>
-            <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>
+            <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--text-muted)' }}>
               ×
             </button>
           </div>
@@ -241,104 +241,104 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
 
         <div className="overflow-y-auto p-5" style={{ maxHeight: 'calc(90vh - 64px)' }}>
           {att && (
-            <div className="mb-4 grid grid-cols-6 gap-3 rounded-lg border p-3 text-center" style={{ borderColor: 'var(--border)' }}>
-              <div><p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Present</p><p className="font-semibold tabular-nums" style={{ color: 'var(--success, #22b573)' }}>{fmt(att.presentDays)}</p></div>
-              <div><p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Absent</p><p className="font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{fmt(att.absentDays)}</p></div>
-              <div><p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Leave</p><p className="font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>{fmt(att.leaveDays)}</p></div>
-              <div><p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>CL</p><p className="font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{fmt(att.clDays)}</p></div>
-              <div><p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>LOP</p><p className="font-semibold tabular-nums" style={{ color: 'var(--warning, #f0b429)' }}>{fmt(att.lopDays)}</p></div>
-              <div><p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>EL / SL</p><p className="font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{fmt(att.elDays)}/{fmt(att.slDays)}</p></div>
+            <div className="mb-4 grid grid-cols-6 gap-3 rounded-lg border p-3 text-center" style={{ borderColor: 'var(--border-main)' }}>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Present</p><p className="font-semibold tabular-nums" style={{ color: 'var(--color-success, #22b573)' }}>{fmt(att.presentDays)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Absent</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.absentDays)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Leave</p><p className="font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{fmt(att.leaveDays)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>CL</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.clDays)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>LOP</p><p className="font-semibold tabular-nums" style={{ color: 'var(--color-warning, #f0b429)' }}>{fmt(att.lopDays)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>EL / SL</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.elDays)}/{fmt(att.slDays)}</p></div>
             </div>
           )}
 
           <div className="grid grid-cols-3 gap-4">
             {/* Earnings */}
-            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--success, #22b573)' }}>
+            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-success, #22b573)' }}>
                 Total Earning Details
               </h3>
               <table className="w-full text-sm">
                 <tbody>
                   {earnings.map((c, idx) => (
                     <tr key={idx}>
-                      <td className="py-1" style={{ color: 'var(--foreground)' }}>{c.label}</td>
-                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--success, #22b573)' }}>{fmt(c.amount)}</td>
+                      <td className="py-1" style={{ color: 'var(--text-primary)' }}>{c.label}</td>
+                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--color-success, #22b573)' }}>{fmt(c.amount)}</td>
                     </tr>
                   ))}
                   {earnings.length === 0 && (
-                    <tr><td colSpan={2} style={{ color: 'var(--foreground-muted)' }}>No earning components</td></tr>
+                    <tr><td colSpan={2} style={{ color: 'var(--text-muted)' }}>No earning components</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
 
             {/* Deductions */}
-            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--warning, #f0b429)' }}>
+            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-warning, #f0b429)' }}>
                 Total Deduction Details
               </h3>
               <table className="w-full text-sm">
                 <tbody>
                   {deductions.map((c, idx) => (
                     <tr key={idx}>
-                      <td className="py-1" style={{ color: 'var(--foreground)' }}>{c.label}</td>
-                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--warning, #f0b429)' }}>{fmt(c.amount)}</td>
+                      <td className="py-1" style={{ color: 'var(--text-primary)' }}>{c.label}</td>
+                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--color-warning, #f0b429)' }}>{fmt(c.amount)}</td>
                     </tr>
                   ))}
                   {deductions.length === 0 && (
-                    <tr><td colSpan={2} style={{ color: 'var(--foreground-muted)' }}>No deduction components</td></tr>
+                    <tr><td colSpan={2} style={{ color: 'var(--text-muted)' }}>No deduction components</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
 
             {/* Leave */}
-            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
                 Leave Details (Remaining)
               </h3>
               <table className="w-full text-sm">
                 <thead>
                   <tr>
-                    <th className="py-1 text-left text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Type</th>
-                    <th className="py-1 text-right text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Opng</th>
-                    <th className="py-1 text-right text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Used</th>
-                    <th className="py-1 text-right text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Rem</th>
+                    <th className="py-1 text-left text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Type</th>
+                    <th className="py-1 text-right text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Opng</th>
+                    <th className="py-1 text-right text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Used</th>
+                    <th className="py-1 text-right text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Rem</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.leaveBalances.map((b, idx) => (
                     <tr key={idx}>
-                      <td className="py-1" style={{ color: 'var(--foreground)' }}>{b.leaveType}</td>
-                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--foreground-muted)' }}>{fmt(b.opening + b.accrued)}</td>
-                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--warning, #f0b429)' }}>{fmt(b.availed)}</td>
-                      <td className="py-1 text-right tabular-nums font-medium" style={{ color: 'var(--success, #22b573)' }}>{fmt(b.closing)}</td>
+                      <td className="py-1" style={{ color: 'var(--text-primary)' }}>{b.leaveType}</td>
+                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{fmt(b.opening + b.accrued)}</td>
+                      <td className="py-1 text-right tabular-nums" style={{ color: 'var(--color-warning, #f0b429)' }}>{fmt(b.availed)}</td>
+                      <td className="py-1 text-right tabular-nums font-medium" style={{ color: 'var(--color-success, #22b573)' }}>{fmt(b.closing)}</td>
                     </tr>
                   ))}
                   {data.leaveBalances.length === 0 && (
-                    <tr><td colSpan={4} style={{ color: 'var(--foreground-muted)' }}>No leave balances</td></tr>
+                    <tr><td colSpan={4} style={{ color: 'var(--text-muted)' }}>No leave balances</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-4 gap-4 rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="mt-4 grid grid-cols-4 gap-4 rounded-lg border p-4" style={{ borderColor: 'var(--border-main)' }}>
             <div>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Gross Earnings</p>
-              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--success, #22b573)' }}>+{fmt(line.grossEarnings)}</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Gross Earnings</p>
+              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--color-success, #22b573)' }}>+{fmt(line.grossEarnings)}</p>
             </div>
             <div>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Other Earnings</p>
-              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--success, #22b573)' }}>+{fmt(line.otherEarningsTotal)}</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Other Earnings</p>
+              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--color-success, #22b573)' }}>+{fmt(line.otherEarningsTotal)}</p>
             </div>
             <div>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Total Deductions</p>
-              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--warning, #f0b429)' }}>-{fmt(Number(line.pfEmployee) + Number(line.esiEmployee) + Number(line.professionalTax) + Number(line.tds) + Number(line.otherDeductionsTotal))}</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Total Deductions</p>
+              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--color-warning, #f0b429)' }}>-{fmt(Number(line.pfEmployee) + Number(line.esiEmployee) + Number(line.professionalTax) + Number(line.tds) + Number(line.otherDeductionsTotal))}</p>
             </div>
             <div>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Net Salary</p>
-              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>{fmt(line.netSalary)}</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Net Salary</p>
+              <p className="text-lg font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(line.netSalary)}</p>
             </div>
           </div>
         </div>

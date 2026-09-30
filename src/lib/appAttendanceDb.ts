@@ -42,6 +42,7 @@
  */
 
 import sql from 'mssql';
+import { parseHHMM } from './biometricConversion';
 
 export function appDbConfigured(): boolean {
   return Boolean(
@@ -111,6 +112,8 @@ export interface AppDayRow {
   /** Which app table(s) contributed: 'REG', 'OD', or 'REG+OD'. */
   attendanceType: string | null;
   refreshDate: Date | null; // always null — punch tables have no update ts
+  /** Display name when the source supplies one (device API) — used in the unmatched report. */
+  username?: string;
 }
 
 /** GPS coordinate must be finite and in range; anything else is dropped, never fatal. */
@@ -245,6 +248,85 @@ export async function fetchAppAttendance(rangeStart: Date, rangeEnd: Date): Prom
     acc.attendanceType = Array.from(acc.srcs).sort().join('+');
     delete (acc as { srcs?: Set<string> }).srcs;
     delete (acc as { rowIds?: string[] }).rowIds;
+  }
+  return Array.from(byDay.values());
+}
+
+/**
+ * HH.MM decimal punch → Date at `date`'s wall-clock. ESSL stores
+ * IN_TIME/OUT_TIME as numeric(10,2): 8.51 = 08:51, 0 = no punch
+ * (absent rows carry 0/0 — they are skipped by the caller).
+ */
+function parseDecimalPunch(date: Date, raw: unknown): Date | null {
+  if (raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const p = parseHHMM(n);
+  if (!p) return null;
+  const d = new Date(date);
+  d.setUTCHours(p.hour, p.minute, 0, 0);
+  return d;
+}
+
+/**
+ * Device (biometric) punches from dbo.ESSL_ATTENDANCE_LOG — the ERP's own
+ * attendance rollup, written continuously by the eSSL middleware. Only the
+ * punches and GPS are read; its ATTENDANCE_TYPE (P/A/WO/CL day statuses)
+ * and precomputed OT/LOM minutes belong to the old ERP engine and are
+ * deliberately ignored — HRMS re-derives all of that through the merge.
+ *
+ * EMP_CD joins EMPLOYEE.EMP_CD for OLDEMP_CD, exactly like the app reader.
+ * Multiple rows per employee/day keep the latest REFRESH_DATE so
+ * ERP-side corrections propagate.
+ */
+export async function fetchDeviceAttendance(rangeStart: Date, rangeEnd: Date): Promise<AppDayRow[]> {
+  const pool = await getPool();
+  const request = pool.request();
+  request.input('from', sql.Date, rangeStart);
+  const to = new Date(rangeEnd);
+  to.setUTCDate(to.getUTCDate() + 1);
+  request.input('to', sql.Date, to);
+
+  const result = await request.query(`
+    SELECT p.ROW_ID AS rowId, p.EMP_CD AS empId, e.OLDEMP_CD AS oldEmpCd,
+           p.ATTENDANCE_DATE AS attDate, p.IN_TIME AS inTime, p.OUT_TIME AS outTime,
+           p.IN_LAT AS inLat, p.IN_LON AS inLon, p.OUT_LAT AS outLat, p.OUT_LON AS outLon,
+           p.REFRESH_DATE AS refreshDate
+    FROM dbo.ESSL_ATTENDANCE_LOG p
+    LEFT JOIN dbo.EMPLOYEE e ON e.EMP_CD = TRY_CONVERT(int, p.EMP_CD)
+    WHERE p.ATTENDANCE_DATE >= @from AND p.ATTENDANCE_DATE < @to
+    ORDER BY p.EMP_CD, p.ATTENDANCE_DATE, p.REFRESH_DATE DESC
+  `);
+
+  const byDay = new Map<string, AppDayRow>();
+  for (const r of result.recordset as Array<Record<string, unknown>>) {
+    const rawDate = r.attDate;
+    if (!(rawDate instanceof Date)) continue;
+    const date = new Date(Date.UTC(rawDate.getUTCFullYear(), rawDate.getUTCMonth(), rawDate.getUTCDate()));
+    const oldCd = typeof r.oldEmpCd === 'string' ? r.oldEmpCd.trim() : '';
+    const empCd = oldCd || (r.empId === null || r.empId === undefined ? '' : String(r.empId).trim());
+    if (!empCd) continue;
+    const key = `${empCd}|${date.toISOString().slice(0, 10)}`;
+    if (byDay.has(key)) continue; // ORDER BY keeps newest REFRESH_DATE first
+
+    const inTime = parseDecimalPunch(date, r.inTime);
+    const outTime = parseDecimalPunch(date, r.outTime);
+    // A 0/0 row is the ERP's "absent" mark, not a punch — contribute nothing.
+    if (!inTime && !outTime) continue;
+
+    byDay.set(key, {
+      empCd,
+      date,
+      inTime,
+      outTime,
+      inLatitude: parseCoord(r.inLat, 'lat'),
+      inLongitude: parseCoord(r.inLon, 'lon'),
+      outLatitude: parseCoord(r.outLat, 'lat'),
+      outLongitude: parseCoord(r.outLon, 'lon'),
+      rowId: r.rowId === null || r.rowId === undefined ? null : String(r.rowId),
+      attendanceType: 'ESSL',
+      refreshDate: r.refreshDate instanceof Date ? r.refreshDate : null,
+    });
   }
   return Array.from(byDay.values());
 }

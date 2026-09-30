@@ -33,11 +33,17 @@ interface ApiResponse { data: ShiftMaster[]; pagination: { page: number; limit: 
  * themes correctly across accents and dark mode.
  */
 const CODE_TONES = ['info', 'warning', 'success', 'accent', 'danger'] as const;
+const TONE_PAIR: Record<(typeof CODE_TONES)[number], { bg: string; fg: string }> = {
+  info: { bg: 'var(--color-info-bg)', fg: 'var(--color-info)' },
+  warning: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning)' },
+  success: { bg: 'var(--color-success-bg)', fg: 'var(--color-success)' },
+  accent: { bg: 'var(--primary-light)', fg: 'var(--primary)' },
+  danger: { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger)' },
+};
 function codeTone(code: string): { bg: string; fg: string } {
   let h = 0;
   for (let i = 0; i < code.length; i++) h = (h * 31 + code.charCodeAt(i)) >>> 0;
-  const tone = CODE_TONES[h % CODE_TONES.length];
-  return { bg: `var(--${tone}-soft)`, fg: `var(--${tone})` };
+  return TONE_PAIR[CODE_TONES[h % CODE_TONES.length]];
 }
 
 const baseFields: FieldDef[] = [
@@ -198,9 +204,9 @@ export default function ShiftMastersPage() {
         const start = parseTime(row.startTime);
         const end = parseTime(row.endTime);
         if (start.isNaN || end.isNaN) {
-          return <span style={{ color: 'var(--foreground-muted)' }}>—</span>;
+          return <span style={{ color: 'var(--text-muted)' }}>—</span>;
         }
-        let startMinutes = start.hours * 60 + start.mins;
+        const startMinutes = start.hours * 60 + start.mins;
         let endMinutes = end.hours * 60 + end.mins;
         if (endMinutes <= startMinutes) endMinutes += 24 * 60;
         const totalMinutes = endMinutes - startMinutes;
@@ -209,7 +215,7 @@ export default function ShiftMastersPage() {
         const decimals = (totalMinutes / 60).toFixed(2);
         return (
           <span title={`${totalMinutes} minutes`}>
-            {h}h {m}m <span style={{ color: 'var(--foreground-muted)' }}>({decimals} hrs)</span>
+            {h}h {m}m <span style={{ color: 'var(--text-muted)' }}>({decimals} hrs)</span>
           </span>
         );
       },
@@ -225,11 +231,11 @@ export default function ShiftMastersPage() {
           row.snacksAllowed && 'Snacks',
           row.mealsAllowed && 'Meals',
         ].filter(Boolean) as string[];
-        if (tags.length === 0) return <span style={{ color: 'var(--foreground-muted)' }}>—</span>;
+        if (tags.length === 0) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
         return (
           <span className="flex flex-wrap gap-1">
             {tags.map((t) => (
-              <span key={t} className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+              <span key={t} className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
                 {t}
               </span>
             ))}
@@ -243,7 +249,7 @@ export default function ShiftMastersPage() {
       key: 'isActive', label: 'Status',
       render: (row) => (
         <span className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{ backgroundColor: row.isActive ? 'var(--success-soft)' : 'var(--danger-soft)', color: row.isActive ? 'var(--success)' : 'var(--danger)' }}>
+          style={{ backgroundColor: row.isActive ? 'var(--color-success-bg)' : 'var(--color-danger-bg)', color: row.isActive ? 'var(--color-success-text)' : 'var(--color-danger-text)' }}>
           {row.isActive ? 'Active' : 'Inactive'}
         </span>
       ),
@@ -255,7 +261,7 @@ export default function ShiftMastersPage() {
       <MasterGroupTabs groupLabel="Workforce" />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Shift Masters</h1>
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Shift Masters</h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
             Configure work schedules, operating windows, grace periods, and shift allowance rules.
           </p>
@@ -267,7 +273,7 @@ export default function ShiftMastersPage() {
             <span>Export CSV</span>
           </button>
           <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}>+ Add Shift Master</button>
+            style={{ backgroundColor: 'var(--primary)' }}>+ Add Shift Master</button>
         </div>
       </div>
 
@@ -317,7 +323,7 @@ export default function ShiftMastersPage() {
         onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
       <FormModal title={editingId ? 'Edit Shift Master' : 'Add Shift Master'} fields={fields}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />
+        onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog title="Delete Shift Master" message="Are you sure you want to soft-delete this shift master?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
     </div>

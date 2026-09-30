@@ -8,7 +8,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import * as XLSX from 'xlsx';
-import { useToast } from '@/components/ui';
+import {
+  Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  StatusBadge, leaveStatusTone, useToast,
+} from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface AppRow {
@@ -62,13 +66,10 @@ interface ReportData {
   balances: BalanceRow[];
 }
 
-const statusColor: Record<string, string> = {
-  approved: '#166534',
-  pending_manager: '#b45309',
-  pending_hr: '#b45309',
-  rejected: '#dc2626',
-  cancelled: '#6b7280',
-};
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
 
 const statusLabel: Record<string, string> = {
   approved: 'Approved',
@@ -161,188 +162,198 @@ export default function LeaveReportPage() {
   const hasRows = (data?.applications.length ?? 0) > 0 || (data?.balances.length ?? 0) > 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Leave Report</h1>
-        <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>)}
-          </select>
-          <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-24 rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-          <button onClick={handleExport} disabled={!hasRows} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: 'var(--primary)' }}>Export CSV</button>
-          <button onClick={handleExportExcel} disabled={!hasRows} className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>Download Excel</button>
-          <button onClick={handleExportPdf} disabled={!hasRows} className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>Download PDF</button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Reports"
+        title="Leave Report"
+        description="Leave applications and balances per employee for the selected month."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                placeholder="Month"
+              />
+            </div>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="form-control w-24"
+            />
+            <Button variant="primary" size="sm" onClick={handleExport} disabled={!hasRows}>
+              Export CSV
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleExportExcel} disabled={!hasRows}>
+              Download Excel
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleExportPdf} disabled={!hasRows}>
+              Download PDF
+            </Button>
+          </>
+        }
+      />
 
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : data ? (
-        <div className="space-y-6">
+      {loading ? (
+        <div className="flex justify-center p-8"><Spinner /></div>
+      ) : data ? (
+        <div className="space-y-4">
           {/* Status Summary Cards */}
-          <div className="grid grid-cols-3 gap-4 md:grid-cols-6">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{data.statusSummary.total}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm text-green-600">Approved</div>
-              <div className="text-2xl font-bold text-green-600">{data.statusSummary.approved}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm text-amber-600">Pending Mgr</div>
-              <div className="text-2xl font-bold text-amber-600">{data.statusSummary.pendingManager}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm text-amber-600">Pending HR</div>
-              <div className="text-2xl font-bold text-amber-600">{data.statusSummary.pendingHr}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm text-red-600">Rejected</div>
-              <div className="text-2xl font-bold text-red-600">{data.statusSummary.rejected}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Cancelled</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground-muted)' }}>{data.statusSummary.cancelled}</div>
-            </div>
-          </div>
+          <KPIGrid columns={3}>
+            <KPICard label="Total" value={data.statusSummary.total} tone="accent" />
+            <KPICard label="Approved" value={data.statusSummary.approved} tone="success" />
+            <KPICard label="Pending Mgr" value={data.statusSummary.pendingManager} tone="warning" />
+            <KPICard label="Pending HR" value={data.statusSummary.pendingHr} tone="warning" />
+            <KPICard label="Rejected" value={data.statusSummary.rejected} tone="danger" />
+            <KPICard label="Cancelled" value={data.statusSummary.cancelled} tone="info" />
+          </KPIGrid>
 
           {/* By Leave Type */}
           {data.byLeaveType.length > 0 && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>By Leave Type</h2>
+            <SectionCard title="By Leave Type" flush>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                      <th className="py-2 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Leave Type</th>
-                      <th className="py-2 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Count</th>
-                      <th className="py-2 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Days</th>
-                      <th className="py-2 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Approved</th>
-                      <th className="py-2 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Pending</th>
-                      <th className="py-2 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Rejected</th>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Count</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Days</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Rejected</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.byLeaveType.map((t, i) => (
-                      <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
-                        <td className="py-2" style={{ color: 'var(--foreground)' }}>{t.leaveType}</td>
-                        <td className="py-2 text-right" style={{ color: 'var(--foreground)' }}>{t.count}</td>
-                        <td className="py-2 text-right font-medium" style={{ color: 'var(--foreground)' }}>{t.days.toFixed(2)}</td>
-                        <td className="py-2 text-right text-green-600">{t.approved}</td>
-                        <td className="py-2 text-right text-amber-600">{t.pending}</td>
-                        <td className="py-2 text-right text-red-500">{t.rejected}</td>
+                      <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                        <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{t.leaveType}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
+                        <td className="px-4 py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.days.toFixed(2)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-success)' }}>{t.approved}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-warning)' }}>{t.pending}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{t.rejected}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
+            </SectionCard>
           )}
 
           {/* View Toggle */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setView('applications')}
-              className={`rounded-lg px-4 py-2 text-sm font-medium ${view === 'applications' ? 'text-white' : ''}`}
-              style={view === 'applications' ? { backgroundColor: 'var(--primary)' } : { borderColor: 'var(--border)', color: 'var(--foreground)', border: '1px solid var(--border)' }}
-            >
-              Applications
-            </button>
-            <button
-              onClick={() => setView('balances')}
-              className={`rounded-lg px-4 py-2 text-sm font-medium ${view === 'balances' ? 'text-white' : ''}`}
-              style={view === 'balances' ? { backgroundColor: 'var(--primary)' } : { borderColor: 'var(--border)', color: 'var(--foreground)', border: '1px solid var(--border)' }}
-            >
-              Balances
-            </button>
-          </div>
-
-          {/* Applications Table */}
-          {view === 'applications' && (
-            <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Code</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Name</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Dept</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Leave Type</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>From</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>To</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Days</th>
-                    <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Half</th>
-                    <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Paid</th>
-                    <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Status</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.applications.length === 0 ? (
-                    <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>No leave applications for this period.</td></tr>
-                  ) : data.applications.map((a) => (
-                    <tr key={a.id} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td className="px-3 py-3 font-medium" style={{ color: 'var(--foreground)' }}>{a.employeeCode}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{a.employeeName}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{a.department}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{a.leaveTypeName}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{a.fromDate}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{a.toDate}</td>
-                      <td className="px-3 py-3 text-right font-medium" style={{ color: 'var(--foreground)' }}>{a.numberOfDays.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-center" style={{ color: a.isHalfDay ? '#b45309' : 'var(--foreground-muted)' }}>{a.isHalfDay ? '✓' : '—'}</td>
-                      <td className="px-3 py-3 text-center" style={{ color: a.isPaid ? '#166534' : 'var(--foreground-muted)' }}>{a.isPaid ? '✓' : '—'}</td>
-                      <td className="px-3 py-3 text-center">
-                        <span className="text-xs font-medium" style={{ color: statusColor[a.status] ?? 'var(--foreground)' }}>
-                          {statusLabel[a.status] ?? a.status}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-xs" style={{ color: 'var(--foreground-muted)' }}>{a.reason ?? '—'}</td>
+          <SectionCard
+            title={view === 'applications' ? 'Leave Applications' : 'Leave Balances'}
+            count={view === 'applications' ? data.applications.length : data.balances.length}
+            actions={
+              <>
+                <Button size="xs" variant={view === 'applications' ? 'primary' : 'secondary'} onClick={() => setView('applications')}>
+                  Applications
+                </Button>
+                <Button size="xs" variant={view === 'balances' ? 'primary' : 'secondary'} onClick={() => setView('balances')}>
+                  Balances
+                </Button>
+              </>
+            }
+            flush
+          >
+            {/* Applications Table */}
+            {view === 'applications' && (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>From</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>To</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Days</th>
+                      <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Half</th>
+                      <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Paid</th>
+                      <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Reason</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {data.applications.length === 0 ? (
+                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No leave applications for this period.</td></tr>
+                    ) : data.applications.map((a, i) => (
+                      <tr key={a.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{a.employeeCode}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.employeeName}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.department}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.leaveTypeName}</td>
+                        <td className="px-3 py-3 tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.fromDate}</td>
+                        <td className="px-3 py-3 tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.toDate}</td>
+                        <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.numberOfDays.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-center">
+                          {a.isHalfDay
+                            ? <Icon name="check" size={14} strokeWidth={2.5} className="inline-block" style={{ color: 'var(--color-warning)' }} />
+                            : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          {a.isPaid
+                            ? <Icon name="check" size={14} strokeWidth={2.5} className="inline-block" style={{ color: 'var(--color-success)' }} />
+                            : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          <StatusBadge tone={leaveStatusTone(a.status)} dot>
+                            {statusLabel[a.status] ?? a.status}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-3 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{a.reason ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-          {/* Balances Table */}
-          {view === 'balances' && (
-            <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Code</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Name</th>
-                    <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Leave Type</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Opening</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Accrued</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Availed</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Encashed</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Lapsed</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Expired</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Pending</th>
-                    <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Closing</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.balances.length === 0 ? (
-                    <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>No leave balances for this year.</td></tr>
-                  ) : data.balances.map((b, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td className="px-3 py-3 font-medium" style={{ color: 'var(--foreground)' }}>{b.employeeCode}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{b.employeeName}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{b.leaveTypeName}</td>
-                      <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground-muted)' }}>{b.openingBalance.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right text-green-600">{b.accrued.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right text-red-500">{b.availed.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground)' }}>{b.encashed.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground)' }}>{b.lapsed.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground)' }}>{b.expired.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right text-amber-600">{b.pendingApproval.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{b.closingBalance.toFixed(2)}</td>
+            {/* Balances Table */}
+            {view === 'balances' && (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Opening</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Accrued</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Availed</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Encashed</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Lapsed</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Expired</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
+                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Closing</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {data.balances.length === 0 ? (
+                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No leave balances for this year.</td></tr>
+                    ) : data.balances.map((b, i) => (
+                      <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{b.employeeCode}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.employeeName}</td>
+                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.leaveTypeName}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{b.openingBalance.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--color-success)' }}>{b.accrued.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{b.availed.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.encashed.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.lapsed.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.expired.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--color-warning)' }}>{b.pendingApproval.toFixed(2)}</td>
+                        <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.closingBalance.toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionCard>
         </div>
       ) : null}
     </div>

@@ -13,9 +13,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
-import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Alert, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -28,7 +28,17 @@ interface PermissionRow {
   employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
 }
 
+interface FilteredEmployee {
+  id: number;
+  employeeCode: string;
+  firstName: string;
+  lastName: string;
+}
+
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+const histTone = (status: string | null | undefined): BadgeTone =>
+  status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
 function formatWallClockTime(iso: string): string {
   const d = new Date(iso);
@@ -39,40 +49,60 @@ function formatWallClockTime(iso: string): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
-function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned') {
+function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned', employeeId: number | null) {
   const [records, setRecords] = useState<PermissionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [visible, setVisible] = useState(true);
+  const [filteredEmployee, setFilteredEmployee] = useState<FilteredEmployee | null>(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/workforce/permission?scope=${scope}`);
+      const url = employeeId
+        ? `/api/workforce/permission?scope=${scope}&employeeId=${employeeId}`
+        : `/api/workforce/permission?scope=${scope}`;
+      const res = await fetch(url);
       if (res.status === 403) {
         setVisible(false);
         return;
       }
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
-      const json: { data: PermissionRow[] } = await res.json();
+      const json: { data: PermissionRow[]; filteredEmployee?: FilteredEmployee | null } = await res.json();
       setRecords(json.data);
+      setFilteredEmployee(employeeId ? (json.filteredEmployee ?? null) : null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [scope, toast]);
+  }, [scope, employeeId, toast]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  return { records, loading, visible, refetch: fetchData };
+  return { records, loading, visible, filteredEmployee, refetch: fetchData };
 }
 
-function PermissionQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
-  const { records, loading, visible, refetch } = usePermissionQueue(scope);
+function PermissionQueueSection({
+  title, scope, description, employeeId, onResolvedEmployee,
+}: {
+  title: string;
+  scope: 'manager' | 'hr';
+  description: string;
+  employeeId: number | null;
+  onResolvedEmployee?: (e: FilteredEmployee | null) => void;
+}) {
+  const { records, loading, visible, filteredEmployee } = usePermissionQueue(scope, employeeId);
   const toast = useToast();
+
+  useEffect(() => {
+    onResolvedEmployee?.(filteredEmployee);
+    // onResolvedEmployee is a fresh closure each render — depending only on
+    // the value it reports avoids re-firing this on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredEmployee]);
   const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   // Rows this approver has just actioned, and the status each moved to.
@@ -115,39 +145,35 @@ function PermissionQueueSection({ title, scope, description }: { title: string; 
     label: 'Status',
     render: (r) => {
       const moved = actioned[r.id];
-      if (!moved) return <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting your review</span>;
-      const tone = HIST_TONE[moved] ?? { bg: '#dcfce7', fg: '#166534' };
-      return (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-          {HIST_LABEL[moved] ?? moved}
-        </span>
-      );
+      if (!moved) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting your review</span>;
+      return <StatusBadge tone={histTone(moved)}>{HIST_LABEL[moved] ?? moved}</StatusBadge>;
     },
   };
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{description}</p>
-      </div>
-
+    <SectionCard
+      title={title}
+      description={description}
+      count={loading ? undefined : records.length}
+      flush
+    >
       <DataTable
+        variant="card"
         columns={[...columns, outcomeColumn]}
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
         renderRowActions={(row) => actioned[row.id] ? (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Done</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
-          <>
-            <button onClick={() => setApproveId(row.id)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+          <div className="inline-flex items-center gap-1.5">
+            <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>
               Approve
-            </button>
-            <button onClick={() => setRejectId(row.id)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>
+            </Button>
+            <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>
               Reject
-            </button>
-          </>
+            </Button>
+          </div>
         )}
       />
 
@@ -183,16 +209,9 @@ function PermissionQueueSection({ title, scope, description }: { title: string; 
         }}
         submitLabel="Reject"
       />
-    </div>
+    </SectionCard>
   );
 }
-
-const HIST_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 
 const HIST_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -208,7 +227,7 @@ const HIST_LABEL: Record<string, string> = {
  * record of it — only the employee sees the outcome, on their own page.
  */
 function PermissionHistorySection() {
-  const { records, loading, visible } = usePermissionQueue('actioned');
+  const { records, loading, visible } = usePermissionQueue('actioned', null);
   if (!visible) return null;
 
   const columns: Column<PermissionRow>[] = [
@@ -220,45 +239,84 @@ function PermissionHistorySection() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = HIST_TONE[r.status ?? ''] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{HIST_LABEL[r.status ?? ''] ?? r.status}</span>;
-      },
+      render: (r) => <StatusBadge tone={histTone(r.status)}>{HIST_LABEL[r.status ?? ''] ?? r.status}</StatusBadge>,
     },
   ];
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>My Approval History</h2>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Permission requests you have already actioned. Read-only.</p>
-      </div>
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any permission requests yet." />
-    </div>
+    <SectionCard
+      title="My Approval History"
+      description="Permission requests you have already actioned. Read-only."
+      count={loading ? undefined : records.length}
+      flush
+    >
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any permission requests yet." />
+    </SectionCard>
   );
 }
 
-export default function PermissionApprovalPage() {
+function PermissionApprovalInner() {
+  const searchParams = useSearchParams();
+  const employeeIdParam = Number(searchParams.get('employeeId')) || null;
+  const [viewingEmployeeId, setViewingEmployeeId] = useState<number | null>(employeeIdParam);
+  // Whichever queue actually has (or would have) this employee's row reports
+  // its name up — the two queues are independent scopes, so only one is
+  // expected to resolve a given request at a time.
+  const [managerResolved, setManagerResolved] = useState<FilteredEmployee | null>(null);
+  const [hrResolved, setHrResolved] = useState<FilteredEmployee | null>(null);
+  const resolvedEmployee = managerResolved ?? hrResolved;
+
   return (
     <div className="space-y-8">
-      <MasterGroupTabs groupLabel="Workforce" moduleLabel="Approval Center" />
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-        Permission Approval
-      </h1>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Permission Approval"
+        description="Permission requests move from Reporting Manager review to final HR sign-off."
+      />
+
+      {viewingEmployeeId && (
+        <Alert tone="info">
+          <div className="flex flex-wrap items-center gap-2">
+            {resolvedEmployee ? (
+              <span style={{ color: 'var(--text-primary)' }}>
+                Viewing: <strong>{resolvedEmployee.employeeCode} — {resolvedEmployee.firstName} {resolvedEmployee.lastName}</strong>
+              </span>
+            ) : (
+              <span style={{ color: 'var(--text-muted)' }}>
+                Not authorized to filter to that employee, or nothing of theirs is pending — showing the normal queues below.
+              </span>
+            )}
+            <Button variant="ghost" size="xs" onClick={() => setViewingEmployeeId(null)}>Clear filter</Button>
+          </div>
+        </Alert>
+      )}
 
       <PermissionQueueSection
         title="Pending My Approval (Reporting Manager)"
         scope="manager"
         description="Requests from your direct reports awaiting your review."
+        employeeId={viewingEmployeeId}
+        onResolvedEmployee={setManagerResolved}
       />
 
       <PermissionQueueSection
         title="Pending HR Approval"
         scope="hr"
         description="Manager-approved requests awaiting final HR sign-off."
+        employeeId={viewingEmployeeId}
+        onResolvedEmployee={setHrResolved}
       />
 
       <PermissionHistorySection />
     </div>
+  );
+}
+
+export default function PermissionApprovalPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <PermissionApprovalInner />
+    </Suspense>
   );
 }

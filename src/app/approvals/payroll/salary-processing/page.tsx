@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, useToast, type Column } from '@/components/ui';
+import { DataTable, ConfirmDialog, PageHeader, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface PayrollRun {
   id: number;
@@ -18,14 +18,14 @@ interface PayrollRun {
   _count: { lines: number };
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#f1f5f9', fg: '#475569' },
-  CALCULATED: { bg: '#dbeafe', fg: '#1e40af' },
-  VALIDATED: { bg: '#fef3c7', fg: '#92400e' },
-  SUBMITTED: { bg: '#fbbf24', fg: '#78350f' },
-  APPROVED: { bg: '#dcfce7', fg: '#166534' },
-  LOCKED: { bg: '#e5e7eb', fg: '#374151' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  DRAFT: 'neutral',
+  CALCULATED: 'info',
+  VALIDATED: 'warning',
+  SUBMITTED: 'warning',
+  APPROVED: 'success',
+  LOCKED: 'neutral',
+  REJECTED: 'danger',
 };
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -87,14 +87,7 @@ export default function SalaryProcessingApprovalPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {r.status}
-          </span>
-        );
-      },
+      render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge>,
     },
     {
       key: 'lines',
@@ -115,16 +108,14 @@ export default function SalaryProcessingApprovalPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>
-          Salary Processing Approval
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Review and approve payroll runs before final processing.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Salary Processing Approval"
+        description="Review and approve payroll runs before final processing."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={runs}
         loading={loading}
@@ -134,7 +125,7 @@ export default function SalaryProcessingApprovalPage() {
             onClick={() => setApproveId(row.id)}
             disabled={approving}
             className="text-xs font-medium hover:underline disabled:opacity-50"
-            style={{ color: '#166534' }}
+            style={{ color: 'var(--color-success)' }}
           >
             Approve
           </button>

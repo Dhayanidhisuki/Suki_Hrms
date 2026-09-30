@@ -6,7 +6,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 
 interface Config {
   id: number;
@@ -18,8 +18,8 @@ interface Config {
   startNumber: number;
 }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 export default function EmployeeIdConfigPage() {
   const toast = useToast();
@@ -54,7 +54,7 @@ export default function EmployeeIdConfigPage() {
     }
   };
 
-  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>;
+  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>;
 
   const preview = () => {
     if (!config) return '';
@@ -67,45 +67,47 @@ export default function EmployeeIdConfigPage() {
 
   return (
     <div className="space-y-4 max-w-xl">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Employee ID Configuration</h1>
+      <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Employee ID Configuration</h1>
 
       {config && (
-        <div className="space-y-4 rounded-xl border p-5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+        <div className="space-y-4 rounded-xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <div>
-            <label className="block text-sm font-medium mb-1" style={{ color: 'var(--foreground)' }}>Prefix</label>
+            <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Prefix</label>
             <input className={inputClass} style={inputStyle} value={config.prefix} onChange={(e) => setConfig({ ...config, prefix: e.target.value })} placeholder="KUN" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--foreground)' }}>Separator</label>
+              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Separator</label>
               <input className={inputClass} style={inputStyle} value={config.separator} onChange={(e) => setConfig({ ...config, separator: e.target.value })} placeholder="-" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--foreground)' }}>Sequence Length</label>
+              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Sequence Length</label>
               <input type="number" min={1} max={10} className={inputClass} style={inputStyle} value={config.sequenceLength} onChange={(e) => setConfig({ ...config, sequenceLength: Number(e.target.value) })} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--foreground)' }}>Start Number</label>
+              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Start Number</label>
               <input type="number" min={0} className={inputClass} style={inputStyle} value={config.startNumber} onChange={(e) => setConfig({ ...config, startNumber: Number(e.target.value) })} />
             </div>
           </div>
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-              <input type="checkbox" checked={config.includeYear} onChange={(e) => setConfig({ ...config, includeYear: e.target.checked })} />
-              Include Year
-            </label>
-            <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-              <input type="checkbox" checked={config.includeDepartment} onChange={(e) => setConfig({ ...config, includeDepartment: e.target.checked })} />
-              Include Department Code
-            </label>
+            <Checkbox
+              checked={config.includeYear}
+              onChange={(c) => setConfig({ ...config, includeYear: c })}
+              label="Include Year"
+            />
+            <Checkbox
+              checked={config.includeDepartment}
+              onChange={(c) => setConfig({ ...config, includeDepartment: c })}
+              label="Include Department Code"
+            />
           </div>
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}>
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Preview: </span>
-            <span className="font-mono font-semibold" style={{ color: 'var(--accent)' }}>{preview()}</span>
+          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-app)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Preview: </span>
+            <span className="font-mono font-semibold" style={{ color: 'var(--primary)' }}>{preview()}</span>
           </div>
-          <button onClick={submit} disabled={saving} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: saving ? 0.6 : 1 }}>
+          <button onClick={submit} disabled={saving} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: saving ? 0.6 : 1 }}>
             {saving ? 'Saving...' : 'Save Configuration'}
           </button>
         </div>

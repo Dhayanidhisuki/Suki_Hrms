@@ -34,10 +34,10 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { useToast } from '@/components/ui';
+import { Button, DataTable, KPICard, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
-import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, Download, CalendarDays, Table2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, CalendarDays, Table2 } from 'lucide-react';
 
 interface DayRow {
   id: number;
@@ -97,19 +97,35 @@ interface Profile {
 
 // ── Reporting-manager view ──────────────────────────────────────────────────
 
-const MGR_STATUS_META: Record<string, { label: string; color: string; bg: string; fg: string }> = {
-  Present:      { label: 'Present',   color: '#22c55e', bg: '#dcfce7', fg: '#166534' },
-  HalfDay:      { label: 'Half Day',  color: '#ef4444', bg: '#fee2e2', fg: '#991b1b' },
-  Late:         { label: 'Late',      color: '#f97316', bg: '#ffedd5', fg: '#9a3412' },
-  Absent:       { label: 'Absent',    color: '#ef4444', bg: '#fee2e2', fg: '#991b1b' },
-  LOP:          { label: 'LOP',       color: '#ef4444', bg: '#fee2e2', fg: '#991b1b' },
-  Leave:        { label: 'Leave',     color: '#3b82f6', bg: '#dbeafe', fg: '#1e40af' },
-  OnDuty:       { label: 'On Duty',   color: '#3b82f6', bg: '#dbeafe', fg: '#1e40af' },
-  WeeklyOff:    { label: 'Weekend',   color: '#cbd5e1', bg: '#f1f5f9', fg: '#475569' },
-  Holiday:      { label: 'Holiday',   color: '#ec4899', bg: '#fce7f3', fg: '#9d174d' },
-  MissingPunch: { label: 'Missing',   color: '#f59e0b', bg: '#fef9c3', fg: '#854d0e' },
+const MGR_STATUS_TONE: Record<string, { label: string; tone: BadgeTone }> = {
+  Present:      { label: 'Present',   tone: 'success' },
+  HalfDay:      { label: 'Half Day',  tone: 'danger' },
+  Late:         { label: 'Late',      tone: 'warning' },
+  Absent:       { label: 'Absent',    tone: 'danger' },
+  LOP:          { label: 'LOP',       tone: 'danger' },
+  Leave:        { label: 'Leave',     tone: 'info' },
+  OnDuty:       { label: 'On Duty',   tone: 'info' },
+  WeeklyOff:    { label: 'Weekend',   tone: 'neutral' },
+  Holiday:      { label: 'Holiday',   tone: 'accent' },
+  MissingPunch: { label: 'Missing',   tone: 'warning' },
 };
 const MGR_LEGEND = ['Present', 'Late', 'HalfDay', 'Leave', 'Holiday', 'WeeklyOff'];
+
+/** Status metadata in the {label, color, bg, fg} shape the day strip,
+ * timeline bars and timecard pills all consume — backed by the shared
+ * tone palette so dark/light themes stay correct. */
+function mgrMeta(status: string | undefined): { label: string; color: string; bg: string; fg: string } | null {
+  const meta = status ? MGR_STATUS_TONE[status] : undefined;
+  if (!meta) return null;
+  const t = toneColors(meta.tone);
+  return { label: meta.label, color: t.fg, bg: t.bg, fg: t.fg };
+}
+
+const FALLBACK_META = { label: '', color: 'var(--text-subtle)', bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_OPTIONS = MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }));
 
 function hm(minutes: number) {
   const h = Math.floor(minutes / 60);
@@ -129,19 +145,19 @@ function hourOf(iso: string) {
 }
 
 function StatusDot({ status, day, today }: { status: string | undefined; day: number; today: boolean }) {
-  const meta = status ? MGR_STATUS_META[status] : undefined;
+  const meta = mgrMeta(status);
   const filled = !!meta && status !== 'WeeklyOff';
   return (
     <div className="flex w-9 shrink-0 flex-col items-center gap-1.5">
-      <span className="text-[11px] font-semibold" style={{ color: today ? '#ef4444' : meta ? 'var(--foreground)' : 'var(--foreground-muted)' }}>
+      <span className="text-[11px] font-semibold" style={{ color: today ? 'var(--color-danger)' : meta ? 'var(--text-primary)' : 'var(--text-muted)' }}>
         {String(day).padStart(2, '0')}
       </span>
       <span
         title={meta?.label ?? 'No record'}
         className="flex h-6 w-6 items-center justify-center rounded-full"
         style={{
-          backgroundColor: filled ? meta!.color : 'var(--bg-subtle, #e5e7eb)',
-          border: today ? '2px solid #ef4444' : 'none',
+          backgroundColor: filled ? meta!.color : 'var(--bg-subtle)',
+          border: today ? '2px solid var(--color-danger)' : 'none',
         }}
       >
         {status === 'Present' && (
@@ -223,161 +239,229 @@ function ManagerAttendanceView() {
     });
   }
 
-  const fg = { color: 'var(--foreground)' };
-  const muted = { color: 'var(--foreground-muted)' };
-  const control = 'rounded-full border px-3 py-1.5 text-xs font-medium outline-none';
-  const controlStyle = { backgroundColor: 'var(--surface)', borderColor: 'var(--border)', ...fg };
   const initials = (profile?.name ?? '?').split(' ').filter(Boolean).slice(0, 2).map((s) => s[0]).join('').toUpperCase();
 
   const HOURS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
+  const timecardColumns: Column<DayRow>[] = [
+    {
+      key: 'date',
+      label: 'Date',
+      render: (d) => new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' }),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (d) => {
+        const meta = mgrMeta(d.status) ?? { ...FALLBACK_META, label: d.status };
+        return <StatusBadge tone={MGR_STATUS_TONE[d.status]?.tone ?? 'neutral'}>{meta.label}</StatusBadge>;
+      },
+    },
+    {
+      key: 'shift',
+      label: 'Shift',
+      render: (d) => <span style={{ color: 'var(--text-muted)' }}>{d.shiftMaster?.code ?? '—'}</span>,
+    },
+    { key: 'inTime', label: 'In', render: (d) => wallClock(d.inTime) },
+    { key: 'outTime', label: 'Out', render: (d) => wallClock(d.outTime) },
+    {
+      key: 'workingMinutes',
+      label: 'Working Hrs',
+      render: (d) => (d.workingMinutes > 0 ? hm(d.workingMinutes) : '—'),
+    },
+    {
+      key: 'lateMinutes',
+      label: 'Late',
+      render: (d) =>
+        d.lateMinutes > 0 ? (
+          <span style={{ color: 'var(--color-danger)' }}>{d.lateMinutes}m</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'earlyOutMinutes',
+      label: 'Early Out',
+      render: (d) =>
+        d.earlyOutMinutes > 0 ? (
+          <span style={{ color: 'var(--color-danger)' }}>{d.earlyOutMinutes}m</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'ot',
+      label: 'OT',
+      render: (d) => {
+        const ot = otOf(d);
+        return ot > 0 ? hm(ot) : '—';
+      },
+    },
+  ];
+
   return (
     <div className="space-y-5">
-      <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border)' }}>
-        <Link href="/ess/dashboard" className="pb-2 text-sm font-medium hover:opacity-80" style={muted}>← ESS Dashboard</Link>
-        <span className="border-b-2 pb-2 text-sm font-semibold" style={{ borderColor: 'var(--info)', color: 'var(--info)' }}>Attendance Dashboard</span>
+      <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
+        <Link href="/ess/dashboard" className="pb-2 text-sm font-medium hover:opacity-80" style={{ color: 'var(--text-muted)' }}>← ESS Dashboard</Link>
+        <span className="border-b-2 pb-2 text-sm font-semibold" style={{ borderColor: 'var(--color-info)', color: 'var(--color-info)' }}>Attendance Dashboard</span>
       </div>
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold" style={fg}>My Attendance</h1>
-          <p className="text-sm" style={muted}>Track your attendance and manage time effortlessly.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void fetchData()} title="Refresh" className="flex h-8 w-8 items-center justify-center rounded-full border" style={controlStyle}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></svg>
-          </button>
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className={control} style={controlStyle}>
-            {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-          </select>
-          <select value={year} onChange={(e) => setYear(Number(e.target.value))} className={control} style={controlStyle}>
-            {Array.from({ length: 5 }, (_, i) => now.getFullYear() - i).map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
-        </div>
-      </div>
+      <PageHeader
+        title="My Attendance"
+        description="Track your attendance and manage time effortlessly."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void fetchData()}
+              title="Refresh"
+              leftIcon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></svg>}
+            >
+              Refresh
+            </Button>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => {
+                  if (v !== '') setMonth(Number(v));
+                }}
+                placeholder="Month"
+              />
+            </div>
+            <div className="w-28">
+              <SearchableSelect
+                value={year}
+                options={Array.from({ length: 5 }, (_, i) => now.getFullYear() - i).map((y) => ({ value: y, label: String(y) }))}
+                onChange={(v) => {
+                  if (v !== '') setYear(Number(v));
+                }}
+                placeholder="Year"
+              />
+            </div>
+          </>
+        }
+      />
 
       {/* Employee details + KPI tiles */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="card p-5 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-bold" style={fg}>
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--info)' }} />
+        <SectionCard
+          className="lg:col-span-2"
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-info)' }} />
               Employee Details
-            </h3>
-            <div className="flex items-center gap-2">
+            </span>
+          }
+          actions={
+            <>
               {(['csv', 'excel', 'pdf'] as const).map((f) => (
-                <button
+                <Button
                   key={f}
-                  type="button"
+                  variant="primary"
+                  size="sm"
                   onClick={() => exportAttendanceData(f)}
                   disabled={days.length === 0}
-                  className="rounded-full px-3 py-1.5 text-xs font-semibold uppercase text-white disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--info)' }}
                 >
-                  {f}
-                </button>
+                  {f.toUpperCase()}
+                </Button>
               ))}
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-5">
+            </>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-5">
             <div className="relative">
               {profile?.photoPath ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={profile.photoPath} alt={profile.name} className="h-20 w-20 rounded-full object-cover" />
               ) : (
-                <div className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-bold text-white" style={{ backgroundColor: 'var(--info)' }}>
+                <div className="flex h-20 w-20 items-center justify-center rounded-full text-2xl font-bold text-white" style={{ backgroundColor: 'var(--color-info)' }}>
                   {initials}
                 </div>
               )}
               {profile?.employeeType && (
-                <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: '#22c55e' }}>
+                <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: 'var(--color-success)' }}>
                   {profile.employeeType}
                 </span>
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-lg font-bold" style={fg}>{profile?.name ?? '—'}</div>
+              <div className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>{profile?.name ?? '—'}</div>
               <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <div className="text-[11px]" style={muted}>Role</div>
-                  <div className="text-sm font-medium" style={fg}>{profile?.designation ?? '—'}</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Role</div>
+                  <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{profile?.designation ?? '—'}</div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px]" style={muted}>Email Address</div>
-                  <div className="truncate text-sm font-medium" style={fg}>{profile?.email ?? '—'}</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Email Address</div>
+                  <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{profile?.email ?? '—'}</div>
                 </div>
                 <div>
-                  <div className="text-[11px]" style={muted}>Phone Number</div>
-                  <div className="text-sm font-medium" style={fg}>{profile?.mobile ?? '—'}</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Phone Number</div>
+                  <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{profile?.mobile ?? '—'}</div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        </SectionCard>
 
         <div className="grid grid-cols-2 gap-3">
-          {[
-            { label: 'Total Attendance', value: summary ? Number(summary.presentDays) : 0, unit: 'days' },
-            { label: 'Overtime', value: summary ? hm(summary.otMinutesTotal) : '—', unit: '' },
-            { label: 'Paid Leave', value: summary ? Number(summary.leaveDays) : 0, unit: 'days' },
-            { label: 'Unpaid Leave (LOP)', value: summary ? Number(summary.lopDays) : 0, unit: 'days' },
-          ].map((k) => (
-            <div key={k.label} className="card p-4">
-              <div className="text-xs" style={muted}>{k.label}</div>
-              <div className="mt-2 text-2xl font-bold" style={fg}>
-                {k.value} {k.unit && <span className="text-xs font-normal" style={muted}>{k.unit}</span>}
-              </div>
-            </div>
-          ))}
+          <KPICard label="Total Attendance" value={summary ? Number(summary.presentDays) : 0} suffix="days" tone="success" />
+          <KPICard label="Overtime" value={summary ? hm(summary.otMinutesTotal) : '—'} tone="accent" />
+          <KPICard label="Paid Leave" value={summary ? Number(summary.leaveDays) : 0} suffix="days" tone="info" />
+          <KPICard label="Unpaid Leave (LOP)" value={summary ? Number(summary.lopDays) : 0} suffix="days" tone={summary && Number(summary.lopDays) > 0 ? 'danger' : 'info'} />
         </div>
       </div>
 
       {/* Day strip */}
-      <div className="card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-sm font-bold" style={fg}>Attendance</h3>
-          <div className="flex flex-wrap items-center gap-3">
+      <SectionCard
+        title="Attendance"
+        actions={
+          <>
             {MGR_LEGEND.map((s) => (
-              <span key={s} className="flex items-center gap-1 text-[11px]" style={muted}>
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: MGR_STATUS_META[s].color }} />
-                {MGR_STATUS_META[s].label}
+              <span key={s} className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: mgrMeta(s)!.color }} />
+                {MGR_STATUS_TONE[s].label}
               </span>
             ))}
-          </div>
-        </div>
-        <div className="scroll-thin mt-4 flex gap-1 overflow-x-auto pb-1">
+          </>
+        }
+      >
+        <div className="scroll-thin flex gap-1 overflow-x-auto pb-1">
           {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
             <StatusDot key={day} day={day} status={byDay.get(day)?.status} today={isCurrentMonth && day === now.getDate()} />
           ))}
         </div>
-      </div>
+      </SectionCard>
 
       {/* History */}
-      <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
-          <h3 className="text-sm font-bold" style={fg}>Attendance History</h3>
-          <div className="inline-flex rounded-full border p-0.5" style={{ borderColor: 'var(--border)' }}>
+      <SectionCard
+        title="Attendance History"
+        flush
+        actions={
+          <div className="inline-flex rounded-full border p-0.5" style={{ borderColor: 'var(--border-main)' }}>
             {(['timecard', 'timeline'] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => setView(v)}
                 className="rounded-full px-3 py-1 text-xs font-semibold capitalize transition-colors"
-                style={view === v ? { backgroundColor: 'var(--info)', color: '#fff' } : muted}
+                style={view === v ? { backgroundColor: 'var(--color-info)', color: '#fff' } : { color: 'var(--text-muted)' }}
               >
                 {v}
               </button>
             ))}
           </div>
-        </div>
-
+        }
+      >
         {loading ? (
-          <p className="p-6 text-sm" style={muted}>Loading…</p>
+          <div className="flex justify-center p-6"><Spinner /></div>
         ) : days.length === 0 ? (
-          <p className="p-6 text-sm" style={muted}>No attendance records for this month.</p>
+          <p className="p-6 text-sm" style={{ color: 'var(--text-muted)' }}>No attendance records for this month.</p>
         ) : view === 'timeline' ? (
           <div className="p-5">
-            <div className="grid grid-cols-[120px_1fr_110px] items-center gap-3 pb-2 text-[11px]" style={muted}>
+            <div className="grid grid-cols-[120px_1fr_110px] items-center gap-3 pb-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
               <span>Date</span>
               <div className="relative h-4">
                 {HOURS.map((h) => (
@@ -390,7 +474,7 @@ function ManagerAttendanceView() {
             </div>
             <div className="space-y-2">
               {days.map((d) => {
-                const meta = MGR_STATUS_META[d.status] ?? { label: d.status, color: '#94a3b8', bg: '#f1f5f9', fg: '#475569' };
+                const meta = mgrMeta(d.status) ?? { ...FALLBACK_META, label: d.status };
                 const hasSpan = !!d.inTime && !!d.outTime;
                 const start = d.inTime ? hourOf(d.inTime) : 0;
                 let end = d.outTime ? hourOf(d.outTime) : start;
@@ -398,12 +482,12 @@ function ManagerAttendanceView() {
                 const ot = otOf(d);
                 const date = new Date(d.date);
                 return (
-                  <div key={d.id} className="grid grid-cols-[120px_1fr_110px] items-center gap-3 rounded-xl px-2 py-2" style={{ backgroundColor: 'var(--bg-subtle, rgba(0,0,0,0.02))' }}>
+                  <div key={d.id} className="grid grid-cols-[120px_1fr_110px] items-center gap-3 rounded-xl px-2 py-2" style={{ backgroundColor: 'var(--bg-subtle)' }}>
                     <div className="flex items-center gap-2">
-                      <span className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold" style={{ borderColor: 'var(--border)', ...muted }}>
+                      <span className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
                         {date.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' })}
                       </span>
-                      <span className="text-xs font-medium" style={fg}>
+                      <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                         {date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })}
                       </span>
                     </div>
@@ -422,20 +506,20 @@ function ManagerAttendanceView() {
                         </div>
                       ) : (
                         <div className="flex h-full items-center">
-                          <span className="rounded-full px-2.5 py-1 text-[11px] font-medium" style={{ backgroundColor: meta.bg, color: meta.fg }}>
+                          <StatusBadge tone={MGR_STATUS_TONE[d.status]?.tone ?? 'neutral'}>
                             {meta.label}{d.inTime && !d.outTime ? ` · In ${wallClock(d.inTime)}` : ''}
-                          </span>
+                          </StatusBadge>
                         </div>
                       )}
                     </div>
                     <div className="text-right">
                       {ot > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
+                        <StatusBadge tone="danger">
                           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
                           Overtime {hm(ot)}
-                        </span>
+                        </StatusBadge>
                       ) : d.earlyOutMinutes > 0 ? (
-                        <span className="rounded-full px-2 py-1 text-[11px] font-medium" style={{ backgroundColor: '#ffedd5', color: '#9a3412' }}>Early {d.earlyOutMinutes}m</span>
+                        <StatusBadge tone="warning">Early {d.earlyOutMinutes}m</StatusBadge>
                       ) : null}
                     </div>
                   </div>
@@ -444,41 +528,15 @@ function ManagerAttendanceView() {
             </div>
           </div>
         ) : (
-          <div className="max-h-[520px] overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="sticky top-0 z-10 border-b text-left text-xs font-semibold uppercase tracking-wide" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)', ...muted }}>
-                  {['Date', 'Status', 'Shift', 'In', 'Out', 'Working Hrs', 'Late', 'Early Out', 'OT'].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {days.map((d, i) => {
-                  const meta = MGR_STATUS_META[d.status] ?? { label: d.status, color: '#94a3b8', bg: '#f1f5f9', fg: '#475569' };
-                  const ot = otOf(d);
-                  return (
-                    <tr key={d.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle, rgba(0,0,0,0.015))' : 'transparent' }}>
-                      <td className="px-4 py-2.5" style={fg}>{new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' })}</td>
-                      <td className="px-4 py-2.5">
-                        <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium" style={{ backgroundColor: meta.bg, color: meta.fg }}>
-                          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: meta.color }} />
-                          {meta.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5" style={muted}>{d.shiftMaster?.code ?? '—'}</td>
-                      <td className="px-4 py-2.5" style={fg}>{wallClock(d.inTime)}</td>
-                      <td className="px-4 py-2.5" style={fg}>{wallClock(d.outTime)}</td>
-                      <td className="px-4 py-2.5" style={fg}>{d.workingMinutes > 0 ? hm(d.workingMinutes) : '—'}</td>
-                      <td className="px-4 py-2.5" style={{ color: d.lateMinutes > 0 ? '#991b1b' : 'var(--foreground-muted)' }}>{d.lateMinutes > 0 ? `${d.lateMinutes}m` : '—'}</td>
-                      <td className="px-4 py-2.5" style={{ color: d.earlyOutMinutes > 0 ? '#991b1b' : 'var(--foreground-muted)' }}>{d.earlyOutMinutes > 0 ? `${d.earlyOutMinutes}m` : '—'}</td>
-                      <td className="px-4 py-2.5" style={fg}>{ot > 0 ? hm(ot) : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="max-h-[520px] overflow-y-auto p-2">
+            <DataTable
+              columns={timecardColumns}
+              data={days}
+              emptyMessage="No attendance records for this month."
+            />
           </div>
         )}
-      </div>
+      </SectionCard>
     </div>
   );
 }
@@ -493,23 +551,22 @@ interface LeaveAppRow {
 
 interface DayMeta {
   label: string;
-  bg: string;
-  fg: string;
+  tone: BadgeTone;
 }
 
 const STATUS_META: Record<string, DayMeta> = {
-  Present: { label: 'Present', bg: 'var(--success-soft)', fg: 'var(--success)' },
-  Absent: { label: 'Absent', bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  WeeklyOff: { label: 'Week Off', bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' },
-  Holiday: { label: 'Holiday', bg: 'var(--info-soft)', fg: 'var(--info)' },
-  HalfDay: { label: 'Half Day', bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  LOP: { label: 'LOP', bg: 'var(--danger-soft)', fg: 'var(--danger)' },
-  OnDuty: { label: 'On Duty', bg: 'var(--info-soft)', fg: 'var(--info)' },
-  MissingPunch: { label: 'Missing Punch', bg: 'var(--warning-soft)', fg: 'var(--warning)' },
-  Leave: { label: 'Leave (Approved)', bg: 'var(--warning-soft)', fg: 'var(--warning)' },
+  Present: { label: 'Present', tone: 'success' },
+  Absent: { label: 'Absent', tone: 'danger' },
+  WeeklyOff: { label: 'Week Off', tone: 'neutral' },
+  Holiday: { label: 'Holiday', tone: 'info' },
+  HalfDay: { label: 'Half Day', tone: 'warning' },
+  LOP: { label: 'LOP', tone: 'danger' },
+  OnDuty: { label: 'On Duty', tone: 'info' },
+  MissingPunch: { label: 'Missing Punch', tone: 'warning' },
+  Leave: { label: 'Leave (Approved)', tone: 'warning' },
 };
-const WFH_META: DayMeta = { label: 'WFH (Work From Home)', bg: 'var(--accent-soft, var(--info-soft))', fg: 'var(--accent, var(--info))' };
-const PENDING_LEAVE_META: DayMeta = { label: 'Leave Request Pending', bg: 'var(--danger-soft)', fg: 'var(--danger)' };
+const WFH_META: DayMeta = { label: 'WFH (Work From Home)', tone: 'accent' };
+const PENDING_LEAVE_META: DayMeta = { label: 'Leave Request Pending', tone: 'danger' };
 
 /** Present, but a leave (Comp-Off or otherwise) is applied on the same date —
  * orange while the request is still pending either approval stage, green
@@ -518,12 +575,9 @@ const PENDING_LEAVE_META: DayMeta = { label: 'Leave Request Pending', bg: 'var(-
 function presentWithLeaveMeta(applied: { status: string; leaveCode: string }): DayMeta {
   const tag = applied.leaveCode === 'COMPOFF' ? 'Comp-Off Applied' : 'Leave Applied';
   return applied.status === 'approved'
-    ? { label: `Present (${tag})`, bg: 'var(--success-soft, #dcfce7)', fg: 'var(--success, #166534)' }
-    : { label: `Present (${tag})`, bg: '#ffedd5', fg: '#9a3412' };
+    ? { label: `Present (${tag})`, tone: 'success' }
+    : { label: `Present (${tag})`, tone: 'warning' };
 }
-
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /**
  * Late/on-time counts — punch-based (did this day have a late-marked
@@ -590,7 +644,7 @@ function resolveDayMeta(dateStr: string, row: DayRow | undefined, wfhRanges: Wfh
   if (row) {
     if (row.status === 'Present' && row.appliedLeave) return presentWithLeaveMeta(row.appliedLeave);
     if (row.status === 'Present' && coversDate(wfhRanges, dateStr)) return WFH_META;
-    return STATUS_META[row.status] ?? { label: row.status, bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
+    return STATUS_META[row.status] ?? { label: row.status, tone: 'neutral' };
   }
   if (coversDate(pendingLeave, dateStr)) return PENDING_LEAVE_META;
   return null;
@@ -615,7 +669,7 @@ function EmployeeAttendanceView() {
 
   // Yearly period data — one summary + day-list per month, so the KPI row
   // can still be computed the same way (over all days concatenated).
-  const [yearMonths, setYearMonths] = useState<{ month: number; days: DayRow[]; summary: MonthSummary | null }[]>([]);
+  const [yearMonths, setYearMonths] = useState<{ id: number; month: number; days: DayRow[]; summary: MonthSummary | null }[]>([]);
 
   const [loading, setLoading] = useState(true);
   const toast = useToast();
@@ -668,9 +722,9 @@ function EmployeeAttendanceView() {
     const results = await Promise.all(
       Array.from({ length: 12 }, (_, i) => i + 1).map(async (m) => {
         const res = await fetch(`/api/workforce/my-attendance?year=${year}&month=${m}`);
-        if (!res.ok) return { month: m, days: [] as DayRow[], summary: null as MonthSummary | null };
+        if (!res.ok) return { id: m, month: m, days: [] as DayRow[], summary: null as MonthSummary | null };
         const json = await res.json();
-        return { month: m, days: (json.data ?? []) as DayRow[], summary: (json.summary ?? null) as MonthSummary | null };
+        return { id: m, month: m, days: (json.data ?? []) as DayRow[], summary: (json.summary ?? null) as MonthSummary | null };
       })
     );
     setYearMonths(results);
@@ -783,136 +837,211 @@ function EmployeeAttendanceView() {
   while (cells.length % 7 !== 0) cells.push(null);
 
   const todayStr = now.toISOString().slice(0, 10);
-  const card = 'rounded-2xl border p-5';
-  const cardStyle = { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' };
   const segmented = 'flex items-center rounded-lg border p-0.5';
   const segStyle = { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' };
   const segBtn = (active: boolean) => ({
-    backgroundColor: active ? 'var(--info)' : 'transparent',
+    backgroundColor: active ? 'var(--primary)' : 'transparent',
     color: active ? '#fff' : 'var(--text-primary)',
   });
 
+  const monthColumns: Column<DayRow>[] = [
+    {
+      key: 'date',
+      label: 'Date',
+      render: (d) => new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' }),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (d) => {
+        const meta = resolveDayMeta(d.date.slice(0, 10), d, wfhRanges, pendingLeave) ?? { label: d.status, tone: 'neutral' as BadgeTone };
+        return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
+      },
+    },
+    {
+      key: 'shift',
+      label: 'Shift',
+      render: (d) => <span style={{ color: 'var(--text-muted)' }}>{d.shiftMaster?.code ?? 'General'}</span>,
+    },
+    { key: 'inTime', label: 'In', render: (d) => wallClock(d.inTime) },
+    { key: 'outTime', label: 'Out', render: (d) => wallClock(d.outTime) },
+    {
+      key: 'workingMinutes',
+      label: 'Working Hrs',
+      render: (d) => (d.workingMinutes > 0 ? hm(d.workingMinutes) : '—'),
+    },
+    {
+      key: 'lateMinutes',
+      label: 'Late',
+      render: (d) =>
+        d.lateMinutes > 0 ? (
+          <span style={{ color: 'var(--color-danger)' }}>{d.lateMinutes}m</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'earlyOutMinutes',
+      label: 'Early Out',
+      render: (d) =>
+        d.earlyOutMinutes > 0 ? (
+          <span style={{ color: 'var(--color-danger)' }}>{d.earlyOutMinutes}m</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'ot',
+      label: 'OT',
+      render: (d) => {
+        const otMinutes = d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated;
+        return otMinutes > 0 ? hm(otMinutes) : '—';
+      },
+    },
+    {
+      key: 'lom',
+      label: 'LOM',
+      render: (d) => {
+        const lom = lomDisplay(d);
+        return lom ? (
+          <span style={{ color: 'var(--color-warning)' }}>{lom}</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        );
+      },
+    },
+    {
+      key: 'permission',
+      label: 'Permission',
+      render: (d) => {
+        const perm = permissionDisplay(d.date.slice(0, 10), permissions);
+        return perm ? (
+          <span style={{ color: 'var(--color-info)' }}>{perm}</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        );
+      },
+    },
+  ];
+
+  const yearColumns: Column<{ id: number; month: number; days: DayRow[]; summary: MonthSummary | null }>[] = [
+    { key: 'month', label: 'Month', render: (ym) => MONTH_NAMES[ym.month - 1] },
+    { key: 'present', label: 'Present', render: (ym) => ym.summary?.presentDays ?? '—' },
+    { key: 'absent', label: 'Absent', render: (ym) => ym.summary?.absentDays ?? '—' },
+    { key: 'leave', label: 'Leave', render: (ym) => ym.summary?.leaveDays ?? '—' },
+    { key: 'lop', label: 'LOP', render: (ym) => ym.summary?.lopDays ?? '—' },
+    { key: 'late', label: 'Late (total)', render: (ym) => (ym.summary ? hm(ym.summary.lateMinutesTotal) : '—') },
+    { key: 'ot', label: 'OT (total)', render: (ym) => (ym.summary ? hm(ym.summary.otMinutesTotal) : '—') },
+    {
+      key: 'view',
+      label: '',
+      render: (ym) => (
+        <div className="text-right">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => { setMonth(ym.month); setPeriod('monthly'); }}
+            style={{ color: 'var(--primary)' }}
+          >
+            View month →
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>My Attendance</h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Your punch record, month by month or across the year.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className={segmented} style={segStyle}>
-            <button onClick={() => setPeriod('monthly')} className="rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(period === 'monthly')}>
-              Monthly
-            </button>
-            <button onClick={() => setPeriod('yearly')} className="rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(period === 'yearly')}>
-              Yearly
-            </button>
-          </div>
-          {period === 'monthly' && (
+      <PageHeader
+        eyebrow="Self Service"
+        title="My Attendance"
+        description="Your punch record, month by month or across the year."
+        actions={
+          <>
             <div className={segmented} style={segStyle}>
-              <button onClick={() => setViewMode('calendar')} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(viewMode === 'calendar')}>
-                <CalendarDays className="h-3.5 w-3.5" />
-                Calendar
+              <button onClick={() => setPeriod('monthly')} className="rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(period === 'monthly')}>
+                Monthly
               </button>
-              <button onClick={() => setViewMode('table')} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(viewMode === 'table')}>
-                <Table2 className="h-3.5 w-3.5" />
-                Table
+              <button onClick={() => setPeriod('yearly')} className="rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(period === 'yearly')}>
+                Yearly
               </button>
             </div>
-          )}
-          <button
-            onClick={() => exportAttendanceData('csv')}
-            disabled={period === 'monthly' ? days.length === 0 : yearMonths.length === 0}
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-          >
-            <Download className="h-4 w-4" />
-            CSV
-          </button>
-          <button
-            onClick={() => exportAttendanceData('excel')}
-            disabled={period === 'monthly' ? days.length === 0 : yearMonths.length === 0}
-            className="rounded-lg border px-3 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-          >
-            Excel
-          </button>
-          <button
-            onClick={() => exportAttendanceData('pdf')}
-            disabled={period === 'monthly' ? days.length === 0 : yearMonths.length === 0}
-            className="rounded-lg border px-3 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-          >
-            PDF
-          </button>
-        </div>
-      </div>
+            {period === 'monthly' && (
+              <div className={segmented} style={segStyle}>
+                <button onClick={() => setViewMode('calendar')} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(viewMode === 'calendar')}>
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  Calendar
+                </button>
+                <button onClick={() => setViewMode('table')} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition" style={segBtn(viewMode === 'table')}>
+                  <Table2 className="h-3.5 w-3.5" />
+                  Table
+                </button>
+              </div>
+            )}
+            {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
+              <Button
+                key={fmt}
+                variant="secondary"
+                size="sm"
+                onClick={() => exportAttendanceData(fmt)}
+                disabled={period === 'monthly' ? days.length === 0 : yearMonths.length === 0}
+              >
+                {fmt.toUpperCase()}
+              </Button>
+            ))}
+          </>
+        }
+      />
 
       {/* KPI row — day counts for whichever period/scope is selected, not a
           fixed "today": the header above already says which month/year is
           in view, so these track it rather than always meaning "today." */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className={card} style={cardStyle}>
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--success-soft)' }}>
-              <CheckCircle2 className="h-4 w-4" style={{ color: 'var(--success)' }} />
-            </span>
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Present</span>
-          </div>
-          <div className="mt-3 text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{summaryTotals.presentDays}</div>
-          <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {summaryTotals.totalWorkingDays > 0
+        <KPICard
+          label="Present"
+          value={summaryTotals.presentDays}
+          tone="success"
+          icon={<CheckCircle2 className="h-4 w-4" />}
+          subtitle={
+            summaryTotals.totalWorkingDays > 0
               ? `${Math.max(0, summaryTotals.totalWorkingDays - summaryTotals.presentDays)} days remaining`
-              : `of ${days.length || allYearDays.length} recorded`}
-          </div>
-        </div>
-        <div className={card} style={cardStyle}>
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--warning-soft)' }}>
-              <AlarmClockOff className="h-4 w-4" style={{ color: 'var(--warning)' }} />
-            </span>
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Late Entry</span>
-          </div>
-          <div className="mt-3 text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{punchCounts.late}</div>
-          <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{punchCounts.onTime} days on time</div>
-        </div>
-        <div className={card} style={cardStyle}>
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--info-soft)' }}>
-              <Palmtree className="h-4 w-4" style={{ color: 'var(--info)' }} />
-            </span>
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>On Leave</span>
-          </div>
-          <div className="mt-3 text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{summaryTotals.leaveDays}</div>
-          <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Approved Leave</div>
-        </div>
-        <div className={card} style={cardStyle}>
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--danger-soft)' }}>
-              <Frown className="h-4 w-4" style={{ color: 'var(--danger)' }} />
-            </span>
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Absent</span>
-          </div>
-          <div className="mt-3 text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{summaryTotals.absentDays}</div>
-          <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {summaryTotals.lopDays > 0 ? `${summaryTotals.lopDays} LOP` : 'No leave on record'}
-          </div>
-        </div>
+              : `of ${days.length || allYearDays.length} recorded`
+          }
+        />
+        <KPICard
+          label="Late Entry"
+          value={punchCounts.late}
+          tone="warning"
+          icon={<AlarmClockOff className="h-4 w-4" />}
+          subtitle={`${punchCounts.onTime} days on time`}
+        />
+        <KPICard
+          label="On Leave"
+          value={summaryTotals.leaveDays}
+          tone="info"
+          icon={<Palmtree className="h-4 w-4" />}
+          subtitle="Approved Leave"
+        />
+        <KPICard
+          label="Absent"
+          value={summaryTotals.absentDays}
+          tone="danger"
+          icon={<Frown className="h-4 w-4" />}
+          subtitle={summaryTotals.lopDays > 0 ? `${summaryTotals.lopDays} LOP` : 'No leave on record'}
+        />
       </div>
 
-      <div className={card} style={cardStyle}>
+      <div className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--border-main)' }}>
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 flex-col items-center justify-center rounded-lg text-xs font-semibold" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
               {period === 'monthly' ? (
                 <>
                   <span className="uppercase">{MONTH_NAMES[month - 1].slice(0, 3)}</span>
-                  <span className="text-sm" style={{ color: 'var(--info)' }}>{now.getMonth() + 1 === month && now.getFullYear() === year ? now.getDate() : ''}</span>
+                  <span className="text-sm" style={{ color: 'var(--color-info)' }}>{now.getMonth() + 1 === month && now.getFullYear() === year ? now.getDate() : ''}</span>
                 </>
               ) : (
-                <span className="text-sm" style={{ color: 'var(--info)' }}>{year}</span>
+                <span className="text-sm" style={{ color: 'var(--color-info)' }}>{year}</span>
               )}
             </div>
             <div>
@@ -951,102 +1080,28 @@ function EmployeeAttendanceView() {
         </div>
 
         {loading ? (
-          <div className="py-16 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>
+          <div className="flex justify-center py-16"><Spinner /></div>
         ) : period === 'yearly' ? (
           /* Yearly — one rollup row per month. A 365-row day table would be
              unusable; this is the useful granularity for "how did my year
              look." */
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
-                  <th className="px-4 py-2">Month</th>
-                  <th className="px-4 py-2">Present</th>
-                  <th className="px-4 py-2">Absent</th>
-                  <th className="px-4 py-2">Leave</th>
-                  <th className="px-4 py-2">LOP</th>
-                  <th className="px-4 py-2">Late (total)</th>
-                  <th className="px-4 py-2">OT (total)</th>
-                  <th className="px-4 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {yearMonths.map((ym) => (
-                  <tr key={ym.month} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
-                    <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{MONTH_NAMES[ym.month - 1]}</td>
-                    <td className="px-4 py-2">{ym.summary?.presentDays ?? '—'}</td>
-                    <td className="px-4 py-2">{ym.summary?.absentDays ?? '—'}</td>
-                    <td className="px-4 py-2">{ym.summary?.leaveDays ?? '—'}</td>
-                    <td className="px-4 py-2">{ym.summary?.lopDays ?? '—'}</td>
-                    <td className="px-4 py-2">{ym.summary ? hm(ym.summary.lateMinutesTotal) : '—'}</td>
-                    <td className="px-4 py-2">{ym.summary ? hm(ym.summary.otMinutesTotal) : '—'}</td>
-                    <td className="px-4 py-2 text-right">
-                      <button
-                        onClick={() => { setMonth(ym.month); setPeriod('monthly'); }}
-                        className="text-xs font-semibold"
-                        style={{ color: 'var(--info)' }}
-                      >
-                        View month →
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <DataTable
+              columns={yearColumns}
+              data={yearMonths}
+              emptyMessage="No attendance records for this year."
+            />
           </div>
         ) : viewMode === 'table' ? (
           /* Monthly — day-level table, the pre-calendar layout kept as an
              option: same status resolution (resolveDayMeta) the calendar
              cells use, so the two views can never disagree. */
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
-                  <th className="px-4 py-2">Date</th>
-                  <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2">Shift</th>
-                  <th className="px-4 py-2">In</th>
-                  <th className="px-4 py-2">Out</th>
-                  <th className="px-4 py-2">Working Hrs</th>
-                  <th className="px-4 py-2">Late</th>
-                  <th className="px-4 py-2">Early Out</th>
-                  <th className="px-4 py-2">OT</th>
-                  <th className="px-4 py-2">LOM</th>
-                  <th className="px-4 py-2">Permission</th>
-                </tr>
-              </thead>
-              <tbody>
-                {days.length === 0 && (
-                  <tr><td colSpan={11} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No attendance records for this month.</td></tr>
-                )}
-                {days.map((d) => {
-                  const dateStr = d.date.slice(0, 10);
-                  const meta = resolveDayMeta(dateStr, d, wfhRanges, pendingLeave) ?? { label: d.status, bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
-                  const otMinutes = d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated;
-                  const lom = lomDisplay(d);
-                  const perm = permissionDisplay(dateStr, permissions);
-                  return (
-                    <tr key={d.id} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>
-                        {new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' })}
-                      </td>
-                      <td className="px-4 py-2">
-                        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: meta.bg, color: meta.fg }}>{meta.label}</span>
-                      </td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{d.shiftMaster?.code ?? 'General'}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{wallClock(d.inTime)}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{wallClock(d.outTime)}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{d.workingMinutes > 0 ? hm(d.workingMinutes) : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: d.lateMinutes > 0 ? 'var(--danger)' : 'var(--text-muted)' }}>{d.lateMinutes > 0 ? `${d.lateMinutes}m` : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: d.earlyOutMinutes > 0 ? 'var(--danger)' : 'var(--text-muted)' }}>{d.earlyOutMinutes > 0 ? `${d.earlyOutMinutes}m` : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{otMinutes > 0 ? hm(otMinutes) : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: lom ? 'var(--warning)' : 'var(--text-muted)' }}>{lom ?? '—'}</td>
-                      <td className="px-4 py-2" style={{ color: perm ? 'var(--info)' : 'var(--text-muted)' }}>{perm ?? '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <DataTable
+              columns={monthColumns}
+              data={days}
+              emptyMessage="No attendance records for this month."
+            />
           </div>
         ) : (
           /* Monthly — calendar grid */
@@ -1063,17 +1118,18 @@ function EmployeeAttendanceView() {
               const isToday = dateStr === todayStr;
               const meta = resolveDayMeta(dateStr, row, wfhRanges, pendingLeave);
               const shiftLabel = row ? (row.shiftMaster?.name ?? 'General') : null;
+              const metaColors = meta ? toneColors(meta.tone) : null;
 
               return (
                 <div key={i} className="min-h-[92px] p-2" style={{ backgroundColor: 'var(--bg-card)' }}>
                   <div
                     className="mb-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold"
-                    style={isToday ? { backgroundColor: 'var(--info)', color: '#fff' } : { color: 'var(--text-primary)' }}
+                    style={isToday ? { backgroundColor: 'var(--primary)', color: '#fff' } : { color: 'var(--text-primary)' }}
                   >
                     {date.getUTCDate()}
                   </div>
-                  {meta && (
-                    <div className="rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight" style={{ backgroundColor: meta.bg, color: meta.fg }}>
+                  {meta && metaColors && (
+                    <div className="rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight" style={{ backgroundColor: metaColors.bg, color: metaColors.fg }}>
                       {meta.label}
                     </div>
                   )}
@@ -1103,6 +1159,6 @@ export default function EssAttendancePage() {
     return () => { cancelled = true; };
   }, []);
 
-  if (isManager === null) return <div className="p-6 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>;
+  if (isManager === null) return <div className="flex justify-center p-6"><Spinner /></div>;
   return isManager ? <ManagerAttendanceView /> : <EmployeeAttendanceView />;
 }

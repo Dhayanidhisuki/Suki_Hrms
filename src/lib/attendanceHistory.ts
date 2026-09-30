@@ -330,7 +330,8 @@ export async function upsertDailyAttendanceWithHistory(
     return { outcome: 'created' };
   }
 
-  if (isUnchanged(existing, resolvedValues)) return { outcome: 'unchanged' };
+  const dataUnchanged = isUnchanged(existing, resolvedValues);
+  if (dataUnchanged) return { outcome: 'unchanged' };
 
   // Snapshot first, then overwrite — so the prior values survive even if the
   // update below is what someone later needs to undo.
@@ -367,7 +368,10 @@ export async function upsertDailyAttendanceWithHistory(
 
   await db.dailyAttendance.update({
     where: { employeeId_date: { employeeId, date } },
-    data: { ...resolvedValues, updatedByUserId: actor.userId },
+    data: {
+      ...resolvedValues,
+      updatedByUserId: actor.userId,
+    },
   });
 
   return { outcome: 'updated' };

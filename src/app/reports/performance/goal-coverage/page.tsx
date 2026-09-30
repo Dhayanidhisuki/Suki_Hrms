@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, Spinner,
+  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, Spinner,
   type BadgeTone, type Column,
 } from '@/components/ui';
 
@@ -80,9 +80,6 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   RETURNED: 'danger',
   COMPLETED: 'info',
 };
-
-const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
 
 const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const day = (s: string | null) => s?.slice(0, 10) ?? '';
@@ -187,7 +184,7 @@ export default function GoalCoverageReportPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employeeCode ? `${r.employeeCode} — ${r.employeeName}` : r.employeeName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
             {[r.designation, r.department].filter(Boolean).join(' · ') || '—'}
           </div>
         </div>
@@ -221,7 +218,7 @@ export default function GoalCoverageReportPage() {
         ) : (
           <span
             className="text-xs tabular-nums"
-            style={{ color: r.pendingDays > 14 ? 'var(--danger)' : 'var(--foreground-muted)' }}
+            style={{ color: r.pendingDays > 14 ? 'var(--color-danger)' : 'var(--text-muted)' }}
           >
             {r.pendingDays}d
           </span>
@@ -251,43 +248,48 @@ export default function GoalCoverageReportPage() {
 
       <SectionCard title="Filters">
         <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>Cycle</span>
-            <select className={inputCls} style={inputStyle} value={cycleId} onChange={(e) => setCycleId(e.target.value)}>
-              <option value="">Select a cycle</option>
-              {cycles.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
-            </select>
-          </label>
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>Department</span>
-            <select className={inputCls} style={inputStyle} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-              <option value="">All departments</option>
-              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </label>
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>Status</span>
-            <select className={inputCls} style={inputStyle} value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">All statuses</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
-            </select>
-          </label>
-          <label className="text-xs">
-            <span className="block" style={{ color: 'var(--foreground-muted)' }}>Employee</span>
+          <div className="flex w-64 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Cycle</label>
+            <SearchableSelect
+              value={cycleId}
+              options={cycles.map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }))}
+              onChange={(v) => setCycleId(String(v))}
+              placeholder="Select a cycle"
+            />
+          </div>
+          <div className="flex w-52 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Department</label>
+            <SearchableSelect
+              value={departmentId}
+              options={departments.map((d) => ({ value: d.id, label: d.name }))}
+              onChange={(v) => setDepartmentId(String(v))}
+              placeholder="All departments"
+            />
+          </div>
+          <div className="flex w-52 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Status</label>
+            <SearchableSelect
+              value={status}
+              options={STATUSES.map((s) => ({ value: s, label: titleCase(s) }))}
+              onChange={(v) => setStatus(String(v))}
+              placeholder="All statuses"
+            />
+          </div>
+          <div className="flex w-48 flex-col gap-1.5">
+            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Employee</label>
             <input
-              className={inputCls}
-              style={inputStyle}
+              className="form-control"
               placeholder="Code or name"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
-          </label>
+          </div>
         </div>
       </SectionCard>
 
       {!cycleId ? (
         <SectionCard title="Coverage">
-          <p className="p-6 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="p-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
             Select a performance cycle to measure coverage against.
           </p>
         </SectionCard>
@@ -314,12 +316,12 @@ export default function GoalCoverageReportPage() {
                 />
                 <div
                   className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t px-4 py-3 text-xs"
-                  style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}
+                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
                 >
                   {STATUSES.map((s) => (
                     <span key={s}>
                       {titleCase(s)}{' '}
-                      <span className="font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>
+                      <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
                         {summary.byStatus[s] ?? 0}
                       </span>
                     </span>

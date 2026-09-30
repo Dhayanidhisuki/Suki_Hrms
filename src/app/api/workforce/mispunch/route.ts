@@ -1,5 +1,5 @@
 /**
- * GET  /api/workforce/mispunch?scope=mine|manager|hr
+ * GET  /api/workforce/mispunch?scope=mine|manager|hr[&employeeId=]
  *      — mine: the logged-in employee's own requests, any status.
  *      — manager: requests awaiting the logged-in employee's own approval
  *        as Reporting Manager (status=pending_manager, employee.reportingManagerId
@@ -7,6 +7,12 @@
  *        src/lib/reportingManager.ts.
  *      — hr: requests awaiting final HR approval (status=pending_hr),
  *        gated by the workforce.mispunch.view permission.
+ *      — employeeId (manager/hr only): narrows the scope's own result set to
+ *        one employee — e.g. Attendance Overview deep-linking into a single
+ *        flagged day. If that employee isn't actually in scope (not this
+ *        manager's report / not this company), the param is silently
+ *        ignored and the normal unfiltered scope list comes back — no error,
+ *        so the response never reveals whether the id was valid.
  * POST /api/workforce/mispunch
  *      — the logged-in employee applies for a correction to one of their
  *        own days. Self-service: employeeId is resolved from the session,
@@ -72,28 +78,49 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const employeeIdParam = Number(request.nextUrl.searchParams.get('employeeId')) || null;
+
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
+    // Only apply the filter if the requested employee is genuinely one of
+    // this manager's reports — otherwise fall through to the normal
+    // unfiltered list rather than erroring or returning a telling empty set.
+    const target = employeeIdParam
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      : null;
     const data = await prisma.mispunchCorrection.findMany({
-      where: { status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } },
+      where: {
+        status: 'pending_manager',
+        employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId },
+        ...(target ? { employeeId: target.id } : {}),
+      },
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data, filteredEmployee: target });
   }
 
   if (scopeParam === 'hr') {
     const permErr = await checkSpecificPermission(request, 'workforce.mispunch.view');
     if (permErr) return permErr;
+    // HR already sees every pending_hr row company-wide, so "authorized" here
+    // just means the id resolves to a real employee in this company.
+    const target = employeeIdParam
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      : null;
     const data = await prisma.mispunchCorrection.findMany({
-      where: { status: 'pending_hr', employee: { companyId: scope.companyId } },
+      where: {
+        status: 'pending_hr',
+        employee: { companyId: scope.companyId },
+        ...(target ? { employeeId: target.id } : {}),
+      },
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data, filteredEmployee: target });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:

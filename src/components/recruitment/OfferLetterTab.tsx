@@ -24,8 +24,8 @@ interface OfferRow {
   createdAt: string;
 }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function OfferLetterTab() {
@@ -135,8 +135,8 @@ export default function OfferLetterTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Offer Letters</h2>
-        <button onClick={() => setFormOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>+ Generate Offer</button>
+        <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Offer Letters</h2>
+        <button onClick={() => setFormOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Generate Offer</button>
       </div>
 
       <DataTable
@@ -160,33 +160,33 @@ export default function OfferLetterTab() {
 
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setFormOpen(false)}>
-          <div className="w-full max-w-lg rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Generate Offer Letter</h2>
-              <button onClick={() => setFormOpen(false)} className="text-lg" style={{ color: 'var(--foreground-muted)' }}>×</button>
+          <div className="w-full max-w-lg rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Generate Offer Letter</h2>
+              <button onClick={() => setFormOpen(false)} className="text-lg" style={{ color: 'var(--text-muted)' }}>×</button>
             </div>
             <div className="space-y-4 p-5">
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Candidate *</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Candidate *</label>
                 <SearchableSelect value={form.candidateId} options={candidateOptions} onChange={(v) => setForm({ ...form, candidateId: String(v) })} placeholder="Search candidate..." />
               </div>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Offer Template</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Offer Template</label>
                 <SearchableSelect value={form.offerTemplateId} options={templateOptions} onChange={(v) => setForm({ ...form, offerTemplateId: String(v) })} placeholder="Select template (optional)" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--foreground)' }}>Proposed Salary (CTC) *</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Proposed Salary (CTC) *</label>
                   <input type="number" className={inputClass} style={inputStyle} value={form.proposedSalary} onChange={(e) => setForm({ ...form, proposedSalary: e.target.value })} />
                 </div>
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--foreground)' }}>Joining Date *</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Joining Date *</label>
                   <input type="date" className={inputClass} style={inputStyle} value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--foreground)' }}>Employment Type</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employment Type</label>
                   <select className={inputClass} style={inputStyle} value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>
                     <option value="Full-time">Full-time</option>
                     <option value="Part-time">Part-time</option>
@@ -194,18 +194,18 @@ export default function OfferLetterTab() {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--foreground)' }}>Probation (months)</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Probation (months)</label>
                   <input type="number" className={inputClass} style={inputStyle} value={form.probationMonths} onChange={(e) => setForm({ ...form, probationMonths: e.target.value })} />
                 </div>
               </div>
               <div>
-                <label className={labelClass} style={{ color: 'var(--foreground)' }}>Remarks</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
                 <textarea className={inputClass} style={inputStyle} rows={2} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
               </div>
             </div>
-            <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border)' }}>
-              <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Cancel</button>
-              <button onClick={submit} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: submitting ? 0.6 : 1 }}>
+            <div className="flex justify-end gap-2 px-5 py-4 border-t" style={{ borderColor: 'var(--border-main)' }}>
+              <button onClick={() => setFormOpen(false)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>
+              <button onClick={submit} disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: submitting ? 0.6 : 1 }}>
                 {submitting ? 'Generating...' : 'Generate'}
               </button>
             </div>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Button, DataTable, FormModal, PageHeader, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, FormModal, PageHeader, SearchableSelect, StatusBadge, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 type Applicant = {
   id: number;
@@ -16,6 +16,17 @@ type Applicant = {
 };
 
 const PIPELINE = ['REGISTERED', 'SCREENING', 'INTERVIEW', 'DOC_VERIFICATION', 'SELECTED', 'OFFERED', 'JOINED', 'REJECTED'];
+
+const STAGE_TONE: Record<string, BadgeTone> = {
+  REGISTERED: 'info',
+  SCREENING: 'warning',
+  INTERVIEW: 'accent',
+  DOC_VERIFICATION: 'warning',
+  SELECTED: 'success',
+  OFFERED: 'info',
+  JOINED: 'success',
+  REJECTED: 'danger',
+};
 
 export default function ApplicantsPage() {
   const [rows, setRows] = useState<Applicant[]>([]);
@@ -48,12 +59,12 @@ export default function ApplicantsPage() {
     { key: 'name', label: 'Name', render: (r) => `${r.firstName} ${r.lastName}` },
     { key: 'mobile', label: 'Mobile' },
     { key: 'email', label: 'Email' },
-    { key: 'status', label: 'Stage' },
+    { key: 'status', label: 'Stage', render: (r) => <StatusBadge tone={STAGE_TONE[r.status] ?? 'neutral'} dot>{r.status}</StatusBadge> },
     {
       key: 'open',
       label: '',
       render: (r) => (
-        <Link href={`/recruitment/applicants/${r.id}`} style={{ color: 'var(--accent)' }}>
+        <Link href={`/recruitment/applicants/${r.id}`} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
           Open
         </Link>
       ),
@@ -72,18 +83,25 @@ export default function ApplicantsPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap gap-2">
-        <input className="rounded-lg border px-3 py-2 text-sm" placeholder="Search name, mobile, app no" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="rounded-lg border px-3 py-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All stages</option>
-          {PIPELINE.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-      </div>
-      <DataTable columns={columns} data={rows} emptyMessage="No applicants yet." />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={rows}
+        searchValue={search}
+        searchPlaceholder="Search name, mobile, app no"
+        onSearchChange={setSearch}
+        filters={
+          <div className="w-52">
+            <SearchableSelect
+              value={status}
+              options={PIPELINE.map((s) => ({ label: s, value: s }))}
+              onChange={(v) => setStatus(String(v))}
+              placeholder="All stages"
+            />
+          </div>
+        }
+        emptyMessage="No applicants yet."
+      />
       <FormModal
         isOpen={open}
         title="Register applicant"

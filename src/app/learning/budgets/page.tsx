@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Budget {
@@ -93,10 +93,10 @@ export default function BudgetsPage() {
         const pct = Number(r.allocatedAmount) > 0 ? Math.round((Number(r.utilizedAmount) / Number(r.allocatedAmount)) * 100) : 0;
         return (
           <div className="flex items-center gap-2">
-            <div className="h-2 w-24 rounded-full" style={{ backgroundColor: 'var(--surface-muted)' }}>
+            <div className="h-2 w-24 rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
               <div className="h-2 rounded-full" style={{
                 width: `${Math.min(pct, 100)}%`,
-                backgroundColor: pct >= 100 ? '#dc2626' : pct >= 75 ? '#d97706' : '#16a34a',
+                backgroundColor: pct >= 100 ? 'var(--color-danger)' : pct >= 75 ? 'var(--color-warning)' : 'var(--color-success)',
               }} />
             </div>
             <span className="text-xs">{pct}%</span>
@@ -108,16 +108,19 @@ export default function BudgetsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Budgets</h1>
-        <button
-          onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Budget
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Budgets"
+        description="Year-wise training budget allocation and utilization, per department or company-wide."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}
+          >
+            + Add Budget
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Total Allocated" value={money(totalAllocated)} tone="info" />
@@ -125,9 +128,12 @@ export default function BudgetsPage() {
         <KPICard label="Remaining" value={money(totalAllocated - totalUtilized)} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
+        clientPaging
+        statusFilterKey="isActive"
         columns={columns}
         data={records}
         loading={loading}
@@ -145,7 +151,7 @@ export default function BudgetsPage() {
 
       <FormModal title={editingId ? 'Edit Budget' : 'Add Budget'} fields={fields} initialValues={initialValues}
         isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit}
-        submitLabel={editingId ? 'Update' : 'Create'} />
+        submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
 
       <ConfirmDialog title="Delete Budget" message="Delete this budget record?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />

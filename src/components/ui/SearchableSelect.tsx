@@ -45,6 +45,12 @@ export default function SearchableSelect({
   const PANEL_MAX_HEIGHT = 280; // search box (~48px) + list (max-h-56 = 224px), roughly
 
   const selected = options.find((opt) => String(opt.value) === String(value));
+  // A saved value that isn't in the (active-only) options list — e.g. the
+  // record points at a since-deactivated department — used to render as a
+  // blank field indistinguishable from "nothing chosen". Surface it instead
+  // of hiding it, even though this component only has the raw id to show,
+  // not the deactivated record's name.
+  const hasUnresolvedValue = value !== undefined && value !== '' && !selected;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -129,14 +135,14 @@ export default function SearchableSelect({
         aria-expanded={open}
         className={triggerClass}
         style={{
-          backgroundColor: disabled ? 'var(--surface-muted)' : 'var(--surface)',
-          color: selected ? 'var(--foreground)' : 'var(--foreground-muted)',
-          borderColor: error ? '#f87171' : 'var(--border)',
+          backgroundColor: disabled ? 'var(--bg-subtle)' : 'var(--bg-card)',
+          color: selected ? 'var(--text-primary)' : hasUnresolvedValue ? 'var(--color-warning-text)' : 'var(--text-muted)',
+          borderColor: error ? '#f87171' : 'var(--border-main)',
           opacity: disabled ? 0.7 : 1,
         }}
       >
-        <span className="truncate">{selected ? selected.label : placeholder}</span>
-        <span className="shrink-0 text-xs" style={{ color: 'var(--foreground-muted)' }} aria-hidden>
+        <span className="truncate">{selected ? selected.label : hasUnresolvedValue ? `Unknown (id ${value})` : placeholder}</span>
+        <span className="shrink-0 text-xs" style={{ color: 'var(--text-muted)' }} aria-hidden>
           ▾
         </span>
       </button>
@@ -147,7 +153,7 @@ export default function SearchableSelect({
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
           onKeyDown={handleKeyDown}
         >
-          <div className="border-b p-2" style={{ borderColor: 'var(--border)' }}>
+          <div className="border-b p-2" style={{ borderColor: 'var(--border-main)' }}>
             <input
               ref={searchRef}
               type="text"
@@ -163,12 +169,12 @@ export default function SearchableSelect({
           </div>
           <ul role="listbox" className="max-h-56 overflow-auto py-1">
             <li>
-              <button type="button" onClick={clear} className="w-full px-3 py-1.5 text-left text-sm transition hover:opacity-80" style={{ color: 'var(--foreground-muted)' }}>
+              <button type="button" onClick={clear} className="w-full px-3 py-1.5 text-left text-sm transition hover:opacity-80" style={{ color: 'var(--text-muted)' }}>
                 {placeholder}
               </button>
             </li>
             {filtered.length === 0 ? (
-              <li className="px-3 py-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>
+              <li className="px-3 py-2 text-sm" style={{ color: 'var(--text-muted)' }}>
                 No matches
               </li>
             ) : (
@@ -182,8 +188,8 @@ export default function SearchableSelect({
                       onMouseEnter={() => setHighlightIndex(i)}
                       className="w-full truncate px-3 py-1.5 text-left text-sm"
                       style={{
-                        backgroundColor: i === highlightIndex ? 'var(--surface-hover)' : 'transparent',
-                        color: isSelected ? 'var(--accent)' : 'var(--foreground)',
+                        backgroundColor: i === highlightIndex ? 'var(--bg-hover)' : 'transparent',
+                        color: isSelected ? 'var(--primary)' : 'var(--text-primary)',
                         fontWeight: isSelected ? 600 : 400,
                       }}
                     >

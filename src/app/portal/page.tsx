@@ -9,7 +9,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { BrandLogo } from '@/components/BrandLogo';
-import { useToast, useConfirm } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge, Tabs, useToast, type BadgeTone } from '@/components/ui';
 
 interface CandidateInfo {
   id: number;
@@ -90,16 +90,22 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'messages', label: 'Message HR' },
 ];
 
+// Status-pill tones preserve the original 3-way colour logic per list —
+// a settled state (Completed/Accepted/Verified) reads green, a refusal
+// (Cancelled/Rejected) reads red, anything in flight stays amber.
+const interviewTone = (s: string): BadgeTone => (s === 'Completed' ? 'success' : s === 'Cancelled' ? 'danger' : 'warning');
+const offerTone = (s: string): BadgeTone => (s === 'Accepted' ? 'success' : s === 'Rejected' ? 'danger' : 'warning');
+const docTone = (s: string): BadgeTone => (s === 'Verified' ? 'success' : s === 'Rejected' ? 'danger' : 'warning');
+
 export default function PortalPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>}>
+    <Suspense fallback={<div className="flex justify-center p-8"><Spinner size={28} /></div>}>
       <PortalInner />
     </Suspense>
   );
 }
 
 function PortalInner() {
-  const { confirm } = useConfirm();
   const toast = useToast();
   const searchParams = useSearchParams();
   const token = searchParams.get('t') ?? '';
@@ -118,6 +124,7 @@ function PortalInner() {
   const [newDoc, setNewDoc] = useState({ documentName: '', filePath: '', remarks: '' });
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
+  const [rejectOfferId, setRejectOfferId] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
     if (!token) {
@@ -207,16 +214,6 @@ function PortalInner() {
   };
 
   const offerAction = async (offerId: number, action: 'accept' | 'reject') => {
-    if (
-      action === 'reject' &&
-      !(await confirm({
-        title: 'Reject this offer?',
-        message: 'The employer will be notified and this cannot be undone.',
-        confirmLabel: 'Reject offer',
-        tone: 'danger',
-      }))
-    )
-      return;
     setActionLoading(offerId);
     try {
       const res = await fetch(`/api/portal/offer?t=${token}&action=${action}`, {
@@ -235,19 +232,19 @@ function PortalInner() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: 'var(--background)' }}>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading your portal...</p>
+      <div className="min-h-screen flex items-center justify-center" style={{ background: 'var(--bg-app)' }}>
+        <Spinner label="Loading your portal" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6" style={{ background: 'var(--background)' }}>
-        <div className="max-w-md text-center">
-          <h1 className="text-lg font-semibold mb-2" style={{ color: 'var(--foreground)' }}>Portal Unavailable</h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{error}</p>
-          <p className="text-xs mt-4" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="min-h-screen flex items-center justify-center p-6" style={{ background: 'var(--bg-app)' }}>
+        <div className="max-w-md space-y-3 text-center">
+          <h1 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Portal Unavailable</h1>
+          <Alert tone="danger">{error}</Alert>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             If your link has expired, please contact HR for a new link.
           </p>
         </div>
@@ -258,101 +255,88 @@ function PortalInner() {
   if (!candidate) return null;
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
+    <div className="min-h-screen" style={{ background: 'var(--bg-app)', color: 'var(--text-primary)' }}>
       {/* Header */}
-      <header className="border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <header className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="max-w-4xl mx-auto px-4 py-4">
           <div className="flex justify-between items-center">
-            <div className="flex items-center gap-3">
-              <BrandLogo size="sm" className="text-[var(--text-primary)]" />
-              <h1 className="text-lg font-semibold">Candidate Portal</h1>
-            </div>
+            <BrandLogo size="sm" className="text-[var(--text-primary)]" />
             <div className="text-right">
               <p className="text-sm font-medium">{candidate.firstName} {candidate.lastName}</p>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{candidate.applicationNo}</p>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{candidate.applicationNo}</p>
             </div>
           </div>
         </div>
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        <PageHeader
+          eyebrow="Self Service"
+          title="Candidate Portal"
+          description="Track your application status, interviews, offer and documents — all in one place."
+        />
+
         {/* Status banner */}
-        <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+        <SectionCard>
           <div className="flex justify-between items-center">
             <div>
-              <p className="text-xs uppercase font-semibold" style={{ color: 'var(--foreground-muted)' }}>Current Status</p>
+              <p className="text-xs uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>Current Status</p>
               <p className="text-base font-semibold mt-1">{candidate.currentStatus?.statusName ?? '—'}</p>
             </div>
             {candidate.currentStatus?.color && (
-              <span className="px-3 py-1 rounded-full text-xs font-medium" style={{ backgroundColor: candidate.currentStatus.color, color: '#fff' }}>
+              <StatusBadge color={candidate.currentStatus.color} size="sm">
                 {candidate.currentStatus.stageCategory}
-              </span>
+              </StatusBadge>
             )}
           </div>
           <div className="grid grid-cols-2 gap-3 mt-3 text-sm">
-            <p><span style={{ color: 'var(--foreground-muted)' }}>Department:</span> {candidate.department ?? '—'}</p>
-            <p><span style={{ color: 'var(--foreground-muted)' }}>Designation:</span> {candidate.designation ?? '—'}</p>
-            <p><span style={{ color: 'var(--foreground-muted)' }}>Email:</span> {candidate.email}</p>
-            <p><span style={{ color: 'var(--foreground-muted)' }}>Mobile:</span> {candidate.mobile}</p>
+            <p><span style={{ color: 'var(--text-muted)' }}>Department:</span> {candidate.department ?? '—'}</p>
+            <p><span style={{ color: 'var(--text-muted)' }}>Designation:</span> {candidate.designation ?? '—'}</p>
+            <p><span style={{ color: 'var(--text-muted)' }}>Email:</span> {candidate.email}</p>
+            <p><span style={{ color: 'var(--text-muted)' }}>Mobile:</span> {candidate.mobile}</p>
           </div>
-        </div>
+        </SectionCard>
 
         {/* Tabs */}
-        <div className="flex flex-wrap gap-2 border-b" style={{ borderColor: 'var(--border)' }}>
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setActiveTab(t.key)}
-              className="px-3 py-2 text-sm font-medium transition-colors border-b-2"
-              style={{
-                color: activeTab === t.key ? 'var(--accent)' : 'var(--foreground-muted)',
-                borderColor: activeTab === t.key ? 'var(--accent)' : 'transparent',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <Tabs tabs={TABS} active={activeTab} onChange={setActiveTab} />
 
         {/* Tab content */}
         {activeTab === 'status' && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold">Application History</h2>
+          <SectionCard title="Application History">
             {activity.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No activity recorded yet.</p>
+              <EmptyState compact title="No activity recorded yet." />
             ) : (
               <div className="space-y-2">
                 {activity.map((a) => (
-                  <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={a.id} className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     <div className="flex justify-between">
                       <span className="text-sm font-medium">{a.action}</span>
-                      <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{new Date(a.createdAt).toLocaleString()}</span>
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{new Date(a.createdAt).toLocaleString()}</span>
                     </div>
                     {a.fromStatus && a.toStatus && (
-                      <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{a.fromStatus} → {a.toStatus}</p>
+                      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{a.fromStatus} → {a.toStatus}</p>
                     )}
-                    {a.remarks && <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{a.remarks}</p>}
+                    {a.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{a.remarks}</p>}
                   </div>
                 ))}
               </div>
             )}
-          </div>
+          </SectionCard>
         )}
 
         {activeTab === 'interviews' && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold">Scheduled Interviews</h2>
+          <SectionCard title="Scheduled Interviews">
             {interviews.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No interviews scheduled yet.</p>
+              <EmptyState compact title="No interviews scheduled yet." />
             ) : (
               <div className="space-y-2">
                 {interviews.map((i) => (
-                  <div key={i.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+                  <div key={i.id} className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     <div className="flex justify-between">
                       <span className="text-sm font-medium">{i.level} — {i.type}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: i.status === 'Completed' ? '#dcfce7' : i.status === 'Cancelled' ? '#fee2e2' : '#fef3c7', color: i.status === 'Completed' ? '#166534' : i.status === 'Cancelled' ? '#991b1b' : '#92400e' }}>{i.status}</span>
+                      <StatusBadge tone={interviewTone(i.status)}>{i.status}</StatusBadge>
                     </div>
-                    <div className="text-xs mt-2 space-y-1" style={{ color: 'var(--foreground-muted)' }}>
+                    <div className="text-xs mt-2 space-y-1" style={{ color: 'var(--text-muted)' }}>
                       <p>Date: {new Date(i.date).toLocaleDateString()} at {i.time}</p>
                       <p>Mode: {i.mode} {i.locationOrLink ? `· ${i.locationOrLink}` : ''}</p>
                       <p>Interviewer: {i.interviewer}</p>
@@ -361,169 +345,168 @@ function PortalInner() {
                 ))}
               </div>
             )}
-          </div>
+          </SectionCard>
         )}
 
         {activeTab === 'offer' && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold">Offer Letters</h2>
+          <SectionCard title="Offer Letters">
             {offers.length === 0 ? (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No offers issued yet.</p>
+              <EmptyState compact title="No offers issued yet." />
             ) : (
               <div className="space-y-3">
                 {offers.map((o) => (
-                  <div key={o.id} className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
+                  <div key={o.id} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     <div className="flex justify-between items-start">
                       <div>
                         <p className="text-sm font-medium">{o.offerNo}</p>
                         {o.ctc && <p className="text-sm mt-1">CTC: ₹{Number(o.ctc).toLocaleString()}</p>}
-                        {o.proposedSalary && <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Proposed: ₹{Number(o.proposedSalary).toLocaleString()}</p>}
-                        {o.employmentType && <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Type: {o.employmentType}</p>}
-                        {o.joiningDate && <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Joining Date: {new Date(o.joiningDate).toLocaleDateString()}</p>}
+                        {o.proposedSalary && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Proposed: ₹{Number(o.proposedSalary).toLocaleString()}</p>}
+                        {o.employmentType && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Type: {o.employmentType}</p>}
+                        {o.joiningDate && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Joining Date: {new Date(o.joiningDate).toLocaleDateString()}</p>}
                       </div>
-                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: o.status === 'Accepted' ? '#dcfce7' : o.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: o.status === 'Accepted' ? '#166534' : o.status === 'Rejected' ? '#991b1b' : '#92400e' }}>{o.status}</span>
+                      <StatusBadge tone={offerTone(o.status)}>{o.status}</StatusBadge>
                     </div>
                     {o.status === 'Sent' && (
                       <div className="flex gap-2 mt-3">
-                        <button
+                        <Button
+                          variant="success"
                           onClick={() => offerAction(o.id, 'accept')}
-                          disabled={actionLoading === o.id}
-                          className="px-4 py-2 rounded-lg text-sm font-medium text-white"
-                          style={{ backgroundColor: '#16a34a', opacity: actionLoading === o.id ? 0.6 : 1 }}
+                          loading={actionLoading === o.id}
                         >
                           {actionLoading === o.id ? 'Processing...' : 'Accept Offer'}
-                        </button>
-                        <button
-                          onClick={() => offerAction(o.id, 'reject')}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          onClick={() => setRejectOfferId(o.id)}
                           disabled={actionLoading === o.id}
-                          className="px-4 py-2 rounded-lg text-sm font-medium"
-                          style={{ backgroundColor: '#fee2e2', color: '#991b1b', opacity: actionLoading === o.id ? 0.6 : 1 }}
                         >
                           Reject
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </div>
                 ))}
               </div>
             )}
-          </div>
+          </SectionCard>
         )}
 
         {activeTab === 'joining' && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold">Joining Details</h2>
+          <SectionCard title="Joining Details">
             {joining ? (
-              <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-                <p className="text-sm"><span style={{ color: 'var(--foreground-muted)' }}>Status:</span> {joining.joiningStatus}</p>
-                {joining.joiningDate && <p className="text-sm mt-1"><span style={{ color: 'var(--foreground-muted)' }}>Planned Joining Date:</span> {new Date(joining.joiningDate).toLocaleDateString()}</p>}
-                {joining.actualJoiningDate && <p className="text-sm mt-1"><span style={{ color: 'var(--foreground-muted)' }}>Actual Joining Date:</span> {new Date(joining.actualJoiningDate).toLocaleDateString()}</p>}
+              <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                <p className="text-sm"><span style={{ color: 'var(--text-muted)' }}>Status:</span> {joining.joiningStatus}</p>
+                {joining.joiningDate && <p className="text-sm mt-1"><span style={{ color: 'var(--text-muted)' }}>Planned Joining Date:</span> {new Date(joining.joiningDate).toLocaleDateString()}</p>}
+                {joining.actualJoiningDate && <p className="text-sm mt-1"><span style={{ color: 'var(--text-muted)' }}>Actual Joining Date:</span> {new Date(joining.actualJoiningDate).toLocaleDateString()}</p>}
               </div>
             ) : (
-              <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No joining details yet. This will be available after your offer is accepted.</p>
+              <EmptyState compact title="No joining details yet." description="This will be available after your offer is accepted." />
             )}
-          </div>
+          </SectionCard>
         )}
 
         {activeTab === 'documents' && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold">Documents</h2>
-            <div className="rounded-lg border p-4 space-y-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+          <SectionCard title="Documents">
+            <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
               <h3 className="text-sm font-medium">Upload a Document</h3>
               <input
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
+                className="form-control"
                 placeholder="Document name (e.g. Aadhaar copy)"
                 value={newDoc.documentName}
                 onChange={(e) => setNewDoc({ ...newDoc, documentName: e.target.value })}
               />
               <input
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
+                className="form-control"
                 placeholder="File URL (after uploading to file storage)"
                 value={newDoc.filePath}
                 onChange={(e) => setNewDoc({ ...newDoc, filePath: e.target.value })}
               />
               <input
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
+                className="form-control"
                 placeholder="Remarks (optional)"
                 value={newDoc.remarks}
                 onChange={(e) => setNewDoc({ ...newDoc, remarks: e.target.value })}
               />
-              <button
+              <Button
+                variant="primary"
                 onClick={uploadDoc}
-                disabled={uploadingDoc || !newDoc.documentName.trim()}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-white"
-                style={{ backgroundColor: 'var(--accent)', opacity: uploadingDoc || !newDoc.documentName.trim() ? 0.6 : 1 }}
+                loading={uploadingDoc}
+                disabled={!newDoc.documentName.trim()}
               >
                 {uploadingDoc ? 'Uploading...' : 'Upload'}
-              </button>
+              </Button>
             </div>
-            <div className="space-y-2">
+            <div className="mt-3 space-y-2">
               {documents.length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No documents uploaded yet.</p>
+                <EmptyState compact title="No documents uploaded yet." />
               ) : (
                 documents.map((d) => (
-                  <div key={d.id} className="rounded-lg border p-3 flex justify-between" style={{ borderColor: 'var(--border)' }}>
+                  <div key={d.id} className="rounded-xl border p-3 flex justify-between" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     <div>
                       <p className="text-sm font-medium">{d.fileName ?? '—'}</p>
-                      <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{d.documentType?.documentName ?? '—'}</p>
-                      {d.remarks && <p className="text-xs mt-1" style={{ color: 'var(--foreground-muted)' }}>{d.remarks}</p>}
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.documentType?.documentName ?? '—'}</p>
+                      {d.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{d.remarks}</p>}
                     </div>
-                    <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: d.status === 'Verified' ? '#dcfce7' : d.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: d.status === 'Verified' ? '#166534' : d.status === 'Rejected' ? '#991b1b' : '#92400e' }}>{d.status}</span>
+                    <StatusBadge tone={docTone(d.status)}>{d.status}</StatusBadge>
                   </div>
                 ))
               )}
             </div>
-          </div>
+          </SectionCard>
         )}
 
         {activeTab === 'messages' && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold">Messages with HR</h2>
-            <div className="rounded-lg border p-3 space-y-2 max-h-80 overflow-y-auto" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+          <SectionCard title="Messages with HR">
+            <div className="rounded-xl border p-3 space-y-2 max-h-80 overflow-y-auto" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
               {messages.length === 0 ? (
-                <p className="text-sm text-center py-4" style={{ color: 'var(--foreground-muted)' }}>No messages yet. Send a message to HR below.</p>
+                <EmptyState compact title="No messages yet." description="Send a message to HR below." />
               ) : (
                 messages.map((m) => (
                   <div key={m.id} className={`flex ${m.fromRole === 'candidate' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`rounded-lg px-3 py-2 max-w-[80%] ${m.fromRole === 'candidate' ? 'text-white' : ''}`} style={{ backgroundColor: m.fromRole === 'candidate' ? 'var(--accent)' : 'var(--background)' }}>
-                      <p className="text-xs font-medium" style={{ color: m.fromRole === 'candidate' ? '#fff' : 'var(--foreground-muted)' }}>{m.fromName}</p>
-                      <p className="text-sm" style={{ color: m.fromRole === 'candidate' ? '#fff' : 'var(--foreground)' }}>{m.message}</p>
-                      <p className="text-xs mt-1" style={{ color: m.fromRole === 'candidate' ? 'rgba(255,255,255,0.7)' : 'var(--foreground-muted)' }}>{new Date(m.createdAt).toLocaleString()}</p>
+                    <div className="rounded-xl px-3 py-2 max-w-[80%]" style={{ backgroundColor: m.fromRole === 'candidate' ? 'var(--primary)' : 'var(--bg-card)' }}>
+                      <p className="text-xs font-medium" style={{ color: m.fromRole === 'candidate' ? 'var(--primary-foreground, #fff)' : 'var(--text-muted)' }}>{m.fromName}</p>
+                      <p className="text-sm" style={{ color: m.fromRole === 'candidate' ? 'var(--primary-foreground, #fff)' : 'var(--text-primary)' }}>{m.message}</p>
+                      <p className="text-xs mt-1" style={{ color: m.fromRole === 'candidate' ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)' }}>{new Date(m.createdAt).toLocaleString()}</p>
                     </div>
                   </div>
                 ))
               )}
             </div>
-            <div className="flex gap-2">
+            <div className="mt-3 flex gap-2">
               <input
-                className="flex-1 rounded-lg border px-3 py-2 text-sm"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="form-control flex-1"
                 placeholder="Type a message to HR..."
                 value={newMessage}
                 onChange={(e) => setNewMessage(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
               />
-              <button
+              <Button
+                variant="primary"
                 onClick={sendMessage}
-                disabled={sendingMessage || !newMessage.trim()}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-white"
-                style={{ backgroundColor: 'var(--accent)', opacity: sendingMessage || !newMessage.trim() ? 0.6 : 1 }}
+                loading={sendingMessage}
+                disabled={!newMessage.trim()}
               >
                 {sendingMessage ? 'Sending...' : 'Send'}
-              </button>
+              </Button>
             </div>
-          </div>
+          </SectionCard>
         )}
       </main>
 
-      <footer className="border-t mt-8 py-4 text-center" style={{ borderColor: 'var(--border)' }}>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+      <footer className="border-t mt-8 py-4 text-center" style={{ borderColor: 'var(--border-main)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Suki HRMS Candidate Portal · This link is private. Do not share.
         </p>
       </footer>
+
+      <ConfirmDialog
+        isOpen={rejectOfferId !== null}
+        title="Reject Offer"
+        message="Are you sure you want to reject this offer?"
+        confirmLabel="Reject Offer"
+        onConfirm={() => { if (rejectOfferId !== null) offerAction(rejectOfferId, 'reject'); }}
+        onClose={() => setRejectOfferId(null)}
+      />
     </div>
   );
 }

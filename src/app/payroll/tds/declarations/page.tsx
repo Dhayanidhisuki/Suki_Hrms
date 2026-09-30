@@ -5,8 +5,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface Declaration {
   id: number;
@@ -35,23 +35,34 @@ const columns: Column<Declaration>[] = [
   { key: 'section80D', label: '80D' },
   { key: 'hraExemption', label: 'HRA' },
   { key: 'otherIncome', label: 'Other Inc' },
-  { key: 'status', label: 'Status', sortable: true },
-  { key: 'proofs', label: 'Proofs' },
+  {
+    key: 'status', label: 'Status', sortable: true,
+    render: (r) => <StatusBadge tone={statusTone(r.status)} dot>{r.status.replace(/_/g, ' ')}</StatusBadge>,
+  },
+  { key: 'proofs', label: 'Proofs', render: (r) => r.proofs.length },
 ];
 
 export default function TdsDeclarationsPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Declaration[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/payroll/tds/declarations');
-      if (!res.ok) throw new Error('Failed to fetch');
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch');
+      if (seq !== fetchSeqRef.current) return;
       const mapped = (json.data ?? []).map((d: Record<string, unknown>) => ({
         ...d,
         employeeCode: ((d.employee as Record<string, unknown>).oldEmployeeCode as string | null) ?? '',
@@ -60,9 +71,12 @@ export default function TdsDeclarationsPage() {
       })) as Declaration[];
       setRecords(mapped);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [toast]);
 
@@ -92,71 +106,64 @@ export default function TdsDeclarationsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>TDS Investment Declarations</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Review and approve employee investment declarations for TDS calculation.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Payroll"
+        title="TDS Investment Declarations"
+        description="Review and approve employee investment declarations for TDS calculation."
+      />
 
-      {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : (
-        <DataTable
-          data={records}
-          columns={columns}
-          emptyMessage="No declarations submitted"
-          renderRowActions={(row) => (
-            <div className="flex gap-2">
-              {row.status === 'pending_hr' && (
-                <>
-                  <button
-                    onClick={() => handleApprove(row.id)}
-                    className="rounded px-2 py-1 text-xs font-medium text-white"
-                    style={{ backgroundColor: 'var(--success)' }}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    onClick={() => { setRejectId(row.id); setRejectReason(''); }}
-                    className="rounded px-2 py-1 text-xs font-medium text-white"
-                    style={{ backgroundColor: 'var(--danger)' }}
-                  >
-                    Reject
-                  </button>
-                </>
-              )}
-              {row.proofs.length > 0 && (
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {row.proofs.length} proof(s)
-                </span>
-              )}
-            </div>
-          )}
-        />
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      {rejectId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-          <div className="rounded-xl border p-6 w-96 space-y-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <h2 className="text-sm font-semibold">Reject Declaration</h2>
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="Rejection reason…"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-              rows={3}
-            />
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setRejectId(null)} className="rounded-lg px-3 py-1.5 text-sm">Cancel</button>
-              <button onClick={handleReject} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ backgroundColor: 'var(--danger)' }}>
-                Reject
-              </button>
-            </div>
+      <DataTable
+        variant="card"
+        data={records}
+        columns={columns}
+        loading={loading}
+        emptyMessage="No declarations submitted"
+        renderRowActions={(row) => (
+          <div className="flex items-center gap-2">
+            {row.status === 'pending_hr' && (
+              <>
+                <Button variant="success" size="xs" onClick={() => handleApprove(row.id)}>
+                  Approve
+                </Button>
+                <Button variant="danger" size="xs" onClick={() => { setRejectId(row.id); setRejectReason(''); }}>
+                  Reject
+                </Button>
+              </>
+            )}
+            {row.proofs.length > 0 && (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {row.proofs.length} proof(s)
+              </span>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      />
+
+      <OverlayModal
+        open={rejectId !== null}
+        onClose={() => setRejectId(null)}
+        title="Reject Declaration"
+        size="md"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button onClick={() => setRejectId(null)}>Cancel</Button>
+            <Button variant="danger" onClick={handleReject}>
+              Reject
+            </Button>
+          </div>
+        }
+      >
+        <textarea
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+          placeholder="Rejection reason…"
+          className="w-full rounded-lg border px-3 py-2 text-sm"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+          rows={3}
+        />
+      </OverlayModal>
     </div>
   );
 }

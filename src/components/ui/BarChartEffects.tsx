@@ -1,8 +1,16 @@
 "use client";
 
-/** Shared Recharts bar entrance animation */
+/**
+ * Shared Recharts bar entrance animation.
+ *
+ * isAnimationActive is off: Recharts' entrance tween (like AnimatedCountUp's)
+ * runs on requestAnimationFrame, which browsers throttle or fully pause while
+ * the tab is hidden — a chart that starts (or is mid-flight) backgrounded can
+ * freeze with bars only partially drawn in and never finish, even long after
+ * the tab is foregrounded again. Bars now render at full size immediately.
+ */
 export const BAR_ANIMATION = {
-  isAnimationActive: true,
+  isAnimationActive: false,
   animationBegin: 0,
   animationDuration: 750,
   animationEasing: "ease-out" as const,

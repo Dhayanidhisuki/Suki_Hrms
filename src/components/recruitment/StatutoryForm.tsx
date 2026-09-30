@@ -6,14 +6,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface Nominee { nomineeName: string; relationship: string; age?: number | null; proportion?: number | null; }
 
-const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
-const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
 export default function StatutoryForm({ formType }: { formType: string }) {
@@ -74,15 +74,15 @@ export default function StatutoryForm({ formType }: { formType: string }) {
   return (
     <div className="space-y-4">
       <div className="max-w-md">
-        <label className={labelClass} style={{ color: 'var(--foreground)' }}>Select Candidate</label>
+        <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Select Candidate</label>
         <SearchableSelect value={selectedCandidate} options={candidateOptions} onChange={(v) => setSelectedCandidate(String(v))} placeholder="Search candidate..." />
       </div>
 
-      {loading && <div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</div>}
+      {loading && <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>}
 
       {selectedCandidate && !loading && (
         <div className="card p-5 space-y-4">
-          <h3 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{titles[formType] ?? formType}</h3>
+          <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{titles[formType] ?? formType}</h3>
           {formType === 'joining-form' && <JoiningFormFields data={data} onSave={save} saving={saving} />}
           {formType === 'joining-report' && <JoiningReportFields data={data} onSave={save} saving={saving} />}
           {formType === 'gratuity' && <GratuityFields data={data} onSave={save} saving={saving} />}
@@ -100,7 +100,7 @@ export default function StatutoryForm({ formType }: { formType: string }) {
 function Field({ label, value, onChange, type = 'text', placeholder }: { label: string; value: string | number | null; onChange: (v: string) => void; type?: string; placeholder?: string }) {
   return (
     <div>
-      <label className={labelClass} style={{ color: 'var(--foreground)' }}>{label}</label>
+      <label className={labelClass} style={{ color: 'var(--text-primary)' }}>{label}</label>
       <input type={type} className={inputClass} style={inputStyle} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
     </div>
   );
@@ -109,7 +109,7 @@ function Field({ label, value, onChange, type = 'text', placeholder }: { label: 
 function TextArea({ label, value, onChange }: { label: string; value: string | null; onChange: (v: string) => void }) {
   return (
     <div>
-      <label className={labelClass} style={{ color: 'var(--foreground)' }}>{label}</label>
+      <label className={labelClass} style={{ color: 'var(--text-primary)' }}>{label}</label>
       <textarea className={inputClass} style={inputStyle} rows={2} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
@@ -118,7 +118,7 @@ function TextArea({ label, value, onChange }: { label: string; value: string | n
 function Select({ label, value, onChange, options }: { label: string; value: string | null; onChange: (v: string) => void; options: { label: string; value: string }[] }) {
   return (
     <div>
-      <label className={labelClass} style={{ color: 'var(--foreground)' }}>{label}</label>
+      <label className={labelClass} style={{ color: 'var(--text-primary)' }}>{label}</label>
       <select className={inputClass} style={inputStyle} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
         <option value="">Select...</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -129,8 +129,8 @@ function Select({ label, value, onChange, options }: { label: string; value: str
 
 function SaveButton({ onSave, saving }: { onSave: () => void; saving: boolean }) {
   return (
-    <div className="flex justify-end pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-      <button onClick={onSave} disabled={saving} className="rounded-lg px-6 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)', opacity: saving ? 0.6 : 1 }}>
+    <div className="flex justify-end pt-2 border-t" style={{ borderColor: 'var(--border-main)' }}>
+      <button onClick={onSave} disabled={saving} className="rounded-lg px-6 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)', opacity: saving ? 0.6 : 1 }}>
         {saving ? 'Saving...' : 'Save Form'}
       </button>
     </div>
@@ -274,8 +274,8 @@ function GratuityFields({ data, onSave, saving }: { /* eslint-disable @typescrip
 
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Nominees</label>
-          <button onClick={addNominee} className="text-xs font-medium px-2 py-1 rounded text-white" style={{ backgroundColor: 'var(--accent)' }}>+ Add</button>
+          <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Nominees</label>
+          <button onClick={addNominee} className="text-xs font-medium px-2 py-1 rounded text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Add</button>
         </div>
         {nominees.map((n, i) => (
           <div key={i} className="grid grid-cols-5 gap-2 mb-2">
@@ -320,8 +320,8 @@ function PfFields({ data, onSave, saving }: { /* eslint-disable @typescript-esli
       </div>
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Nominees</label>
-          <button onClick={addNominee} className="text-xs font-medium px-2 py-1 rounded text-white" style={{ backgroundColor: 'var(--accent)' }}>+ Add</button>
+          <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Nominees</label>
+          <button onClick={addNominee} className="text-xs font-medium px-2 py-1 rounded text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Add</button>
         </div>
         {nominees.map((n, i) => (
           <div key={i} className="grid grid-cols-5 gap-2 mb-2">
@@ -357,10 +357,11 @@ function EsiFields({ data, onSave, saving }: { /* eslint-disable @typescript-esl
   const set = (k: string, v: string | boolean) => setF((p) => ({ ...p, [k]: v }));
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-        <input type="checkbox" checked={f.applicable} onChange={(e) => set('applicable', e.target.checked)} />
-        ESI Applicable
-      </label>
+      <Checkbox
+        checked={f.applicable}
+        onChange={(c) => set('applicable', c)}
+        label="ESI Applicable"
+      />
       {f.applicable ? (
         <>
           <div className="grid grid-cols-2 gap-3">
@@ -411,8 +412,8 @@ function InsuranceFields({ data, onSave, saving }: { /* eslint-disable @typescri
   const set = (k: string, v: string) => setF((p) => ({ ...p, [k]: v }));
   return (
     <div className="space-y-3">
-      <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+      <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Insurance enrollment form (BRD §7.7). Fields designed per BRD — company can adjust later.
           On joining, this links to Employee Master → Health Insurance Config.
         </p>

@@ -5,9 +5,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
 import Link from 'next/link';
-import { FormModal, useToast, type FieldDef, KPICard } from '@/components/ui';
+import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTriangle, RotateCcw, ShieldCheck } from 'lucide-react';
+import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, PageHeader, Button, SearchableSelect, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { dayStatus } from '@/lib/attendanceDayStatus';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DayRecord {
@@ -41,6 +44,8 @@ interface EmployeeMonth {
     reopenedAt: string | null;
     reopenedByName: string | null;
     reopenReason: string | null;
+    verifiedAt: string | null;
+    verifiedByName: string | null;
   } | null;
 }
 
@@ -73,36 +78,46 @@ function formatTime(iso: string | null): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
-function dayStatus(day: DayRecord | undefined): 'none' | 'present' | 'absent' | 'leave' | 'overtime' | 'early-out' | 'weekly-off' | 'holiday' | 'permission' | 'missing-punch' {
-  if (!day) return 'none';
-  if (day.status === 'WeeklyOff') return 'weekly-off';
-  if (day.status === 'Holiday') return 'holiday';
-  if (day.status === 'Leave') return 'leave';
-  if (day.status === 'Permission') return 'permission';
-  if (day.status === 'Absent' || day.workingMinutes === 0) return 'absent';
-  if (day.status === 'MissingPunch') return 'missing-punch';
-  if ((day.otMinutesApproved ?? day.otMinutesCalculated) > 0) return 'overtime';
-  if (day.earlyOutMinutes > 0) return 'early-out';
-  return 'present';
-}
+/**
+ * Same tone tokens as the shared StatusBadge system (attendanceStatusTone),
+ * so a status never reads as a different colour depending which Attendance
+ * page you're on. 'overtime' has no direct Daily Attendance counterpart
+ * (it's a day characteristic Monthly derives from OT minutes, not a raw
+ * status value) so it gets the one tone the daily mapping doesn't use.
+ */
+const DAY_TONE: Record<string, BadgeTone> = {
+  present: 'success',
+  absent: 'danger',
+  lop: 'danger',
+  leave: 'neutral',
+  overtime: 'accent',
+  'early-out': 'warning',
+  'weekly-off': 'info',
+  holiday: 'info',
+  permission: 'warning',
+  'half-day': 'warning',
+  'missing-punch': 'danger',
+};
 
-const statusConfig: Record<string, { label: string; bg: string; fg: string; icon: string }> = {
-  present: { label: 'Present', bg: '#dcfce7', fg: '#166534', icon: '✓' },
-  absent: { label: 'Absent', bg: '#fee2e2', fg: '#991b1b', icon: '✕' },
-  leave: { label: 'Leave', bg: '#f3e8ff', fg: '#7e22ce', icon: 'L' },
-  overtime: { label: 'Overtime', bg: '#e0e7ff', fg: '#3730a3', icon: 'OT' },
-  'early-out': { label: 'Early Out', bg: '#ffedd5', fg: '#9a3412', icon: 'EO' },
-  'weekly-off': { label: 'Weekly Off', bg: '#dbeafe', fg: '#1e40af', icon: 'WO' },
-  holiday: { label: 'Holiday', bg: '#dbeafe', fg: '#1e40af', icon: 'HO' },
-  permission: { label: 'Permission', bg: '#fef9c3', fg: '#854d0e', icon: 'P' },
-  'missing-punch': { label: 'Missing Punch', bg: '#fee2e2', fg: '#991b1b', icon: 'MP' },
-  none: { label: '—', bg: 'transparent', fg: 'var(--foreground-muted)', icon: '' },
+const statusConfig: Record<string, { label: string; icon: string }> = {
+  present: { label: 'Present', icon: '✓' },
+  absent: { label: 'Absent', icon: '✕' },
+  lop: { label: 'LOP', icon: 'LP' },
+  leave: { label: 'Leave', icon: 'L' },
+  overtime: { label: 'Overtime', icon: 'OT' },
+  'early-out': { label: 'Early Out', icon: 'EO' },
+  'weekly-off': { label: 'Weekly Off', icon: 'WO' },
+  holiday: { label: 'Holiday', icon: 'HO' },
+  permission: { label: 'Permission', icon: 'P' },
+  'half-day': { label: 'Half Day', icon: 'HD' },
+  'missing-punch': { label: 'Missing Punch', icon: 'MP' },
+  none: { label: '—', icon: '' },
 };
 
 function cellContent(status: ReturnType<typeof dayStatus>): { bg: string; fg: string; text: string } {
-  const cfg = statusConfig[status];
-  const s = dayShort(status);
-  return { bg: cfg.bg, fg: cfg.fg, text: s };
+  const tone = DAY_TONE[status];
+  const { bg, fg } = tone ? toneColors(tone) : { bg: 'transparent', fg: 'var(--text-secondary)' };
+  return { bg, fg, text: dayShort(status) };
 }
 
 function dayShort(status: string): string {
@@ -111,6 +126,10 @@ function dayShort(status: string): string {
       return 'P';
     case 'absent':
       return 'A';
+    case 'lop':
+      return 'LP';
+    case 'half-day':
+      return 'HD';
     case 'leave':
       return 'L';
     case 'overtime':
@@ -149,6 +168,42 @@ function classNames(...c: (string | false | undefined)[]) {
   return c.filter(Boolean).join(' ');
 }
 
+/**
+ * Identity columns stay pinned while day 1-31 scrolls — this grid is easily
+ * 2,000px+ wide against a normal viewport, so without this, reading a day
+ * far to the right meant losing track of whose row it was. Same technique as
+ * the OT & Other Incentive register's STICKY_COLS/stickyStyle.
+ */
+const STICKY_COLS: Record<string, { left: number; width: number }> = {
+  sNo: { left: 0, width: 50 },
+  employeeCode: { left: 50, width: 90 },
+  refCode: { left: 140, width: 90 },
+  employeeName: { left: 230, width: 160 },
+  department: { left: 390, width: 130 },
+};
+const STICKY_TOTAL = 520;
+
+function stickyStyle(key: string, bg: string, isHeader: boolean): CSSProperties {
+  const s = STICKY_COLS[key];
+  if (!s) return {};
+  return {
+    position: 'sticky',
+    left: s.left,
+    minWidth: s.width,
+    maxWidth: s.width,
+    // Without this, content wider than the column (a long department or
+    // employee name) doesn't wrap — whiteSpace: nowrap on these cells means
+    // it just overflows the box and paints over the sticky cell's neighbours,
+    // which for a `position: sticky` element renders above the day-grid cells
+    // regardless of DOM order.
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    zIndex: isHeader ? 3 : 1,
+    backgroundColor: bg,
+    boxShadow: s.left + s.width === STICKY_TOTAL ? '1px 0 0 var(--border-main)' : undefined,
+  };
+}
+
 const now = new Date();
 
 export default function MonthlyAttendancePage() {
@@ -165,6 +220,10 @@ export default function MonthlyAttendancePage() {
   const [designationFilter, setDesignationFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // Independent of `statusFilter` (OPEN/FINALIZED/FROZEN) — verification is
+  // its own dimension, same as it was on the old Daily Attendance page.
+  const [verifiedFilter, setVerifiedFilter] = useState<'' | 'verified' | 'unverified'>('');
+  const [verifyingEmployeeId, setVerifyingEmployeeId] = useState<number | null>(null);
   const [departments, setDepartments] = useState<MasterOption[]>([]);
   const [designations, setDesignations] = useState<MasterOption[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<MasterOption[]>([]);
@@ -226,13 +285,16 @@ export default function MonthlyAttendancePage() {
         const match = emp.days.some((d) => dayStatus(d) === statusFilter);
         if (!match) return false;
       }
+      if (verifiedFilter === 'verified' && !emp.summary?.verifiedAt) return false;
+      if (verifiedFilter === 'unverified' && emp.summary?.verifiedAt) return false;
       return true;
     });
-  }, [data, search, departmentFilter, designationFilter, typeFilter, statusFilter]);
+  }, [data, search, departmentFilter, designationFilter, typeFilter, statusFilter, verifiedFilter]);
 
   const stats = useMemo(() => {
     let present = 0;
     let absent = 0;
+    let lop = 0;
     let earlyOut = 0;
     let overtime = 0;
     let leave = 0;
@@ -241,6 +303,7 @@ export default function MonthlyAttendancePage() {
         const s = dayStatus(d);
         if (s === 'present') present++;
         else if (s === 'absent') absent++;
+        else if (s === 'lop') lop++;
         else if (s === 'early-out') earlyOut++;
         else if (s === 'overtime') overtime++;
         else if (s === 'leave') leave++;
@@ -250,9 +313,11 @@ export default function MonthlyAttendancePage() {
       totalEmployees: filteredData.length,
       present,
       absent,
+      lop,
       earlyOut,
       overtime,
       leave,
+      verified: filteredData.filter((e) => e.summary?.verifiedAt).length,
     };
   }, [filteredData]);
 
@@ -276,132 +341,151 @@ export default function MonthlyAttendancePage() {
 
   const reopenFields: FieldDef[] = [{ name: 'reason', label: 'Reopen Reason', type: 'textarea', required: true }];
 
+  /** Per-row toggle — same one-click, no-confirm-modal treatment the old Daily Attendance verify button had. */
+  const toggleEmployeeVerified = async (emp: EmployeeMonth) => {
+    const url = emp.summary?.verifiedAt
+      ? '/api/workforce/attendance/monthly/unverify'
+      : '/api/workforce/attendance/monthly/verify';
+    setVerifyingEmployeeId(emp.employeeId);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, employeeId: emp.employeeId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Action failed');
+      toast.success(emp.summary?.verifiedAt ? `${emp.employeeCode} marked unverified.` : `${emp.employeeCode} marked verified.`);
+      fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setVerifyingEmployeeId(null);
+    }
+  };
+
   const handleExport = () => {
     downloadUrl(`/api/biometric/export?year=${year}&month=${month}`);
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Monthly Attendance
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Track and manage employee attendance records
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={month}
-            onChange={(e) => setMonth(Number(e.target.value))}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-              <option key={m} value={m}>
-                {new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <span
-            className="rounded-full px-3 py-1 text-xs font-medium"
-            style={{
-              backgroundColor: monthStatus === 'FROZEN' ? '#fee2e2' : monthStatus === 'FINALIZED' ? '#fef9c3' : '#dcfce7',
-              color: monthStatus === 'FROZEN' ? '#991b1b' : monthStatus === 'FINALIZED' ? '#854d0e' : '#166534',
-            }}
-          >
-            {monthStatus === 'FROZEN' ? '🔒 Frozen' : monthStatus}
-          </span>
-          {/* Phase 18 — filter and export controls */}
-          <input
-            type="text"
-            placeholder="Search employee…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-40 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Statuses</option>
-            <option value="OPEN">Open</option>
-            <option value="FINALIZED">Finalized</option>
-            <option value="FROZEN">Frozen</option>
-            <option value="READY_FOR_PAYROLL">Ready for Payroll</option>
-          </select>
-          <button
-            onClick={handleExport}
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-white"
-            style={{ backgroundColor: 'var(--primary)' }}
-          >
-            Export CSV
-          </button>
-          {monthStatus === 'OPEN' && (
-            <button
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
+      <PageHeader
+        eyebrow="Attendance"
+        title="Monthly Attendance"
+        description="Track and manage employee attendance records"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-36">
+              <SearchableSelect
+                value={month}
+                onChange={(v) => setMonth(Number(v))}
+                options={Array.from({ length: 12 }, (_, i) => ({
+                  label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
+                  value: i + 1,
+                }))}
+              />
+            </div>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="w-24 rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <StatusBadge tone={periodStatusTone(monthStatus)} size="sm">
+              {monthStatus === 'FROZEN' ? '🔒 Frozen' : monthStatus}
+            </StatusBadge>
+            {/* Phase 18 — filter and export controls */}
+            <input
+              type="text"
+              placeholder="Search employee…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-40 rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+            <div className="w-40">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(String(v))}
+                placeholder="All Statuses"
+                options={[
+                  { label: 'Open', value: 'OPEN' },
+                  { label: 'Finalized', value: 'FINALIZED' },
+                  { label: 'Frozen', value: 'FROZEN' },
+                  { label: 'Ready for Payroll', value: 'READY_FOR_PAYROLL' },
+                ]}
+              />
+            </div>
+            <Button variant="primary" onClick={handleExport}>Export CSV</Button>
+            {monthStatus === 'OPEN' && (
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalized')}
+              >
+                Finalize
+              </Button>
+            )}
+            {monthStatus === 'FINALIZED' && (
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}
+              >
+                Freeze
+              </Button>
+            )}
+            {monthStatus === 'FROZEN' && (
+              <Button variant="secondary" disabled={busy} onClick={() => setReopenModalOpen(true)}>
+                Reopen
+              </Button>
+            )}
+            <span className="h-6 w-px" style={{ backgroundColor: 'var(--border-main)' }} />
+            <Button
+              variant="success"
               disabled={busy}
-              onClick={() => runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalized')}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              onClick={() => runAction('/api/workforce/attendance/monthly/verify', { year, month }, 'Verified')}
             >
-              Finalize
-            </button>
-          )}
-          {monthStatus === 'FINALIZED' && (
-            <button
+              Verify Month
+            </Button>
+            <Button
+              variant="secondary"
               disabled={busy}
-              onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: '#991b1b' }}
+              onClick={() => runAction('/api/workforce/attendance/monthly/unverify', { year, month }, 'Unverified')}
             >
-              Freeze
-            </button>
-          )}
-          {monthStatus === 'FROZEN' && (
-            <button
-              disabled={busy}
-              onClick={() => setReopenModalOpen(true)}
-              className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Reopen
-            </button>
-          )}
-        </div>
-      </div>
+              Unverify Month
+            </Button>
+          </div>
+        }
+      />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-        <KPICard label="Total Employees" value={stats.totalEmployees} tone="info" icon={<Icon.Users />} />
-        <KPICard label="Present" value={stats.present} tone="success" icon={<Icon.Check />} />
-        <KPICard label="Absent" value={stats.absent} tone="danger" icon={<Icon.X />} />
-        <KPICard label="Early Out" value={stats.earlyOut} tone="warning" icon={<Icon.Clock />} />
-        <KPICard label="Overtime" value={stats.overtime} tone="info" icon={<Icon.Briefcase />} />
-        <KPICard label="Leave" value={stats.leave} tone="danger" icon={<Icon.Calendar />} />
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-8">
+        <KPICard label="Total Employees" value={stats.totalEmployees} tone="info" icon={<Users />} />
+        <KPICard label="Present" value={stats.present} tone="success" icon={<CircleCheck />} />
+        <KPICard label="Absent" value={stats.absent} tone="danger" icon={<CircleX />} />
+        <KPICard label="LOP" value={stats.lop} tone="danger" icon={<AlertTriangle />} />
+        <KPICard label="Early Out" value={stats.earlyOut} tone="warning" icon={<Clock />} />
+        <KPICard label="Overtime" value={stats.overtime} tone="info" icon={<Briefcase />} />
+        {/* Leave isn't a failure state — 'danger' read as a red X for something routine. KPICard has no neutral tone, so 'accent' is the closest non-alarming option. */}
+        <KPICard label="Leave" value={stats.leave} tone="accent" icon={<CalendarDays />} />
+        <KPICard label="Verified" value={stats.verified} tone="success" icon={<ShieldCheck />} />
       </div>
 
       {reopenInfo?.reopenedAt && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fde68a' }}>
+        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', border: '1px solid var(--color-warning)' }}>
           Reopened by <strong>{reopenInfo.reopenedByName ?? 'Unknown'}</strong> on {new Date(reopenInfo.reopenedAt).toLocaleString()}
           {reopenInfo.reopenReason ? <> — {reopenInfo.reopenReason}</> : null}
         </div>
       )}
 
       {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="flex-1 min-w-[200px]">
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
             Search by code or name…
           </label>
           <input
@@ -410,102 +494,140 @@ export default function MonthlyAttendancePage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search"
             className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           />
         </div>
         <FilterSelect label="Department" value={departmentFilter} onChange={setDepartmentFilter} options={departments} />
         <FilterSelect label="Designation" value={designationFilter} onChange={setDesignationFilter} options={designations} />
         <FilterSelect label="Type" value={typeFilter} onChange={setTypeFilter} options={employeeTypes} />
-        <div>
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+        <div className="w-40">
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
             Status
           </label>
-          <select
+          <SearchableSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-40 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All Status</option>
-            <option value="present">Present</option>
-            <option value="absent">Absent</option>
-            <option value="leave">Leave</option>
-            <option value="overtime">Overtime</option>
-            <option value="early-out">Early Out</option>
-          </select>
+            onChange={(v) => setStatusFilter(String(v))}
+            placeholder="All Status"
+            options={[
+              { label: 'Present', value: 'present' },
+              { label: 'Absent', value: 'absent' },
+              { label: 'LOP', value: 'lop' },
+              { label: 'Leave', value: 'leave' },
+              { label: 'Overtime', value: 'overtime' },
+              { label: 'Early Out', value: 'early-out' },
+            ]}
+          />
+        </div>
+        <div className="w-44">
+          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Verification
+          </label>
+          <SearchableSelect
+            value={verifiedFilter}
+            onChange={(v) => setVerifiedFilter(v as typeof verifiedFilter)}
+            placeholder="Verified & Unverified"
+            options={[
+              { label: 'Verified only', value: 'verified' },
+              { label: 'Unverified only', value: 'unverified' },
+            ]}
+          />
         </div>
       </div>
 
       {/* Grid */}
-      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <table className="text-xs">
           <thead>
-            <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
+            <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('sNo', 'var(--bg-hover)', true) }}>
                 S.No
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('employeeCode', 'var(--bg-hover)', true) }}>
                 Employee Code
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', 'var(--bg-hover)', true) }}>
                 Ref Code
               </th>
-              <th className="sticky left-0 z-10 px-3 py-2 text-left font-medium" style={{ backgroundColor: 'var(--surface-hover)', color: 'var(--foreground-muted)' }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('employeeName', 'var(--bg-hover)', true) }}>
                 Employee Name
               </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
+              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('department', 'var(--bg-hover)', true) }}>
                 Department
               </th>
               {dayList.map((d) => (
-                <th key={d} className="px-2 py-2 text-center font-medium" style={{ color: 'var(--foreground-muted)', minWidth: 34 }}>
+                <th key={d} className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)', minWidth: 34 }}>
                   {d}
                 </th>
               ))}
+              <th
+                className="px-3 py-2 text-center font-medium"
+                style={{
+                  color: 'var(--text-secondary)',
+                  position: 'sticky',
+                  right: 0,
+                  minWidth: 110,
+                  zIndex: 3,
+                  backgroundColor: 'var(--bg-hover)',
+                  boxShadow: '-1px 0 0 var(--border-main)',
+                }}
+              >
+                Verify
+              </th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={numDays + 5} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+                <td colSpan={numDays + 6} className="px-4 py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
                   Loading...
                 </td>
               </tr>
-            ) : filteredData.length === 0 ? (
+            ) : data.length === 0 ? (
               <tr>
-                <td colSpan={numDays + 5} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                  No employees found.
+                <td colSpan={numDays + 6}>
+                  <EmptyState title="No attendance data for this month" description="Nothing has been recorded yet for this period." />
                 </td>
               </tr>
             ) : filteredData.length === 0 ? (
               <tr>
-                <td colSpan={numDays + 4} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                  No employees match the current filters.
+                <td colSpan={numDays + 6}>
+                  <EmptyState
+                    title="No employees match the current filters"
+                    description="Try clearing the search, department, designation, type, or status filter."
+                  />
                 </td>
               </tr>
             ) : (
               filteredData.map((emp, idx) => {
                 const byDate = new Map(emp.days.map((d) => [d.date.slice(0, 10), d]));
+                const rowBg = idx % 2 === 1 ? 'var(--bg-subtle)' : 'var(--bg-card)';
                 return (
-                  <tr key={emp.employeeId} style={{ borderTop: '1px solid var(--border)' }}>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                  <tr
+                    key={emp.employeeId}
+                    style={{ borderTop: '1px solid var(--border-main)', backgroundColor: rowBg }}
+                    className="transition-colors"
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = rowBg)}
+                  >
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('sNo', rowBg, false) }}>
                       {idx + 1}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground)' }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeCode', rowBg, false) }}>
                       {emp.oldEmployeeCode ?? '—'}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', rowBg, false) }}>
                       {emp.employeeCode}
                     </td>
-                    <td className="sticky left-0 z-10 whitespace-nowrap px-3 py-1.5" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeName', rowBg, false) }}>
                       <Link
                         href={`/workforce/attendance/overview?employeeId=${emp.employeeId}&year=${year}&month=${month}`}
-                        title="Open day-by-day overview"
+                        title={emp.name.length > 18 ? `${emp.name} — open day-by-day overview` : 'Open day-by-day overview'}
                         className="hover:underline"
                       >
                         {emp.name}
                       </Link>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--foreground-muted)' }}>
+                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('department', rowBg, false) }} title={emp.department ?? undefined}>
                       {emp.department ?? '—'}
                     </td>
                     {dayList.map((d) => {
@@ -524,6 +646,33 @@ export default function MonthlyAttendancePage() {
                         </td>
                       );
                     })}
+                    <td
+                      className="px-2 py-1.5 text-center"
+                      style={{
+                        position: 'sticky',
+                        right: 0,
+                        minWidth: 110,
+                        zIndex: 1,
+                        backgroundColor: rowBg,
+                        boxShadow: '-1px 0 0 var(--border-main)',
+                      }}
+                    >
+                      <div className="flex items-center justify-center gap-1.5">
+                        <StatusBadge tone={emp.summary?.verifiedAt ? 'success' : 'neutral'} dot size="sm">
+                          {emp.summary?.verifiedAt ? 'Verified' : 'Unverified'}
+                        </StatusBadge>
+                        <button
+                          onClick={() => toggleEmployeeVerified(emp)}
+                          disabled={verifyingEmployeeId === emp.employeeId}
+                          title={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
+                          aria-label={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                          style={{ color: emp.summary?.verifiedAt ? 'var(--text-secondary)' : 'var(--color-success)' }}
+                        >
+                          {emp.summary?.verifiedAt ? <RotateCcw size={13} /> : <CircleCheck size={15} />}
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })
@@ -533,18 +682,21 @@ export default function MonthlyAttendancePage() {
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <span className="font-medium" style={{ color: 'var(--foreground)' }}>Legend:</span>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>Legend:</span>
         {Object.entries(statusConfig)
           .filter(([key]) => key !== 'none')
-          .map(([key, cfg]) => (
-            <div key={key} className="flex items-center gap-1.5">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-semibold" style={{ backgroundColor: cfg.bg, color: cfg.fg }}>
-                {cfg.icon}
-              </span>
-              <span style={{ color: 'var(--foreground-muted)' }}>{cfg.label}</span>
-            </div>
-          ))}
+          .map(([key, cfg]) => {
+            const { bg, fg } = toneColors(DAY_TONE[key]);
+            return (
+              <div key={key} className="flex items-center gap-1.5">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-semibold" style={{ backgroundColor: bg, color: fg }}>
+                  {cfg.icon}
+                </span>
+                <span style={{ color: 'var(--text-secondary)' }}>{cfg.label}</span>
+              </div>
+            );
+          })}
       </div>
 
       <FormModal
@@ -574,37 +726,16 @@ function FilterSelect({
   options: MasterOption[];
 }) {
   return (
-    <div>
-      <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+    <div className="w-40">
+      <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
-      <select
+      <SearchableSelect
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-40 rounded-lg border px-3 py-2 text-sm"
-        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-      >
-        <option value="">All {label}s</option>
-        {options.map((o) => (
-          <option key={o.id} value={o.name}>
-            {o.name}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => onChange(String(v))}
+        placeholder={`All ${label}s`}
+        options={options.map((o) => ({ label: o.name, value: o.name }))}
+      />
     </div>
   );
 }
-
-// Minimal inline icon set used by KPICard
-function IconBox({ children }: { children: React.ReactNode }) {
-  return <span className="inline-flex h-5 w-5 items-center justify-center">{children}</span>;
-}
-
-const Icon = {
-  Users: () => <IconBox>👥</IconBox>,
-  Check: () => <IconBox>✓</IconBox>,
-  X: () => <IconBox>✕</IconBox>,
-  Clock: () => <IconBox>⏰</IconBox>,
-  Briefcase: () => <IconBox>💼</IconBox>,
-  Calendar: () => <IconBox>📅</IconBox>,
-};

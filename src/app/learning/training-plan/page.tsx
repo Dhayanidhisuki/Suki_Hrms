@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, KPICard, KPIGrid, useConfirm } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, statusTone } from '@/components/ui';
+import type { ButtonVariant, Column, FieldDef } from '@/components/ui';
 
 interface TrainingPlan {
   id: number;
@@ -77,8 +77,14 @@ const schedulePeriods = [
   { label: 'Month-wise (From–To)', value: 'MONTH_WISE' },
 ];
 
+const PRIORITY_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
+  LOW: 'success',
+  MEDIUM: 'warning',
+  HIGH: 'danger',
+};
+
 export default function TrainingPlanPage() {
-  const { prompt } = useConfirm();
+
   const [records, setRecords] = useState<TrainingPlanLine[]>([]);
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
   const [programs, setPrograms] = useState<TrainingProgram[]>([]);
@@ -97,6 +103,11 @@ export default function TrainingPlanPage() {
   const [lineModalOpen, setLineModalOpen] = useState(false);
   const [editingLine, setEditingLine] = useState<TrainingPlanLine | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<TrainingPlanLine | null>(null);
+  // §14 REJECT/RETURN collect an optional reason — gated by ConfirmDialog
+  // instead of window.prompt.
+  const [actionConfirm, setActionConfirm] = useState<{ planId: number; action: string; label: string } | null>(null);
+  const [actionReason, setActionReason] = useState('');
 
   useEffect(() => {
     const loadOptions = async () => {
@@ -275,20 +286,12 @@ export default function TrainingPlanPage() {
     { key: 'competency', label: 'Competency', render: (row) => row.competency?.name || '—' },
     { key: 'participantCount', label: 'Participants', render: (row) => row.participantCount ?? '—' },
     { key: 'estimatedCost', label: 'Est. Cost', render: (row) => (row.estimatedCost != null ? `₹${row.estimatedCost}` : '—') },
-    { key: 'priority', label: 'Priority' },
-    { key: 'status', label: 'Status' },
+    { key: 'priority', label: 'Priority', render: (row) => <StatusBadge tone={PRIORITY_TONE[row.priority] ?? 'neutral'}>{row.priority}</StatusBadge> },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge tone={statusTone(row.status)}>{row.status}</StatusBadge> },
   ];
 
   // §14: annual plan approval workflow (SUBMIT/APPROVE/REJECT/RETURN/RESUBMIT/CANCEL).
-  const planAction = async (planId: number, action: string) => {
-    const reason = ['REJECT', 'RETURN'].includes(action)
-      ? (await prompt({
-          title: `${action[0]}${action.slice(1).toLowerCase()} plan`,
-          message: 'Add a reason for the record.',
-          placeholder: 'Reason',
-          multiline: true,
-        })) ?? ''
-      : undefined;
+  const planAction = async (planId: number, action: string, reason?: string) => {
     const res = await fetch(`/api/training-plans/${planId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -301,19 +304,30 @@ export default function TrainingPlanPage() {
     setRefresh((n) => n + 1);
   };
 
-  const planButtons = (p: TrainingPlan): { action: string; label: string; color: string }[] => {
+  const planButtons = (p: TrainingPlan): { action: string; label: string; variant: ButtonVariant }[] => {
     switch (p.status) {
-      case 'DRAFT': return [{ action: 'SUBMIT', label: 'Submit', color: 'var(--accent)' }];
-      case 'RETURNED': return [{ action: 'RESUBMIT', label: 'Resubmit', color: 'var(--accent)' }];
+      case 'DRAFT': return [{ action: 'SUBMIT', label: 'Submit', variant: 'primary' }];
+      case 'RETURNED': return [{ action: 'RESUBMIT', label: 'Resubmit', variant: 'primary' }];
       case 'SUBMITTED':
       case 'UNDER_REVIEW':
         return [
-          { action: 'APPROVE', label: 'Approve', color: '#059669' },
-          { action: 'RETURN', label: 'Return', color: '#d97706' },
-          { action: 'REJECT', label: 'Reject', color: '#dc2626' },
+          { action: 'APPROVE', label: 'Approve', variant: 'success' },
+          { action: 'RETURN', label: 'Return', variant: 'secondary' },
+          { action: 'REJECT', label: 'Reject', variant: 'danger' },
         ];
-      case 'APPROVED': return [{ action: 'CANCEL', label: 'Cancel', color: '#dc2626' }];
+      case 'APPROVED': return [{ action: 'CANCEL', label: 'Cancel', variant: 'danger' }];
       default: return [];
+    }
+  };
+
+  // REJECT/RETURN were the actions that asked for a reason — the same ones
+  // now gated by the reason ConfirmDialog; everything else fires directly.
+  const runPlanAction = (planId: number, b: { action: string; label: string }) => {
+    if (['REJECT', 'RETURN'].includes(b.action)) {
+      setActionReason('');
+      setActionConfirm({ planId, action: b.action, label: b.label });
+    } else {
+      void planAction(planId, b.action);
     }
   };
 
@@ -324,27 +338,25 @@ export default function TrainingPlanPage() {
     cost: records.reduce((sum, r) => sum + (r.estimatedCost || 0), 0),
   };
 
+  const visiblePlans = plans.filter((p) => !year || p.year === year);
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Plan</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setPlanModalOpen(true)}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            + Add Plan
-          </button>
-          <button
-            onClick={() => { setEditingLine(null); setLineModalOpen(true); }}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: '#0ea5e9' }}
-          >
-            + Add Line
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Plan"
+        description="Annual training plan lines with the approval workflow."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setPlanModalOpen(true)}>
+              + Add Plan
+            </Button>
+            <Button variant="primary" onClick={() => { setEditingLine(null); setLineModalOpen(true); }}>
+              + Add Line
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Planned Programs" value={kpis.planned} tone="info" />
@@ -353,80 +365,81 @@ export default function TrainingPlanPage() {
         <KPICard label="Estimated Cost" value={`₹${kpis.cost.toLocaleString()}`} tone="info" />
       </KPIGrid>
 
-      {plans.filter((p) => !year || p.year === year).length > 0 && (
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Plan Approval</h2>
-          <div className="space-y-1">
-            {plans.filter((p) => !year || p.year === year).map((p) => (
-              <div key={p.id} className="flex items-center justify-between text-sm" style={{ color: 'var(--foreground)' }}>
+      {visiblePlans.length > 0 && (
+        <SectionCard title="Plan Approval" count={visiblePlans.length}>
+          <div className="space-y-2">
+            {visiblePlans.map((p) => (
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm" style={{ color: 'var(--text-primary)' }}>
                 <span>
-                  {p.title ?? `Plan #${p.id}`} <em className="text-xs" style={{ color: 'var(--foreground-muted)' }}>({p.year})</em>
-                  <span className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--surface-muted)', color: 'var(--foreground-muted)' }}>{p.status}</span>
+                  {p.title ?? `Plan #${p.id}`} <em className="text-xs" style={{ color: 'var(--text-muted)' }}>({p.year})</em>
+                  <StatusBadge tone={statusTone(p.status)} className="ml-2">{p.status}</StatusBadge>
                 </span>
-                <span className="flex gap-1">
+                <span className="flex flex-wrap items-center gap-1.5">
                   <a
                     href={`/api/training-plans/${p.id}/export-excel`}
-                    className="rounded px-2 py-0.5 text-xs font-medium text-white"
-                    style={{ backgroundColor: '#0d9488' }}
+                    className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold text-white transition hover:opacity-90"
+                    style={{ backgroundColor: 'var(--color-success)' }}
                     title="Download annual training calendar (reference Excel format)"
                   >
                     Calendar Excel
                   </a>
                   {planButtons(p).map((b) => (
-                    <button key={b.action} onClick={() => void planAction(p.id, b.action)} className="rounded px-2 py-0.5 text-xs font-medium text-white" style={{ backgroundColor: b.color }}>
+                    <Button
+                      key={b.action}
+                      size="xs"
+                      variant={b.variant}
+                      onClick={() => runPlanAction(p.id, b)}
+                      style={b.action === 'RETURN' ? { color: 'var(--color-warning)' } : undefined}
+                    >
                       {b.label}
-                    </button>
+                    </Button>
                   ))}
                 </span>
               </div>
             ))}
           </div>
-        </div>
+        </SectionCard>
       )}
 
-      {error && (
-        <div
-          className="rounded-lg px-3 py-2 text-sm"
-          style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}
-        >
-          {error}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="text"
-          value={year}
-          onChange={(e) => { setYear(e.target.value); setPage(1); }}
-          placeholder="Year"
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        />
-        <select
-          value={month}
-          onChange={(e) => { setMonth(e.target.value); setPage(1); }}
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        >
-          <option value="">All months</option>
-          {months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
-        <select
-          value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        >
-          <option value="">All statuses</option>
-          {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
         onEdit={(row) => { setEditingLine(row); setLineModalOpen(true); }}
-        onDelete={handleDelete}
+        onDelete={(row) => setDeleteTarget(row)}
+        emptyMessage="No plan lines yet."
+        filters={
+          <>
+            <input
+              type="text"
+              value={year}
+              onChange={(e) => { setYear(e.target.value); setPage(1); }}
+              placeholder="Year"
+              className="form-control w-28"
+            />
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={months.map((m) => ({ label: m.label, value: m.value }))}
+                onChange={(v) => { setMonth(String(v)); setPage(1); }}
+                placeholder="All months"
+              />
+            </div>
+            <div className="w-44">
+              <SearchableSelect
+                value={status}
+                options={statuses.map((s) => ({ label: s, value: s }))}
+                onChange={(v) => { setStatus(String(v)); setPage(1); }}
+                placeholder="All statuses"
+              />
+            </div>
+          </>
+        }
       />
 
       <FormModal
@@ -447,6 +460,35 @@ export default function TrainingPlanPage() {
         onClose={() => { setLineModalOpen(false); setEditingLine(null); }}
         onSubmit={handleSaveLine}
         submitLabel={editingLine ? 'Update' : 'Create'}
+        layout="two-column"
+      />
+
+      <ConfirmDialog
+        title="Delete Plan Line"
+        message="Delete this training plan line?"
+        isOpen={deleteTarget !== null}
+        onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
+        onClose={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        title={actionConfirm ? `${actionConfirm.label} Plan` : ''}
+        message={
+          <span className="block">
+            {actionConfirm?.action === 'REJECT' ? 'Reject' : 'Return'} this training plan? You can note a reason below (optional).
+            <textarea
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              rows={2}
+              placeholder="Reason (optional)"
+              className="form-control mt-2"
+            />
+          </span>
+        }
+        confirmLabel={actionConfirm?.label ?? 'Confirm'}
+        isOpen={actionConfirm !== null}
+        onConfirm={() => { if (actionConfirm) void planAction(actionConfirm.planId, actionConfirm.action, actionReason); }}
+        onClose={() => setActionConfirm(null)}
       />
     </div>
   );

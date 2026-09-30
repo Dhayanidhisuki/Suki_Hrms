@@ -12,9 +12,21 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { DataTable, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import {
+  Button,
+  DataTable,
+  FormModal,
+  PageHeader,
+  SearchableSelect,
+  SectionCard,
+  useToast,
+  type Column,
+  type FieldDef,
+} from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import ConfirmationActionDialog, { type ConfirmationTarget } from '@/components/employees/ConfirmationActionDialog';
 import { formatDateNumeric, formatMonthYear } from '@/lib/format-date';
+import { displayName } from '@/lib/displayName';
 
 interface PendingConfirmation extends ConfirmationTarget {
   employeeType: { name: string } | null;
@@ -41,72 +53,6 @@ function buildExtendFields(): FieldDef[] {
   ];
 }
 
-const Icon = {
-  Download: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M12 15V3" />
-    </svg>
-  ),
-  Calendar: () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M8 2v4" />
-      <path d="M16 2v4" />
-      <rect width="18" height="18" x="3" y="4" rx="2" />
-      <path d="M3 10h18" />
-    </svg>
-  ),
-  Clock: () => (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 6v6l4 2" />
-    </svg>
-  ),
-  ChevronDown: () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  ),
-};
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <label
-      className="relative inline-flex min-w-[150px] items-center rounded-lg border text-sm"
-      style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
-    >
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        className="w-full cursor-pointer select-bare appearance-none bg-transparent py-2 pl-3 pr-8 focus:outline-none"
-        style={{ color: value ? 'var(--foreground)' : 'var(--foreground-muted)' }}
-      >
-        <option value="">{label}</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-      <span className="pointer-events-none absolute right-2.5" style={{ color: 'var(--foreground-muted)' }}>
-        <Icon.ChevronDown />
-      </span>
-    </label>
-  );
-}
-
 /** Month-range picker over probation end dates: "Apr 2026 – Sep 2026". */
 function DateRangePicker({
   from,
@@ -120,61 +66,39 @@ function DateRangePicker({
   const [open, setOpen] = useState(false);
   const label =
     from || to ? `${from ? formatMonthYear(`${from}-01`) : '…'} – ${to ? formatMonthYear(`${to}-01`) : '…'}` : 'All dates';
-  const inputStyle = { borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' };
 
   return (
     <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-3 rounded-lg border px-4 py-2 text-sm font-medium"
-        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-      >
+      <Button variant="secondary" onClick={() => setOpen((o) => !o)} leftIcon={<Icon name="calendar" size={16} style={{ color: 'var(--primary)' }} />}>
         {label}
-        <span style={{ color: 'var(--accent)' }}>
-          <Icon.Calendar />
-        </span>
-      </button>
+      </Button>
       {open && (
         <div
           className="absolute right-0 z-20 mt-2 w-64 space-y-3 rounded-xl border p-3 shadow-lg"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
         >
-          <div className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>
+          <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
             Probation end date between
           </div>
-          <label className="block text-xs" style={{ color: 'var(--foreground)' }}>
+          <label className="block text-xs" style={{ color: 'var(--text-primary)' }}>
             From
-            <input type="month" value={from} onChange={(e) => onChange(e.target.value, to)} className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm" style={inputStyle} />
+            <input type="month" value={from} onChange={(e) => onChange(e.target.value, to)} className="form-control mt-1" />
           </label>
-          <label className="block text-xs" style={{ color: 'var(--foreground)' }}>
+          <label className="block text-xs" style={{ color: 'var(--text-primary)' }}>
             To
-            <input type="month" value={to} onChange={(e) => onChange(from, e.target.value)} className="mt-1 w-full rounded-lg border px-2 py-1.5 text-sm" style={inputStyle} />
+            <input type="month" value={to} onChange={(e) => onChange(from, e.target.value)} className="form-control mt-1" />
           </label>
           <div className="flex justify-between">
-            <button type="button" onClick={() => onChange('', '')} className="text-xs hover:underline" style={{ color: 'var(--foreground-muted)' }}>
+            <button type="button" onClick={() => onChange('', '')} className="text-xs hover:underline" style={{ color: 'var(--text-muted)' }}>
               Clear
             </button>
-            <button type="button" onClick={() => setOpen(false)} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+            <button type="button" onClick={() => setOpen(false)} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
               Done
             </button>
           </div>
         </div>
       )}
     </div>
-  );
-}
-
-function ActionButton({ label, color, onClick }: { label: string; color: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded-md px-3 py-1 text-xs font-medium text-white transition hover:opacity-90"
-      style={{ backgroundColor: color }}
-    >
-      {label}
-    </button>
   );
 }
 
@@ -217,10 +141,11 @@ export default function ConfirmationPendingPage() {
   const { departments, designations, employeeTypes } = useMemo(() => {
     const uniq = (pick: (r: PendingConfirmation) => string | undefined) =>
       Array.from(new Set(items.map(pick).filter((v): v is string => Boolean(v)))).sort();
+    const toOptions = (names: string[]) => names.map((n) => ({ label: n, value: n }));
     return {
-      departments: uniq((r) => r.department?.name),
-      designations: uniq((r) => r.designation?.name),
-      employeeTypes: uniq((r) => r.employeeType?.name),
+      departments: toOptions(uniq((r) => r.department?.name)),
+      designations: toOptions(uniq((r) => r.designation?.name)),
+      employeeTypes: toOptions(uniq((r) => r.employeeType?.name)),
     };
   }, [items]);
 
@@ -247,8 +172,8 @@ export default function ConfirmationPendingPage() {
 
   const withReset =
     (set: (v: string) => void) =>
-    (v: string) => {
-      set(v);
+    (v: string | number | '') => {
+      set(String(v));
       setPage(1);
     };
 
@@ -282,7 +207,7 @@ export default function ConfirmationPendingPage() {
       const err = await res.json();
       throw new Error(err.error ?? 'Approve failed');
     }
-    toast.success(`${approveTarget.firstName} ${approveTarget.lastName} confirmed.`);
+    toast.success(`${displayName(approveTarget)} confirmed.`);
     fetchData();
   };
 
@@ -297,7 +222,7 @@ export default function ConfirmationPendingPage() {
       const err = await res.json();
       throw new Error(err.error ?? 'Extend failed');
     }
-    toast.success(`Probation extended for ${extendTarget.firstName} ${extendTarget.lastName}.`);
+    toast.success(`Probation extended for ${displayName(extendTarget)}.`);
     fetchData();
   };
 
@@ -314,7 +239,7 @@ export default function ConfirmationPendingPage() {
       const err = await res.json();
       throw new Error(err.error ?? 'Reject failed');
     }
-    toast.success(`${rejectTarget.firstName} ${rejectTarget.lastName} marked resigned.`);
+    toast.success(`${displayName(rejectTarget)} marked resigned.`);
     fetchData();
   };
 
@@ -325,8 +250,8 @@ export default function ConfirmationPendingPage() {
       key: 'name',
       label: 'Employee Name',
       render: (row) => (
-        <Link href={`/employees/${row.id}`} className="font-medium underline underline-offset-2 hover:opacity-80" style={{ color: 'var(--accent)' }}>
-          {row.firstName} {row.lastName}
+        <Link href={`/employees/${row.id}`} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+          {displayName(row)}
         </Link>
       ),
     },
@@ -339,10 +264,10 @@ export default function ConfirmationPendingPage() {
       label: 'Days Overdue',
       render: (row) => {
         const days = daysOverdue(row.probationEndDate);
-        const color = days > 90 ? 'var(--danger)' : days > 0 ? 'var(--warning)' : 'var(--foreground-muted)';
+        const color = days > 90 ? 'var(--color-danger)' : days > 0 ? 'var(--color-warning)' : 'var(--text-muted)';
         return (
-          <span className="inline-flex items-center gap-1 font-medium" style={{ color }}>
-            <Icon.Clock />
+          <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium" style={{ color }}>
+            <Icon name="clock" size={13} />
             {days > 0 ? `${days}d` : 'Due today'}
           </span>
         );
@@ -353,9 +278,20 @@ export default function ConfirmationPendingPage() {
       label: 'Actions',
       render: (row) => (
         <div className="flex gap-2 whitespace-nowrap">
-          <ActionButton label="Approve" color="var(--success)" onClick={() => setApproveTarget(row)} />
-          <ActionButton label="Extend" color="#d98b1a" onClick={() => setExtendTarget(row)} />
-          <ActionButton label="Reject" color="#d92d20" onClick={() => setRejectTarget(row)} />
+          <Button variant="success" size="xs" onClick={() => setApproveTarget(row)}>
+            Approve
+          </Button>
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => setExtendTarget(row)}
+            style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text, var(--color-warning))', borderColor: 'color-mix(in srgb, var(--color-warning) 40%, transparent)' }}
+          >
+            Extend
+          </Button>
+          <Button variant="danger" size="xs" onClick={() => setRejectTarget(row)}>
+            Reject
+          </Button>
         </div>
       ),
     },
@@ -363,61 +299,59 @@ export default function ConfirmationPendingPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Pending Confirmations
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Employees whose probation period has ended and are awaiting a confirmation decision.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <DateRangePicker
-            from={rangeFrom}
-            to={rangeTo}
-            onChange={(f, t) => {
-              setRangeFrom(f);
-              setRangeTo(t);
-              setPage(1);
-            }}
-          />
-          <button
-            type="button"
-            onClick={handleExport}
-            disabled={filtered.length === 0}
-            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            <Icon.Download />
-            Export
-          </button>
-        </div>
-      </div>
-
-      <DataTable
-        variant="card"
-        columns={columns}
-        data={pageRows}
-        loading={loading}
-        searchValue={search}
-        searchPlaceholder="Search by code or name..."
-        onSearchChange={withReset(setSearch)}
-        filters={
+      <PageHeader
+        eyebrow="Employees · Lifecycle"
+        title="Pending Confirmations"
+        description="Employees whose probation period has ended and are awaiting a confirmation decision."
+        actions={
           <>
-            <FilterSelect label="Department" value={department} options={departments} onChange={withReset(setDepartment)} />
-            <FilterSelect label="Designation" value={designation} options={designations} onChange={withReset(setDesignation)} />
-            <FilterSelect label="Type" value={employeeType} options={employeeTypes} onChange={withReset(setEmployeeType)} />
+            <DateRangePicker
+              from={rangeFrom}
+              to={rangeTo}
+              onChange={(f, t) => {
+                setRangeFrom(f);
+                setRangeTo(t);
+                setPage(1);
+              }}
+            />
+            <Button variant="primary" onClick={handleExport} disabled={filtered.length === 0} leftIcon={<Icon name="download" size={16} />}>
+              Export
+            </Button>
           </>
         }
-        pagination={{ page: safePage, limit: PAGE_SIZE, total: filtered.length, totalPages }}
-        onPageChange={setPage}
-        emptyMessage={
-          items.length === 0
-            ? 'No pending confirmations — everyone with a completed probation has been reviewed.'
-            : 'No pending confirmations match the current filters.'
-        }
       />
+
+      <SectionCard title="Awaiting decision" count={loading ? undefined : filtered.length} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={pageRows}
+          loading={loading}
+          searchValue={search}
+          searchPlaceholder="Search by code or name..."
+          onSearchChange={withReset(setSearch)}
+          filters={
+            <>
+              <div className="min-w-[160px]">
+                <SearchableSelect value={department} options={departments} placeholder="Department" onChange={withReset(setDepartment)} />
+              </div>
+              <div className="min-w-[160px]">
+                <SearchableSelect value={designation} options={designations} placeholder="Designation" onChange={withReset(setDesignation)} />
+              </div>
+              <div className="min-w-[140px]">
+                <SearchableSelect value={employeeType} options={employeeTypes} placeholder="Type" onChange={withReset(setEmployeeType)} />
+              </div>
+            </>
+          }
+          pagination={{ page: safePage, limit: PAGE_SIZE, total: filtered.length, totalPages }}
+          onPageChange={setPage}
+          emptyMessage={
+            items.length === 0
+              ? 'No pending confirmations — everyone with a completed probation has been reviewed.'
+              : 'No pending confirmations match the current filters.'
+          }
+        />
+      </SectionCard>
 
       <ConfirmationActionDialog
         key={`approve-${approveTarget?.id ?? 'none'}`}
@@ -429,7 +363,7 @@ export default function ConfirmationPendingPage() {
       />
 
       <FormModal
-        title={extendTarget ? `Extend Probation — ${extendTarget.firstName} ${extendTarget.lastName}` : 'Extend Probation'}
+        title={extendTarget ? `Extend Probation — ${displayName(extendTarget)}` : 'Extend Probation'}
         fields={buildExtendFields()}
         initialValues={{}}
         isOpen={extendTarget !== null}

@@ -43,7 +43,7 @@ const nf = new Intl.NumberFormat('en-IN');
 
 /**
  * Status colours. Recharts writes these straight into SVG fills and cannot
- * resolve `var(--success)`, so they are literals rather than theme tokens.
+ * resolve `var(--color-success)`, so they are literals rather than theme tokens.
  * They must not follow the accent: green/amber/red mean approved/pending/
  * rejected regardless of which theme is on.
  */
@@ -136,17 +136,17 @@ export default function OverviewDashboard() {
     return (
       <div className="mx-auto w-full max-w-[1440px]">
         <div className="card p-6">
-          <h2 className="text-[15px] font-bold" style={{ color: 'var(--foreground)' }}>
+          <h2 className="text-[15px] font-bold" style={{ color: 'var(--text-primary)' }}>
             Dashboard unavailable
           </h2>
-          <p className="mt-2 text-[13px]" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="mt-2 text-[13px]" style={{ color: 'var(--text-muted)' }}>
             {error ?? 'No data returned.'}
           </p>
           <button
             type="button"
             onClick={retry}
             className="mt-4 rounded-full border px-4 py-2 text-[12px] font-semibold"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
             Retry
           </button>
@@ -325,7 +325,7 @@ export default function OverviewDashboard() {
                   series={LEAVE_SERIES}
                 />
               </div>
-              <div className="mt-3 flex flex-wrap gap-4 text-[11.5px]" style={{ color: 'var(--foreground-muted)' }}>
+              <div className="mt-3 flex flex-wrap gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
                 {LEAVE_SERIES.map((l) => (
                   <span key={l.label} className="flex items-center gap-1.5">
                     <i className="h-2.5 w-2.5 rounded-sm" style={{ background: l.color }} />
@@ -384,11 +384,11 @@ export default function OverviewDashboard() {
           ) : (
             <table className="w-full text-[12.5px]">
               <thead>
-                <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                  <th className="pb-2 text-left text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>Head</th>
-                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>Employee</th>
-                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>Employer</th>
-                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>Total</th>
+                <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                  <th className="pb-2 text-left text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Head</th>
+                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Employee</th>
+                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Employer</th>
+                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total</th>
                 </tr>
               </thead>
               <tbody>
@@ -398,16 +398,16 @@ export default function OverviewDashboard() {
                   { head: 'Professional Tax', ee: statutory.professionalTax, er: null },
                   { head: 'TDS (Income Tax)', ee: statutory.tds, er: null },
                 ].map((r) => (
-                  <tr key={r.head} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <td className="py-2.5" style={{ color: 'var(--foreground-muted)' }}>{r.head}</td>
-                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>{inr(r.ee)}</td>
-                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>{r.er === null ? '—' : inr(r.er)}</td>
-                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>{inr(r.ee + (r.er ?? 0))}</td>
+                  <tr key={r.head} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                    <td className="py-2.5" style={{ color: 'var(--text-muted)' }}>{r.head}</td>
+                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(r.ee)}</td>
+                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.er === null ? '—' : inr(r.er)}</td>
+                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(r.ee + (r.er ?? 0))}</td>
                   </tr>
                 ))}
                 <tr>
-                  <td className="pt-2.5 font-bold" style={{ color: 'var(--foreground)' }}>Total Statutory</td>
-                  <td colSpan={3} className="pt-2.5 text-right font-bold tabular-nums" style={{ color: 'var(--foreground)' }}>
+                  <td className="pt-2.5 font-bold" style={{ color: 'var(--text-primary)' }}>Total Statutory</td>
+                  <td colSpan={3} className="pt-2.5 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
                     {inr(statutoryTotal)}
                   </td>
                 </tr>
@@ -431,7 +431,7 @@ export default function OverviewDashboard() {
                 <Row
                   label="Employees on hold"
                   value={
-                    <span style={{ color: payrollRun.holdLines > 0 ? 'var(--warning)' : undefined }}>
+                    <span style={{ color: payrollRun.holdLines > 0 ? 'var(--color-warning)' : undefined }}>
                       {nf.format(payrollRun.holdLines)}
                     </span>
                   }
@@ -443,7 +443,7 @@ export default function OverviewDashboard() {
         </Panel>
       </div>
 
-      <p className="pb-2 text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+      <p className="pb-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
         Live data from your HRMS database · as on {asOf}
       </p>
     </div>
@@ -477,8 +477,8 @@ function Stages({ current }: { current: string }) {
             key={s}
             className="flex-1 px-1 py-2 text-center text-[9.5px] font-semibold uppercase tracking-wide"
             style={{
-              background: done ? 'var(--info)' : 'var(--chart-track)',
-              color: done ? '#ffffff' : 'var(--foreground-muted)',
+              background: done ? 'var(--color-info)' : 'var(--chart-track)',
+              color: done ? '#ffffff' : 'var(--text-muted)',
             }}
             title={s}
           >

@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface Program {
   id: number;
@@ -28,6 +28,13 @@ interface Assignment {
 interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
 interface Department { id: number; name: string }
 interface Designation { id: number; name: string }
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  PENDING: 'warning',
+  IN_PROGRESS: 'info',
+  COMPLETED: 'success',
+  CANCELLED: 'neutral',
+};
 
 export default function InductionPage() {
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -143,35 +150,35 @@ export default function InductionPage() {
     { key: 'program', label: 'Program', render: (r) => r.program?.name ?? programs.find((p) => p.id === r.inductionProgramId)?.name ?? '—' },
     { key: 'assignedDate', label: 'Assigned', render: (r) => r.assignedDate?.slice(0, 10) ?? '—' },
     { key: 'targetDate', label: 'Target', render: (r) => r.targetDate?.slice(0, 10) ?? '—' },
-    { key: 'status', label: 'Status' },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status.replace('_', ' ')}</StatusBadge> },
     {
       key: 'actions', label: 'Actions',
       render: (r) => r.status === 'PENDING' || r.status === 'IN_PROGRESS' ? (
-        <div className="flex gap-2">
-          <button onClick={() => assignmentAction(r.id, 'COMPLETE')} className="text-xs font-medium" style={{ color: '#15803d' }}>Complete</button>
-          <button onClick={() => assignmentAction(r.id, 'CANCEL')} className="text-xs font-medium" style={{ color: '#dc2626' }}>Cancel</button>
+        <div className="flex gap-1">
+          <Button size="xs" variant="success" onClick={() => assignmentAction(r.id, 'COMPLETE')}>Complete</Button>
+          <Button size="xs" variant="danger" onClick={() => assignmentAction(r.id, 'CANCEL')}>Cancel</Button>
         </div>
       ) : '—',
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Induction Programs</h1>
-        <div className="flex gap-2">
-          <button onClick={() => { setEditProgId(null); setProgValues({}); setProgModal(true); }}
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-            + Program
-          </button>
-          <button onClick={() => { setAssignValues({}); setAssignModal(true); }}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}>
-            + Assign Joinee
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Induction Programs"
+        description="Induction programs for new joiners and their assignment status."
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => { setEditProgId(null); setProgValues({}); setProgModal(true); }}>
+              + Program
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => { setAssignValues({}); setAssignModal(true); }}>
+              + Assign Joinee
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Programs" value={programs.length} tone="info" />
@@ -180,11 +187,11 @@ export default function InductionPage() {
         <KPICard label="Completed" value={assignments.filter((a) => a.status === 'COMPLETED').length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <section>
-        <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Programs</h2>
-        <DataTable columns={progColumns} data={programs} loading={loading}
+        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Programs</h2>
+        <DataTable variant="card" columns={progColumns} data={programs} loading={loading}
           onEdit={(r) => {
             setEditProgId(r.id);
             setProgValues({ name: r.name, departmentId: r.departmentId ?? undefined, designationId: r.designationId ?? undefined, durationDays: r.durationDays ?? undefined, description: r.description ?? '' });
@@ -194,8 +201,8 @@ export default function InductionPage() {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Assignments</h2>
-        <DataTable columns={assignColumns} data={assignments} loading={loading} />
+        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Assignments</h2>
+        <DataTable variant="card" columns={assignColumns} data={assignments} loading={loading} />
       </section>
 
       <FormModal title={editProgId ? 'Edit Program' : 'Add Induction Program'} fields={progFields} initialValues={progValues}

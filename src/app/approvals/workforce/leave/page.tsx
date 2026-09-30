@@ -9,8 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
-import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { Button, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface LeaveRow {
   id: number;
@@ -27,6 +26,9 @@ interface LeaveRow {
 const rejectFields: FieldDef[] = [
   { name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true },
 ];
+
+const histTone = (status: string | null | undefined): BadgeTone =>
+  status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
 function useLeaveQueue(scope: 'manager' | 'hr' | 'actioned') {
   const [records, setRecords] = useState<LeaveRow[]>([]);
@@ -150,53 +152,45 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
     label: 'Status',
     render: (r) => {
       const moved = actioned[r.id];
-      if (!moved) return <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting your review</span>;
-      const tone = HIST_TONE[moved] ?? { bg: '#dcfce7', fg: '#166534' };
-      return (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-          {HIST_LABEL[moved] ?? moved}
-        </span>
-      );
+      if (!moved) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting your review</span>;
+      return <StatusBadge tone={histTone(moved)}>{HIST_LABEL[moved] ?? moved}</StatusBadge>;
     },
   };
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          {title}
-        </h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-          {description}
-        </p>
-      </div>
-
+    <SectionCard
+      title={title}
+      description={description}
+      count={loading ? undefined : records.length}
+      flush
+    >
       <DataTable
+        variant="card"
         columns={[...columns, outcomeColumn]}
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
         renderRowActions={(row) => actioned[row.id] ? (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Done</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
-          <>
-            <button
+          <div className="inline-flex items-center gap-1.5">
+            <Button
+              variant="success"
+              size="xs"
               onClick={() => setApproveId(row.id)}
               disabled={approving}
-              className="mr-3 text-xs font-medium hover:underline disabled:opacity-50"
-              style={{ color: '#166534' }}
             >
               Approve
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="danger"
+              size="xs"
               onClick={() => setRejectId(row.id)}
               disabled={rejecting}
-              className="text-xs font-medium hover:underline disabled:opacity-50"
-              style={{ color: '#991b1b' }}
             >
               Reject
-            </button>
-          </>
+            </Button>
+          </div>
         )}
       />
 
@@ -228,17 +222,9 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
           }
         }}
       />
-    </div>
+    </SectionCard>
   );
 }
-
-const HIST_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  cancelled: { bg: '#f1f5f9', fg: '#475569' },
-};
 
 const HIST_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -266,36 +252,30 @@ function LeaveHistorySection() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = HIST_TONE[r.status] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{HIST_LABEL[r.status ?? ''] ?? r.status}</span>;
-      },
+      render: (r) => <StatusBadge tone={histTone(r.status)}>{HIST_LABEL[r.status ?? ''] ?? r.status}</StatusBadge>,
     },
   ];
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>My Approval History</h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Leave requests you have already actioned. Read-only.</p>
-      </div>
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any leave requests yet." />
-    </div>
+    <SectionCard
+      title="My Approval History"
+      description="Leave requests you have already actioned. Read-only."
+      count={loading ? undefined : records.length}
+      flush
+    >
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any leave requests yet." />
+    </SectionCard>
   );
 }
 
 export default function LeaveApprovalPage() {
   return (
     <div className="space-y-8">
-      <MasterGroupTabs groupLabel="Workforce" moduleLabel="Approval Center" />
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>
-          Leave Approval
-        </h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Two-stage approval: Manager review, then HR finalization.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Approvals"
+        title="Leave Approval"
+        description="Two-stage approval: Manager review, then HR finalization."
+      />
 
       <LeaveQueueSection
         title="Pending My Approval (Reporting Manager)"

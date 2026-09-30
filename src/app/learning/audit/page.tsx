@@ -6,8 +6,8 @@
  */
 
 import { useState } from 'react';
-import { DataTable } from '@/components/ui';
-import type { Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column } from '@/components/ui';
 
 interface AuditRow {
   id: number;
@@ -36,10 +36,10 @@ const ENTITY_TYPES = [
   'TrainingProvider', 'CertificationMaster',
 ];
 
-const ACTION_TONE: Record<string, string> = {
-  CREATE: '#059669', UPDATE: '#2563eb', DELETE: '#dc2626', SUBMIT: '#7c3aed',
-  APPROVE: '#059669', REJECT: '#dc2626', RETURN: '#d97706', CANCEL: '#64748b',
-  GRADE: '#0891b2', PROMOTE: '#059669', RESOLVE: '#059669', VIEW: '#64748b',
+const ACTION_TONE: Record<string, BadgeTone> = {
+  CREATE: 'success', UPDATE: 'info', DELETE: 'danger', SUBMIT: 'accent',
+  APPROVE: 'success', REJECT: 'danger', RETURN: 'warning', CANCEL: 'neutral',
+  GRADE: 'info', PROMOTE: 'success', RESOLVE: 'success', VIEW: 'neutral',
 };
 
 export default function AuditTrailPage() {
@@ -72,9 +72,7 @@ export default function AuditTrailPage() {
     { key: 'entityId', label: 'Record', render: (r) => `#${r.entityId ?? '—'}${r.entityRef ? ` (${r.entityRef})` : ''}` },
     {
       key: 'action', label: 'Action', render: (r) => (
-        <span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: ACTION_TONE[r.action] ?? '#64748b' }}>
-          {r.action}
-        </span>
+        <StatusBadge tone={ACTION_TONE[r.action] ?? 'neutral'}>{r.action}</StatusBadge>
       ),
     },
     { key: 'actor', label: 'Actor', render: (r) => r.actorUserId ? `User #${r.actorUserId}` : r.actorSource },
@@ -82,39 +80,59 @@ export default function AuditTrailPage() {
     { key: 'remark', label: 'Remark', render: (r) => r.remark ?? '—' },
     {
       key: 'diff', label: 'Diff', render: (r) => (
-        <button onClick={() => setExpanded(expanded === r.id ? null : r.id)} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: 'var(--accent)' }}>
+        <Button size="xs" variant="primary" onClick={() => setExpanded(expanded === r.id ? null : r.id)}>
           {expanded === r.id ? 'Hide' : 'View'}
-        </button>
+        </Button>
       ),
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Audit Trail</h1>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Audit Trail"
+        description="Per-record history for every Learning entity — pick an entity type and search."
+      />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <select value={entityType} onChange={(e) => setEntityType(e.target.value)} className="rounded-lg border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-          {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <input value={entityId} onChange={(e) => setEntityId(e.target.value)} placeholder="Record ID (optional)" type="number" className="w-44 rounded-lg border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} />
-        <button onClick={() => void load()} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>
-          Search
-        </button>
-      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
-
-      <DataTable columns={columns} data={rows} loading={loading} emptyMessage="No audit entries — pick an entity and search." />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={rows}
+        loading={loading}
+        emptyMessage="No audit entries — pick an entity and search."
+        filters={
+          <>
+            <div className="w-56">
+              <SearchableSelect
+                value={entityType}
+                options={ENTITY_TYPES.map((t) => ({ value: t, label: t }))}
+                onChange={(v) => { if (v !== '') setEntityType(String(v)); }}
+                placeholder="Entity type"
+              />
+            </div>
+            <input
+              value={entityId}
+              onChange={(e) => setEntityId(e.target.value)}
+              placeholder="Record ID (optional)"
+              type="number"
+              className="form-control w-44"
+            />
+            <Button variant="primary" size="sm" onClick={() => void load()} loading={loading}>
+              Search
+            </Button>
+          </>
+        }
+      />
 
       {expanded !== null && (() => {
         const r = rows.find((x) => x.id === expanded);
         if (!r) return null;
         return (
-          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Entry #{r.id} — before/after</h2>
+          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+            <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Entry #{r.id} — before/after</h2>
             <DiffView row={r} />
           </div>
         );
@@ -129,11 +147,11 @@ function DiffView({ row }: { row: AuditRow }) {
   try { before = row.beforeJson ? JSON.parse(row.beforeJson) : {}; } catch { /* ignore */ }
   try { after = row.afterJson ? JSON.parse(row.afterJson) : {}; } catch { /* ignore */ }
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !['updatedAt'].includes(k));
-  if (keys.length === 0) return <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>No field-level detail recorded.</p>;
+  if (keys.length === 0) return <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No field-level detail recorded.</p>;
   return (
     <table className="w-full text-left text-xs">
       <thead>
-        <tr style={{ color: 'var(--foreground-muted)' }}>
+        <tr style={{ color: 'var(--text-muted)' }}>
           <th className="py-1 font-medium">Field</th>
           <th className="py-1 font-medium">Before</th>
           <th className="py-1 font-medium">After</th>
@@ -145,7 +163,7 @@ function DiffView({ row }: { row: AuditRow }) {
           const a = after[k] == null ? '—' : typeof after[k] === 'object' ? JSON.stringify(after[k]) : String(after[k]);
           const changed = b !== a;
           return (
-            <tr key={k} className="border-t" style={{ borderColor: 'var(--border)', color: changed ? 'var(--foreground)' : 'var(--foreground-muted)', fontWeight: changed ? 600 : 400 }}>
+            <tr key={k} className="border-t" style={{ borderColor: 'var(--border-main)', color: changed ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: changed ? 600 : 400 }}>
               <td className="py-1 pr-2">{k}</td>
               <td className="py-1 pr-2 max-w-64 truncate">{b}</td>
               <td className="py-1 max-w-64 truncate">{a}</td>

@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { KPIGrid, KPICard, Spinner } from '@/components/ui';
+import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, StatusBadge, statusTone, EmptyState } from '@/components/ui';
 
 interface RunData {
   id: number; year: number; month: number; status: string;
@@ -32,15 +32,17 @@ export default function PayrollStatusPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const latest = runs[0];
-  const statusColors: Record<string, string> = {
-    DRAFT: '#9ca3af', CALCULATED: '#3b82f6', VALIDATED: '#8b5cf6',
-    SUBMITTED: '#f59e0b', APPROVED: '#10b981', LOCKED: '#ef4444', POSTED: '#6366f1',
-  };
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payroll Status</h1>
-      {loading ? <Spinner /> : latest ? (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Payroll Status"
+        description="Latest payroll run status and recent runs."
+      />
+      {loading ? (
+        <div className="flex items-center justify-center py-16"><Spinner /></div>
+      ) : latest ? (
         <>
           <KPIGrid>
             <KPICard label="Latest Period" value={`${latest.month}/${latest.year}`} tone="info" />
@@ -48,23 +50,25 @@ export default function PayrollStatusPage() {
             <KPICard label="Employees" value={latest._count.lines} tone="info" />
             <KPICard label="Total Runs" value={runs.length} tone="success" />
           </KPIGrid>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Recent Runs</h2>
+          <SectionCard title="Recent Runs">
             <div className="space-y-2">
               {runs.slice(0, 6).map((r) => (
                 <Link key={r.id} href={`/payroll/processing/salary?runId=${r.id}`}
-                  className="flex items-center justify-between rounded-lg border p-3 text-sm hover:bg-gray-50"
-                  style={{ borderColor: 'var(--border)' }}>
+                  className="flex items-center justify-between rounded-lg border p-3 text-sm transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                   <span>{new Date(2000, r.month - 1, 1).toLocaleString('default', { month: 'long' })} {r.year}</span>
-                  <span className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
-                    style={{ backgroundColor: statusColors[r.status] ?? '#9ca3af' }}>{r.status}</span>
-                  <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{r._count.lines} emp</span>
+                  <StatusBadge tone={statusTone(r.status)}>{r.status}</StatusBadge>
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{r._count.lines} emp</span>
                 </Link>
               ))}
             </div>
-          </div>
+          </SectionCard>
         </>
-      ) : <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No payroll runs found.</div>}
+      ) : (
+        <SectionCard>
+          <EmptyState title="No payroll runs found." />
+        </SectionCard>
+      )}
     </div>
   );
 }

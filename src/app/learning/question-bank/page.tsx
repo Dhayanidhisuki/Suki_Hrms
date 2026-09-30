@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Group {
@@ -227,21 +227,21 @@ export default function QuestionBankPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Question Bank</h1>
-        <div className="flex gap-2">
-          <button onClick={() => { setEditGroupId(null); setGroupValues({}); setGroupModal(true); }}
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-            + Group
-          </button>
-          <button onClick={() => { setEditQId(null); setQValues({ questionType: 'MCQ', maxScore: 1 }); setQModal(true); }}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--accent)' }}>
-            + Question
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Question Bank"
+        description="Reusable question groups and items that feed assessments."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => { setEditGroupId(null); setGroupValues({}); setGroupModal(true); }}>
+              + Group
+            </Button>
+            <Button variant="primary" onClick={() => { setEditQId(null); setQValues({ questionType: 'MCQ', maxScore: 1 }); setQModal(true); }}>
+              + Question
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Groups" value={groups.length} tone="info" />
@@ -249,33 +249,36 @@ export default function QuestionBankPage() {
         <KPICard label="MCQ" value={questions.filter((q) => q.questionType === 'MCQ').length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <section>
-        <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Question Groups</h2>
+      <SectionCard title="Question Groups" count={loading ? undefined : groups.length} flush>
         <DataTable
+          variant="card"
           columns={groupColumns}
           data={groups}
           loading={loading}
           onEdit={(r) => { setEditGroupId(r.id); setGroupValues({ name: r.name, description: r.description ?? '', competencyId: r.competencyId ?? 0, skillId: r.skillId ?? 0, proficiencyLevelId: r.proficiencyLevelId ?? 0, trainingProgramId: r.trainingProgramId ?? 0, gradeId: r.gradeId ?? 0, passMark: r.passMark ?? '', durationMinutes: r.durationMinutes ?? '', randomQuestions: r.randomQuestions, negativeMarking: r.negativeMarking }); setGroupModal(true); }}
           onDelete={(r) => setDeleteGroupId(r.id)}
         />
-      </section>
+      </SectionCard>
 
-      <section>
-        <div className="mb-2 flex items-center gap-3">
-          <h2 className="text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Questions</h2>
-          <select
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value === '' ? '' : Number(e.target.value))}
-            className="rounded-lg border px-2 py-1 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            <option value="">All groups</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-        </div>
+      <SectionCard
+        title="Questions"
+        count={loading ? undefined : questions.length}
+        flush
+        actions={
+          <div className="w-56">
+            <SearchableSelect
+              value={groupFilter}
+              options={groups.map((g) => ({ label: g.name, value: g.id }))}
+              onChange={(v) => setGroupFilter(v === '' ? '' : Number(v))}
+              placeholder="All groups"
+            />
+          </div>
+        }
+      >
         <DataTable
+          variant="card"
           columns={qColumns}
           data={questions}
           loading={loading}
@@ -298,7 +301,7 @@ export default function QuestionBankPage() {
           }}
           onDelete={(r) => setDeleteQId(r.id)}
         />
-      </section>
+      </SectionCard>
 
       <FormModal title={editGroupId ? 'Edit Group' : 'Add Group'} fields={groupFields} initialValues={groupValues}
         isOpen={groupModal} onClose={() => setGroupModal(false)} onSubmit={submitGroup}

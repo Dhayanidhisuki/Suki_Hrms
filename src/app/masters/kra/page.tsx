@@ -34,7 +34,7 @@ interface Kra {
 interface Option { id: number; code: string; name: string }
 
 const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
+const inputStyle = { backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 
 export default function KraMasterPage() {
   const [rows, setRows] = useState<Kra[]>([]);
@@ -183,7 +183,7 @@ export default function KraMasterPage() {
       render: (row) => (
         <div className="leading-tight">
           <div className="font-medium">{row.name}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{row.category}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{row.category}</div>
         </div>
       ),
     },
@@ -192,7 +192,7 @@ export default function KraMasterPage() {
       label: 'Applies to',
       render: (row) => {
         const parts = [deptName(row.departmentId), desigName(row.designationId), row.jobRole].filter(Boolean);
-        return parts.length ? parts.join(' · ') : <span style={{ color: 'var(--foreground-muted)' }}>Company-wide</span>;
+        return parts.length ? parts.join(' · ') : <span style={{ color: 'var(--text-muted)' }}>Company-wide</span>;
       },
     },
     {
@@ -213,7 +213,7 @@ export default function KraMasterPage() {
       key: 'kpis',
       label: 'KPIs',
       render: (row) => (
-        <Link href={`/masters/kpi?kraId=${row.id}`} className="underline" style={{ color: 'var(--accent)' }}>
+        <Link href={`/masters/kpi?kraId=${row.id}`} className="underline" style={{ color: 'var(--primary)' }}>
           {row._count.kpis}
         </Link>
       ),
@@ -275,6 +275,7 @@ export default function KraMasterPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
       <ConfirmDialog
         isOpen={deleteId != null}

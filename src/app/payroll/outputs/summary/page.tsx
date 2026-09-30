@@ -5,9 +5,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useToast } from '@/components/ui';
+import { PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast } from '@/components/ui';
 
 interface SummaryData {
   run: { id: number; year: number; month: number; status: string };
@@ -26,7 +26,7 @@ interface PayrollRun {
 
 export default function PayrollSummaryPage() {
   return (
-    <Suspense fallback={<div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}>
+    <Suspense fallback={<div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>}>
       <PayrollSummaryContent />
     </Suspense>
   );
@@ -40,6 +40,7 @@ function PayrollSummaryContent() {
   const [selectedRun, setSelectedRun] = useState(initialRunId ?? '');
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -54,18 +55,28 @@ function PayrollSummaryContent() {
       .finally(() => setLoading(false));
   }, [initialRunId]);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchSummary = useCallback(async () => {
     if (!selectedRun) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/payroll/runs/${selectedRun}/summary`);
-      if (!res.ok) throw new Error('Failed to fetch summary');
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch summary');
+      if (seq !== fetchSeqRef.current) return;
       setSummary(json);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [selectedRun, toast]);
 
@@ -74,120 +85,109 @@ function PayrollSummaryContent() {
   const fmt = (n: number) => n.toFixed(2);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Payroll Summary</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Totals and breakdown for a payroll run.
-        </p>
-      </div>
-
-      <div className="flex gap-3 items-end">
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Payroll Run</label>
-          <select
-            value={selectedRun}
-            onChange={(e) => setSelectedRun(e.target.value)}
-            className="mt-1 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          >
-            <option value="">Select…</option>
-            {runs.map((r) => (
-              <option key={r.id} value={r.id}>{r.year}-{String(r.month).padStart(2, '0')} ({r.status})</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {loading && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>}
-
-      {summary && !loading && (
-        <div className="space-y-6">
-          {/* Headcount */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Total Employees</p>
-              <p className="text-2xl font-semibold mt-1">{summary.headcount.total}</p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Processed (OK)</p>
-              <p className="text-2xl font-semibold mt-1" style={{ color: 'var(--success)' }}>{summary.headcount.ok}</p>
-            </div>
-            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>On Hold</p>
-              <p className="text-2xl font-semibold mt-1" style={{ color: 'var(--warning)' }}>{summary.headcount.hold}</p>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Payroll"
+        title="Payroll Summary"
+        description="Totals and breakdown for a payroll run."
+        actions={
+          <div className="flex items-center gap-3">
+            {summary && <StatusBadge tone={statusTone(summary.run.status)} size="sm" dot>{summary.run.status}</StatusBadge>}
+            <div className="w-56">
+              <SearchableSelect
+                value={selectedRun}
+                onChange={(v) => setSelectedRun(String(v))}
+                placeholder="Select a run…"
+                options={runs.map((r) => ({ value: r.id, label: `${r.year}-${String(r.month).padStart(2, '0')} (${r.status})` }))}
+              />
             </div>
           </div>
+        }
+      />
+
+      {loading && <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>}
+
+      {!loading && error && <Alert tone="danger">{error}</Alert>}
+
+      {summary && !loading && !error && (
+        <div className="space-y-4">
+          {/* Headcount */}
+          <KPIGrid columns={3}>
+            <KPICard label="Total Employees" value={summary.headcount.total} tone="info" />
+            <KPICard label="Processed (OK)" value={summary.headcount.ok} tone="success" />
+            <KPICard label="On Hold" value={summary.headcount.hold} tone={summary.headcount.hold > 0 ? 'warning' : 'success'} />
+          </KPIGrid>
 
           {/* Totals */}
-          <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <h2 className="text-sm font-semibold mb-4" style={{ color: 'var(--foreground)' }}>Totals</h2>
+          <SectionCard title="Totals">
             <div className="grid grid-cols-2 gap-x-8 gap-y-2 md:grid-cols-3">
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Gross Earnings</span><span className="text-sm font-medium" style={{ color: 'var(--success)' }}>+{fmt(summary.totals.grossEarnings)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>OT Amount</span><span className="text-sm font-medium" style={{ color: 'var(--success)' }}>+{fmt(summary.totals.otAmount)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Other Earnings</span><span className="text-sm font-medium" style={{ color: 'var(--success)' }}>+{fmt(summary.totals.otherEarnings)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>PF Employee</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.pfEmployee)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>PF Employer</span><span className="text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>{fmt(summary.totals.pfEmployer)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>ESI Employee</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.esiEmployee)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Professional Tax</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.professionalTax)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>TDS</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.tds)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>LOM</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.lomAmount)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>LWF</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.lwfAmount)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Health Insurance</span><span className="text-sm font-medium" style={{ color: 'var(--warning)' }}>-{fmt(summary.totals.healthInsurance)}</span></div>
-              <div className="flex justify-between border-t pt-2 mt-2"><span className="text-sm font-semibold">Net Salary</span><span className="text-sm font-bold">{fmt(summary.totals.netSalary)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Gross Earnings</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>+{fmt(summary.totals.grossEarnings)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>OT Amount</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>+{fmt(summary.totals.otAmount)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Other Earnings</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>+{fmt(summary.totals.otherEarnings)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>PF Employee</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.pfEmployee)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>PF Employer</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>{fmt(summary.totals.pfEmployer)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>ESI Employee</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.esiEmployee)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Professional Tax</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.professionalTax)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>TDS</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.tds)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>LOM</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.lomAmount)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>LWF</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.lwfAmount)}</span></div>
+              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Health Insurance</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.healthInsurance)}</span></div>
+              <div className="mt-2 flex justify-between border-t pt-2" style={{ borderColor: 'var(--border-main)' }}><span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Net Salary</span><span className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(summary.totals.netSalary)}</span></div>
             </div>
-          </div>
+          </SectionCard>
 
           {/* By Employee Type */}
           {summary.byEmployeeType.length > 0 && (
-            <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <h2 className="text-sm font-semibold mb-4" style={{ color: 'var(--foreground)' }}>By Employee Type</h2>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <th className="text-left py-2">Type</th>
-                    <th className="text-right py-2">Count</th>
-                    <th className="text-right py-2">Gross</th>
-                    <th className="text-right py-2">Net</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.byEmployeeType.map((t) => (
-                    <tr key={t.employeeTypeId} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{t.employeeTypeName}</td>
-                      <td className="text-right py-2">{t.count}</td>
-                      <td className="text-right py-2">{fmt(t.gross)}</td>
-                      <td className="text-right py-2">{fmt(t.net)}</td>
+            <SectionCard title="By Employee Type" count={summary.byEmployeeType.length} flush>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Count</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Gross</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Net</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {summary.byEmployeeType.map((t, i) => (
+                      <tr key={t.employeeTypeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{t.employeeTypeName}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(t.gross)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(t.net)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
           )}
 
           {/* Hold Reasons */}
           {summary.holdReasons.length > 0 && (
-            <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-              <h2 className="text-sm font-semibold mb-4" style={{ color: 'var(--foreground)' }}>On Hold ({summary.holdReasons.length})</h2>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b" style={{ borderColor: 'var(--border)' }}>
-                    <th className="text-left py-2">Code</th>
-                    <th className="text-left py-2">Name</th>
-                    <th className="text-left py-2">Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.holdReasons.map((h, i) => (
-                    <tr key={i} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{h.employeeCode}</td>
-                      <td className="py-2">{h.name}</td>
-                      <td className="py-2" style={{ color: 'var(--warning)' }}>{h.holdReason}</td>
+            <SectionCard title="On Hold" count={summary.holdReasons.length} flush>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Reason</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {summary.holdReasons.map((h, i) => (
+                      <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{h.employeeCode}</td>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{h.name}</td>
+                        <td className="px-3 py-2" style={{ color: 'var(--color-warning)' }}>{h.holdReason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
           )}
         </div>
       )}

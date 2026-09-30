@@ -24,9 +24,12 @@ export async function GET(request: NextRequest) {
   const employee = await prisma.employee.findFirst({
     where: { id: ownEmployeeId, deletedAt: null },
     select: {
+      id: true,
       employeeCode: true,
+      profilePhotoPath: true,
       firstName: true,
       middleName: true,
+      fatherName: true,
       lastName: true,
       status: true,
       lifecycleState: true,
@@ -52,9 +55,12 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
+    id: employee.id,
     employeeCode: employee.employeeCode,
+    profilePhotoPath: employee.profilePhotoPath,
     firstName: employee.firstName,
     middleName: employee.middleName,
+    fatherName: employee.fatherName,
     lastName: employee.lastName,
     status: employee.status,
     lifecycleState: employee.lifecycleState,

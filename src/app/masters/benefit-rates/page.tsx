@@ -157,10 +157,10 @@ export default function BenefitRatesPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
             Benefit Components
           </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Create benefit components (e.g. Canteen Token, Petrol Allowance) with a monthly amount per Employee Type.
             Employees are enrolled on their profile or during creation.
           </p>
@@ -168,7 +168,7 @@ export default function BenefitRatesPage() {
         <button
           onClick={handleAdd}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
+          style={{ backgroundColor: 'var(--primary)' }}
         >
           + Add Component
         </button>
@@ -184,6 +184,7 @@ export default function BenefitRatesPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

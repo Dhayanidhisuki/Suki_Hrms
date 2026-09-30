@@ -77,20 +77,25 @@ export async function GET(request: NextRequest) {
     orderBy: { employeeCode: 'asc' },
   });
 
-  // Resolve reopenedByUserId -> a display name so the UI can show "Reopened
-  // by <name>" without a second round-trip; the summary already carries
-  // reopenedByUserId/reopenReason/reopenedAt, just never a human-readable name.
+  // Resolve reopenedByUserId/verifiedByUserId -> display names so the UI can
+  // show "Reopened by <name>" / "Verified by <name>" without a second
+  // round-trip; the summary already carries the raw user ids, just never a
+  // human-readable name.
   const reopenerIds = Array.from(
     new Set(employees.map((e) => e.monthlyAttendance[0]?.reopenedByUserId).filter((id): id is number => !!id))
   );
-  const reopeners = reopenerIds.length
+  const verifierIds = Array.from(
+    new Set(employees.map((e) => e.monthlyAttendance[0]?.verifiedByUserId).filter((id): id is number => !!id))
+  );
+  const actorIds = Array.from(new Set([...reopenerIds, ...verifierIds]));
+  const actors = actorIds.length
     ? await prisma.user.findMany({
-        where: { id: { in: reopenerIds } },
+        where: { id: { in: actorIds } },
         select: { id: true, email: true, employee: { select: { firstName: true, lastName: true } } },
       })
     : [];
-  const reopenerNames = new Map(
-    reopeners.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email])
+  const actorNames = new Map(
+    actors.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email])
   );
 
   const data = employees.map((e) => {
@@ -111,7 +116,11 @@ export async function GET(request: NextRequest) {
         return d;
       }),
       summary: summary
-        ? { ...summary, reopenedByName: summary.reopenedByUserId ? reopenerNames.get(summary.reopenedByUserId) ?? null : null }
+        ? {
+            ...summary,
+            reopenedByName: summary.reopenedByUserId ? actorNames.get(summary.reopenedByUserId) ?? null : null,
+            verifiedByName: summary.verifiedByUserId ? actorNames.get(summary.verifiedByUserId) ?? null : null,
+          }
         : null,
     };
   });

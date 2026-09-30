@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, Button, PageBreadcrumb, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface EncashRow {
   id: number;
@@ -41,15 +41,15 @@ interface Eligibility {
   calculationBasis: string | null;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  SUBMITTED: { bg: '#fef9c3', fg: '#854d0e' },
-  APPROVED: { bg: '#dbeafe', fg: '#1e40af' },
-  QUEUED_FOR_PAYROLL: { bg: '#dbeafe', fg: '#1e40af' },
-  PAID: { bg: '#dcfce7', fg: '#166534' },
-  REJECTED: { bg: '#fee2e2', fg: '#991b1b' },
-  CANCELLED: { bg: '#f1f5f9', fg: '#475569' },
-  LAPSED_ON_EXIT: { bg: '#f1f5f9', fg: '#475569' },
-  DRAFT: { bg: '#f1f5f9', fg: '#475569' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  SUBMITTED: 'warning',
+  APPROVED: 'info',
+  QUEUED_FOR_PAYROLL: 'info',
+  PAID: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'neutral',
+  LAPSED_ON_EXIT: 'neutral',
+  DRAFT: 'neutral',
 };
 const STATUS_LABEL: Record<string, string> = {
   SUBMITTED: 'Submitted',
@@ -116,64 +116,45 @@ export default function EssLeaveEncashmentPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => (
+        <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'} dot>
+          {STATUS_LABEL[r.status] ?? r.status}
+        </StatusBadge>
+      ),
     },
   ];
 
   const canApply = eligibility?.configured && eligibility.encashable.some((b) => b.available > 0);
 
   return (
-    <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'Leave Encashment' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Leave Encashment</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
-          Convert unused leave into payment. HR reviews each request and payroll settles the final amount.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Self Service"
+        title="Leave Encashment"
+        description="Convert unused leave into payment. HR reviews each request and payroll settles the final amount."
+        actions={
+          <Button variant="primary" onClick={() => setModalOpen(true)} disabled={!canApply}>
+            + Request Encashment
+          </Button>
+        }
+      />
 
       {!loading && eligibility && !eligibility.configured && (
-        <div className="rounded-2xl border px-4 py-3 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}>
+        <Alert tone="info">
           Leave encashment is not configured for your company yet — contact HR.
-        </div>
+        </Alert>
       )}
 
       {!loading && eligibility?.configured && (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Encashable Days</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{eligibility.totalAvailableDays.toFixed(1)}</div>
-          </div>
-          <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Annual Limit</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{eligibility.maxEncashableDays ?? '—'}</div>
-          </div>
-          <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Per Day (est.)</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{money(eligibility.perDaySalary)}</div>
-          </div>
-          <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Basis</div>
-            <div className="mt-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{eligibility.calculationBasis ?? '—'}</div>
-          </div>
-        </div>
+        <KPIGrid columns={4}>
+          <KPICard label="Encashable Days" value={eligibility.totalAvailableDays.toFixed(1)} tone="accent" />
+          <KPICard label="Annual Limit" value={eligibility.maxEncashableDays ?? '—'} tone="info" />
+          <KPICard label="Per Day (est.)" value={money(eligibility.perDaySalary)} tone="success" />
+          <KPICard label="Basis" value={eligibility.calculationBasis ?? '—'} tone="info" />
+        </KPIGrid>
       )}
 
-      <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>My Requests</h2>
-          <Button variant="primary" onClick={() => setModalOpen(true)} disabled={!canApply}>Submit Request</Button>
-        </div>
-
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No encashment requests yet." />
-      </div>
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No encashment requests yet." />
 
       {eligibility && (
         <EncashModal
@@ -242,96 +223,65 @@ function EncashModal({
     }
   };
 
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-  const labelClass = 'mb-1 block text-sm font-medium';
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div
-        className="w-full max-w-lg overflow-y-auto rounded-xl shadow-2xl max-h-[90vh]"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>Request Leave Encashment</h2>
-          <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
+    <OverlayModal open={isOpen} onClose={onClose} title="Request Leave Encashment" size="md">
+      <form onSubmit={handleSubmit} className="space-y-4 pb-2">
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Leave Type <span className="text-red-500">*</span>
+          </label>
+          <SearchableSelect
+            value={form.leaveMasterId}
+            options={eligibility.encashable.map((b) => ({
+              value: b.leaveMasterId,
+              label: `${b.name} — ${b.available.toFixed(1)} day(s) available`,
+            }))}
+            onChange={(v) => setForm({ ...form, leaveMasterId: String(v) })}
+            placeholder="Select…"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
-          <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Leave Type <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <select
-              value={form.leaveMasterId}
-              onChange={(e) => setForm({ ...form, leaveMasterId: e.target.value })}
-              required
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            >
-              <option value="">Select…</option>
-              {eligibility.encashable.map((b) => (
-                <option key={b.leaveMasterId} value={b.leaveMasterId} disabled={b.available <= 0}>
-                  {b.name} — {b.available.toFixed(1)} day(s) available
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Days to Encash <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="number"
+            min="0.5"
+            step="0.5"
+            max={selected?.available ?? undefined}
+            value={form.daysRequested}
+            onChange={(e) => setForm({ ...form, daysRequested: e.target.value })}
+            required
+            className="form-control"
+          />
+          {estimate > 0 && (
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Estimated <strong>{money(estimate)}</strong> at {money(eligibility.perDaySalary)}/day.
+              Payroll settles the final amount — this is an estimate only.
+            </p>
+          )}
+        </div>
 
-          <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Days to Encash <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <input
-              type="number"
-              min="0.5"
-              step="0.5"
-              max={selected?.available ?? undefined}
-              value={form.daysRequested}
-              onChange={(e) => setForm({ ...form, daysRequested: e.target.value })}
-              required
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            />
-            {estimate > 0 && (
-              <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                Estimated <strong>{money(estimate)}</strong> at {money(eligibility.perDaySalary)}/day.
-                Payroll settles the final amount — this is an estimate only.
-              </p>
-            )}
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Remark</label>
+          <textarea
+            value={form.remark}
+            onChange={(e) => setForm({ ...form, remark: e.target.value })}
+            rows={3}
+            className="form-control"
+          />
+        </div>
 
-          <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>Remark</label>
-            <textarea
-              value={form.remark}
-              onChange={(e) => setForm({ ...form, remark: e.target.value })}
-              rows={3}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Saving…' : 'Submit Request'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={submitting}>
+            Submit Request
+          </Button>
+        </div>
+      </form>
+    </OverlayModal>
   );
 }

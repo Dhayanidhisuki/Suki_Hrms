@@ -43,7 +43,7 @@ function Avatar({ name, photoPath }: { name: string; photoPath: string | null })
   return (
     <div
       className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white"
-      style={{ backgroundColor: 'var(--info)' }}
+      style={{ backgroundColor: 'var(--color-info)' }}
     >
       {initials || '?'}
     </div>
@@ -127,8 +127,8 @@ export default function MyTeamPage() {
     });
   };
 
-  const fg = { color: 'var(--foreground)' };
-  const muted = { color: 'var(--foreground-muted)' };
+  const fg = { color: 'var(--text-primary)' };
+  const muted = { color: 'var(--text-muted)' };
 
   return (
     <div className="space-y-4">
@@ -142,7 +142,7 @@ export default function MyTeamPage() {
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             className="rounded-lg border bg-transparent px-3 py-2 text-sm outline-none"
-            style={{ borderColor: 'var(--border)', ...fg }}
+            style={{ borderColor: 'var(--border-main)', ...fg }}
           >
             {[year, year - 1].filter((v, i, arr) => arr.indexOf(v) === i).map((y) => (
               <option key={y} value={y}>{y}</option>
@@ -153,7 +153,7 @@ export default function MyTeamPage() {
             onClick={() => doExport('excel')}
             disabled={members.length === 0}
             className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', ...fg }}
+            style={{ borderColor: 'var(--border-main)', ...fg }}
           >
             Export Excel
           </button>
@@ -162,7 +162,7 @@ export default function MyTeamPage() {
             onClick={() => doExport('pdf')}
             disabled={members.length === 0}
             className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', ...fg }}
+            style={{ borderColor: 'var(--border-main)', ...fg }}
           >
             Export PDF
           </button>
@@ -187,13 +187,13 @@ export default function MyTeamPage() {
         {loading ? (
           <p className="p-6 text-sm" style={muted}>Loading…</p>
         ) : error ? (
-          <p className="p-6 text-sm" style={{ color: 'var(--danger)' }}>{error}</p>
+          <p className="p-6 text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>
         ) : members.length === 0 ? (
           <p className="p-6 text-sm" style={muted}>No one reports to you.</p>
         ) : (
           <table className="w-full min-w-[720px] text-sm">
             <thead>
-              <tr className="border-b text-left text-xs font-medium uppercase tracking-wide" style={{ borderColor: 'var(--border)', ...muted }}>
+              <tr className="border-b text-left text-xs font-medium uppercase tracking-wide" style={{ borderColor: 'var(--border-main)', ...muted }}>
                 <th className="px-4 py-3" rowSpan={2}>Employee</th>
                 <th className="px-4 py-3" rowSpan={2}>Designation</th>
                 {leaveTypes.map((lt) => (
@@ -201,7 +201,7 @@ export default function MyTeamPage() {
                 ))}
                 <th className="px-4 py-2 text-center" colSpan={2}>Total</th>
               </tr>
-              <tr className="border-b text-center text-[11px] font-medium uppercase tracking-wide" style={{ borderColor: 'var(--border)', ...muted }}>
+              <tr className="border-b text-center text-[11px] font-medium uppercase tracking-wide" style={{ borderColor: 'var(--border-main)', ...muted }}>
                 {leaveTypes.map((lt) => (
                   <Fragment key={lt.leaveMasterId}>
                     <th className="px-2 py-1.5">Avail.</th>
@@ -218,7 +218,7 @@ export default function MyTeamPage() {
                   key={m.id}
                   onClick={() => router.push(`/ess/team/${m.id}`)}
                   className="cursor-pointer border-b transition-colors last:border-0 hover:bg-[var(--surface-hover,rgba(0,0,0,0.03))]"
-                  style={{ borderColor: 'var(--border)' }}
+                  style={{ borderColor: 'var(--border-main)' }}
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -234,17 +234,17 @@ export default function MyTeamPage() {
                     const b = balanceFor(m, lt.leaveMasterId);
                     return (
                       <Fragment key={lt.leaveMasterId}>
-                        <td className="px-2 py-3 text-center" style={{ color: 'var(--success)' }}>
+                        <td className="px-2 py-3 text-center" style={{ color: 'var(--color-success)' }}>
                           {b?.available ?? 0}
                         </td>
-                        <td className="px-2 py-3 text-center" style={{ color: 'var(--danger)' }}>
+                        <td className="px-2 py-3 text-center" style={{ color: 'var(--color-danger)' }}>
                           {b?.used ?? 0}
                         </td>
                       </Fragment>
                     );
                   })}
-                  <td className="px-2 py-3 text-center font-semibold" style={{ color: 'var(--success)' }}>{m.leaveAvailable}</td>
-                  <td className="px-2 py-3 text-center font-semibold" style={{ color: 'var(--danger)' }}>{m.leaveUsed}</td>
+                  <td className="px-2 py-3 text-center font-semibold" style={{ color: 'var(--color-success)' }}>{m.leaveAvailable}</td>
+                  <td className="px-2 py-3 text-center font-semibold" style={{ color: 'var(--color-danger)' }}>{m.leaveUsed}</td>
                 </tr>
               ))}
             </tbody>

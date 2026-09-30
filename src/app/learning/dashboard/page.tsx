@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, KPICard, KPIGrid, MiniBarChart, DonutChart, SectionCard, Tabs } from '@/components/ui';
+import { Alert, DataTable, KPICard, KPIGrid, MiniBarChart, DonutChart, PageHeader, SectionCard, Spinner, Tabs } from '@/components/ui';
 import type { Column } from '@/components/ui';
 
 interface Kpis {
@@ -64,10 +64,10 @@ type DashTab = 'overview' | 'metrics' | 'analytics';
 /** Compact stat tile — keeps every KPI visible without the heavy card look. */
 function StatTile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
-    <div className="rounded-lg border px-3 py-2.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>{label}</div>
-      <div className="mt-0.5 text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{value}</div>
-      {hint && <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{hint}</div>}
+    <div className="rounded-lg border px-3 py-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{label}</div>
+      <div className="mt-0.5 text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{value}</div>
+      {hint && <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{hint}</div>}
     </div>
   );
 }
@@ -75,9 +75,9 @@ function StatTile({ label, value, hint }: { label: string; value: string | numbe
 /** Small attention chip — a quieter alternative to a full KPI card. */
 function AttentionChip({ label, value, tone }: { label: string; value: number; tone: 'warn' | 'info' | 'ok' }) {
   const colors = {
-    warn: { bg: '#fef9c3', fg: '#854d0e' },
-    info: { bg: '#dbeafe', fg: '#1e40af' },
-    ok: { bg: '#dcfce7', fg: '#166534' },
+    warn: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning-text)' },
+    info: { bg: 'var(--color-info-bg)', fg: 'var(--color-info-text)' },
+    ok: { bg: 'var(--color-success-bg)', fg: 'var(--color-success-text)' },
   }[tone];
   return (
     <div className="flex items-center justify-between gap-4 rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: colors.bg, color: colors.fg }}>
@@ -129,18 +129,13 @@ export default function TrainingDashboardPage() {
   return (
     <div className="space-y-5">
       {/* Friendly header */}
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Learning Dashboard</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Training health at a glance — switch tabs for full metrics and analytics.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Learning Dashboard"
+        description="Training health at a glance — switch tabs for full metrics and analytics."
+      />
 
-      {error && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       {/* Hero row — the four numbers that matter most */}
       <KPIGrid columns={4}>
@@ -187,8 +182,8 @@ export default function TrainingDashboardPage() {
           )}
 
           <section>
-            <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Upcoming Training Sessions</h2>
-            <DataTable columns={columns} data={upcoming} loading={loading} emptyMessage="No upcoming training sessions." />
+            <h2 className="mb-2 text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Upcoming Training Sessions</h2>
+            <DataTable variant="card" columns={columns} data={upcoming} loading={loading} emptyMessage="No upcoming training sessions." />
           </section>
         </div>
       )}
@@ -305,7 +300,9 @@ export default function TrainingDashboardPage() {
         </div>
       )}
       {tab === 'analytics' && !charts && loading && (
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading analytics…</p>
+        <div className="flex justify-center py-10">
+          <Spinner label="Loading analytics" />
+        </div>
       )}
     </div>
   );

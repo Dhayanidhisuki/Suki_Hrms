@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { Checkbox, useToast } from '@/components/ui';
 
 interface LineItemInput {
   materialDescription: string;
@@ -99,16 +99,16 @@ export default function GNRFormModal({ isOpen, onClose, onSubmit, initialValues,
 
   if (!isOpen) return null;
 
-  const baseStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
-  const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
+  const baseStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
+  const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
   const labelClass = 'block text-sm font-medium mb-1';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-          <button onClick={onClose} className="text-lg hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
+      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl shadow-2xl" style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h2>
+          <button onClick={onClose} className="text-lg hover:opacity-70" style={{ color: 'var(--text-muted)' }}>×</button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
@@ -203,19 +203,19 @@ export default function GNRFormModal({ isOpen, onClose, onSubmit, initialValues,
             <label className={labelClass}>Line Items</label>
             <div className="space-y-2">
               {lineItems.map((item, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 rounded-lg border p-2" style={{ borderColor: 'var(--border)' }}>
+                <div key={idx} className="grid grid-cols-12 gap-2 rounded-lg border p-2" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="col-span-3"><input type="text" placeholder="Material description *" value={item.materialDescription} onChange={(e) => setLineItem(idx, 'materialDescription', e.target.value)} className="w-full rounded border px-2 py-1.5 text-sm" style={baseStyle} /></div>
                   <div className="col-span-2"><input type="text" placeholder="Item code" value={item.itemCode} onChange={(e) => setLineItem(idx, 'itemCode', e.target.value)} className="w-full rounded border px-2 py-1.5 text-sm" style={baseStyle} /></div>
                   <div className="col-span-2"><input type="number" min={0} step="0.0001" placeholder="Qty" value={item.quantity} onChange={(e) => setLineItem(idx, 'quantity', e.target.value === '' ? '' : Number(e.target.value))} className="w-full rounded border px-2 py-1.5 text-sm" style={baseStyle} /></div>
                   <div className="col-span-1"><input type="text" placeholder="Unit" value={item.unit} onChange={(e) => setLineItem(idx, 'unit', e.target.value)} className="w-full rounded border px-2 py-1.5 text-sm" style={baseStyle} /></div>
                   <div className="col-span-1"><input type="number" min={0} placeholder="Pkg" value={item.packageCount} onChange={(e) => setLineItem(idx, 'packageCount', e.target.value === '' ? '' : Number(e.target.value))} className="w-full rounded border px-2 py-1.5 text-sm" style={baseStyle} /></div>
-                  <div className="col-span-2 flex items-center gap-2"><label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={item.returnable} onChange={(e) => setLineItem(idx, 'returnable', e.target.checked)} className="accent-[var(--accent)]" /> Returnable</label></div>
-                  <div className="col-span-1 flex justify-end"><button type="button" onClick={() => removeLine(idx)} className="text-xs" style={{ color: 'var(--danger)' }}>Remove</button></div>
+                  <div className="col-span-2 flex items-center gap-2"><label className="flex items-center gap-1 text-xs"><Checkbox checked={item.returnable} onChange={(c) => setLineItem(idx, 'returnable', c)} /> Returnable</label></div>
+                  <div className="col-span-1 flex justify-end"><button type="button" onClick={() => removeLine(idx)} className="text-xs" style={{ color: 'var(--color-danger)' }}>Remove</button></div>
                   {errors[`lineItems.${idx}.materialDescription`] && <div className="col-span-12 text-xs text-red-500">Description is required</div>}
                 </div>
               ))}
             </div>
-            <button type="button" onClick={addLine} className="mt-2 rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>+ Add Line</button>
+            <button type="button" onClick={addLine} className="mt-2 rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>+ Add Line</button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -234,9 +234,9 @@ export default function GNRFormModal({ isOpen, onClose, onSubmit, initialValues,
             <textarea value={(values.remarks as string) ?? ''} onChange={(e) => handleChange('remarks', e.target.value)} rows={2} className={inputClass} style={baseStyle} />
           </div>
 
-          <div className="flex justify-end gap-2 border-t pt-4" style={{ borderColor: 'var(--border)' }}>
-            <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>Cancel</button>
-            <button type="submit" disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>{submitting ? 'Saving...' : submitLabel}</button>
+          <div className="flex justify-end gap-2 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
+            <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>Cancel</button>
+            <button type="submit" disabled={submitting} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>{submitting ? 'Saving...' : submitLabel}</button>
           </div>
         </form>
       </div>

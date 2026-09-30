@@ -12,7 +12,10 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { KPIGrid, KPICard, DataTable, Spinner, useToast } from '@/components/ui';
+import {
+  KPIGrid, KPICard, DataTable, Spinner, useToast,
+  PageHeader, SectionCard, StatusBadge, statusTone, periodStatusTone, EmptyState,
+} from '@/components/ui';
 import type { Column } from '@/components/ui';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -48,17 +51,13 @@ const MONTHS = [
 
 const now = new Date();
 
-const STATUS_PILL: Record<string, { bg: string; fg: string; label: string }> = {
-  DRAFT:      { bg: '#f3f4f6', fg: '#4b5563', label: 'Draft' },
-  CALCULATED: { bg: '#fef9c3', fg: '#854d0e', label: 'Calculated' },
-  APPROVED:   { bg: '#dbeafe', fg: '#1e40af', label: 'Approved' },
-  LOCKED:     { bg: '#fee2e2', fg: '#991b1b', label: 'Locked' },
-};
-
-const ATT_PILL: Record<string, { bg: string; fg: string }> = {
-  OPEN:      { bg: '#fef9c3', fg: '#854d0e' },
-  FINALIZED: { bg: '#dcfce7', fg: '#166534' },
-  FROZEN:    { bg: '#dbeafe', fg: '#1e40af' },
+// Run/attendance pills are StatusBadge-driven now — tones come from the
+// shared statusTone()/periodStatusTone() maps; only the label text stays local.
+const RUN_STATUS_LABEL: Record<string, string> = {
+  DRAFT: 'Draft',
+  CALCULATED: 'Calculated',
+  APPROVED: 'Approved',
+  LOCKED: 'Locked',
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -186,7 +185,7 @@ export default function PendingSalaryPage() {
     {
       key: 'employeeCode', label: 'Emp Code',
       render: (row) => (
-        <span className="font-mono text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
           {row.employeeCode}
         </span>
       ),
@@ -194,33 +193,27 @@ export default function PendingSalaryPage() {
     {
       key: 'name', label: 'Employee',
       render: (row) => (
-        <span className="font-medium" style={{ color: 'var(--foreground)' }}>{row.name}</span>
+        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{row.name}</span>
       ),
     },
     {
       key: 'holdReason', label: 'Hold Reason',
       render: (row) => (
-        <span className="text-sm" style={{ color: '#dc2626' }}>{row.holdReason ?? '—'}</span>
+        <span className="text-sm" style={{ color: 'var(--color-danger)' }}>{row.holdReason ?? '—'}</span>
       ),
     },
     {
       key: 'attendanceStatus', label: 'Attendance',
       render: (row) => {
         const s = row.attendanceStatus;
-        if (!s) return <span style={{ color: 'var(--foreground-muted)' }}>—</span>;
-        const p = ATT_PILL[s];
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium"
-            style={{ backgroundColor: p?.bg ?? '#f3f4f6', color: p?.fg ?? '#4b5563' }}>
-            {s}
-          </span>
-        );
+        if (!s) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+        return <StatusBadge tone={periodStatusTone(s)}>{s}</StatusBadge>;
       },
     },
     {
       key: 'grossEarnings', label: 'Gross', className: 'text-right',
       render: (row) => (
-        <span className="font-medium tabular-nums" style={{ color: 'var(--foreground)' }}>
+        <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
           {fmt(row.grossEarnings)}
         </span>
       ),
@@ -232,14 +225,14 @@ export default function PendingSalaryPage() {
         if (!s || s === 'OPEN') {
           return (
             <Link href="/workforce/attendance/monthly"
-              className="text-xs font-semibold hover:underline" style={{ color: 'var(--accent)' }}>
+              className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
               Finalize Attendance →
             </Link>
           );
         }
         return (
           <Link href="/payroll/processing/salary"
-            className="text-xs font-semibold hover:underline" style={{ color: 'var(--accent)' }}>
+            className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
             Recalculate →
           </Link>
         );
@@ -247,59 +240,99 @@ export default function PendingSalaryPage() {
     },
   ];
 
+  // All-runs overview — row click of the old table is now the explicit
+  // "View" action column (same handler: select that run).
+  const runColumns: Column<RunSummary>[] = [
+    {
+      key: 'month', label: 'Month',
+      render: (r) => (
+        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+          {MONTHS[r.month - 1]} {r.year}
+        </span>
+      ),
+    },
+    {
+      key: 'status', label: 'Status',
+      render: (r) => (
+        <StatusBadge tone={statusTone(r.status)}>{RUN_STATUS_LABEL[r.status] ?? r.status}</StatusBadge>
+      ),
+    },
+    { key: 'totalLines', label: 'Employees', numeric: true },
+    {
+      key: 'holdLines', label: 'On Hold', numeric: true,
+      render: (r) =>
+        r.holdLines > 0 ? (
+          <StatusBadge tone="danger">{r.holdLines}</StatusBadge>
+        ) : r.totalLines > 0 ? (
+          <StatusBadge tone="success">✓ Clear</StatusBadge>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'id', label: '',
+      render: (r) => (
+        <button type="button" onClick={() => setSelectedRunId(r.id)}
+          className="cursor-pointer text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+          View
+        </button>
+      ),
+    },
+  ];
+
   // Render
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: 'var(--foreground-muted)' }}>
-            Dashboard · Payroll
-          </p>
-          <h1 className="text-2xl font-extrabold tracking-tight" style={{ color: 'var(--foreground)' }}>
-            Pending Salary
-          </h1>
-        </div>
-        <input type="number" value={year} min={2020} max={2030}
-          onChange={(e) => setYear(Number(e.target.value))}
-          className="w-24 rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-      </div>
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Pending Salary"
+        description="Payroll runs with employee lines still on hold — finalize attendance or recalculate to clear them."
+        actions={
+          <input type="number" value={year} min={2020} max={2030}
+            onChange={(e) => setYear(Number(e.target.value))}
+            className="form-control w-24"
+            aria-label="Year" />
+        }
+      />
 
       {loading ? (
         <div className="flex items-center justify-center py-16"><Spinner /></div>
       ) : runs.length === 0 ? (
-        <div className="rounded-xl border px-6 py-16 text-center"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>
-            No payroll runs found for {year}.
-          </p>
-          <Link href="/payroll/processing/salary"
-            className="mt-4 inline-block rounded-full px-5 py-2 text-sm font-semibold text-white"
-            style={{ backgroundColor: 'var(--accent)' }}>
-            Create a Payroll Run →
-          </Link>
-        </div>
+        <SectionCard>
+          <EmptyState
+            title={`No payroll runs found for ${year}.`}
+            action={
+              <Link href="/payroll/processing/salary"
+                className="inline-block rounded-full px-5 py-2 text-sm font-semibold text-white"
+                style={{ backgroundColor: 'var(--primary)' }}>
+                Create a Payroll Run →
+              </Link>
+            }
+          />
+        </SectionCard>
       ) : (
         <>
           {/* Month tab strip */}
           <div className="flex flex-wrap gap-2">
             {runs.map((r) => {
               const isSelected = r.id === selectedRunId;
-              const pill = STATUS_PILL[r.status] ?? STATUS_PILL.DRAFT;
               return (
                 <button key={r.id} onClick={() => setSelectedRunId(r.id)}
-                  className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition"
                   style={{
-                    backgroundColor: isSelected ? 'var(--accent)' : 'var(--surface)',
-                    color: isSelected ? '#fff' : 'var(--foreground)',
-                    borderColor: isSelected ? 'var(--accent)' : 'var(--border)',
+                    backgroundColor: isSelected ? 'var(--primary)' : 'var(--bg-card)',
+                    color: isSelected ? 'var(--primary-foreground)' : 'var(--text-primary)',
+                    borderColor: isSelected ? 'var(--primary)' : 'var(--border-main)',
                   }}>
                   {MONTHS[r.month - 1]}
-                  <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-                    style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : pill.bg, color: isSelected ? '#fff' : pill.fg }}>
-                    {r.status}
-                  </span>
+                  {isSelected ? (
+                    <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                      style={{ backgroundColor: 'rgba(255,255,255,0.25)', color: 'var(--primary-foreground)' }}>
+                      {r.status}
+                    </span>
+                  ) : (
+                    <StatusBadge tone={statusTone(r.status)}>{r.status}</StatusBadge>
+                  )}
                 </button>
               );
             })}
@@ -358,18 +391,13 @@ export default function PendingSalaryPage() {
           {/* HOLD table */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+              <h2 className="flex items-center gap-2 text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
                 Employees on Hold
-                {totalHold > 0 && (
-                  <span className="ml-2 rounded-full px-2 py-0.5 text-xs font-bold"
-                    style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
-                    {totalHold}
-                  </span>
-                )}
+                {totalHold > 0 && <StatusBadge tone="danger">{totalHold}</StatusBadge>}
               </h2>
               <Link href="/payroll/processing/salary"
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)', backgroundColor: 'var(--surface)' }}>
+                className="rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}>
                 Open Payroll Run →
               </Link>
             </div>
@@ -377,90 +405,35 @@ export default function PendingSalaryPage() {
             {detailLoading ? (
               <div className="flex items-center justify-center py-10"><Spinner /></div>
             ) : totalHold === 0 ? (
-              <div className="rounded-xl border px-6 py-10 text-center"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full"
-                  style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <polyline points="20 6 9 17 4 12"/>
-                  </svg>
-                </div>
-                <p className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-                  All employees cleared
-                </p>
-                <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  No pending salary for {selectedRun ? `${MONTHS[selectedRun.month - 1]} ${selectedRun.year}` : 'this period'}.
-                </p>
-              </div>
+              <SectionCard>
+                <EmptyState
+                  title="All employees cleared"
+                  description={`No pending salary for ${selectedRun ? `${MONTHS[selectedRun.month - 1]} ${selectedRun.year}` : 'this period'}.`}
+                  icon={
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                  }
+                />
+              </SectionCard>
             ) : (
-              <DataTable columns={columns} data={holdEmployees} loading={false} emptyMessage="No employees on hold." rowKey={(r) => r.lineId} />
+              <DataTable variant="card" columns={columns} data={holdEmployees} loading={false} emptyMessage="No employees on hold." rowKey={(r) => r.lineId} />
             )}
           </div>
 
           {/* All-runs overview table */}
           {runs.length > 1 && (
             <div className="space-y-2">
-              <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground-muted)' }}>
+              <h2 className="text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
                 All Runs — {year}
               </h2>
-              <div className="overflow-hidden rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-xs font-semibold uppercase tracking-wider"
-                      style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
-                      <th className="px-4 py-3">Month</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Employees</th>
-                      <th className="px-4 py-3 text-right">On Hold</th>
-                      <th className="px-4 py-3"></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {runs.map((r) => {
-                      const pill = STATUS_PILL[r.status] ?? STATUS_PILL.DRAFT;
-                      return (
-                        <tr key={r.id} className="border-b cursor-pointer transition hover:opacity-80"
-                          style={{ borderColor: 'var(--border)', backgroundColor: r.id === selectedRunId ? 'var(--surface-hover)' : undefined }}
-                          onClick={() => setSelectedRunId(r.id)}>
-                          <td className="px-4 py-3 font-medium" style={{ color: 'var(--foreground)' }}>
-                            {MONTHS[r.month - 1]} {r.year}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="rounded-full px-2 py-0.5 text-xs font-medium"
-                              style={{ backgroundColor: pill.bg, color: pill.fg }}>
-                              {pill.label}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right tabular-nums" style={{ color: 'var(--foreground-muted)' }}>
-                            {r.totalLines}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            {r.holdLines > 0 ? (
-                              <span className="rounded-full px-2 py-0.5 text-xs font-bold"
-                                style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
-                                {r.holdLines}
-                              </span>
-                            ) : r.totalLines > 0 ? (
-                              <span className="rounded-full px-2 py-0.5 text-xs font-medium"
-                                style={{ backgroundColor: '#dcfce7', color: '#166534' }}>
-                                ✓ Clear
-                              </span>
-                            ) : (
-                              <span style={{ color: 'var(--foreground-muted)' }}>—</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <button onClick={(e) => { e.stopPropagation(); setSelectedRunId(r.id); }}
-                              className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
-                              View
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                variant="card"
+                columns={runColumns}
+                data={runs}
+                loading={false}
+                emptyMessage="No payroll runs."
+              />
             </div>
           )}
         </>

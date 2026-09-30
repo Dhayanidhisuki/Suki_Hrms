@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarX, TrendingDown, UserMinus, Users } from 'lucide-react';
-import { PageHeader, Spinner } from '@/components/ui';
+import { Alert, EmptyState, PageHeader, SectionCard, Spinner } from '@/components/ui';
 import { ReportBarChart, ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 
@@ -65,10 +65,8 @@ export default function AttritionDashboardPage() {
   if (error || !data) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Attrition" description="Exits over the last 12 months" />
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
-          <p className="text-sm text-[var(--text-muted)]">{error ?? 'No data returned.'}</p>
-        </div>
+        <PageHeader title="Attrition" description="Exits over the last 12 months" eyebrow="Dashboard" />
+        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
       </div>
     );
   }
@@ -122,14 +120,12 @@ export default function AttritionDashboardPage() {
       />
 
       {!hasExits ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border-main)] bg-[var(--bg-card)] px-6 py-16 text-center">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            No exit records in the last 12 months
-          </p>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Charts appear once exit interviews are recorded.
-          </p>
-        </div>
+        <SectionCard>
+          <EmptyState
+            title="No exit records in the last 12 months"
+            description="Charts appear once exit interviews are recorded."
+          />
+        </SectionCard>
       ) : (
         <div className="grid gap-5 lg:grid-cols-2">
           <ReportChartCard

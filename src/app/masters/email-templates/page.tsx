@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Email Templates"
       apiPath="/api/masters/email-templates"
+      mastersGroup="definition"
       codeLabel="Template Code"
       nameLabel="Template Name"
     />

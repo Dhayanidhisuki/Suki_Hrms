@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { DataTable, PageHeader, StatusBadge, statusTone, Tabs, useToast, type Column as TableColumn } from '@/components/ui';
 
 const REPORT_TABS = [
   { key: 'pipeline', label: 'Applicant Pipeline' },
@@ -89,6 +89,10 @@ const COLUMNS: Record<ReportKey, Column[]> = {
   ],
 };
 
+/** Status-shaped report columns render as pills; counts/scores/sums right-align. */
+const STATUS_KEYS = new Set(['status', 'joiningStatus', 'result']);
+const NUMERIC_KEYS = new Set(['daysToHire', 'daysInStage', 'slaDays', 'total', 'joined', 'conversionRate', 'proposedSalary', 'totalScore']);
+
 function formatValue(row: Record<string, unknown>, key: string): string {
   const v = row[key];
   if (v === null || v === undefined) return '—';
@@ -102,6 +106,9 @@ function formatValue(row: Record<string, unknown>, key: string): string {
   }
   return String(v);
 }
+
+/** Report rows come back as arbitrary records — give each a stable id for DataTable. */
+type ReportRow = Record<string, unknown> & { id: number };
 
 export default function RecruitmentReportsPage() {
   const [activeReport, setActiveReport] = useState<ReportKey>('pipeline');
@@ -130,70 +137,38 @@ export default function RecruitmentReportsPage() {
 
   const columns = COLUMNS[activeReport];
 
+  const tableColumns: TableColumn<ReportRow>[] = columns.map((c) => ({
+    key: c.key,
+    label: c.label,
+    numeric: NUMERIC_KEYS.has(c.key),
+    render: (row) => {
+      const text = formatValue(row, c.key);
+      return STATUS_KEYS.has(c.key) ? <StatusBadge tone={statusTone(text)} dot>{text}</StatusBadge> : text;
+    },
+  }));
+  const tableData: ReportRow[] = data.map((row, i) => ({ ...row, id: i }));
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Recruitment Reports</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>BRD §18 — 9 report types.</p>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Recruitment"
+        title="Recruitment Reports"
+        description="BRD §18 — 9 report types."
+      />
+
+      <div className="overflow-x-auto">
+        <Tabs<ReportKey> tabs={[...REPORT_TABS]} active={activeReport} onChange={setActiveReport} />
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {REPORT_TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setActiveReport(t.key)}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
-            style={{
-              backgroundColor: activeReport === t.key ? 'var(--accent)' : 'var(--surface)',
-              color: activeReport === t.key ? '#fff' : 'var(--foreground)',
-              border: `1px solid ${activeReport === t.key ? 'var(--accent)' : 'var(--border)'}`,
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <DataTable
+        variant="card"
+        columns={tableColumns}
+        data={tableData}
+        loading={loading}
+        emptyMessage="No data for this report."
+      />
 
-      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-        <table className="w-full text-sm">
-          <thead style={{ backgroundColor: 'var(--surface)' }}>
-            <tr>
-              {columns.map((c) => (
-                <th key={c.key} className="px-4 py-2 text-left font-semibold" style={{ color: 'var(--foreground)' }}>
-                  {c.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={columns.length} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                  Loading...
-                </td>
-              </tr>
-            ) : data.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                  No data for this report.
-                </td>
-              </tr>
-            ) : (
-              data.map((row, i) => (
-                <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
-                  {columns.map((c) => (
-                    <td key={c.key} className="px-4 py-2" style={{ color: 'var(--foreground)' }}>
-                      {formatValue(row, c.key)}
-                    </td>
-                  ))}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         Showing {data.length} record{data.length !== 1 ? 's' : ''}.
       </p>
     </div>

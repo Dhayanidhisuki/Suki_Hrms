@@ -13,7 +13,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, SectionCard, Tabs, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, SectionCard, Tabs, Button, Checkbox, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface LomRow {
@@ -71,7 +71,7 @@ const MinutesChip = ({ minutes, tone }: { minutes: number; tone: 'warning' | 'da
   minutes > 0 ? (
     <StatusBadge tone={tone}><span className="tabular-nums">{formatMinutes(minutes)}</span></StatusBadge>
   ) : (
-    <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
+    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
   );
 
 function LomQueueSection({ status, description, onLoaded }: { status: LomStatus; description: string; onLoaded: (s: LomStatus, rows: LomRow[]) => void }) {
@@ -153,11 +153,9 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
           label: '',
           className: 'w-10',
           render: (r: LomRow) => (
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selectedIds.has(r.id)}
-              onChange={(e) => { e.stopPropagation(); toggleSelect(r.id); }}
-              className="h-4 w-4 cursor-pointer accent-[var(--accent)]"
+              onChange={() => toggleSelect(r.id)}
               aria-label={`Select ${r.employee.employeeCode}`}
             />
           ),
@@ -169,7 +167,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{r.employee.employeeCode}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</div>
         </div>
       ),
     },
@@ -181,7 +179,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
         return (
           <span className="tabular-nums">
             {d.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })}
-            <span className="ml-1.5 text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+            <span className="ml-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
           </span>
         );
       },
@@ -193,10 +191,10 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
         r.shiftMaster ? (
           <div className="leading-tight">
             <div className="text-xs font-medium">{r.shiftMaster.code}</div>
-            <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{r.shiftMaster.graceMinutes}m grace</div>
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.shiftMaster.graceMinutes}m grace</div>
           </div>
         ) : (
-          <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
         ),
     },
     { key: 'lateMinutes', label: 'Late', render: (r) => <MinutesChip minutes={r.lateMinutes} tone="warning" /> },
@@ -212,7 +210,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
           key: 'lomApprovedMinutes',
           label: 'Approved (after grace)',
           className: 'text-right',
-          render: (r: LomRow) => <span className="font-semibold tabular-nums" style={{ color: 'var(--danger)' }}>−{formatMinutes(r.lomApprovedMinutes ?? 0)}</span>,
+          render: (r: LomRow) => <span className="font-semibold tabular-nums" style={{ color: 'var(--color-danger)' }}>−{formatMinutes(r.lomApprovedMinutes ?? 0)}</span>,
         }]
       : []),
   ];
@@ -224,8 +222,8 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
       actions={
         status === 'pending' && records.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="h-3.5 w-3.5 accent-[var(--accent)]" />
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Checkbox checked={allSelected} onChange={toggleSelectAll} />
               Select all
             </label>
             {selectedIds.size > 0 && (

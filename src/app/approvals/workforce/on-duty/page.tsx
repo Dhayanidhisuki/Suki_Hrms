@@ -12,8 +12,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
-import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { Button, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OnDutyRow {
   id: number;
@@ -28,6 +27,9 @@ interface OnDutyRow {
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+const histTone = (status: string | null | undefined): BadgeTone =>
+  status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
 
 function useOnDutyQueue(scope: 'manager' | 'hr' | 'actioned') {
   const [records, setRecords] = useState<OnDutyRow[]>([]);
@@ -61,7 +63,7 @@ function useOnDutyQueue(scope: 'manager' | 'hr' | 'actioned') {
 }
 
 function OnDutyQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
-  const { records, loading, visible, refetch } = useOnDutyQueue(scope);
+  const { records, loading, visible } = useOnDutyQueue(scope);
   const toast = useToast();
   const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
@@ -99,43 +101,35 @@ function OnDutyQueueSection({ title, scope, description }: { title: string; scop
     label: 'Status',
     render: (r) => {
       const moved = actioned[r.id];
-      if (!moved) return <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting your review</span>;
-      const tone = HIST_TONE[moved] ?? { bg: '#dcfce7', fg: '#166534' };
-      return (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-          {HIST_LABEL[moved] ?? moved}
-        </span>
-      );
+      if (!moved) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting your review</span>;
+      return <StatusBadge tone={histTone(moved)}>{HIST_LABEL[moved] ?? moved}</StatusBadge>;
     },
   };
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          {title}
-        </h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-          {description}
-        </p>
-      </div>
-
+    <SectionCard
+      title={title}
+      description={description}
+      count={loading ? undefined : records.length}
+      flush
+    >
       <DataTable
+        variant="card"
         columns={[...columns, outcomeColumn]}
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
         renderRowActions={(row) => actioned[row.id] ? (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Done</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
-          <>
-            <button onClick={() => setApproveId(row.id)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>
+          <div className="inline-flex items-center gap-1.5">
+            <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>
               Approve
-            </button>
-            <button onClick={() => setRejectId(row.id)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>
+            </Button>
+            <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>
               Reject
-            </button>
-          </>
+            </Button>
+          </div>
         )}
       />
 
@@ -175,16 +169,9 @@ function OnDutyQueueSection({ title, scope, description }: { title: string; scop
         }}
         submitLabel="Reject"
       />
-    </div>
+    </SectionCard>
   );
 }
-
-const HIST_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
 
 const HIST_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
@@ -211,31 +198,30 @@ function OnDutyHistorySection() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = HIST_TONE[r.status ?? ''] ?? { bg: '#f1f5f9', fg: '#475569' };
-        return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>{HIST_LABEL[r.status ?? ''] ?? r.status}</span>;
-      },
+      render: (r) => <StatusBadge tone={histTone(r.status)}>{HIST_LABEL[r.status ?? ''] ?? r.status}</StatusBadge>,
     },
   ];
 
   return (
-    <div className="space-y-2">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>My Approval History</h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Requests you have already actioned. Read-only.</p>
-      </div>
-      <DataTable columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
-    </div>
+    <SectionCard
+      title="My Approval History"
+      description="Requests you have already actioned. Read-only."
+      count={loading ? undefined : records.length}
+      flush
+    >
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
+    </SectionCard>
   );
 }
 
 export default function OnDutyApprovalPage() {
   return (
     <div className="space-y-6">
-      <MasterGroupTabs groupLabel="Workforce" moduleLabel="Approval Center" />
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-        On-Duty Approval
-      </h1>
+      <PageHeader
+        eyebrow="Approvals"
+        title="On-Duty Approval"
+        description="On-duty requests are reviewed by the Reporting Manager first, then finalized by HR."
+      />
 
       <OnDutyQueueSection
         title="Pending My Approval (Reporting Manager)"

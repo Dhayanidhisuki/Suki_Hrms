@@ -9,7 +9,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasPermission } from './rbac';
 
-type MasterGroup = 'org' | 'statutory' | 'shift' | 'dropdown' | 'definition';
+export type MasterGroup = 'org' | 'statutory' | 'shift' | 'dropdown' | 'definition';
+
+/** All master groups — for anything (e.g. the client-permission map on /api/auth/me) that needs to enumerate every group rather than resolve one from a path. */
+export const MASTER_GROUPS: MasterGroup[] = ['org', 'statutory', 'shift', 'dropdown', 'definition'];
 
 /**
  * Map API path prefix → master group.
@@ -41,6 +44,8 @@ const PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/payroll-workflow-config': 'statutory',
   '/api/masters/payroll-display-config': 'statutory',
   '/api/masters/comp-off-policy': 'definition',
+  '/api/masters/attendance-policy': 'definition',
+  '/api/masters/mispunch-policy': 'definition',
   '/api/masters/ot-incentive-slabs': 'definition',
   '/api/masters/attendance-bonus-config': 'definition',
   '/api/masters/lwf-rates': 'statutory',

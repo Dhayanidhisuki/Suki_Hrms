@@ -55,7 +55,8 @@ export default function SingleConfigPage({
       const res = await fetch(apiPath);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
-      setValues(json);
+      // API returns null when no config row exists yet — render defaults.
+      setValues(json ?? {});
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -80,7 +81,7 @@ export default function SingleConfigPage({
         throw new Error(json?.error ?? 'Failed to save');
       }
       const json = await res.json();
-      setValues(json);
+      setValues(json ?? {});
       toast.success('Saved successfully.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
@@ -96,7 +97,7 @@ export default function SingleConfigPage({
   if (loading) {
     return (
       <div className="flex items-center justify-center p-12">
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
       </div>
     );
   }
@@ -109,18 +110,18 @@ export default function SingleConfigPage({
             {icon}
           </span>
         )}
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h1>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
         {statusLabel && (
           <span
             className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
-            style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+            style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}
           >
             <CircleCheck className="h-3.5 w-3.5" />
             {statusLabel}
           </span>
         )}
       </div>
-      <p className="-mt-3 text-sm" style={{ color: 'var(--foreground-muted)' }}>{description}</p>
+      <p className="-mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>{description}</p>
 
       {sections ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -128,7 +129,7 @@ export default function SingleConfigPage({
             <div
               key={section.title}
               className="rounded-xl border p-6"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
             >
               <div className="mb-4 flex items-start gap-3">
                 {section.icon && (
@@ -140,9 +141,9 @@ export default function SingleConfigPage({
                   </span>
                 )}
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{section.title}</h2>
+                  <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{section.title}</h2>
                   {section.description && (
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--foreground-muted)' }}>{section.description}</p>
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>{section.description}</p>
                   )}
                 </div>
               </div>
@@ -160,7 +161,7 @@ export default function SingleConfigPage({
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+        <div className="rounded-xl border p-6" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {(fields ?? []).map((field) => (
               <Field
@@ -175,7 +176,7 @@ export default function SingleConfigPage({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           {typeof values.updatedAt === 'string' && values.updatedAt
             ? `Last updated: ${new Date(values.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
             : ''}
@@ -185,7 +186,7 @@ export default function SingleConfigPage({
             onClick={fetchData}
             disabled={saving}
             className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 disabled:opacity-50"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           >
             Reset
           </button>

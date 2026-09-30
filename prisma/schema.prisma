@@ -299,8 +299,28 @@ model Company {
   departmentWeeklyOffs       DepartmentWeeklyOff[]
   leaveTypeMasters           LeaveTypeMaster[]
   yearlyLeaveCalendar        YearlyLeaveCalendar[]
+  moduleAccess               CompanyModule[]
 
   @@map("Company")
+}
+
+// Per-company module entitlement — written only by the superadmin's Module
+// Management screen (/superadmin/companies/[id]/modules). A row exists only
+// after a superadmin explicitly saves: no row for a key means the module is
+// enabled (default-on), so pre-existing companies keep full access until a
+// toggle is deliberately switched off.
+model CompanyModule {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  moduleKey String   @db.NVarChar(50) // catalog key from src/lib/moduleCatalog.ts
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, moduleKey])
+  @@map("CompanyModule")
 }
 
 // Unit doubles as Branch/Site/Plant/Work Location — scoped to a Company.
@@ -2288,6 +2308,21 @@ model DailyAttendance {
   createdByUserId Int?
   updatedByUserId Int?
 
+  // HR review layer, independent of `status` — null means nobody has
+  // confirmed this row yet, regardless of what status it holds. Set by the
+  // manual Mark/Correct Attendance flow (upsertDailyAttendanceWithHistory's
+  // `markVerified`) and by the bulk-verify endpoint; every other writer
+  // (biometric sync, OT/mispunch/on-duty/WFH approvals, leave cancel/finalize,
+  // Monthly Finalize's LOP/Absent backfill) leaves it untouched.
+  // Added directly via ALTER TABLE, not `prisma migrate` — the migrations
+  // chain has one unresolved, destructive pending migration
+  // (20260916192131_add-recruitment-module, see its DO_NOT_APPLY.md) that
+  // `migrate dev`/`db push` would try to reconcile as a side effect of any
+  // schema change. Live DB and this schema now agree; the migration history
+  // does not, until that pending migration is resolved.
+  verifiedAt       DateTime?
+  verifiedByUserId Int?
+
   // Leave core (2026-09-25). A day written by a leave approval is linked to
   // the application so cancel / resolve restore exactly those rows.
   // leaveDayKind: LEAVE (full paid day, punches cleared) | HALF (half-day,
@@ -2418,6 +2453,15 @@ model MonthlyAttendanceSummary {
   readyForPayrollAt       DateTime?
   readyForPayrollByUserId Int?
   readyForPayrollRemarks  String?   @db.NVarChar(500)
+
+  // HR review layer for the whole employee/month, independent of `status` —
+  // replaces the old per-day DailyAttendance.verifiedAt concept. Set by the
+  // monthly verify/unverify endpoints only; a hard precondition for payroll
+  // eligibility (see calculatePayrollRun). Added directly via ALTER TABLE,
+  // not `prisma migrate` — same blocked-migration-chain caveat as
+  // DailyAttendance.verifiedAt above (20260916192131_add-recruitment-module).
+  verifiedAt       DateTime?
+  verifiedByUserId Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -11,11 +11,10 @@
 
 'use client';
 
-import { Pencil, Trash2 } from 'lucide-react';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  DataTable, FormModal, ConfirmDialog, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast,
-  type Column, type FieldDef, RowAction } from '@/components/ui';
+  DataTable, FormModal, ConfirmDialog, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, useToast,
+  type Column, type FieldDef } from '@/components/ui';
 import { exportToPDF } from '@/lib/export-utils';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { CalendarDays, Landmark, Building2, CalendarClock } from 'lucide-react';
@@ -89,9 +88,6 @@ const HOLIDAY_TYPE_TONE: Record<HolidayType, 'accent' | 'warning' | 'danger' | '
   OTHER: 'neutral',
 };
 
-const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
-
 // ─── Tab 1: Declared Holidays ───────────────────────────────────────────
 
 /** A row in the merged Declared Holidays view — either a real Holiday record
@@ -113,12 +109,13 @@ interface DeclaredHolidayRow {
   holiday?: Holiday;
 }
 
-function DeclaredHolidaysTab() {
+function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: () => void }) {
   const toast = useToast();
   const [records, setRecords] = useState<Holiday[]>([]);
   const [yearlyEntries, setYearlyEntries] = useState<YearlyLeaveEntry[]>([]);
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -137,6 +134,7 @@ function DeclaredHolidaysTab() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       // Fetched in full (not the usual small page size) — this view merges
       // in Yearly Leave Calendar entries too, so pagination has to happen
@@ -146,17 +144,18 @@ function DeclaredHolidaysTab() {
         fetch('/api/masters/holidays?limit=1000'),
         fetch(`/api/masters/yearly-leave-calendar?year=${year}`),
       ]);
-      if (!holidayRes.ok) throw new Error('Failed to fetch');
+      if (!holidayRes.ok) throw new Error('Failed to load declared holidays');
+      if (!yearlyRes.ok) throw new Error('Failed to load the yearly leave calendar');
       const holidayResp = await holidayRes.json();
       const yearlyResp = await yearlyRes.json();
       setRecords(holidayResp.data);
       setYearlyEntries(yearlyResp.data ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [year, toast]);
+  }, [year]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -285,13 +284,13 @@ function DeclaredHolidaysTab() {
         const d = new Date(row.date);
         return (
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md leading-none" style={{ backgroundColor: 'var(--surface-muted)' }}>
-              <span className="text-[9px] font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>{d.toLocaleDateString(undefined, { month: 'short' })}</span>
-              <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--foreground)' }}>{d.getUTCDate()}</span>
+            <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md leading-none" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <span className="text-[9px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { month: 'short' })}</span>
+              <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.getUTCDate()}</span>
             </div>
             <div className="leading-tight">
               <div className="text-xs tabular-nums">{d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' })}</div>
-              <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'long' })}</div>
             </div>
           </div>
         );
@@ -317,13 +316,13 @@ function DeclaredHolidaysTab() {
         </StatusBadge>
       ),
     },
-    { key: 'description', label: 'Description', render: (row) => <span style={{ color: row.description ? undefined : 'var(--foreground-muted)' }}>{row.description ?? '—'}</span> },
+    { key: 'description', label: 'Description', render: (row) => <span style={{ color: row.description ? undefined : 'var(--text-muted)' }}>{row.description ?? '—'}</span> },
     {
       key: 'isActive',
       label: 'Status',
       render: (row) =>
         row.source === 'yearly' ? (
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
         ) : (
           <StatusBadge tone={row.isActive ? 'success' : 'danger'} dot>{row.isActive ? 'Active' : 'Inactive'}</StatusBadge>
         ),
@@ -359,7 +358,7 @@ function DeclaredHolidaysTab() {
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             className="rounded-lg border px-2 py-1.5 text-xs focus:outline-none focus:ring-2"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           >
             {Array.from({ length: 5 }, (_, i) => new Date().getUTCFullYear() - 2 + i).map((y) => (
               <option key={y} value={y}>{y}</option>
@@ -371,32 +370,39 @@ function DeclaredHolidaysTab() {
       }
       flush
     >
-      <DataTable
-        variant="card"
-        columns={columns}
-        data={mergedRows}
-        rowKey={(row) => row.key}
-        loading={loading}
-        searchValue={search}
-        searchPlaceholder="Search holidays…"
-        onSearchChange={setSearch}
-        renderRowActions={(row) =>
-          row.source === 'holiday' && row.holiday ? (
-            <>
-              <RowAction label="Edit" onClick={() => handleEdit(row.holiday!)}>
-                <Pencil className="h-3.5 w-3.5" />
-              </RowAction>
-              <RowAction label="Delete" tone="danger" onClick={() => setDeleteId(row.holiday!.id)}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </RowAction>
-            </>
-          ) : (
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Manage on Yearly Leave Calendar</span>
-          )
-        }
-        emptyMessage="No holidays declared yet."
-      />
-      <FormModal title={editingId ? 'Edit Holiday' : 'Add Holiday'} fields={fields} initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} />
+      {error ? (
+        <Alert tone="danger" className="m-4">
+          <div className="flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button size="xs" onClick={fetchData}>Retry</Button>
+          </div>
+        </Alert>
+      ) : (
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={mergedRows}
+          rowKey={(row) => row.key}
+          loading={loading}
+          searchValue={search}
+          searchPlaceholder="Search holidays…"
+          onSearchChange={setSearch}
+          renderRowActions={(row) =>
+            row.source === 'holiday' && row.holiday ? (
+              <>
+                <button onClick={() => handleEdit(row.holiday!)} className="text-xs font-medium mr-3 hover:underline" style={{ color: 'var(--primary)' }}>Edit</button>
+                <button onClick={() => setDeleteId(row.holiday!.id)} className="text-xs font-medium hover:underline text-red-500">Delete</button>
+              </>
+            ) : (
+              <button onClick={onGoToYearlyCalendar} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+                Managed on Yearly Leave Calendar →
+              </button>
+            )
+          }
+          emptyMessage="No holidays declared yet."
+        />
+      )}
+      <FormModal title={editingId ? 'Edit Holiday' : 'Add Holiday'} fields={fields} initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
       <ConfirmDialog title="Delete Holiday" message="Are you sure you want to soft-delete this holiday?" isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
       </SectionCard>
     </div>
@@ -410,26 +416,31 @@ function DepartmentWeeklyOffTab() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [configs, setConfigs] = useState<DepartmentWeeklyOff[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [onlyNonDefault, setOnlyNonDefault] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [deptRes, configRes] = await Promise.all([
         fetch('/api/masters/departments?limit=100'),
         fetch('/api/masters/department-weekly-off'),
       ]);
+      if (!deptRes.ok) throw new Error('Failed to load departments');
+      if (!configRes.ok) throw new Error('Failed to load weekly-off configuration');
       const deptJson = await deptRes.json();
       const configJson = await configRes.json();
       setDepartments(deptJson.data ?? []);
       setConfigs(configJson.data ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -486,8 +497,10 @@ function DepartmentWeeklyOffTab() {
 
   const filteredDepts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? departments.filter((d) => `${d.code} ${d.name}`.toLowerCase().includes(q)) : departments;
-  }, [departments, search]);
+    let list = q ? departments.filter((d) => `${d.code} ${d.name}`.toLowerCase().includes(q)) : departments;
+    if (onlyNonDefault) list = list.filter((d) => configByDept.has(d.id));
+    return list;
+  }, [departments, search, onlyNonDefault, configByDept]);
 
   const configuredCount = configByDept.size;
 
@@ -511,41 +524,59 @@ function DepartmentWeeklyOffTab() {
         count={loading ? undefined : filteredDepts.length}
         flush
         actions={
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter departments…"
-            className="w-48 rounded-lg border px-3 py-1.5 text-xs focus:outline-none focus:ring-2"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              <Checkbox
+                checked={onlyNonDefault}
+                onChange={setOnlyNonDefault}
+              />
+              Non-default only
+            </label>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter departments…"
+              className="w-48 rounded-lg border px-3 py-1.5 text-xs focus:outline-none focus:ring-2"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+          </div>
         }
       >
+        {error ? (
+          <Alert tone="danger" className="m-4">
+            <div className="flex items-center justify-between gap-3">
+              <span>{error}</span>
+              <Button size="xs" onClick={fetchData}>Retry</Button>
+            </div>
+          </Alert>
+        ) : (
+        <>
         {/* Column headers */}
-        <div className="hidden items-center gap-3 border-b px-4 py-2 md:flex" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-hover)' }}>
-          <div className="w-64 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Department</div>
+        <div className="hidden items-center gap-3 border-b px-4 py-2 lg:flex" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+          <div className="w-64 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Department</div>
           <div className="grid flex-1 grid-cols-7 gap-1.5">
             {DAY_ORDER.map((d) => (
-              <div key={d} className="text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: d === 0 || d === 6 ? 'var(--foreground-muted)' : 'var(--foreground-muted)' }}>{DAYS_OF_WEEK[d]}</div>
+              <div key={d} className="text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: d === 0 || d === 6 ? 'var(--text-muted)' : 'var(--text-muted)' }}>{DAYS_OF_WEEK[d]}</div>
             ))}
           </div>
-          <div className="w-48 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>Effective weekly off</div>
+          <div className="w-48 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Effective weekly off</div>
         </div>
 
         {loading ? (
-          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+          <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>
         ) : filteredDepts.length === 0 ? (
           <EmptyState title="No departments" description={search ? 'No department matches your filter.' : 'Create departments in the Department master first.'} />
         ) : (
-          <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
             {filteredDepts.map((dept) => {
               const deptConfigs = configByDept.get(dept.id) ?? [];
               const daysSet = new Set(deptConfigs.map((c) => c.weekOffDay));
               return (
-                <li key={dept.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center" style={{ borderColor: 'var(--border)' }}>
-                  <div className="w-64 min-w-0 leading-tight">
-                    <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{dept.name}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{dept.code}</div>
+                <li key={dept.id} className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="lg:w-64 min-w-0 leading-tight">
+                    <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{dept.name}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{dept.code}</div>
                   </div>
 
                   <div className="grid flex-1 grid-cols-7 gap-1.5">
@@ -561,21 +592,21 @@ function DepartmentWeeklyOffTab() {
                           onClick={() => (active ? removeDay(cfg!.id, dept.id, day) : toggleDay(dept.id, day))}
                           className="flex h-9 flex-col items-center justify-center rounded-md border text-[11px] font-semibold transition hover:brightness-95 disabled:opacity-50"
                           style={{
-                            backgroundColor: active ? 'var(--warning)' : 'var(--surface)',
-                            color: active ? '#1f1400' : 'var(--foreground)',
-                            borderColor: active ? 'var(--warning)' : 'var(--border)',
+                            backgroundColor: active ? 'var(--color-warning)' : 'var(--bg-card)',
+                            color: active ? '#1f1400' : 'var(--text-primary)',
+                            borderColor: active ? 'var(--color-warning)' : 'var(--border-main)',
                           }}
                           title={active ? `Frozen — click to remove ${FULL_DAYS[day]} as weekly off` : `Click to set ${FULL_DAYS[day]} as weekly off`}
                           aria-pressed={active}
                         >
-                          <span className="md:hidden">{DAYS_OF_WEEK[day]}</span>
-                          <span className="hidden md:inline">{active ? '✓' : DAYS_OF_WEEK[day].charAt(0)}</span>
+                          <span className="lg:hidden">{DAYS_OF_WEEK[day]}</span>
+                          <span className="hidden lg:inline">{active ? '✓' : DAYS_OF_WEEK[day].charAt(0)}</span>
                         </button>
                       );
                     })}
                   </div>
 
-                  <div className="w-48">
+                  <div className="lg:w-48">
                     {daysSet.size > 0 ? (
                       <div className="flex flex-wrap gap-1">
                         {DAY_ORDER.filter((d) => daysSet.has(d)).map((d) => (
@@ -591,6 +622,8 @@ function DepartmentWeeklyOffTab() {
             })}
           </ul>
         )}
+        </>
+        )}
       </SectionCard>
     </div>
   );
@@ -603,32 +636,32 @@ function YearlyLeaveCalendarTab() {
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [entries, setEntries] = useState<YearlyLeaveEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [month, setMonth] = useState(new Date().getUTCMonth());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedLeaveTypeId, setSelectedLeaveTypeId] = useState<number | null>(null);
-  const [entryName, setEntryName] = useState('');
   const [ltModalOpen, setLtModalOpen] = useState(false);
-  const [ltForm, setLtForm] = useState({ code: '', name: '', color: '#3b82f6', description: '' });
-  const [saving, setSaving] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [ltRes, calRes] = await Promise.all([
         fetch('/api/masters/leave-types'),
         fetch(`/api/masters/yearly-leave-calendar?year=${year}`),
       ]);
+      if (!ltRes.ok) throw new Error('Failed to load leave types');
+      if (!calRes.ok) throw new Error('Failed to load the yearly leave calendar');
       const ltJson = await ltRes.json();
       const calJson = await calRes.json();
       setLeaveTypes(ltJson.data ?? []);
       setEntries(calJson.data ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unknown error');
+      setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [year, toast]);
+  }, [year]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -661,35 +694,23 @@ function YearlyLeaveCalendarTab() {
   const handleDateClick = (day: number | null) => {
     if (day === null) return;
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const existing = entryMap.get(dateStr);
     setSelectedDate(dateStr);
-    setSelectedLeaveTypeId(existing?.leaveTypeMaster.id ?? leaveTypes[0]?.id ?? null);
-    setEntryName(existing?.name ?? '');
   };
 
-  const handleSaveEntry = async () => {
-    if (!selectedDate || !selectedLeaveTypeId || !entryName) return;
-    setSaving(true);
-    try {
-      const res = await fetch('/api/masters/yearly-leave-calendar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: selectedDate, leaveTypeMasterId: selectedLeaveTypeId, name: entryName }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        toast.error(err.error ?? 'Failed to save');
-        return;
-      }
-      toast.success(`Saved leave entry for ${new Date(selectedDate).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`);
-      setSelectedDate(null);
-      setEntryName('');
-      fetchData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed');
-    } finally {
-      setSaving(false);
+  const handleSaveEntry = async (values: Record<string, string | number | boolean>) => {
+    if (!selectedDate) return;
+    const res = await fetch('/api/masters/yearly-leave-calendar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: selectedDate, leaveTypeMasterId: values.leaveTypeMasterId, name: values.name }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error ?? 'Failed to save');
     }
+    toast.success(`Saved leave entry for ${new Date(selectedDate).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`);
+    setSelectedDate(null);
+    fetchData();
   };
 
   const handleDeleteEntry = async (id: number) => {
@@ -712,28 +733,19 @@ function YearlyLeaveCalendarTab() {
     }
   };
 
-  const handleCreateLeaveType = async () => {
-    setSaving(true);
-    try {
-      const res = await fetch('/api/masters/leave-types', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(ltForm),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        toast.error(err.error ?? 'Failed to create leave type');
-        return;
-      }
-      toast.success(`Leave type "${ltForm.name}" created`);
-      setLtModalOpen(false);
-      setLtForm({ code: '', name: '', color: '#3b82f6', description: '' });
-      fetchData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed');
-    } finally {
-      setSaving(false);
+  const handleCreateLeaveType = async (values: Record<string, string | number | boolean>) => {
+    const res = await fetch('/api/masters/leave-types', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...values, code: String(values.code).toUpperCase(), description: values.description || null }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error ?? 'Failed to create leave type');
     }
+    toast.success(`Leave type "${values.name}" created`);
+    setLtModalOpen(false);
+    fetchData();
   };
 
   const goPrevMonth = () => { if (month === 0) { setMonth(11); setYear(year - 1); } else setMonth(month - 1); };
@@ -741,18 +753,30 @@ function YearlyLeaveCalendarTab() {
   const navBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-md border text-sm transition hover:brightness-95';
   const selectedEntry = selectedDate ? entryMap.get(selectedDate) : undefined;
 
+  const leaveEntryFields: FieldDef[] = [
+    { name: 'leaveTypeMasterId', label: 'Leave Type', type: 'select', required: true, options: leaveTypes.map((lt) => ({ label: `${lt.name} (${lt.code})`, value: lt.id })) },
+    { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Independence Day' },
+  ];
+
+  const leaveTypeFields: FieldDef[] = [
+    { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'NH' },
+    { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'National Holiday' },
+    { name: 'color', label: 'Colour', type: 'color', span: 'full' },
+    { name: 'description', label: 'Description', type: 'text', placeholder: 'Optional' },
+  ];
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_320px]">
         {/* Calendar */}
         <SectionCard flush>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-center gap-2">
-              <button onClick={() => setYear(year - 1)} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous year">«</button>
-              <button onClick={goPrevMonth} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Previous month">‹</button>
-              <span className="min-w-[170px] text-center text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{MONTH_NAMES[month]} {year}</span>
-              <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next month">›</button>
-              <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }} aria-label="Next year">»</button>
+              <button onClick={() => setYear(year - 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous year">«</button>
+              <button onClick={goPrevMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous month">‹</button>
+              <span className="min-w-[170px] text-center text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{MONTH_NAMES[month]} {year}</span>
+              <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next month">›</button>
+              <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next year">»</button>
               <Button size="sm" onClick={() => { const n = new Date(); setYear(n.getUTCFullYear()); setMonth(n.getUTCMonth()); }}>Today</Button>
             </div>
             <div className="flex items-center gap-2">
@@ -761,16 +785,23 @@ function YearlyLeaveCalendarTab() {
             </div>
           </div>
 
-          {loading ? (
-            <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading calendar…</div>
+          {error ? (
+            <Alert tone="danger" className="m-4">
+              <div className="flex items-center justify-between gap-3">
+                <span>{error}</span>
+                <Button size="xs" onClick={fetchData}>Retry</Button>
+              </div>
+            </Alert>
+          ) : loading ? (
+            <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Loading calendar…</div>
           ) : (
             <div className="p-3">
               <div className="grid grid-cols-7 gap-1.5">
                 {DAYS_OF_WEEK.map((d, i) => (
-                  <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--danger)' : 'var(--foreground-muted)' }}>{d}</div>
+                  <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--color-danger)' : 'var(--text-muted)' }}>{d}</div>
                 ))}
                 {calendarDays.map((day, idx) => {
-                  if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--surface-muted)', opacity: 0.5 }} />;
+                  if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--bg-subtle)', opacity: 0.5 }} />;
                   const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                   const entry = entryMap.get(dateStr);
                   const isToday = dateStr === todayStr;
@@ -785,16 +816,16 @@ function YearlyLeaveCalendarTab() {
                       title={entry ? `${entry.name} · ${entry.leaveTypeMaster.name}` : 'Click to mark as yearly leave'}
                       className="group relative flex h-20 flex-col rounded-lg border p-1.5 text-left transition hover:shadow-md"
                       style={{
-                        backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--surface-muted)' : 'var(--surface)',
-                        borderColor: isToday ? 'var(--accent)' : color ? `${color}66` : 'var(--border)',
-                        boxShadow: isToday ? '0 0 0 1px var(--accent) inset' : undefined,
+                        backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-card)',
+                        borderColor: isToday ? 'var(--primary)' : color ? `${color}66` : 'var(--border-main)',
+                        boxShadow: isToday ? '0 0 0 1px var(--primary) inset' : undefined,
                       }}
                     >
                       <span
                         className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
                         style={{
-                          backgroundColor: isToday ? 'var(--accent)' : 'transparent',
-                          color: isToday ? '#fff' : isWeekend && !color ? 'var(--danger)' : 'var(--foreground)',
+                          backgroundColor: isToday ? 'var(--primary)' : 'transparent',
+                          color: isToday ? '#fff' : isWeekend && !color ? 'var(--color-danger)' : 'var(--text-primary)',
                         }}
                       >
                         {day}
@@ -805,7 +836,7 @@ function YearlyLeaveCalendarTab() {
                         </span>
                       )}
                       {!entry && (
-                        <span className="mt-auto hidden text-[10px] group-hover:block" style={{ color: 'var(--foreground-muted)' }}>+ add</span>
+                        <span className="mt-auto hidden text-[10px] group-hover:block" style={{ color: 'var(--text-muted)' }}>+ add</span>
                       )}
                     </button>
                   );
@@ -823,12 +854,12 @@ function YearlyLeaveCalendarTab() {
             ) : (
               <ul className="space-y-2">
                 {leaveTypes.map((lt) => (
-                  <li key={lt.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                  <li key={lt.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className="h-3.5 w-3.5 shrink-0 rounded-sm" style={{ backgroundColor: lt.color }} />
                       <div className="min-w-0 leading-tight">
-                        <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{lt.name}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{lt.code}{lt.description ? ` · ${lt.description}` : ''}</div>
+                        <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{lt.name}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{lt.code}{lt.description ? ` · ${lt.description}` : ''}</div>
                       </div>
                     </div>
                     <StatusBadge color={lt.color}>{countByType.get(lt.id) ?? 0} days</StatusBadge>
@@ -842,22 +873,22 @@ function YearlyLeaveCalendarTab() {
             {monthEntries.length === 0 ? (
               <EmptyState compact title="No leave this month" description="Click a date on the calendar to add one." />
             ) : (
-              <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+              <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
                 {monthEntries.map((e) => {
                   const d = new Date(e.date);
                   return (
-                    <li key={e.id} className="flex items-center justify-between gap-2 px-4 py-2.5" style={{ borderColor: 'var(--border)' }}>
+                    <li key={e.id} className="flex items-center justify-between gap-2 px-4 py-2.5" style={{ borderColor: 'var(--border-main)' }}>
                       <div className="flex min-w-0 items-center gap-2.5">
                         <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md text-white leading-none" style={{ backgroundColor: e.leaveTypeMaster.color }}>
                           <span className="text-[9px] font-semibold uppercase opacity-90">{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
                           <span className="text-sm font-bold tabular-nums">{d.getUTCDate()}</span>
                         </div>
                         <div className="min-w-0 leading-tight">
-                          <div className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{e.name}</div>
-                          <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{e.leaveTypeMaster.name}</div>
+                          <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{e.name}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{e.leaveTypeMaster.name}</div>
                         </div>
                       </div>
-                      <Button variant="ghost" size="xs" onClick={() => handleDeleteEntry(e.id)} style={{ color: 'var(--danger)' }}>Delete</Button>
+                      <Button variant="ghost" size="xs" onClick={() => handleDeleteEntry(e.id)} style={{ color: 'var(--color-danger)' }}>Delete</Button>
                     </li>
                   );
                 })}
@@ -868,104 +899,47 @@ function YearlyLeaveCalendarTab() {
       </div>
 
       {/* Date entry modal */}
-      {selectedDate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <div className="w-full max-w-md space-y-4 rounded-xl border p-5 shadow-xl" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-            <div>
-              <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{selectedEntry ? 'Edit Leave Day' : 'Mark Leave Day'}</h2>
-              <p className="mt-0.5 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-                {new Date(selectedDate).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Leave Type</label>
-              {leaveTypes.length === 0 ? (
-                <Alert tone="warning">Create a leave type first using “+ Leave Type”.</Alert>
-              ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {leaveTypes.map((lt) => {
-                    const active = lt.id === selectedLeaveTypeId;
-                    return (
-                      <button
-                        key={lt.id}
-                        type="button"
-                        onClick={() => setSelectedLeaveTypeId(lt.id)}
-                        className="flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition"
-                        style={{
-                          borderColor: active ? lt.color : 'var(--border)',
-                          backgroundColor: active ? `${lt.color}1f` : 'var(--surface)',
-                          boxShadow: active ? `0 0 0 1px ${lt.color} inset` : 'none',
-                        }}
-                      >
-                        <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: lt.color }} />
-                        <span className="min-w-0 leading-tight">
-                          <span className="block truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>{lt.name}</span>
-                          <span className="block text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{lt.code}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Name</label>
-              <input type="text" value={entryName} onChange={(e) => setEntryName(e.target.value)} placeholder="e.g. Independence Day" className={inputCls} style={inputStyle} autoFocus />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              {selectedEntry ? (
-                <Button variant="ghost" size="sm" style={{ color: 'var(--danger)' }} onClick={() => handleDeleteEntry(selectedEntry.id)}>Remove</Button>
-              ) : <span />}
-              <div className="flex gap-2">
-                <Button onClick={() => { setSelectedDate(null); setEntryName(''); }}>Cancel</Button>
-                <Button variant="primary" loading={saving} disabled={!selectedLeaveTypeId || !entryName} onClick={handleSaveEntry}>Save</Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <FormModal
+        title={
+          selectedDate
+            ? `${selectedEntry ? 'Edit' : 'Mark'} Leave Day — ${new Date(selectedDate).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`
+            : 'Mark Leave Day'
+        }
+        fields={leaveEntryFields}
+        initialValues={{
+          leaveTypeMasterId: selectedEntry?.leaveTypeMaster.id ?? leaveTypes[0]?.id,
+          name: selectedEntry?.name ?? '',
+        }}
+        isOpen={selectedDate !== null}
+        onClose={() => setSelectedDate(null)}
+        onSubmit={handleSaveEntry}
+        submitLabel={selectedEntry ? 'Update' : 'Save'}
+        layout="two-column"
+      >
+        {leaveTypes.length === 0 && <Alert tone="warning">Create a leave type first using “+ Leave Type”.</Alert>}
+        {selectedEntry && (
+          <button
+            type="button"
+            onClick={() => handleDeleteEntry(selectedEntry.id)}
+            className="text-xs font-medium hover:underline"
+            style={{ color: 'var(--color-danger)' }}
+          >
+            Remove this leave day
+          </button>
+        )}
+      </FormModal>
 
       {/* Leave type create modal */}
-      {ltModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <div className="w-full max-w-sm space-y-4 rounded-xl border p-5 shadow-xl" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>New Leave Type</h2>
-            <div className="grid grid-cols-[1fr_2fr] gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Code</label>
-                <input type="text" value={ltForm.code} onChange={(e) => setLtForm({ ...ltForm, code: e.target.value.toUpperCase() })} placeholder="NH" className={inputCls} style={inputStyle} />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Name</label>
-                <input type="text" value={ltForm.name} onChange={(e) => setLtForm({ ...ltForm, name: e.target.value })} placeholder="National Holiday" className={inputCls} style={inputStyle} />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Colour</label>
-              <div className="flex items-center gap-3">
-                <input type="color" value={ltForm.color} onChange={(e) => setLtForm({ ...ltForm, color: e.target.value })} className="h-10 w-14 cursor-pointer rounded-lg border p-1" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }} />
-                <div className="flex flex-wrap gap-1.5">
-                  {['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b'].map((c) => (
-                    <button key={c} type="button" onClick={() => setLtForm({ ...ltForm, color: c })} className="h-6 w-6 rounded-full border-2 transition hover:scale-110" style={{ backgroundColor: c, borderColor: ltForm.color === c ? 'var(--foreground)' : 'transparent' }} aria-label={c} />
-                  ))}
-                </div>
-                <StatusBadge color={ltForm.color}>{ltForm.name || 'Preview'}</StatusBadge>
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Description (optional)</label>
-              <input type="text" value={ltForm.description} onChange={(e) => setLtForm({ ...ltForm, description: e.target.value })} className={inputCls} style={inputStyle} />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <Button onClick={() => setLtModalOpen(false)}>Cancel</Button>
-              <Button variant="primary" loading={saving} disabled={!ltForm.code || !ltForm.name} onClick={handleCreateLeaveType}>Create</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <FormModal
+        title="New Leave Type"
+        fields={leaveTypeFields}
+        initialValues={{ color: '#3b82f6' }}
+        isOpen={ltModalOpen}
+        onClose={() => setLtModalOpen(false)}
+        onSubmit={handleCreateLeaveType}
+        submitLabel="Create"
+        layout="two-column"
+      />
     </div>
   );
 }
@@ -973,6 +947,15 @@ function YearlyLeaveCalendarTab() {
 // ─── Main page with tabs ────────────────────────────────────────────────
 
 type HolidayTab = 'holidays' | 'weeklyOff' | 'leaveCalendar';
+
+/** What each tab is for and how it relates to the others — shown under the
+ * tab strip so it's clear up front why the same date can show up in two
+ * places, instead of only discovering that while editing. */
+const TAB_DESCRIPTION: Record<HolidayTab, string> = {
+  holidays: 'Company-wide holidays that apply to every employee. Dates added on the Yearly Leave Calendar show up here too, read-only — edit those on that tab.',
+  weeklyOff: "Each department's day(s) off, set independently of the holiday calendar. A department with nothing set here falls back to Sunday.",
+  leaveCalendar: 'Colour-coded calendar for dates that need a specific leave type (festival, government, etc.). Anything added here also appears on Declared Holidays.',
+};
 
 export default function HolidaysPage() {
   const [tab, setTab] = useState<HolidayTab>('holidays');
@@ -995,8 +978,9 @@ export default function HolidaysPage() {
         active={tab}
         onChange={setTab}
       />
+      <p className="-mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>{TAB_DESCRIPTION[tab]}</p>
 
-      {tab === 'holidays' && <DeclaredHolidaysTab />}
+      {tab === 'holidays' && <DeclaredHolidaysTab onGoToYearlyCalendar={() => setTab('leaveCalendar')} />}
       {tab === 'weeklyOff' && <DepartmentWeeklyOffTab />}
       {tab === 'leaveCalendar' && <YearlyLeaveCalendarTab />}
     </div>

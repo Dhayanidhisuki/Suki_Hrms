@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck, Clock, TimerOff, UserX } from 'lucide-react';
-import { PageHeader, Spinner } from '@/components/ui';
+import { Alert, EmptyState, PageHeader, SearchableSelect, SectionCard, Spinner } from '@/components/ui';
 import {
   ReportBarChart,
   ReportChartCard,
@@ -105,25 +105,25 @@ export default function AttendanceSummaryDashboardPage() {
 
   const periodPicker = (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        value={month}
-        onChange={(e) => setMonth(Number(e.target.value))}
-        aria-label="Month"
-        className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
-      >
-        {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-      </select>
-      <select
-        value={year}
-        onChange={(e) => setYear(Number(e.target.value))}
-        aria-label="Year"
-        className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
-      >
-        {[0, 1, 2, 3].map((back) => {
-          const y = now.getFullYear() - back;
-          return <option key={y} value={y}>{y}</option>;
-        })}
-      </select>
+      <div className="w-36">
+        <SearchableSelect
+          value={month}
+          options={MONTHS.map((m, i) => ({ value: i + 1, label: m }))}
+          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          placeholder="Month"
+        />
+      </div>
+      <div className="w-28">
+        <SearchableSelect
+          value={year}
+          options={[0, 1, 2, 3].map((back) => {
+            const y = now.getFullYear() - back;
+            return { value: y, label: String(y) };
+          })}
+          onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+          placeholder="Year"
+        />
+      </div>
     </div>
   );
 
@@ -142,20 +142,14 @@ export default function AttendanceSummaryDashboardPage() {
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
       ) : error ? (
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
-          <p className="text-sm text-[var(--text-muted)]">{error}</p>
-        </div>
+        <Alert tone="danger">{error}</Alert>
       ) : !hasRows || !t || !data ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border-main)] bg-[var(--bg-card)] px-6 py-16 text-center">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            No monthly attendance processed for {MONTHS[month - 1]} {year}
-          </p>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            This page reads the monthly attendance summary, which is written when the
-            month is processed under Workforce › Attendance. Pick another month, or
-            process this one first.
-          </p>
-        </div>
+        <SectionCard>
+          <EmptyState
+            title={`No monthly attendance processed for ${MONTHS[month - 1]} ${year}`}
+            description="This page reads the monthly attendance summary, which is written when the month is processed under Workforce › Attendance. Pick another month, or process this one first."
+          />
+        </SectionCard>
       ) : (
         <>
           <ModuleKpiRow
@@ -243,19 +237,22 @@ export default function AttendanceSummaryDashboardPage() {
             />
           </ReportChartCard>
 
-          <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Employee Breakdown</h2>
-              <span className="text-xs text-[var(--text-muted)]">{data.employees.length} employees</span>
-            </div>
+          <SectionCard
+            title="Employee Breakdown"
+            actions={
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{data.employees.length} employees</span>
+            }
+            flush
+          >
             <div className="overflow-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-[var(--border-main)] bg-[var(--bg-subtle)]">
+                  <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     {['Emp Code', 'Employee', 'Working', 'Payable', 'LOP', 'OT', 'Late', 'Early Out', 'Status'].map((h, i) => (
                       <th
                         key={h}
-                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] ${i >= 2 && i <= 7 ? 'text-right' : 'text-left'}`}
+                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 2 && i <= 7 ? 'text-right' : 'text-left'}`}
+                        style={{ color: 'var(--text-muted)' }}
                       >
                         {h}
                       </th>
@@ -265,23 +262,23 @@ export default function AttendanceSummaryDashboardPage() {
                 <tbody className="divide-y divide-[var(--border-main)]">
                   {data.employees.map((e) => (
                     <tr key={e.employeeCode} className="transition-colors hover:bg-[var(--bg-hover)]">
-                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-secondary)]">{e.employeeCode}</td>
-                      <td className="px-3 py-2.5 text-xs text-[var(--text-primary)]">{e.name}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{e.totalWorkingDays}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{e.payableDays.toFixed(1)}</td>
+                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                      <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{e.totalWorkingDays}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{e.payableDays.toFixed(1)}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: e.lopDays > 0 ? LOP : 'var(--text-secondary)' }}>
                         {e.lopDays.toFixed(1)}
                       </td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{hrs(e.otMinutes)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{hrs(e.lateMinutes)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{hrs(e.earlyOutMinutes)}</td>
-                      <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">{e.status}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{hrs(e.otMinutes)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{hrs(e.lateMinutes)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{hrs(e.earlyOutMinutes)}</td>
+                      <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.status}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </SectionCard>
         </>
       )}
     </div>

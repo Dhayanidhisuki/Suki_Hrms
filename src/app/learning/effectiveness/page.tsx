@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface Effectiveness {
   id: number;
@@ -22,6 +22,13 @@ interface Effectiveness {
 
 interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
 interface Schedule { id: number; title: string | null; scheduledDate: string | null; trainingProgram?: { name: string } | null }
+
+const RATING_TONE: Record<string, BadgeTone> = {
+  EXCELLENT: 'success',
+  GOOD: 'info',
+  AVERAGE: 'warning',
+  POOR: 'danger',
+};
 
 export default function EffectivenessPage() {
   const [records, setRecords] = useState<Effectiveness[]>([]);
@@ -116,10 +123,7 @@ export default function EffectivenessPage() {
     {
       key: 'effectivenessRating', label: 'Rating',
       render: (r) => r.effectivenessRating ? (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{
-          backgroundColor: r.effectivenessRating === 'EXCELLENT' ? '#dcfce7' : r.effectivenessRating === 'GOOD' ? '#dbeafe' : r.effectivenessRating === 'AVERAGE' ? '#fef9c3' : '#fee2e2',
-          color: r.effectivenessRating === 'EXCELLENT' ? '#15803d' : r.effectivenessRating === 'GOOD' ? '#1d4ed8' : r.effectivenessRating === 'AVERAGE' ? '#a16207' : '#b91c1c',
-        }}>{r.effectivenessRating}</span>
+        <StatusBadge tone={RATING_TONE[r.effectivenessRating] ?? 'neutral'}>{r.effectivenessRating}</StatusBadge>
       ) : '—',
     },
   ];
@@ -128,16 +132,19 @@ export default function EffectivenessPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Effectiveness</h1>
-        <button
-          onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Evaluate
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Effectiveness"
+        description="Post-training evaluations — pre/post score lift and the Kirkpatrick L1–L4 ratings."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}
+          >
+            + Evaluate
+          </Button>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Evaluations" value={records.length} tone="info" />
@@ -146,30 +153,33 @@ export default function EffectivenessPage() {
         <KPICard label="Poor" value={rated.filter((r) => r.effectivenessRating === 'POOR').length} tone="danger" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable
-        columns={columns}
-        data={records}
-        loading={loading}
-        onEdit={(r) => {
-          setEditingId(r.id);
-          setInitialValues({
-            trainingScheduleId: r.trainingScheduleId,
-            employeeId: r.employeeId,
-            preScore: r.preScore ?? undefined,
-            postScore: r.postScore ?? undefined,
-            level1Reaction: r.level1Reaction ?? undefined,
-            level2Learning: r.level2Learning ?? undefined,
-            level3Behavior: r.level3Behavior ?? undefined,
-            level4Results: r.level4Results ?? undefined,
-            evaluationDate: r.evaluationDate ? r.evaluationDate.slice(0, 10) : '',
-            remarks: r.remarks ?? '',
-          });
-          setModalOpen(true);
-        }}
-        onDelete={(r) => setDeleteId(r.id)}
-      />
+      <SectionCard title="Evaluations" count={loading ? undefined : records.length} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={records}
+          loading={loading}
+          onEdit={(r) => {
+            setEditingId(r.id);
+            setInitialValues({
+              trainingScheduleId: r.trainingScheduleId,
+              employeeId: r.employeeId,
+              preScore: r.preScore ?? undefined,
+              postScore: r.postScore ?? undefined,
+              level1Reaction: r.level1Reaction ?? undefined,
+              level2Learning: r.level2Learning ?? undefined,
+              level3Behavior: r.level3Behavior ?? undefined,
+              level4Results: r.level4Results ?? undefined,
+              evaluationDate: r.evaluationDate ? r.evaluationDate.slice(0, 10) : '',
+              remarks: r.remarks ?? '',
+            });
+            setModalOpen(true);
+          }}
+          onDelete={(r) => setDeleteId(r.id)}
+        />
+      </SectionCard>
 
       <FormModal title={editingId ? 'Edit Evaluation' : 'New Evaluation'} fields={fields} initialValues={initialValues}
         isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit}

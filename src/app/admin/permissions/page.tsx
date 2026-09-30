@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, useToast, type Column } from '@/components/ui';
 
 interface Permission {
   id: number;
@@ -64,18 +64,14 @@ export default function PermissionsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Permissions
-        </h1>
-      </div>
-
-      <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-        The permission catalog is defined by the seed script and cannot be edited here. Assign
-        permissions to roles from the Roles page.
-      </p>
+      <PageHeader
+        eyebrow="Admin"
+        title="Permissions"
+        description="The permission catalog is defined by the seed script and cannot be edited here. Assign permissions to roles from the Roles page."
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={filtered}
         loading={loading}

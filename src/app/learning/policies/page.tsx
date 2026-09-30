@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Policy {
@@ -102,16 +102,19 @@ export default function PoliciesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Policies</h1>
-        <button
-          onClick={() => { setEditingId(null); setInitialValues({ feedbackRequired: true }); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Policy
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Policies"
+        description="Attendance, assessment and budget-cap rules that govern every training program."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => { setEditingId(null); setInitialValues({ feedbackRequired: true }); setModalOpen(true); }}
+          >
+            + Add Policy
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Policies" value={records.length} tone="info" />
@@ -119,9 +122,12 @@ export default function PoliciesPage() {
         <KPICard label="Assessment-Mandatory" value={records.filter((r) => r.assessmentRequired).length} tone="warning" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
+        clientPaging
+        statusFilterKey="isActive"
         columns={columns}
         data={records}
         loading={loading}
@@ -150,7 +156,7 @@ export default function PoliciesPage() {
 
       <FormModal title={editingId ? 'Edit Policy' : 'Add Policy'} fields={fields} initialValues={initialValues}
         isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit}
-        submitLabel={editingId ? 'Update' : 'Create'} />
+        submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
 
       <ConfirmDialog title="Delete Policy" message="Delete this training policy?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />

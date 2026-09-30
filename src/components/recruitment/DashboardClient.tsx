@@ -39,7 +39,7 @@ export default function DashboardClient() {
       .finally(() => setLoading(false));
   }, [toast]);
 
-  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading dashboard...</div>;
+  if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading dashboard...</div>;
   if (!data) return null;
 
   const p = data.pipeline;
@@ -80,7 +80,7 @@ export default function DashboardClient() {
       </KPIGrid>
 
       <div>
-        <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>
+        <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
           Velocity metrics
         </h2>
         <div className="mt-2">
@@ -94,21 +94,21 @@ export default function DashboardClient() {
 
       {byCategory.some((c) => c.items.length > 0) && (
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--foreground-muted)' }}>
+          <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
             Candidates by stage
           </h2>
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {byCategory.map((cat) => (
               <div key={cat.category} className="card p-3">
-                <h3 className="text-xs font-semibold uppercase" style={{ color: 'var(--foreground-muted)' }}>{cat.category}</h3>
+                <h3 className="text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{cat.category}</h3>
                 <div className="mt-2 space-y-1">
                   {cat.items.length === 0 ? (
-                    <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
                   ) : (
                     cat.items.map((s) => (
                       <div key={s.statusCode} className="flex items-center justify-between text-xs">
-                        <span style={{ color: 'var(--foreground)' }}>{s.statusName}</span>
-                        <span className="font-semibold" style={{ color: s.color ?? 'var(--accent)' }}>{s.count}</span>
+                        <span style={{ color: 'var(--text-primary)' }}>{s.statusName}</span>
+                        <span className="font-semibold" style={{ color: s.color ?? 'var(--primary)' }}>{s.count}</span>
                       </div>
                     ))
                   )}

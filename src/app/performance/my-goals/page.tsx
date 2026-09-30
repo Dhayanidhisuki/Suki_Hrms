@@ -176,18 +176,18 @@ export default function MyGoalsPage() {
 
             <div className="space-y-3">
               {set.kras.map((kra) => (
-                <div key={kra.id} className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-                  <div className="flex items-center justify-between gap-3 border-b p-2.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-muted)' }}>
+                <div key={kra.id} className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+                  <div className="flex items-center justify-between gap-3 border-b p-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     <div className="leading-tight">
                       <div className="font-medium">{kra.kraCode ?? kra.kra.code} — {kra.kraName ?? kra.kra.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{kra.kra.category}</div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{kra.kra.category}</div>
                     </div>
                     <StatusBadge tone="accent">{Number(kra.weightage)}%</StatusBadge>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
+                        <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
                           <th className="px-2.5 py-2 font-medium">KPI</th>
                           <th className="px-2.5 py-2 font-medium">Measurement</th>
                           <th className="px-2.5 py-2 font-medium">Target</th>
@@ -198,12 +198,12 @@ export default function MyGoalsPage() {
                       </thead>
                       <tbody>
                         {kra.kpis.map((kpi) => (
-                          <tr key={kpi.id} className="border-t align-top" style={{ borderColor: 'var(--border)' }}>
+                          <tr key={kpi.id} className="border-t align-top" style={{ borderColor: 'var(--border-main)' }}>
                             <td className="px-2.5 py-2">
                               <div className="font-medium">{kpi.kpi.code} — {kpi.kpi.name}</div>
-                              <div className="text-[11px]" style={{ color: 'var(--foreground-muted)' }}>{kpi.description}</div>
+                              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{kpi.description}</div>
                               {kpi.managerComments && (
-                                <div className="mt-1 text-[11px] italic" style={{ color: 'var(--foreground-muted)' }}>
+                                <div className="mt-1 text-[11px] italic" style={{ color: 'var(--text-muted)' }}>
                                   Manager: {kpi.managerComments}
                                 </div>
                               )}
@@ -213,7 +213,7 @@ export default function MyGoalsPage() {
                             <td className="px-2.5 py-2 tabular-nums">{Number(kpi.weightage)}%</td>
                             <td className="px-2.5 py-2 text-xs tabular-nums">
                               {kpi.startDate.slice(0, 10)} → {kpi.endDate.slice(0, 10)}
-                              <div style={{ color: 'var(--foreground-muted)' }}>{kpi.frequency}</div>
+                              <div style={{ color: 'var(--text-muted)' }}>{kpi.frequency}</div>
                             </td>
                             <td className="px-2.5 py-2 text-xs">{kpi.evidenceRequired ? 'Required' : '—'}</td>
                           </tr>
@@ -228,11 +228,10 @@ export default function MyGoalsPage() {
             {set.status === 'PENDING_ACCEPTANCE' && (
               <div className="mt-4 space-y-2">
                 <label className="block text-xs">
-                  <span style={{ color: 'var(--foreground-muted)' }}>Comment (required if you return these goals)</span>
+                  <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Comment (required if you return these goals)</span>
                   <textarea
                     rows={2}
-                    className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2"
-                    style={{ backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                    className="form-control"
                     value={remark}
                     onChange={(e) => setRemark(e.target.value)}
                   />

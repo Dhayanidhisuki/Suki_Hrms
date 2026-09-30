@@ -133,7 +133,7 @@ export default function LetterIssuePage({
   return (
     <div className="space-y-5">
       <PageHeader title={title} description={description} eyebrow="Letters" />
-      <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border)' }}>
+      <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border-main)' }}>
         <input
           className="w-full rounded-lg border px-3 py-2 text-sm"
           placeholder={ownerKind === 'EMPLOYEE' ? 'Search employee' : 'Search applicant'}
@@ -150,7 +150,7 @@ export default function LetterIssuePage({
         </select>
         {(EXTRA[letterType] ?? []).map((f) => (
           <label key={f.name} className="block text-sm">
-            <span style={{ color: 'var(--foreground-muted)' }}>{f.label}</span>
+            <span style={{ color: 'var(--text-muted)' }}>{f.label}</span>
             <input
               type={f.type ?? 'text'}
               className="mt-1 w-full rounded-lg border px-3 py-2"
@@ -159,14 +159,14 @@ export default function LetterIssuePage({
             />
           </label>
         ))}
-        {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
+        {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
         <Button type="button" variant="primary" loading={busy} onClick={issue}>
           Generate and archive
         </Button>
       </div>
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
+          <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
             <th className="py-2">Reference</th>
             <th>Issued</th>
             <th>Purpose</th>
@@ -181,7 +181,7 @@ export default function LetterIssuePage({
               <td>{r.purpose ?? '—'}</td>
               <td>
                 {r.platformDocumentId ? (
-                  <a href={`/api/platform/document/${r.platformDocumentId}/download`} className="text-sm" style={{ color: 'var(--accent)' }}>
+                  <a href={`/api/platform/document/${r.platformDocumentId}/download`} className="text-sm" style={{ color: 'var(--primary)' }}>
                     Download
                   </a>
                 ) : null}

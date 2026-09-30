@@ -6,7 +6,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ConfirmDialog, DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 
 interface JdOption {
@@ -24,6 +24,8 @@ interface JobPosting {
   createdAt: string;
   jobDescription: { id: number; jdCode: string; title: string } | null;
 }
+
+const labelClass = 'mb-1 block text-xs font-medium';
 
 export default function JobPostingsPage() {
   const toast = useToast();
@@ -62,25 +64,24 @@ export default function JobPostingsPage() {
       label: 'Attached JD',
       render: (row) => (row.jobDescription ? `${row.jobDescription.jdCode} — ${row.jobDescription.title}` : '—'),
     },
-    { key: 'status', label: 'Status' },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge tone={statusTone(row.status)} dot>{row.status}</StatusBadge> },
     { key: 'createdAt', label: 'Created', render: (row) => formatDate(row.createdAt) },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Job Postings
-        </h1>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Job Posting
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Recruitment"
+        title="Job Postings"
+        description="Attach a JD to a posting so it shows up in JD Master usage and reverse links."
+        actions={
+          <Button type="button" variant="primary" onClick={() => setModalOpen(true)}>
+            + Add Job Posting
+          </Button>
+        }
+      />
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
@@ -92,6 +93,7 @@ export default function JobPostingsPage() {
         }}
         onPageChange={setPage}
         onDelete={(row) => setDeleteId(row.id)}
+        emptyMessage="No job postings yet."
       />
       {modalOpen && (
         <CreatePostingModal
@@ -153,26 +155,33 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
-      <div
-        className="w-full max-w-md rounded-xl p-5 space-y-4"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-          Add Job Posting
-        </h2>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Title
-          <input
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Attach JD (Active only)
+    <OverlayModal
+      open
+      title="Add Job Posting"
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" variant="primary" loading={submitting} onClick={() => void submit()}>
+            {submitting ? 'Saving...' : 'Create'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4 pb-2">
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Title <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <input className="form-control" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Attach JD (Active only)
+          </label>
           <SearchableSelect
             value={jdId}
             options={[
@@ -185,22 +194,8 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
             onChange={setJdId}
             placeholder="Search Active JDs"
           />
-        </label>
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={submitting}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            {submitting ? 'Saving...' : 'Create'}
-          </button>
         </div>
       </div>
-    </div>
+    </OverlayModal>
   );
 }

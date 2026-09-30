@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Landmark, PiggyBank, ReceiptIndianRupee, ShieldPlus } from 'lucide-react';
-import { PageHeader, Spinner } from '@/components/ui';
+import { Alert, PageHeader, SearchableSelect, SectionCard, Spinner } from '@/components/ui';
 import {
   ReportChartCard,
   ReportDonutChart,
@@ -85,25 +85,25 @@ export default function StatutorySummaryDashboardPage() {
 
   const periodPicker = (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        value={month}
-        onChange={(e) => setMonth(Number(e.target.value))}
-        aria-label="Month"
-        className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
-      >
-        {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-      </select>
-      <select
-        value={year}
-        onChange={(e) => setYear(Number(e.target.value))}
-        aria-label="Year"
-        className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
-      >
-        {[0, 1, 2, 3].map((back) => {
-          const y = now.getFullYear() - back;
-          return <option key={y} value={y}>{y}</option>;
-        })}
-      </select>
+      <div className="w-36">
+        <SearchableSelect
+          value={month}
+          options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))}
+          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          placeholder="Month"
+        />
+      </div>
+      <div className="w-28">
+        <SearchableSelect
+          value={year}
+          options={[0, 1, 2, 3].map((back) => {
+            const y = now.getFullYear() - back;
+            return { value: y, label: String(y) };
+          })}
+          onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+          placeholder="Year"
+        />
+      </div>
     </div>
   );
 
@@ -135,11 +135,7 @@ export default function StatutorySummaryDashboardPage() {
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
       ) : error || !data || !t ? (
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
-          <p className="text-sm text-[var(--text-muted)]">
-            {error ?? 'No payroll run for this period.'}
-          </p>
-        </div>
+        <Alert tone="danger">{error ?? 'No payroll run for this period.'}</Alert>
       ) : (
         <>
           <ModuleKpiRow
@@ -211,21 +207,24 @@ export default function StatutorySummaryDashboardPage() {
             </ReportChartCard>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Per-Employee Breakdown</h2>
-              <span className="text-xs text-[var(--text-muted)]">
+          <SectionCard
+            title="Per-Employee Breakdown"
+            actions={
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {breakdown.length} employee{breakdown.length === 1 ? '' : 's'}
               </span>
-            </div>
+            }
+            flush
+          >
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-[var(--border-main)] bg-[var(--bg-subtle)]">
+                  <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     {['Emp Code', 'Employee', 'Department', 'Gross', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
                       <th
                         key={h}
-                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] ${i >= 3 ? 'text-right' : 'text-left'}`}
+                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
+                        style={{ color: 'var(--text-muted)' }}
                       >
                         {h}
                       </th>
@@ -235,20 +234,20 @@ export default function StatutorySummaryDashboardPage() {
                 <tbody className="divide-y divide-[var(--border-main)]">
                   {breakdown.map((e) => (
                     <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
-                      <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-secondary)]">{e.employeeCode}</td>
-                      <td className="px-3 py-2.5 text-xs text-[var(--text-primary)]">{e.name}</td>
-                      <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">{e.department}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{inr(e.gross)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{inr(e.pf)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{inr(e.esi)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{inr(e.professionalTax)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{inr(e.totalDeductions)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--text-primary)]">{inr(e.net)}</td>
+                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                      <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
+                      <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.gross)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.pf)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.esi)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.professionalTax)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.totalDeductions)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(e.net)}</td>
                     </tr>
                   ))}
                   {breakdown.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-sm text-[var(--text-muted)]">
+                      <td colSpan={9} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
                         No per-employee lines for this period.
                       </td>
                     </tr>
@@ -256,40 +255,39 @@ export default function StatutorySummaryDashboardPage() {
                 </tbody>
               </table>
             </div>
-          </div>
+          </SectionCard>
 
-          <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
-            <h2 className="mb-4 text-sm font-semibold text-[var(--text-primary)]">Statutory Heads</h2>
+          <SectionCard title="Statutory Heads">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-[var(--border-main)] bg-[var(--bg-subtle)]">
-                  <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Head</th>
+                <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                  <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Head</th>
                   {['Employee', 'Employer', 'Total'].map((h) => (
-                    <th key={h} className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{h}</th>
+                    <th key={h} className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-main)]">
                 {heads.map((h) => (
                   <tr key={h.head} className="transition-colors hover:bg-[var(--bg-hover)]">
-                    <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">{h.head}</td>
-                    <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-primary)]">{inr(h.employee)}</td>
+                    <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{h.head}</td>
+                    <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(h.employee)}</td>
                     {/* An em dash, not ₹0: these heads have no employer share at all. */}
-                    <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-primary)]">
+                    <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>
                       {h.employer > 0 ? inr(h.employer) : '—'}
                     </td>
-                    <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--text-primary)]">{inr(h.employee + h.employer)}</td>
+                    <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(h.employee + h.employer)}</td>
                   </tr>
                 ))}
                 <tr>
-                  <td className="px-3 pt-3 text-xs font-bold text-[var(--text-primary)]">Total</td>
-                  <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums text-[var(--text-primary)]">{inr(employeeTotal)}</td>
-                  <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums text-[var(--text-primary)]">{inr(employerTotal)}</td>
-                  <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums text-[var(--text-primary)]">{inr(grandTotal)}</td>
+                  <td className="px-3 pt-3 text-xs font-bold" style={{ color: 'var(--text-primary)' }}>Total</td>
+                  <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(employeeTotal)}</td>
+                  <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(employerTotal)}</td>
+                  <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(grandTotal)}</td>
                 </tr>
               </tbody>
             </table>
-          </div>
+          </SectionCard>
         </>
       )}
     </div>

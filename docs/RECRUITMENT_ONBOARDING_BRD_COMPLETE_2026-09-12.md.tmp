@@ -1,0 +1,2084 @@
+# KUN HRMS — Recruitment & Onboarding Module
+## Business Requirements Document (BRD) — Advanced Level
+
+**Document Version:** 2.0 (review fixes applied)
+**Date:** 2026-09-12
+**Status:** Draft for Review — v2 incorporates 7 review fixes (module boundary, BGV contradiction, missing masters, cross-module deps, internship stipend, appointment unhappy path, sourcing reuse)
+**Prepared for:** KUN Aerospace Private Limited
+**Module:** Recruitment & Onboarding (Talent Acquisition → Employee Joining)
+
+---
+
+## Document Control
+
+| Field | Value |
+|---|---|
+| Document Owner | HR — KUN Aerospace |
+| BRD Source 1 | KUN HRMS Recruitment BRD (Recruitment to On-Boarding) |
+| BRD Source 2 | KUN HRMS Main BRD §3 — Forms & Certificate |
+| Template Source | Kun.zip — Forms/ folder (actual company templates) |
+| Module Overview | HRMS Module Overview Step 8 — Talent Acquisition |
+| Status Legend | ✅ Specified | ⚠️ Partial | 🔴 HOLD (template/spec required) |
+
+---
+
+## Table of Contents
+
+1. Objective
+2. Scope
+3. Recruitment Flow (End-to-End)
+4. Key Functional Requirements
+5. Applicant Tracking System
+   - 5.1 Recruitment Dashboard
+   - 5.2 Applicant Pipeline
+   - 5.3 Applicant Registration
+   - 5.4 Call Interview
+   - 5.5 Automatic Email After Call Interview
+   - 5.6 Email Template Master
+   - 5.7 Interview Scheduling
+   - 5.8 Designation-Based Interview Criteria
+   - 5.9 Level-Based Interview Assignment
+   - 5.10 Interviewer Assignment (Panel Master)
+   - 5.11 Interview Evaluation (Scorecard)
+   - 5.12 Level-Based Score & Weightage
+   - 5.13 Document Verification
+   - 5.14 Final Selection & Approval
+   - 5.15 Offer Letter
+   - 5.16 Candidate Joining
+   - 5.17 Push to Employee
+   - 5.18 Candidate 360° Page
+   - 5.19 Recruitment Grid & Filters
+   - 5.20 Status Lifecycle
+   - 5.21 Workflow Automation
+6. Post-Offer Letters
+   - 6.1 Appointment Order
+   - 6.2 Internship (Acceptance + Completion)
+7. Joining Forms
+   - 7.1 Joining Checklist 🔴 HOLD
+   - 7.2 Application / Joining Form
+   - 7.3 Joining Report
+   - 7.4 Gratuity Nomination Form (Form F)
+   - 7.5 PF Nomination Form (Form 2)
+   - 7.6 ESI Application Form (Form 1)
+   - 7.7 Insurance Form 🔴 HOLD
+   - 7.8 Other Joining Documents 🔴 HOLD
+8. Employee Joining Approval
+9. Employee ID Generation
+10. Employee Lifecycle Letters
+   - 10.1 Confirmation Letter
+   - 10.2 Promotion Letter
+   - 10.3 Internal Job Transfer Letter
+   - 10.4 Designation Change Letter
+   - 10.5 Service Certificate / Relieving Letter (2 variants)
+   - 10.6 Bonafide Certificate
+   - 10.7 Warning Letter
+   - 10.8 Show Cause Notice
+   - 10.9 Increment Letter 🔴 HOLD
+11. Cross-Cutting Requirements
+   - 11.1 Sourcing Channels
+   - 11.2 Duplicate Checks
+   - 11.3 Background Verification
+   - 11.4 Rejection Automation
+   - 11.5 Time-to-Hire / SLA Metrics
+   - 11.6 Candidate Self-Service Portal
+   - 11.7 Job Posting Detail Fields
+12. Key Masters Required
+13. Cross-Module Dependencies
+14. Reports & Analytics
+15. Open Items / HOLD List
+
+---
+
+## 1. Objective
+
+Develop a comprehensive recruitment management system to manage the complete hiring lifecycle:
+
+**Manpower Requisition → Candidate Sourcing → Screening → Interview → Selection → Offer → Appointment → Joining → Employee Creation**
+
+The system shall provide:
+- Configurable approvals at multiple stages
+- Status tracking with full audit trail
+- Notifications (email + system)
+- Document generation (PDF) for all letters and forms
+- Workflow automation with trigger-based stage transitions
+- Candidate 360° profile view
+- Dashboard analytics with pipeline visibility
+
+---
+
+## 2. Scope
+
+### In Scope
+- Manpower Requisition & Approval
+- Job Opening Creation
+- Candidate Sourcing & Application Capture
+- Applicant Tracking (Screening → Interview → Selection)
+- Offer Letter Generation & Send
+- Appointment Order Generation
+- Internship Management
+- Joining Forms (Application, Joining Report, Gratuity, PF, ESI, Insurance, Other)
+- Joining Checklist
+- Employee Creation (Push to Employee Master)
+- Employee Lifecycle Letters (Confirmation, Promotion, Transfer, Designation Change, Service Certificate, Bonafide, Warning, Show Cause, Increment)
+- Recruitment Dashboard & Reports
+- Email Notifications & Templates
+- Workflow Automation
+- Masters Configuration
+
+### Out of Scope (Future Phase)
+- Recruitment Portal (public career page)
+- Performance Appraisal Workflow
+- Mobile Application
+
+> **Note on BGV:** Background Verification is tracked internally in this module (§11.3). External BGV agency integration is a separate decision — see §14 Open Item #8. It is NOT in Out of Scope; it is pending confirmation.
+
+---
+
+## 3. Recruitment Flow (End-to-End)
+
+```
+Manpower Requirement
+        ↓
+Manpower Requisition (unique ID)
+        ↓
+Department / HR / Management Approval
+        ↓
+Job Opening Creation (Job ID, designation, location, dept, vacancies)
+        ↓
+Candidate Sourcing
+        ↓
+Application / Resume Capture
+        ↓
+HR Screening
+        ↓
+Call Interview (initial contact + outcome)
+        ↓
+Technical / Functional Screening
+        ↓
+Interview Scheduling (level-based, designation-driven)
+        ↓
+Interview Evaluation (scorecard + remarks)
+        ↓
+Selection / Rejection (with reason)
+        ↓
+Salary & Offer Approval
+        ↓
+Offer Letter Generation (PDF) + Email
+        ↓
+Candidate Acceptance
+        ↓
+Appointment Order Generation (PDF)
+        ↓
+Pre-Joining Documentation (Joining Checklist)
+        ↓
+Joining Forms Collection (Application, Gratuity, PF, ESI, Insurance)
+        ↓
+Joining Approval
+        ↓
+Employee Creation (Push to Employee Master + Employee ID)
+        ↓
+Employee Lifecycle Letters (Confirmation, Promotion, etc.)
+```
+
+---
+
+## 4. Key Functional Requirements
+
+| Module | Requirement | Developer View |
+|---|---|---|
+| Manpower Requisition | Department raises hiring request | Create requisition with unique ID |
+| Approval | Manager/HR/Management approval | Configurable approval workflow |
+| Job Opening | HR creates vacancy | Job ID, designation, plant/location, department, vacancies, closing date, employment type, salary range, experience range |
+| Candidate | Capture candidate details/resume | Candidate master + document upload |
+| Screening | HR evaluates candidate | Screening checklist + status |
+| Interview | Schedule interview | Interview date/time/panel/mode |
+| Evaluation | Interviewer provides feedback | Scorecard with mandatory comments |
+| Selection | Select/reject candidate | Status transition with reason |
+| Offer | Generate salary offer | Approval + offer template + PDF |
+| Appointment | Generate appointment order | Template + PDF + numbering |
+| Joining | Capture joining details + forms | Convert candidate to employee |
+| Tracking | View recruitment progress | Dashboard + reports |
+| Notification | Inform stakeholders | Email/system notifications |
+
+---
+
+## 5. Applicant Tracking System
+
+### 5.1 Recruitment Dashboard
+
+**Objective:** Replace the simple data-entry popup with a Recruitment Dashboard + Applicant Pipeline.
+
+#### Top Summary Cards
+
+| Card | Information |
+|---|---|
+| Total Applicants | Total registered candidates |
+| New Applicants | Newly received applications |
+| Call Interview Pending | Candidates waiting for initial call |
+| Interview Scheduled | Upcoming interviews |
+| Evaluation Pending | Interviews awaiting score/remarks |
+| Document Verification | Pending verification |
+| Selected | Candidates selected |
+| Offer Released | Offers sent |
+| Joined | Candidates who joined |
+| Rejected | Rejected candidates |
+
+#### Additional Metrics (NEW — not in original BRD)
+
+| Card | Information |
+|---|---|
+| Time-to-Hire (Avg) | Average days from application to joining |
+| Offer Acceptance Rate | % of offers accepted |
+| Pipeline Aging | Candidates stuck > X days in a stage |
+| SLA Breach Count | Interviews/verifications past SLA deadline |
+
+---
+
+### 5.2 Applicant Pipeline
+
+Display candidates in stages:
+```
+New → Screening → Call Interview → Interview → Evaluation → Verification → Selected → Offer → Joined
+```
+
+Each candidate card should display:
+
+| Field | Description |
+|---|---|
+| Applicant Name | Full name |
+| Application/Enrolment No. | Auto-generated |
+| Department | Target department |
+| Designation/Position | Target role |
+| Application Date | Date of application |
+| Current Stage | Pipeline stage |
+| Current Interview Level | L1/L2/L3/L4 |
+| Interviewer | Assigned interviewer |
+| Interview Date | Scheduled date |
+| Score | Evaluation score % |
+| Verification Status | Document verification |
+| Offer Status | Offer lifecycle |
+| Joining Date | Actual/planned joining |
+
+---
+
+### 5.3 Applicant Registration
+
+#### Basic Information
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| Application/Enrolment No. | Auto | Yes | Auto-generated |
+| Applicant Date | Auto | Yes | System date |
+| Title | Dropdown | No | Mr/Ms/Mrs/Dr |
+| First Name | Text | Yes | |
+| Last Name | Text | Yes | |
+| Mobile No. | Text | Yes | **Duplicate check required (NEW)** |
+| Email ID | Email | Yes | **Duplicate check required (NEW)** |
+| Date of Birth | Date | No | |
+| Age | Auto | No | Calculated from DOB |
+| Aadhaar No. | Text | Yes | Duplicate Aadhaar confirmation |
+| Department | Dropdown | Yes | Filters designations |
+| Position/Designation | Dropdown | Yes | Filtered by department |
+| Source/Reference | Text | No | **Expand to sourcing channels (NEW — see §11.1)** |
+| Reference Comments | Text | No | |
+
+#### Department → Designation → Recruitment Criteria Cascade
+
+```
+Department
+    ↓
+Designation (filtered by department)
+    ↓
+Interview Criteria (auto-loaded based on designation)
+```
+
+Example:
+```
+Department: IT
+    ↓
+Designation: Software Developer
+    ↓
+Interview Criteria: Technical → Managerial → HR
+```
+
+---
+
+### 5.4 Call Interview
+
+When a candidate is ready for initial screening, the Recruiter clicks **Call Interview** to open a call-screening window.
+
+#### Call Interview Details
+
+| Field | Type | Notes |
+|---|---|---|
+| Candidate Name | Auto | From application |
+| Mobile Number | Auto | From application |
+| Email | Auto | From application |
+| Department | Auto | From application |
+| Designation | Auto | From application |
+| Recruiter | Dropdown | Active recruiters |
+| Call Date | Date | |
+| Call Time | Time | |
+| Call Outcome | Dropdown | See below |
+| Candidate Interested | Yes/No | |
+| Expected Salary | Number | |
+| Notice Period | Text | |
+| Available Joining Date | Date | |
+| Recruiter Remarks | Textarea | |
+| Next Action | Text | |
+
+#### Call Outcome Dropdown
+
+| Value | Next Step |
+|---|---|
+| Connected – Interested | Proceed to Interview |
+| Connected – Not Interested | Rejected |
+| Call Back Required | Schedule callback |
+| No Response | Call back later |
+| Number Not Reachable | Call back later |
+| Rejected During Call | Rejected |
+| Proceed to Interview | Auto-create interview communication |
+
+---
+
+### 5.5 Automatic Email After Call Interview
+
+When Recruiter selects **Call Outcome = Proceed to Interview**, the system auto-triggers an interview email.
+
+#### Email Content
+
+| Field | Value |
+|---|---|
+| Subject | Interview Invitation – [Designation] – [Company Name] |
+| Body includes | Candidate Name, Position, Department, Interview Type, Date, Time, Mode, Location/Meeting Link, Interviewer, Instructions, Contact details |
+
+#### System Records
+
+| Field | Value |
+|---|---|
+| Email Sent Date/Time | Auto |
+| Email Status | Sent / Failed / Pending |
+| Delivery Status | Delivered / Bounced |
+| Template Used | Template reference |
+
+---
+
+### 5.6 Email Template Master
+
+Admin should be able to configure templates for:
+
+| # | Template | Trigger |
+|---|---|---|
+| 1 | Interview Invitation | Call Outcome = Proceed to Interview |
+| 2 | Interview Reschedule | Interview rescheduled |
+| 3 | Interview Reminder | X hours before interview |
+| 4 | Document Request | Document verification stage |
+| 5 | Selection Confirmation | Final selection approved |
+| 6 | Offer Letter | Offer generated + sent |
+| 7 | Rejection | **Candidate rejected/hold (NEW — see §11.4)** |
+| 8 | Joining Reminder | X days before joining date |
+
+---
+
+### 5.7 Interview Scheduling
+
+The system determines the interview flow based on:
+
+#### Department
+```
+IT | Finance | HR | Sales | Operations | Production
+```
+
+#### Designation (filtered by department)
+```
+IT
+ ├── Software Developer
+ ├── Senior Developer
+ ├── QA Engineer
+ └── Team Lead
+```
+
+Each designation has a configurable **Interview Criteria / Interview Process**.
+
+---
+
+### 5.8 Designation-Based Interview Criteria
+
+#### Master: Interview Criteria Master
+
+| Department | Designation | Level | Interview Type | Mandatory |
+|---|---|---|---|---|
+| IT | Software Developer | Level 1 | HR Screening | Yes |
+| IT | Software Developer | Level 2 | Technical | Yes |
+| IT | Software Developer | Level 3 | Managerial | Yes |
+| IT | Software Developer | Level 4 | HR Final | Yes |
+| Sales | Sales Executive | Level 1 | HR | Yes |
+| Sales | Sales Executive | Level 2 | Sales Manager | Yes |
+| Sales | Sales Executive | Level 3 | Management | Yes |
+
+Configurable by Admin/HR. System auto-determines required interviews per candidate.
+
+---
+
+### 5.9 Level-Based Interview Assignment
+
+The interview process supports multiple levels with sequential gating.
+
+```
+Level 1: HR Screening
+      ↓ PASS
+Level 2: Technical Interview
+      ↓ PASS
+Level 3: Technical/Project Lead
+      ↓ PASS
+Level 4: Management / HR Final
+      ↓ PASS
+Document Verification
+      ↓
+Offer
+```
+
+**Rule:** Next level becomes available only when the previous mandatory level is successfully completed.
+
+#### Interview Assignment Fields (per level)
+
+| Field | Type |
+|---|---|
+| Interview Level | Dropdown |
+| Interview Type | Dropdown |
+| Interviewer | Dropdown (filtered by eligibility) |
+| Interviewer Department | Auto |
+| Scheduled Date | Date |
+| Start Time | Time |
+| End Time | Time |
+| Interview Mode | Online / In-person / Phone |
+| Location/Meeting Link | Text |
+| Status | Pending / Scheduled / Completed / Cancelled |
+
+---
+
+### 5.10 Interviewer Assignment (Panel Master)
+
+#### Master: Interview Panel Master
+
+| Department | Designation | Interview Level | Eligible Interviewer |
+|---|---|---|---|
+| IT | Software Developer | Technical | Technical Lead |
+| IT | Software Developer | Managerial | IT Manager |
+| Sales | Sales Executive | Technical | Sales Manager |
+
+**Rule:** Scheduler shows only eligible interviewers for that interview level — prevents incorrect assignment.
+
+---
+
+### 5.11 Interview Evaluation (Scorecard)
+
+After each interview, the interviewer receives an Interview Evaluation screen.
+
+#### Candidate Information (auto-filled)
+
+| Field | Source |
+|---|---|
+| Candidate Name | Application |
+| Department | Application |
+| Designation | Application |
+| Interview Level | Schedule |
+| Interviewer | Schedule |
+| Interview Date | Schedule |
+
+#### Evaluation Criteria (configurable by designation)
+
+| Criteria | Score |
+|---|---|
+| Technical Knowledge | /10 |
+| Communication | /10 |
+| Problem Solving | /10 |
+| Relevant Experience | /10 |
+| Teamwork | /10 |
+| Leadership | /10 |
+| Overall | /10 (auto-calculated) |
+
+#### Remarks
+
+| Field | Type |
+|---|---|
+| Strengths | Textarea |
+| Weaknesses | Textarea |
+| Interviewer Remarks | Textarea |
+| Final Recommendation | Dropdown: Select / Reject / Hold / Next Level / Re-interview Required |
+
+**System auto-calculates total/average score.**
+
+---
+
+### 5.12 Level-Based Score & Weightage
+
+Different interview levels can have different criteria, weightages, and passing scores.
+
+#### Example: Technical Interview
+
+| Criteria | Weightage |
+|---|---|
+| Technical Knowledge | 40% |
+| Coding / Practical | 30% |
+| Problem Solving | 20% |
+| Communication | 10% |
+| **Minimum Passing Score** | **70%** |
+
+#### Example: Managerial Interview
+
+| Criteria | Weightage |
+|---|---|
+| Leadership | 30% |
+| Team Management | 25% |
+| Decision Making | 25% |
+| Communication | 20% |
+| **Minimum Passing Score** | **70%** |
+
+**System determines:** PASS / FAIL / HOLD based on configured criteria.
+
+---
+
+### 5.13 Document Verification
+
+After successful completion of required interview levels, candidate moves to Document Verification.
+
+#### Required Documents (configurable)
+
+| # | Document |
+|---|---|
+| 1 | Aadhaar |
+| 2 | PAN |
+| 3 | Resume |
+| 4 | Educational Certificates |
+| 5 | Experience Certificate |
+| 6 | Previous Salary Proof |
+| 7 | Address Proof |
+| 8 | Photograph |
+| 9 | Bank Details |
+| 10 | Other Company-Specific Documents |
+
+#### Verification Status (per document)
+
+| Status | Description |
+|---|---|
+| Uploaded | Document submitted |
+| Pending | Awaiting verification |
+| Verified | Verified by HR |
+| Rejected | Rejected with reason |
+| Re-upload Required | Candidate needs to resubmit |
+
+#### Verification Remarks
+HR/Verifier can enter remarks against every document.
+Example: "PAN document unclear – Re-upload required."
+
+#### Background Verification (NEW — see §11.3)
+
+| BGV Step | Status | Remarks |
+|---|---|---|
+| Document Verification | Pending/Verified/Rejected | |
+| Reference Check 1 | Pending/Completed/Failed | |
+| Reference Check 2 | Pending/Completed/Failed | |
+| Previous Employment Verification | Pending/Completed/Failed | |
+| Education Verification | Pending/Completed/Failed | |
+
+---
+
+### 5.14 Final Selection & Approval
+
+Once all mandatory interviews are passed, required scores achieved, and documents verified, the candidate becomes eligible for Final Selection.
+
+#### Selection Screen
+
+| Field | Type |
+|---|---|
+| Candidate | Auto |
+| Department | Auto |
+| Designation | Auto |
+| Proposed Salary | Number |
+| Joining Date | Date |
+| Employment Type | Dropdown |
+| Reporting Manager | Dropdown |
+| Location | Dropdown |
+| Interview Score | Auto (from evaluations) |
+| Verification Status | Auto |
+| Final Remarks | Textarea |
+| Approval Status | Pending / Approved / Rejected |
+
+**HR/Management approval can be configured if required (Recruitment Approval Matrix — see §12).**
+
+---
+
+### 5.15 Offer Letter
+
+After final approval, generate Offer Letter.
+
+#### Template Auto-Populate
+
+| Placeholder | Source |
+|---|---|
+| Candidate Name | Application |
+| Address | Application |
+| Designation | Selection |
+| Department | Selection |
+| Reporting Manager | Selection |
+| Salary | Selection (CTC) |
+| Benefits | Config |
+| Joining Date | Selection |
+| Location | Selection |
+| Employment Type | Selection |
+| Probation Period | Config (default 6 months) |
+| Terms & Conditions | Template |
+
+#### Offer Letter Numbering
+
+| Format | Example |
+|---|---|
+| HRM/OFL/YYYY | HRM/OFL/2026 |
+
+#### Actions
+
+| Button | Action |
+|---|---|
+| Preview | View populated template |
+| Generate | Create PDF |
+| Send Email | Email PDF to candidate |
+| Download | Download PDF |
+
+#### Offer Status Lifecycle
+
+```
+Draft → Generated → Sent → Accepted → (Closed)
+                         → Rejected → (Closed)
+                         → Expired → (Closed)
+```
+
+#### Email Activity Logging
+All email sending activity logged against the candidate (date/time, status, delivery, template).
+
+#### Offer Letter Template (from Kun.zip — Forms/Offer Letter.docx)
+
+| Field | Value |
+|---|---|
+| Ref No | HRM/OFL/2026 |
+| Date | System date |
+| Candidate Name | From application |
+| Location | From selection |
+| Designation | From selection |
+| DOJ | From selection |
+| CTC | Rs X Lakhs/Annum |
+| Probation | 6 months from joining |
+| Documents to bring | Aadhaar, PAN, Bank Account Copy, Academic Certificates (10th to highest), Relieving letters, 3 months salary proof, 4 passport photos, Dependents' Aadhaar (for health insurance) |
+| Acceptance | Candidate signs copy |
+
+---
+
+### 5.16 Candidate Joining
+
+Candidate remains in Recruitment module until actual joining date.
+
+#### Joining Screen
+
+| Field | Type |
+|---|---|
+| Candidate Name | Auto |
+| Offer Number | Auto |
+| Offer Date | Auto |
+| Joining Date | Date |
+| Department | Auto |
+| Designation | Auto |
+| Reporting Manager | Auto |
+| Location | Auto |
+| Joining Status | Dropdown |
+| Actual Joining Date | Date |
+| Joining Remarks | Textarea |
+
+#### Joining Status Flow
+
+```
+Offer Released → Offer Accepted → Joining Pending → Joined
+```
+
+#### Joining Approval Gate (NEW — see §8)
+
+```
+Offer Accepted → Joining Pending → Joining Approval → Joined
+```
+
+---
+
+### 5.17 Push to Employee Details
+
+Once Joining Status = Joined, system provides **Create Employee** action.
+
+#### Information Transferred (auto-mapped)
+
+| Recruitment Field | Employee Master Field |
+|---|---|
+| Candidate/Application No. | Reference field |
+| Name | Employee Name |
+| DOB | Date of Birth |
+| Mobile | Contact Mobile |
+| Email | Personal Email |
+| Address | Present Address |
+| Aadhaar/PAN | KYC fields |
+| Department | Department |
+| Designation | Designation |
+| Joining Date | Date of Joining |
+| Salary | CTC / Salary Structure |
+| Reporting Manager | Reporting Manager |
+| Employment Type | Employee Type |
+| Documents | Employee Documents |
+| Offer Details | Reference |
+
+#### Employee ID Generation (NEW — see §9)
+
+System generates Employee ID per configurable numbering rule.
+
+#### Status Change
+Recruitment candidate status → **Joined / Converted to Employee**
+
+---
+
+### 5.18 Candidate 360° Page
+
+Replace multiple independent popups with a single Candidate 360° page.
+
+#### Header
+
+```
+CANDIDATE: John Kumar                 Application: APP000125
+Software Developer | IT Department
+Status: Interview - Level 2
+[Call] [Schedule Interview] [Evaluation]
+[Documents] [Offer] [Convert to Employee]
+```
+
+#### Tabs
+
+| Tab | Content |
+|---|---|
+| Overview | Summary, current stage, scores |
+| Personal | Personal details, DOB, blood group, etc. |
+| Application | Application fields, source, reference |
+| Call Interview | Call details, outcome, remarks |
+| Interview | All levels, schedules, interviewers |
+| Evaluation | Scorecards, recommendations |
+| Documents | Uploaded docs, verification status |
+| Offer | Offer letter, status, email log |
+| Joining | Joining details, forms status |
+| Activity Log | Full audit trail |
+
+---
+
+### 5.19 Recruitment Grid & Filters
+
+#### Grid Columns
+
+| Application | Candidate | Department | Designation | Stage | Level | Interview | Score | Documents | Offer | Joining | Action |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+
+#### Filters
+
+| Filter | Type |
+|---|---|
+| Date From / To | Date range |
+| Department | Dropdown |
+| Designation | Dropdown |
+| Recruitment Stage | Dropdown |
+| Interview Level | Dropdown |
+| Interviewer | Dropdown |
+| Call Status | Dropdown |
+| Interview Status | Dropdown |
+| Verification Status | Dropdown |
+| Offer Status | Dropdown |
+| Joining Status | Dropdown |
+| Search Candidate | Text search |
+
+---
+
+### 5.20 Status Lifecycle
+
+#### Main Flow
+
+```
+NEW
+ ↓
+SCREENING
+ ↓
+CALL INTERVIEW
+ ↓
+INTERVIEW SCHEDULED
+ ↓
+INTERVIEW LEVEL 1
+ ↓
+INTERVIEW LEVEL 2
+ ↓
+INTERVIEW LEVEL 3
+ ↓
+DOCUMENT VERIFICATION
+ ↓
+FINAL APPROVAL
+ ↓
+OFFER GENERATED
+ ↓
+OFFER SENT
+ ↓
+OFFER ACCEPTED
+ ↓
+JOINING PENDING
+ ↓
+JOINING APPROVAL (NEW)
+ ↓
+JOINED
+ ↓
+EMPLOYEE CREATED
+```
+
+#### Terminal States (applicable at any stage)
+
+| State | Description |
+|---|---|
+| REJECTED | Candidate rejected |
+| ON HOLD | Candidate put on hold |
+| WITHDRAWN | Candidate withdrew |
+| CANCELLED | Application cancelled |
+
+---
+
+### 5.21 Workflow Automation
+
+| # | Trigger | Action |
+|---|---|---|
+| 1 | Candidate passes screening | Enable Call Interview |
+| 2 | Call Interview = Proceed | Auto-create/send interview communication |
+| 3 | Level 1 passed + Dept/Designation selected | Auto-load configured interview criteria |
+| 4 | Level 1 passed | Auto-create/enable Level 2 |
+| 5 | Interviewer completes evaluation | Auto-calculate score |
+| 6 | Minimum score achieved | Move candidate to next level |
+| 7 | All interview levels pass | Enable Document Verification |
+| 8 | All mandatory documents verified | Enable Final Selection |
+| 9 | Final Selection approved | Enable Offer Letter |
+| 10 | Candidate joins | Enable Create Employee |
+| 11 | Employee created | Recruitment status → Converted to Employee |
+| 12 | **Candidate rejected/hold (NEW)** | **Auto-trigger Rejection email** |
+| 13 | **Offer accepted (NEW)** | **Auto-trigger Joining Checklist + forms notification** |
+| 14 | **Joining approval pending (NEW)** | **Auto-notify approver + SLA timer** |
+
+---
+
+## 6. Post-Offer Letters
+
+### 6.1 Appointment Order
+
+#### Purpose
+Formal appointment letter issued after offer acceptance, before/at joining.
+
+#### Numbering
+
+| Format | Example |
+|---|---|
+| KAPLHR/Appt/YYYY | KAPLHR/Appt/2025 |
+
+#### Template Fields (from Kun.zip — Forms/Appointment Letter.docx)
+
+| Field | Source |
+|---|---|
+| Ref No | KAPLHR/Appt/YYYY |
+| Date | System date |
+| Candidate Name | From application |
+| Designation | From selection |
+| Effective Date | From joining |
+| Gross Salary (monthly) | From offer |
+| Annual CTC | From offer |
+| Reporting To | From selection |
+| Allowances | Annexure (from salary structure) |
+| Probation | 6 months (configurable) |
+| Leave Rules | No leave during probation; EL/CL after confirmation |
+| Termination Notice | 1 month (probation) / 3 months (confirmed) |
+| Non-Compete | 3 years post-employment |
+| Retirement Age | 58 years |
+| Confidentiality | Standard clause |
+| Jurisdiction | Chennai |
+| Authorized Signatory | Configured signatory |
+
+#### Status Lifecycle
+
+```
+Draft → Generated → Sent → Accepted → (Closed)
+                         → Declined → (Closed / Revert to Offer Pending)
+                         → Expired → (Closed)
+```
+
+> **⚠️ UNHAPPY PATH ADDED:** Original BRD only had Accepted → Closed. If a candidate declines the Appointment Order after accepting the Offer, the system must revert the candidate to Offer Pending status and notify HR. Expired state handles cases where the candidate does not respond within the deadline.
+
+#### Actions
+Preview → Generate (PDF) → Send Email → Download
+
+---
+
+### 6.2 Internship
+
+#### Purpose
+Manage internship lifecycle from acceptance to completion certificate.
+
+#### Internship Acceptance Letter (from Kun.zip — Forms/Internship Acceptance Letter.docx)
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Intern Name | From application |
+| College/Institution | From application |
+| Department | From selection |
+| Training Start Date | From selection |
+| Training End Date | From selection |
+| Rules | Standard clause (abide by KUN rules) |
+| Benefits | None during internship tenure |
+| Signatory | Configured signatory |
+
+#### Internship Completion Certificate (from Kun.zip — Forms/Internship Completion Certificate.docx)
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Intern Name | From application |
+| Reg No | From application |
+| College/Institution | From application |
+| Course | From application |
+| Training Period | Start – End |
+| Department | From selection |
+| Conduct | Good / Satisfactory |
+| Signatory | Configured signatory |
+
+#### Internship Model (NEW — not in original BRD)
+
+| Field | Type | Notes |
+|---|---|---|
+| Intern ID | Auto | Unique ID |
+| Intern Name | Text | |
+| College/Institution | Text | |
+| Reg No | Text | College registration no. |
+| Course | Text | |
+| Department | Dropdown | |
+| Mentor | Dropdown | Assigned mentor |
+| Training Start Date | Date | |
+| Training End Date | Date | |
+| Stipend | Number | If applicable — see note below |
+| Status | Dropdown | Active / Completed / Terminated |
+| Intern-to-Employee Conversion | Action | Convert intern to employee if hired |
+
+> **⚠️ TEMPLATE CONTRADICTION:** The Acceptance Letter template (Forms/Internship Acceptance Letter.docx) hardcodes "You will not be entitled with any benefit from the company during this tenure." If `Stipend > 0`, the letter needs conditional logic to print the stipend amount instead of "no benefits." The template must be updated to: `{IF Stipend > 0 THEN "You will be entitled to a stipend of Rs {Stipend} per month." ELSE "You will not be entitled with any benefit from the company during this tenure."}`
+
+#### Status Lifecycle
+
+```
+Applied → Accepted → Active → Completed → (Converted to Employee / Closed)
+                              → Terminated → (Closed)
+```
+
+---
+
+## 7. Joining Forms
+
+### 7.1 Joining Checklist 🔴 HOLD — Template Required
+
+**Status:** HOLD — No template in zip. Main BRD §3 lists "Joining Checklist (Joining Form, Gratuity, PF, Insurance, ESI, etc)" as a concept only.
+
+#### Requirement
+A configurable checklist master that tracks which joining forms/documents have been collected and verified before an employee's joining is complete.
+
+#### Proposed Checklist Items
+
+| # | Item | Source Form |
+|---|---|---|
+| 1 | Application Form collected | §7.2 |
+| 2 | Joining Report collected | §7.3 |
+| 3 | Gratuity Nomination Form collected | §7.4 |
+| 4 | PF Nomination Form collected | §7.5 |
+| 5 | ESI Application Form collected | §7.6 |
+| 6 | Insurance Form collected | §7.7 |
+| 7 | Other Joining Documents collected | §7.8 |
+| 8 | Aadhaar copy collected | From offer letter checklist |
+| 9 | PAN copy collected | From offer letter checklist |
+| 10 | Bank Account copy collected | From offer letter checklist |
+| 11 | Academic Certificates verified | From offer letter checklist |
+| 12 | Relieving letters collected | From offer letter checklist |
+| 13 | Salary proof (3 months) collected | From offer letter checklist |
+| 14 | Passport photos collected | From offer letter checklist |
+| 15 | Dependents' Aadhaar collected | For insurance endorsement |
+
+#### Checklist Status (per item)
+
+| Status | Description |
+|---|---|
+| Pending | Not yet collected |
+| Collected | Document received |
+| Verified | Verified by HR |
+| Not Applicable | Item not required for this employee |
+
+#### Rule
+Joining cannot be marked complete until all mandatory checklist items are Collected/Verified/Not Applicable.
+
+---
+
+### 7.2 Application / Joining Form
+
+**Template Source:** Kun.zip — Forms/Joining Forms/Application form.pdf
+
+#### Fields (19 fields)
+
+| # | Field | Type | Required |
+|---|---|---|---|
+| 1 | Application No | Auto | Yes |
+| 2 | Post Applied For | Text | Yes |
+| 3 | Name of Applicant | Text | Yes |
+| 4 | Father's Name | Text | Yes |
+| 5 | Date of Birth | Date | Yes |
+| 6 | Age | Auto | Yes |
+| 7 | Gender | Dropdown (Male/Female) | Yes |
+| 8 | Nationality | Text | Yes |
+| 9 | Religion | Text | No |
+| 10 | Address for Communication | Textarea | Yes |
+| 11 | Permanent Address | Textarea | Yes |
+| 12 | Experience | Textarea | No |
+| 13 | Languages Known | Text | No |
+| 14 | Educational Qualification | Textarea | Yes |
+| 15 | Technical Qualification | Text | No |
+| 16 | Marital Status | Dropdown (Yes/No) | Yes |
+| 17 | E-Mail ID | Email | Yes |
+| 18 | Blood Group | Text | No |
+| 19 | Mobile No / Residence No | Text | Yes |
+
+#### Additional Fields
+
+| Field | Type | Notes |
+|---|---|---|
+| Dependent Name with Age | Textarea | If married |
+| Spouse Name | Text | If married |
+| No. of Children | Number | If married |
+| Reference Name + Mobile | Text | |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Candidate / HR | Fill application form |
+| 2 | HR | Verify fields against documents |
+| 3 | HR | Mark form as Verified |
+| 4 | System | Link to Employee Master on joining |
+
+---
+
+### 7.3 Joining Report
+
+**Template Source:** Kun.zip — Forms/Joining Forms/Joining Report.pdf
+
+#### Fields (12 fields)
+
+| # | Field | Type | Required |
+|---|---|---|---|
+| 1 | Date | Auto | Yes |
+| 2 | Name of Candidate Joining | Text | Yes |
+| 3 | Location | Dropdown | Yes |
+| 4 | Grade | Dropdown | Yes |
+| 5 | Blood Group | Text | No |
+| 6 | Designation | Dropdown | Yes |
+| 7 | Joined On | Date | Yes |
+| 8 | Present Address | Textarea | Yes |
+| 9 | Permanent Address | Textarea | Yes |
+| 10 | Contact Number | Text | Yes |
+| 11 | Emergency Contact (Name + Mobile) | Text | Yes |
+| 12 | Certificates Verified By | Text | Yes |
+
+#### Additional Fields
+
+| Field | Type | Notes |
+|---|---|---|
+| Reported To | Text | Name of executive reported to |
+| PAN No | Text | Mandatory (if not held, apply immediately) |
+| Candidate Signature | Upload | Signature scan |
+| Reporting Authority Signature | Upload | Signature scan |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | HR | Fill joining report on joining day |
+| 2 | Candidate | Sign report |
+| 3 | Reporting Authority | Sign report |
+| 4 | HR | Verify certificates against offer letter checklist |
+| 5 | System | Link to Employee Master |
+
+---
+
+### 7.4 Gratuity Nomination Form (Form F)
+
+**Template Source:** Kun.zip — Forms/Joining Forms/Gratuity_Nomination_Form F.pdf
+
+#### Nominee Details
+
+| # | Field | Type |
+|---|---|---|
+| 1 | Nominee Name (full with address) | Textarea |
+| 2 | Relationship with Employee | Text |
+| 3 | Age of Nominee | Number |
+| 4 | Proportion of Gratuity Shared | Percentage |
+
+(Multiple nominees allowed — each row is a nominee)
+
+#### Employee Statement
+
+| # | Field | Type |
+|---|---|---|
+| 1 | Name of Employee (full) | Text |
+| 2 | Sex | Dropdown |
+| 3 | Religion | Text |
+| 4 | Marital Status | Dropdown (Unmarried/Married/Widow/Widower) |
+| 5 | Department/Branch/Section | Text |
+| 6 | Post Held (Ticket/Serial No.) | Text |
+| 7 | Date of Appointment | Date |
+| 8 | Permanent Address | Textarea |
+
+#### Declarations
+
+| # | Declaration | Type |
+|---|---|---|
+| 1 | Nominees are family members within meaning of §2(h) of Payment of Gratuity Act | Checkbox |
+| 2 | I have no family within meaning of §2(h) | Checkbox |
+| 3 | Father/mother not dependant on me | Checkbox |
+| 4 | I have excluded my husband by notice | Checkbox |
+| 5 | This nomination invalidates previous nomination | Auto |
+
+#### Witnesses (2 required)
+
+| # | Field | Type |
+|---|---|---|
+| 1 | Witness Name + Address | Text |
+| 2 | Witness Signature | Upload |
+
+#### Employer Certification
+
+| Field | Type |
+|---|---|
+| Employer Reference No | Auto |
+| Employer Signature | Upload |
+| Date | Auto |
+
+#### Employee Acknowledgement
+
+| Field | Type |
+|---|---|
+| Employee Signature | Upload |
+| Date | Auto |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Employee | Fill nomination form |
+| 2 | Employee | Sign + get witnesses |
+| 3 | HR | Verify + certify |
+| 4 | System | Store + link to Employee Master + GratuityPolicy |
+| 5 | System | Generate PDF for record |
+
+---
+
+### 7.5 PF Nomination Form (Form 2)
+
+**Template Source:** Kun.zip — Forms/Joining Forms/PF_Form2_PF Nomination.pdf
+
+#### Pre-Requisites (from ESI & PF Need Data.xlsx)
+
+| # | Requirement | Notes |
+|---|---|---|
+| 1 | UMANG App | Employee should download |
+| 2 | Aadhaar Face RD App | Employee should download |
+| 3 | Mobile Number linked with Aadhaar | Required |
+| 4 | Aadhaar Number | Required |
+
+#### PF Form Fields
+
+| # | Field | Type |
+|---|---|---|
+| 1 | Employee Name | Text |
+| 2 | Aadhaar Number | Text |
+| 3 | Mobile Number (linked to Aadhaar) | Text |
+| 4 | UAN | Auto / Text |
+| 5 | Nominee Details | Same structure as Gratuity (name, relationship, age, proportion) |
+| 6 | Employee Signature | Upload |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Employee | Download UMANG + Aadhaar Face RD apps |
+| 2 | Employee | Verify Aadhaar linkage |
+| 3 | Employee | Fill nomination form |
+| 4 | HR | Verify UAN + Aadhaar linkage |
+| 5 | System | Store + link to Employee Master + PfRate |
+| 6 | System | Generate PDF for record |
+
+---
+
+### 7.6 ESI Application Form (Form 1)
+
+**Template Source:** Kun.zip — Forms/Joining Forms/ESI_Form 1 Application.pdf
+
+#### Fields (from ESI & PF Need Data.xlsx — ESI sheet)
+
+| # | Field | Type | Required | Notes |
+|---|---|---|---|---|
+| 1 | ESI Applicable? | Yes/No | Yes | If Yes, fill below |
+| 2 | IP Number | Text | Yes | If already registered |
+| 3 | Mobile Number (linked with IP) | Text | Yes | |
+| 4 | Date of Joining | Date | Yes | |
+| 5 | Photo | Upload | Yes | Mandatory |
+| 6 | Mobile Number (linked with Aadhaar) | Text | Yes | |
+| 7 | Aadhaar Number | Text | Yes | |
+| 8 | Date of Birth | Date | Yes | |
+| 9 | Present Address | Textarea | Yes | |
+| 10 | Nominee Details | Textarea | Yes | Name, Address, Mobile |
+| 11 | Bank Details | Text | Yes | IFSC + A/c Number |
+
+#### If ESI Not Applicable
+
+| Field | Type |
+|---|---|
+| Reason | Text (salary above ceiling / already covered / other) |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | HR | Check ESI applicability (salary ≤ ceiling) |
+| 2 | Employee | Fill Form 1 if applicable |
+| 3 | HR | Verify IP number + Aadhaar linkage |
+| 4 | System | Store + link to Employee Master + EsiRate |
+| 5 | System | Generate PDF for record |
+
+---
+
+### 7.7 Insurance Form 🔴 HOLD — Template Required
+
+**Status:** HOLD — No standalone template in zip. Currently handled via:
+- Dependents' Aadhaar hardcopy (per Offer Letter — "for health insurance endorsement")
+- "ESI / Insurance Number" field on Employee Master (main BRD §4)
+
+#### Requirement
+A dedicated insurance enrollment form capturing:
+
+| # | Field | Type | Required |
+|---|---|---|---|
+| 1 | Employee Name | Text | Yes |
+| 2 | Employee ID | Auto | Yes |
+| 3 | Insurance Policy No | Text | Yes |
+| 4 | Insurance Provider | Text | Yes |
+| 5 | Coverage Type | Dropdown | Yes |
+| 6 | Coverage Amount | Number | Yes |
+| 7 | Premium Amount | Number | Yes |
+| 8 | Nominee Name | Text | Yes |
+| 9 | Nominee Relationship | Text | Yes |
+| 10 | Nominee Age | Number | Yes |
+| 11 | Nominee Address | Textarea | Yes |
+| 12 | Dependents Covered | Textarea | Names + Aadhaar (for endorsement) |
+| 13 | Employee Signature | Upload | Yes |
+| 14 | HR Verification | Upload | Yes |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | HR | Check insurance eligibility (HealthInsuranceConfig) |
+| 2 | Employee | Fill insurance form + nominee |
+| 3 | Employee | Submit dependents' Aadhaar for endorsement |
+| 4 | HR | Verify + submit to insurance provider |
+| 5 | System | Store + link to Employee Master + HealthInsuranceConfig |
+| 6 | System | Generate PDF for record |
+
+> **ACTION REQUIRED:** BRD owner to provide Insurance Form template or confirm the above field structure.
+
+---
+
+### 7.8 Other Joining Documents 🔴 HOLD — Template Required
+
+**Status:** HOLD — No dedicated template in zip. §4.16 has only a generic "Documents" field.
+
+#### Requirement
+A generic document-upload screen for miscellaneous joining documents not covered by specific forms.
+
+#### Proposed Fields
+
+| # | Field | Type |
+|---|---|---|
+| 1 | Document Type | Dropdown (configurable) |
+| 2 | Document Name | Text |
+| 3 | File Upload | Upload (PDF/Image) |
+| 4 | Uploaded By | Auto |
+| 5 | Upload Date | Auto |
+| 6 | Verification Status | Pending / Verified / Rejected |
+| 7 | Remarks | Text |
+
+#### Configurable Document Types (master)
+
+| Document Type | Example |
+|---|---|
+| Medical Certificate | Fitness certificate |
+| Police Verification | Background check doc |
+| Previous Employment Proof | Relieving/experience letter |
+| Education Certificate | Degree/diploma |
+| Address Proof | Utility bill/rental |
+| ID Proof | Voter ID/Driving License |
+| Other | Custom |
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | HR / Employee | Upload document |
+| 2 | HR | Verify document |
+| 3 | System | Store + link to Employee Documents |
+| 4 | System | Update Joining Checklist status |
+
+> **ACTION REQUIRED:** BRD owner to confirm document type list and whether a formal template is needed or upload-only is sufficient.
+
+---
+
+## 8. Employee Joining Approval
+
+**Status:** NEW — Not in original Recruitment BRD §4.19 status flow.
+
+#### Requirement
+An approval gate between Offer Accepted and Joined status.
+
+#### Approval Flow
+
+```
+Offer Accepted
+      ↓
+Joining Pending
+      ↓
+Joining Approval Request (auto-notify approver)
+      ↓
+Approved → Joined → Employee Created
+Rejected → Hold (notify HR + candidate)
+```
+
+#### Approval Screen
+
+| Field | Type |
+|---|---|
+| Candidate Name | Auto |
+| Offer Number | Auto |
+| Joining Date | Date |
+| Department | Auto |
+| Designation | Auto |
+| Reporting Manager | Auto |
+| Joining Checklist Status | Auto (all items complete?) |
+| Approver | Dropdown |
+| Approval Status | Pending / Approved / Rejected |
+| Approval Date | Auto |
+| Remarks | Textarea |
+
+#### Approval Matrix (configurable)
+
+| Department | Designation Level | Approver 1 | Approver 2 |
+|---|---|---|---|
+| All | Junior | HR Manager | — |
+| All | Middle | HR Manager | Department Head |
+| All | Senior | HR Manager | CEO |
+
+#### Automation
+- Auto-notify approver when Joining Approval is pending
+- SLA timer: if not approved within X days, escalate
+- On approval: auto-trigger Employee Creation
+
+---
+
+## 9. Employee ID Generation
+
+**Status:** NEW — §4.16 says "generates Employee ID" with no numbering logic.
+
+#### Requirement
+A configurable Employee ID generation rule.
+
+#### Proposed Numbering Options
+
+| Option | Format | Example |
+|---|---|---|
+| Sequential | EMP0001, EMP0002 | EMP0001 |
+| Year + Sequential | YYYY-NNNN | 2026-0001 |
+| Department + Sequential | DEPT-NNNN | IT-0001 |
+| Company + Year + Sequential | KUN-YYYY-NNNN | KUN-2026-0001 |
+
+#### Configuration
+
+| Field | Type | Default |
+|---|---|---|
+| Prefix | Text | KUN |
+| Include Year | Boolean | Yes |
+| Include Department | Boolean | No |
+| Sequence Length | Number | 4 |
+| Separator | Text | - |
+| Start Number | Number | 1 |
+
+#### Rule
+- Employee ID is generated when **Create Employee** action is triggered (§5.17)
+- ID is unique across all employees
+- Sequence is maintained in a dedicated counter table (similar to JobDescriptionSequence)
+- Once generated, ID cannot be changed
+
+> **ACTION REQUIRED:** BRD owner to confirm preferred numbering format.
+
+---
+
+## 10. Employee Lifecycle Letters
+
+> **⚠️ MODULE BOUNDARY — CONFIRM WITH BRD OWNER:** These 9 letters (Confirmation, Promotion, Transfer, Designation Change, Service Certificate ×2, Bonafide, Warning, Show Cause, Increment) are post-hire, ongoing-employment content. They do NOT map to a screen in the Recruitment nav (Hiring group / Employee Joining group). They may belong in a separate "Employee Lifecycle" or "HR Letters" module/nav section rather than inside Recruitment & Onboarding. **Confirm with BRD owner before building these into the Recruitment screen tree.**
+>
+> Templates and field specs are included here for completeness since they were in the Kun.zip Forms/ folder, but the nav placement is unconfirmed.
+
+### 10.1 Confirmation Letter
+
+**Template Source:** Kun.zip — Forms/Confirmation Letter.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. ID | Employee Master |
+| Designation | Employee Master |
+| Department | Employee Master |
+| Confirmation Date | From probation completion |
+| Signatory | Configured |
+
+#### Trigger
+Probation period completed + confirmation approved.
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | System | Notify HR when probation end date approaches |
+| 2 | Reporting Manager | Submit confirmation recommendation |
+| 3 | HR/Management | Approve/reject confirmation |
+| 4 | System | Generate Confirmation Letter (PDF) |
+| 5 | System | Update Employee status → Confirmed |
+| 6 | System | Enable leave eligibility (per Appointment Letter terms) |
+
+---
+
+### 10.2 Promotion Letter
+
+**Template Source:** Kun.zip — Forms/Promotion Letter.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. ID | Employee Master |
+| Old Designation | Employee Master (current) |
+| New Designation | From promotion request |
+| Effective Date | From promotion request |
+| New Responsibilities | From promotion request |
+| New Reporting Manager | From promotion request |
+| Signatory | Configured |
+
+#### Trigger
+Promotion approved by management.
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Manager | Raise promotion request |
+| 2 | HR/Management | Approve |
+| 3 | System | Generate Promotion Letter (PDF) |
+| 4 | System | Update Employee designation + reporting manager |
+
+---
+
+### 10.3 Internal Job Transfer Letter
+
+**Template Source:** Kun.zip — Forms/Internal Job Transfer Letter.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. ID | Employee Master |
+| Current Designation | Employee Master |
+| Old Department | Employee Master |
+| New Department | From transfer request |
+| Effective Date | From transfer request |
+| New Designation | From transfer request (if changed) |
+| New Reporting Manager | From transfer request |
+| CC | Old HOD + New HOD |
+
+#### Trigger
+Internal transfer approved.
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Manager | Raise transfer request |
+| 2 | Old HOD + New HOD | Approve |
+| 3 | System | Generate Transfer Letter (PDF) |
+| 4 | System | Update Employee department + reporting manager |
+
+---
+
+### 10.4 Designation Change Letter
+
+**Template Source:** Kun.zip — Forms/Designation Change Letter.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. ID | Employee Master |
+| Old Designation | Employee Master |
+| New Designation | From change request |
+| Effective Date | From change request |
+| Package | Unchanged (standard clause) |
+| Signatory | Configured |
+
+#### Trigger
+Designation change approved (without department change).
+
+---
+
+### 10.5 Service Certificate / Relieving Letter
+
+**Template Source:** Kun.zip — Forms/Service Certificate_Above JE.docx + Service Certificate_Below JE.docx
+
+**Note:** Two variants exist — Above Junior Engineer and Below Junior Engineer category.
+
+#### Template Fields — Above JE (Relieving cum Service Certificate)
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. Code | Employee Master |
+| Date of Joining | Employee Master |
+| Designation at Joining | Employee Master |
+| Resignation Reason | Exit interview |
+| Relieved Date | From exit process |
+| Designation at Leaving | Employee Master (current) |
+| Conduct | Good / Satisfactory |
+| Signatory | Configured |
+
+#### Template Fields — Below JE (Service Certificate)
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Name | Employee Master |
+| Emp. No | Employee Master |
+| Department | Employee Master |
+| Designation | Employee Master |
+| Date of Joining | Employee Master |
+| Date of Leaving | From exit process |
+| Reason for Leaving | Exit interview |
+| Conduct | Good / Satisfactory |
+| Signatory | Configured |
+
+#### Trigger
+Employee resignation accepted + Full & Final settlement complete.
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Employee | Submit resignation |
+| 2 | Manager/HR | Accept resignation |
+| 3 | HR | Process Full & Final settlement |
+| 4 | System | Generate Service Certificate (PDF) — variant by category |
+| 5 | System | Update Employee status → Resigned/Terminated |
+
+---
+
+### 10.6 Bonafide Certificate
+
+**Template Source:** Kun.zip — Forms/Bonafide Certificate.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Father's Name | Employee Master |
+| Date of Joining | Employee Master |
+| Designation | Employee Master |
+| Purpose | Text (e.g., Housing Loan, Passport, Visa) |
+| Signatory | Configured |
+
+#### Trigger
+Employee requests bonafide certificate (ESS or HR-initiated).
+
+---
+
+### 10.7 Warning Letter
+
+**Template Source:** Kun.zip — Forms/Warning Letter.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. Code | Employee Master |
+| Designation | Employee Master |
+| Month | From incident |
+| Unauthorized Absenteeism Date(s) | From attendance |
+| No. of Days | Auto-calculated |
+| Misconduct Type | Text |
+| Signatory | Configured |
+| CC | CEO / Department HOD / HR File |
+
+#### Trigger
+Disciplinary action initiated (absenteeism, misconduct, etc.)
+
+---
+
+### 10.8 Show Cause Notice
+
+**Template Source:** Kun.zip — Forms/Showcause Notice.docx
+
+#### Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. ID | Employee Master |
+| Designation | Employee Master |
+| Department | Employee Master |
+| Absence Period | From attendance (start – end dates) |
+| Explanation Deadline | Date (auto: +X days from notice) |
+| Submit Response To | Text (e.g., Manager – HR) |
+| Signatory | Configured |
+
+#### Trigger
+Extended unauthorized absence or serious misconduct.
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | HR | Issue Show Cause Notice |
+| 2 | System | Generate PDF + notify employee |
+| 3 | Employee | Submit written explanation by deadline |
+| 4 | HR/Management | Review explanation |
+| 5 | System | If unsatisfactory → escalate to Warning/Suspension/Termination |
+
+---
+
+### 10.9 Increment Letter 🔴 HOLD — Template Required
+
+**Status:** HOLD — No letter template in zip. Only an Increment *Report* exists (21.04.2026/Increment Report.xlsx).
+
+#### Requirement
+A formal increment letter issued after salary revision approval.
+
+#### Proposed Template Fields
+
+| Field | Source |
+|---|---|
+| Date | System date |
+| Emp. Name | Employee Master |
+| Emp. ID | Employee Master |
+| Designation | Employee Master |
+| Old CTC | Employee Master (current) |
+| New CTC | From salary revision |
+| Increment Amount | Auto-calculated |
+| Increment % | Auto-calculated |
+| Effective Date | From salary revision |
+| New Salary Breakup | Annexure (from salary structure) |
+| Signatory | Configured |
+
+#### Trigger
+Salary revision approved (increment cycle or performance-based).
+
+#### Workflow
+
+| Step | Actor | Action |
+|---|---|---|
+| 1 | Manager | Recommend increment |
+| 2 | HR/Management | Approve increment amount |
+| 3 | System | Generate Increment Letter (PDF) |
+| 4 | System | Update Employee salary structure |
+| 5 | System | Trigger payroll revision from effective date |
+
+> **ACTION REQUIRED:** BRD owner to provide Increment Letter template or confirm the above field structure.
+
+---
+
+## 11. Cross-Cutting Requirements
+
+### 11.1 Sourcing Channels
+
+**Status:** NEW — Original BRD has only "Source/Reference" text field (§4.3).
+
+#### Requirement
+Track and manage candidate sourcing channels.
+
+#### Sourcing Channel Master
+
+| Channel | Type | Notes |
+|---|---|---|
+| Job Portal — Naukri | External | API/future integration |
+| Job Portal — LinkedIn | External | API/future integration |
+| Career Page | Internal | Company website |
+| Employee Referral | Internal | Track referring employee |
+| Consultant/Agency | External | Track agency + cost |
+| Walk-in | Direct | |
+| Social Media | External | Track campaign — **see reuse note below** |
+| Other | Custom | |
+
+> **⚠️ REUSE OPPORTUNITY:** The existing `social-media-lead-integration` pipeline already pulls WhatsApp/Facebook/Instagram/LinkedIn leads into CRM. The Social Media sourcing channel should reuse this pipeline rather than building a second social intake from scratch. **Confirm with BRD owner / integration team** whether to (a) reuse the existing pipeline, (b) build a separate recruitment-only intake, or (c) extend the existing pipeline to tag leads as "recruitment" vs "sales."
+
+#### Application Source Tracking
+
+| Field | Type |
+|---|---|
+| Source Channel | Dropdown (from master) |
+| Source Detail | Text (e.g., specific portal, campaign) |
+| Referring Employee | Dropdown (if referral) |
+| Agency Name | Text (if consultant) |
+| Agency Cost | Number (if consultant) |
+
+#### Reports
+- Source-wise application count
+- Source-wise conversion rate (application → hired)
+- Referral tracking report
+- Agency cost vs hire report
+
+---
+
+### 11.2 Duplicate Checks
+
+**Status:** NEW — Original BRD has only Aadhaar duplicate check (§4.3).
+
+#### Requirement
+Duplicate checks on multiple identifiers to prevent duplicate applications.
+
+#### Duplicate Check Rules
+
+| Field | Check | Action on Duplicate |
+|---|---|---|
+| Aadhaar No. | Check across all applicants | Warn + confirm to proceed |
+| Email ID | Check across all applicants | Warn + link to existing application |
+| Mobile No. | Check across all applicants | Warn + link to existing application |
+
+#### Behavior
+- Soft warning (not hard block) — allow HR to decide
+- Show existing application details for reference
+- Log duplicate check decision
+
+---
+
+### 11.3 Background Verification
+
+**Status:** NEW — Original BRD §4.12 is document-status verification only.
+
+#### Requirement
+Formal BGV/reference-check step after document verification.
+
+#### BGV Steps
+
+| # | Step | Status | Remarks |
+|---|---|---|---|
+| 1 | Document Verification | Pending/Verified/Rejected | (existing §4.12) |
+| 2 | Reference Check 1 | Pending/Completed/Failed | Contact name, phone, date, outcome |
+| 3 | Reference Check 2 | Pending/Completed/Failed | Contact name, phone, date, outcome |
+| 4 | Previous Employment Verification | Pending/Completed/Failed | Employer, contact, date, outcome |
+| 5 | Education Verification | Pending/Completed/Failed | Institution, contact, date, outcome |
+| 6 | Address Verification | Pending/Completed/Failed | Method, date, outcome |
+| 7 | Police Verification | Pending/Completed/Failed | (if applicable) |
+
+#### BGV Status
+
+| Status | Description |
+|---|---|
+| Not Initiated | BGV not started |
+| In Progress | Some checks pending |
+| Completed | All checks passed |
+| Failed | One or more checks failed |
+| On Hold | BGV paused |
+
+#### Rule
+- Final Selection (§5.14) requires BGV status = Completed
+- BGV failure triggers candidate hold/rejection with reason
+
+---
+
+### 11.4 Rejection Automation
+
+**Status:** NEW — Rejection template exists (§4.5) but §4.20 automation never triggers it.
+
+#### Requirement
+Auto-trigger rejection email when candidate is rejected or put on hold.
+
+#### Trigger Rules
+
+| # | Trigger | Action |
+|---|---|---|
+| 1 | Candidate status → REJECTED | Auto-send Rejection email |
+| 2 | Candidate status → ON HOLD | Auto-send Hold email (optional) |
+| 3 | Call Interview → Connected – Not Interested | No email (candidate declined) |
+| 4 | Call Interview → Rejected During Call | Auto-send Rejection email |
+| 5 | Interview evaluation → Reject | Auto-send Rejection email |
+| 6 | Final Selection → Rejected | Auto-send Rejection email |
+
+#### Rejection Email Template
+
+| Field | Value |
+|---|---|
+| Subject | Update on your application – [Designation] – [Company Name] |
+| Body | Thank you + regret + keep on file + signatory |
+
+#### Configuration
+- HR can enable/disable auto-rejection email per stage
+- HR can customize rejection reason mapping to email template
+- All rejection emails logged against candidate
+
+---
+
+### 11.5 Time-to-Hire / SLA Metrics
+
+**Status:** NEW — Dashboard cards (§4.2) are counts only.
+
+#### Requirement
+Aging and SLA tracking for recruitment pipeline velocity.
+
+#### Metrics
+
+| Metric | Calculation |
+|---|---|
+| Time-to-Hire (Avg) | Avg days from Application Date → Joined Date |
+| Time-to-Offer (Avg) | Avg days from Application Date → Offer Sent Date |
+| Stage Aging | Days a candidate has been in current stage |
+| SLA Breach Count | Candidates past SLA deadline in any stage |
+| Offer Acceptance Rate | Accepted Offers / Total Offers Sent |
+| Drop-off Rate by Stage | Candidates who exited at each stage |
+
+#### SLA Configuration (per stage)
+
+| Stage | SLA (days) | Escalation |
+|---|---|---|
+| Screening | 3 | Notify HR Manager |
+| Call Interview | 2 | Notify Recruiter |
+| Interview Scheduling | 5 | Notify Interviewer |
+| Evaluation | 2 | Notify Interviewer |
+| Document Verification | 3 | Notify HR |
+| Final Selection | 2 | Notify Management |
+| Offer Approval | 2 | Notify Approver |
+| Joining Approval | 2 | Notify Approver |
+
+#### Dashboard Display
+- SLA breach count card on Recruitment Dashboard
+- Red/yellow/green aging indicators on candidate cards
+- SLA breach report (filterable by stage, department, recruiter)
+
+---
+
+### 11.6 Candidate Self-Service Portal
+
+**Status:** NEW — Communication is one-way (system → candidate) only.
+
+#### Requirement
+Candidate-facing portal for application status and document submission.
+
+#### Candidate Portal Features
+
+| # | Feature | Description |
+|---|---|---|
+| 1 | Application Status | View current stage + history |
+| 2 | Document Upload | Submit requested documents |
+| 3 | Interview Schedule | View confirmed interview details |
+| 4 | Offer Letter | View + accept/reject offer |
+| 5 | Joining Details | Confirm joining date + submit joining forms |
+| 6 | Communication | Message HR (two-way) |
+
+#### Access
+- Unique link sent to candidate email (token-based, no login required)
+- Link expires after joining or rejection
+
+> **Note:** This may be deferred to a future phase. Confirm with BRD owner.
+
+---
+
+### 11.7 Job Posting Detail Fields
+
+**Status:** NEW — §3 lists "vacancies" but no other detail fields.
+
+#### Requirement
+Extend Job Posting model with full vacancy details.
+
+#### Extended Fields
+
+| # | Field | Type | Required |
+|---|---|---|---|
+| 1 | Job ID | Auto | Yes |
+| 2 | Title | Text | Yes |
+| 3 | Department | Dropdown | Yes |
+| 4 | Designation | Dropdown | Yes |
+| 5 | Plant/Location | Dropdown | Yes |
+| 6 | Vacancies | Number | Yes |
+| 7 | Employment Type | Dropdown (Full-time/Part-time/Contract/Intern) | Yes |
+| 8 | Experience (Min/Max) | Number (years) | No |
+| 9 | Salary Range (Min/Max) | Number | No |
+| 10 | Job Description | Rich text / JD link | Yes |
+| 11 | Closing Date | Date | No |
+| 12 | Status | Open/Closed/On Hold | Yes |
+| 13 | Posted Date | Auto | Yes |
+| 14 | Created By | Auto | Yes |
+
+---
+
+## 12. Key Masters Required
+
+| # | Master | Purpose | Configurable By |
+|---|---|---|---|
+| 1 | Department Master | Departments | Admin |
+| 2 | Designation Master | Designations (filtered by dept) | Admin |
+| 3 | Interview Level Master | L1/L2/L3/L4 | Admin/HR |
+| 4 | Interview Type Master | HR/Technical/Managerial/Management | Admin/HR |
+| 5 | Interview Criteria Master | Dept+Designation→Level+Type+Mandatory | Admin/HR |
+| 6 | Interview Score/Weightage Master | Criteria+Weightage+Passing Score per level | Admin/HR |
+| 7 | Interview Panel/Interviewer Master | Eligible interviewer per dept+designation+level | Admin/HR |
+| 8 | Document Type Master | Configurable document list for verification | Admin/HR |
+| 9 | Recruitment Status Master | Status lifecycle states | Admin |
+| 10 | Email Template Master | 8+ email templates | Admin/HR |
+| 11 | Offer Letter Template Master | Offer letter template | Admin/HR |
+| 12 | Appointment Order Template Master | Appointment order template | Admin/HR |
+| 13 | Recruitment Approval Matrix | Approval workflow config | Admin/HR |
+| 14 | Joining Approval Matrix (NEW) | Joining approval config | Admin/HR |
+| 15 | Sourcing Channel Master (NEW) | Sourcing channels | Admin/HR |
+| 16 | BGV Step Master (NEW) | Background verification steps | Admin/HR |
+| 17 | SLA Config Master (NEW) | SLA per stage | Admin/HR |
+| 18 | Employee ID Config (NEW) | Employee ID numbering rule | Admin |
+| 19 | Checklist Master (NEW) | Joining checklist items | Admin/HR |
+| 20 | Letter Template Master (NEW) | All lifecycle letter templates | Admin/HR |
+| 21 | Designation Level Master (NEW) | Junior / Middle / Senior classification per designation — used by Joining Approval Matrix (§8) | Admin/HR |
+| 22 | Signatory Master (NEW) | Authorized signatories for all letters (name, title, department) — referenced by §5.15, §6.1, §6.2, §10.1–10.9 | Admin/HR |
+| 23 | Probation Config Master (NEW) | Default probation period (months) per employee type / designation — referenced by Offer (§5.15) and Appointment Order (§6.1). Currently `probationPeriodMonths` exists on `JobInfo` but no master owns the default config. | Admin/HR |
+
+---
+
+## 13. Cross-Module Dependencies
+
+The following items in this BRD depend on masters/configs/data owned by OTHER HRMS modules. These must be confirmed as external dependencies with an owner and interface before integration.
+
+| # | Dependency | This BRD Section | External Module | External Model (existing in Prisma) | Interface Needed |
+|---|---|---|---|---|---|
+| 1 | Gratuity Policy config | §7.4 Gratuity Form F | Statutory & Deductions / Payroll | `GratuityPolicy` | Read policy → validate nomination |
+| 2 | PF Rate config | §7.5 PF Form 2 | Statutory & Deductions / Payroll | `PfRate` | Read rate → check PF applicability |
+| 3 | ESI Rate config | §7.6 ESI Form 1 | Statutory & Deductions / Payroll | `EsiRate` | Read rate → check ESI applicability (salary ≤ ceiling) |
+| 4 | Health Insurance config | §7.7 Insurance Form | Statutory & Deductions / Payroll | `HealthInsuranceConfig` | Read config → determine coverage + nominee fields |
+| 5 | Salary Structure / CTC | §5.15 Offer, §6.1 Appointment, §10.9 Increment | Payroll | `SalaryStructure`, `EmployeeCtc` | Read CTC → populate offer/appointment/increment letter |
+| 6 | Payroll revision trigger | §10.9 Increment Letter | Payroll | `EmployeeSalaryRevision` | Write revision → trigger payroll update from effective date |
+| 7 | Employee Master (push) | §5.17 Push to Employee | Employee Management | `Employee` + sub-models | Write candidate → employee on joining |
+| 8 | Probation tracking | §10.1 Confirmation Letter | Employee Management | `JobInfo.probationPeriodMonths`, `probationEndDate` | Read/write probation dates → trigger confirmation workflow |
+| 9 | Attendance (disciplinary) | §10.7 Warning, §10.8 Show Cause | Workforce / Attendance | `DailyAttendance` | Read absence data → populate warning/show cause letter |
+| 10 | Full & Final settlement | §10.5 Service Certificate | Payroll / F&F | `FnFSettlement` | Read F&F status → gate Service Certificate generation |
+
+> **Action:** Each dependency needs a confirmed owner and API interface contract before the dependent section is built. Discovered-at-integration-time dependencies are a risk.
+
+---
+
+## 14. Reports & Analytics
+
+| # | Report | Description |
+|---|---|---|
+| 1 | Recruitment Dashboard | Summary cards + pipeline view |
+| 2 | Applicant Pipeline Report | Stage-wise candidate list |
+| 3 | Time-to-Hire Report | Avg days by dept/designation/recruiter |
+| 4 | SLA Breach Report | Candidates past SLA deadline |
+| 5 | Source-wise Report | Applications + conversion by source |
+| 6 | Offer Acceptance Report | Accepted/rejected/expired offers |
+| 7 | Rejection Report | Rejections by stage/reason |
+| 8 | Interviewer Performance | Interviews conducted + scores given |
+| 9 | Joining Report | Joined candidates per period |
+| 10 | Attrition Report | Resignations per period (links to Service Certificate) |
+| 11 | BGV Report | BGV status across candidates |
+| 12 | Recruitment Cost Report | Agency cost + referral cost per hire |
+
+---
+
+## 15. Open Items / HOLD List
+
+The following items require input from the BRD owner before development can proceed:
+
+| # | Item | Type | Status | Action Required |
+|---|---|---|---|---|
+| 1 | Insurance Form | Template + Spec | 🔴 HOLD | Provide template or confirm field structure (§7.7) |
+| 2 | Joining Checklist | Template + Spec | 🔴 HOLD | Confirm checklist items + master spec (§7.1) |
+| 3 | Other Joining Documents | Template + Spec | 🔴 HOLD | Confirm document types + upload-only vs template (§7.8) |
+| 4 | Increment Letter | Template | 🔴 HOLD | Provide template or confirm field structure (§10.9) |
+| 5 | Employee ID Generation Rule | Spec | ⚠️ Partial | Confirm numbering format (§9) |
+| 6 | Employee Joining Approval | Spec | ⚠️ Partial | Confirm approval matrix (§8) |
+| 7 | Candidate Self-Service Portal | Spec | ⚠️ Partial | Confirm if in scope or future phase (§11.6) |
+| 8 | BGV Agency Integration | Spec | ⚠️ Partial | Confirm if internal-only or agency integration needed (§11.3) |
+| 9 | Module Boundary — Lifecycle Letters | Scope | ⚠️ Partial | Confirm if §10 Employee Lifecycle Letters belong in Recruitment module or separate module (§10 header) |
+| 10 | Signatory Master | Spec | ⚠️ Partial | Confirm signatory config — who can sign which letters (§12 #22) |
+| 11 | Probation Config Master | Spec | ⚠️ Partial | Confirm default probation period per employee type/designation (§12 #23) |
+| 12 | Internship Stipend Conditional Logic | Template | ⚠️ Partial | Confirm if interns can be paid stipend — letter template needs conditional (§6.2) |
+| 13 | Sourcing Channel Reuse | Architecture | ⚠️ Partial | Confirm reuse of existing social-media-lead-integration pipeline (§11.1) |
+
+---
+
+## Appendix A: Template Inventory (from Kun.zip)
+
+| Template | File | Status |
+|---|---|---|
+| Offer Letter | Forms/Offer Letter.docx | ✅ Available |
+| Appointment Letter | Forms/Appointment Letter.docx | ✅ Available |
+| Internship Acceptance | Forms/Internship Acceptance Letter.docx | ✅ Available |
+| Internship Completion | Forms/Internship Completion Certificate.docx | ✅ Available |
+| Application Form | Forms/Joining Forms/Application form.pdf | ✅ Available |
+| Joining Report | Forms/Joining Forms/Joining Report.pdf | ✅ Available |
+| Gratuity Form F | Forms/Joining Forms/Gratuity_Nomination_Form F.pdf | ✅ Available |
+| PF Form 2 | Forms/Joining Forms/PF_Form2_PF Nomination.pdf | ✅ Available |
+| ESI Form 1 | Forms/Joining Forms/ESI_Form 1 Application.pdf | ✅ Available |
+| ESI & PF Need Data | Forms/Joining Forms/ESI & PF Need Data.xlsx | ✅ Available |
+| Confirmation Letter | Forms/Confirmation Letter.docx | ✅ Available |
+| Promotion Letter | Forms/Promotion Letter.docx | ✅ Available |
+| Internal Job Transfer | Forms/Internal Job Transfer Letter.docx | ✅ Available |
+| Designation Change | Forms/Designation Change Letter.docx | ✅ Available |
+| Service Certificate (Above JE) | Forms/Service Certificate_Above Junior Engineer Category.docx | ✅ Available |
+| Service Certificate (Below JE) | Forms/Service Certificate_Below Junior Engineer Category.docx | ✅ Available |
+| Bonafide Certificate | Forms/Bonafide Certificate.docx | ✅ Available |
+| Warning Letter | Forms/Warning Letter.docx | ✅ Available |
+| Show Cause Notice | Forms/Showcause Notice.docx | ✅ Available |
+| Insurance Form | — | 🔴 HOLD |
+| Joining Checklist | — | 🔴 HOLD |
+| Other Joining Documents | — | 🔴 HOLD |
+| Increment Letter | — | 🔴 HOLD |
+
+---
+
+## Appendix B: Status Legend
+
+| Symbol | Meaning |
+|---|---|
+| ✅ | Specified / Template available |
+| ⚠️ | Partial — needs confirmation |
+| 🔴 HOLD | Template or spec required before development |
+| NEW | Not in original Recruitment BRD — added based on gap analysis |
+
+---
+
+**End of Document**

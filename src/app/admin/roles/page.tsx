@@ -1,14 +1,15 @@
 /**
  * Role Master (Administration > User & Access) — CRUD page using shared
- * components, plus a per-row "Permissions" action opening a bespoke grouped
- * checkbox modal (RolePermissionsModal) since FormModal doesn't fit that shape.
+ * components. Clicking a role name expands its module/permission toggle
+ * panel (RoleModuleAccessPanel) below the row — same UX as the superadmin
+ * Companies page.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
-import RolePermissionsModal from './RolePermissionsModal';
+import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { RoleModuleAccessPanel } from './RoleModuleAccessPanel';
 
 interface Role {
   id: number;
@@ -47,7 +48,9 @@ export default function RolesPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
 
   const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [permissionsRole, setPermissionsRole] = useState<Role | null>(null);
+  // Clicking a role name drops its module-access panel down below the row —
+  // same UX as the superadmin Companies page's CompanyModulePanel.
+  const [expandedRole, setExpandedRole] = useState<Role | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -121,54 +124,44 @@ export default function RolesPage() {
 
   const columns: Column<Role>[] = [
     { key: 'code', label: 'Code', sortable: true, className: 'font-medium' },
-    { key: 'name', label: 'Name' },
+    {
+      key: 'name',
+      label: 'Name',
+      render: (row) => (
+        <button
+          onClick={() => setExpandedRole((cur) => (cur?.id === row.id ? null : row))}
+          className="flex items-center gap-1.5 text-left font-medium hover:underline"
+          style={{ color: 'var(--accent)' }}
+          title="Module access — expand the toggle panel below"
+        >
+          <span>{row.name}</span>
+          <span className="text-[10px]">{expandedRole?.id === row.id ? '▲' : '▼'}</span>
+        </button>
+      ),
+    },
     { key: 'permissions', label: 'Permissions', render: (row) => row._count.rolePermissions },
     {
       key: 'isActive',
       label: 'Status',
-      render: (row) => (
-        <span
-          className="px-2 py-0.5 text-xs font-medium rounded-full"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
-          {row.isActive ? 'Active' : 'Inactive'}
-        </span>
-      ),
-    },
-    {
-      key: 'permissionsAction',
-      label: '',
-      render: (row) => (
-        <button
-          onClick={() => setPermissionsRole(row)}
-          className="text-xs font-medium hover:underline"
-          style={{ color: 'var(--accent)' }}
-        >
-          Permissions
-        </button>
-      ),
+      render: (row) => <StatusBadge tone={row.isActive ? 'success' : 'danger'}>{row.isActive ? 'Active' : 'Inactive'}</StatusBadge>,
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Roles
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Role
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Admin"
+        title="Roles"
+        description="Roles bundle permissions; assign one to each user, then scope the records it can touch from User Scopes."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Role
+          </Button>
+        }
+      />
 
       <DataTable
+        variant="card"
         columns={columns}
         data={records}
         pagination={pagination}
@@ -181,6 +174,33 @@ export default function RolesPage() {
         onPageChange={setPage}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}
+        renderExpandedRow={(row) =>
+          expandedRole?.id === row.id ? (
+            <div
+              className="rounded-2xl border p-5 shadow-sm"
+              style={{
+                borderColor: 'var(--border, #e2e8f0)',
+                backgroundColor: 'var(--card, #fff)',
+                borderLeft: '3px solid var(--accent)',
+              }}
+            >
+              <div className="mb-4 flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--border, #e2e8f0)' }}>
+                <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+                  Module Management
+                </h2>
+                <button
+                  onClick={() => setExpandedRole(null)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-sm transition hover:opacity-70"
+                  style={{ color: 'var(--muted-foreground, #64748b)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 35%, transparent)' }}
+                  title="Close"
+                >
+                  ✕
+                </button>
+              </div>
+              <RoleModuleAccessPanel roleId={row.id} roleName={row.name} />
+            </div>
+          ) : null
+        }
       />
 
       <FormModal
@@ -200,16 +220,6 @@ export default function RolesPage() {
         onConfirm={() => deleteId && handleDelete(deleteId)}
         onClose={() => setDeleteId(null)}
       />
-
-      {permissionsRole && (
-        <RolePermissionsModal
-          roleId={permissionsRole.id}
-          roleName={permissionsRole.name}
-          isOpen={permissionsRole !== null}
-          onClose={() => setPermissionsRole(null)}
-          onSaved={fetchData}
-        />
-      )}
     </div>
   );
 }

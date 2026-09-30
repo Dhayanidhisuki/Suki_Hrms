@@ -102,11 +102,11 @@ const columns: Column<DeductionRateRow>[] = [
     label: 'LOP',
     render: (row) =>
       row.isLop ? (
-        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--warning-soft)', color: 'var(--warning)' }}>
+        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}>
           LOP
         </span>
       ) : (
-        <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+        <span style={{ color: 'var(--text-muted)' }}>—</span>
       ),
   },
 ];
@@ -116,6 +116,7 @@ export default function DeductionRatesPage() {
     <SlabPage
       title="Deduction Rates"
       apiPath="/api/masters/deduction-rates"
+      mastersGroup="statutory"
       fields={buildFields}
       columns={columns}
       itemLabel="Deduction Rate"
@@ -128,7 +129,7 @@ export default function DeductionRatesPage() {
           }}
           title={row.isActive ? 'Deactivate' : 'Activate'}
           className="hover:opacity-70"
-          style={{ color: row.isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}
+          style={{ color: row.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
         >
           <EyeIcon open={row.isActive} />
         </button>

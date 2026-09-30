@@ -97,8 +97,8 @@ export default function TrainingVenuesPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Venues</h1>
-        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Training Venues</h1>
+        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
           + Add Venue
         </button>
       </div>

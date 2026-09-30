@@ -34,7 +34,6 @@ export default function LevelsPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Designation" />
       <SimpleMasterPage
-        statsModule="levels"
         title="Levels"
         subtitle="Define organizational tier bands, reporting authority, and grade mapping structure."
         icon={<Layers />}
@@ -45,6 +44,7 @@ export default function LevelsPage() {
           subtitle: 'Active staff mapped to a tier band',
         }}
         apiPath="/api/masters/levels"
+        mastersGroup="org"
         codeLabel="Level Code"
         nameLabel="Level Name"
         extraFields={[{ name: 'gradeId', label: 'Grade', type: 'select', required: true, options: gradeOptions }]}

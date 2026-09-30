@@ -67,6 +67,7 @@ const CONSUMER_FILES = [
   'src/lib/arrearApply.ts',
   'src/lib/bonusApply.ts',
   'src/lib/bonusCalculation.ts',
+  'src/lib/compOffEncashApply.ts',
 ];
 
 /**

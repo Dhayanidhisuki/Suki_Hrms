@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge } from '@/components/ui';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
 
@@ -57,7 +57,7 @@ export default function CompetencyPage() {
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
 
-  const { stats } = useModuleStats('competencies');
+  const { stats, refetch: refetchStats } = useModuleStats('competencies');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -157,6 +157,7 @@ export default function CompetencyPage() {
     }
 
     setRefresh((n) => n + 1);
+    refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -167,6 +168,7 @@ export default function CompetencyPage() {
       return;
     }
     setRefresh((n) => n + 1);
+    refetchStats();
   };
 
   const reqFields: FieldDef[] = [
@@ -217,33 +219,25 @@ export default function CompetencyPage() {
       key: 'isActive',
       label: 'Status',
       render: (row) => (
-        <span
-          className="rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: row.isActive ? '#dcfce7' : '#fee2e2',
-            color: row.isActive ? '#166534' : '#991b1b',
-          }}
-        >
+        <StatusBadge tone={row.isActive ? 'success' : 'danger'} dot>
           {row.isActive ? 'Active' : 'Inactive'}
-        </span>
+        </StatusBadge>
       ),
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Competency Catalog
-        </h1>
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Competency
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Competency Catalog"
+        description="Skills and competencies with the role requirements that drive Skill Matrix gaps."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Competency
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Total Competencies" value={stats.total} tone="info" />
@@ -251,45 +245,44 @@ export default function CompetencyPage() {
         <KPICard label="Inactive" value={stats.inactive ?? 0} tone="danger" />
       </KPIGrid>
 
-      {error && (
-        <div
-          className="rounded-lg px-3 py-2 text-sm"
-          style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable
-        columns={columns}
-        data={records}
-        pagination={pagination}
-        loading={loading}
-        searchValue={search}
-        onSearchChange={(v) => {
-          setSearch(v);
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        onEdit={handleEdit}
-        onDelete={(row) => setDeleteId(row.id)}
-        searchPlaceholder="Search by name, code or category..."
-      />
+      <SectionCard title="Competencies" count={loading ? undefined : pagination.total} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={records}
+          pagination={pagination}
+          loading={loading}
+          searchValue={search}
+          onSearchChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
+          onPageChange={setPage}
+          onEdit={handleEdit}
+          onDelete={(row) => setDeleteId(row.id)}
+          searchPlaceholder="Search by name, code or category..."
+        />
+      </SectionCard>
 
-      <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>
-            Role Requirements — which department/designation/grade needs which level (drives Skill Matrix gaps)
-          </h2>
-          <button
+      <SectionCard
+        title="Role Requirements"
+        description="Which department/designation/grade needs which level — drives Skill Matrix gaps."
+        count={loading ? undefined : requirements.length}
+        flush
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => { setEditReqId(null); setReqValues({}); setReqModal(true); }}
-            className="rounded-lg border px-3 py-1.5 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
           >
             + Requirement
-          </button>
-        </div>
+          </Button>
+        }
+      >
         <DataTable
+          variant="card"
           columns={reqColumns}
           data={requirements}
           loading={loading}
@@ -308,7 +301,7 @@ export default function CompetencyPage() {
           }}
           onDelete={(r) => setDeleteReqId(r.id)}
         />
-      </section>
+      </SectionCard>
 
       <FormModal
         title={editingId ? 'Edit Competency' : 'Add Competency'}

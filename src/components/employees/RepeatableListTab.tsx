@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
 import { SectionCard } from './SectionCard';
 
 interface RecordBase {
@@ -27,6 +27,13 @@ export interface RepeatableListTabProps<T extends RecordBase> {
   toFormValues?: (row: T) => Record<string, string | number | boolean | undefined>;
   emptyMessage?: string;
   deleteConfirmMessage?: string;
+  /**
+   * Short human label for one row (e.g. "B.E., Anna University"), named in
+   * the delete confirmation so it reads "Delete education: B.E., Anna
+   * University?" instead of a generic "this record". Omit to fall back to
+   * the untitled `deleteConfirmMessage` behavior.
+   */
+  rowLabel?: (row: T) => string;
 }
 
 export default function RepeatableListTab<T extends RecordBase>({
@@ -39,6 +46,7 @@ export default function RepeatableListTab<T extends RecordBase>({
   toFormValues,
   emptyMessage = 'No records yet.',
   deleteConfirmMessage = 'Are you sure you want to delete this record? This cannot be undone.',
+  rowLabel,
 }: RepeatableListTabProps<T>) {
   const toast = useToast();
   const [records, setRecords] = useState<T[]>([]);
@@ -46,7 +54,7 @@ export default function RepeatableListTab<T extends RecordBase>({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
-  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleteRow, setDeleteRow] = useState<T | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -114,13 +122,9 @@ export default function RepeatableListTab<T extends RecordBase>({
       icon={icon}
       title={title}
       action={
-        <button
-          onClick={handleAdd}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
+        <Button variant="primary" size="sm" onClick={handleAdd}>
           {addLabel}
-        </button>
+        </Button>
       }
     >
       <div className="space-y-4">
@@ -129,8 +133,9 @@ export default function RepeatableListTab<T extends RecordBase>({
         data={records}
         loading={loading}
         onEdit={handleEdit}
-        onDelete={(row) => setDeleteId(row.id)}
+        onDelete={(row) => setDeleteRow(row)}
         emptyMessage={emptyMessage}
+        variant="card"
       />
 
       <FormModal
@@ -144,11 +149,11 @@ export default function RepeatableListTab<T extends RecordBase>({
       />
 
       <ConfirmDialog
-        title={`Delete ${title} record`}
+        title={deleteRow && rowLabel ? `Delete ${title.replace(/s$/, '').toLowerCase()}: ${rowLabel(deleteRow)}?` : `Delete ${title} record`}
         message={deleteConfirmMessage}
-        isOpen={deleteId !== null}
-        onConfirm={() => deleteId && handleDelete(deleteId)}
-        onClose={() => setDeleteId(null)}
+        isOpen={deleteRow !== null}
+        onConfirm={() => deleteRow && handleDelete(deleteRow.id)}
+        onClose={() => setDeleteRow(null)}
       />
       </div>
     </SectionCard>

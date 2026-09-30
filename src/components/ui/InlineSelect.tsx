@@ -52,9 +52,9 @@ export default function InlineSelect<T extends string = string>({
   const sm = size === 'sm';
 
   const wrapStyle: CSSProperties = {
-    borderColor: tone ?? 'var(--border)',
-    backgroundColor: tone ? `color-mix(in srgb, ${tone} 12%, var(--surface))` : 'var(--surface)',
-    color: tone ?? 'var(--foreground)',
+    borderColor: tone ?? 'var(--border-main)',
+    backgroundColor: tone ? `color-mix(in srgb, ${tone} 12%, var(--bg-card))` : 'var(--bg-card)',
+    color: tone ?? 'var(--text-primary)',
     opacity: disabled || muted ? 0.45 : 1,
   };
 
@@ -78,7 +78,7 @@ export default function InlineSelect<T extends string = string>({
       >
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((o) => (
-          <option key={o.value} value={o.value} style={{ color: 'var(--foreground)' }}>
+          <option key={o.value} value={o.value} style={{ color: 'var(--text-primary)' }}>
             {o.label}
           </option>
         ))}

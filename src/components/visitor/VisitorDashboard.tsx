@@ -20,15 +20,15 @@ interface DashboardData {
 
 function Card({ title, value, href, tone = 'default' }: { title: string; value: number; href?: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) {
   const toneStyles = {
-    default: { bg: 'var(--surface)', border: 'var(--border)', text: 'var(--foreground)' },
-    success: { bg: 'var(--success-soft)', border: 'var(--success)', text: 'var(--success)' },
-    warning: { bg: 'var(--warning-soft)', border: 'var(--warning)', text: 'var(--warning)' },
-    danger: { bg: 'var(--danger-soft)', border: 'var(--danger)', text: 'var(--danger)' },
+    default: { bg: 'var(--bg-card)', border: 'var(--border-main)', text: 'var(--text-primary)' },
+    success: { bg: 'var(--color-success-bg)', border: 'var(--color-success)', text: 'var(--color-success)' },
+    warning: { bg: 'var(--color-warning-bg)', border: 'var(--color-warning)', text: 'var(--color-warning)' },
+    danger: { bg: 'var(--color-danger-bg)', border: 'var(--color-danger)', text: 'var(--color-danger)' },
   };
   const s = toneStyles[tone];
   const content = (
     <div className="rounded-xl p-4 border" style={{ backgroundColor: s.bg, borderColor: s.border, color: s.text }}>
-      <div className="text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>{title}</div>
+      <div className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>{title}</div>
       <div className="mt-2 text-3xl font-semibold">{value}</div>
     </div>
   );
@@ -40,14 +40,14 @@ function Card({ title, value, href, tone = 'default' }: { title: string; value: 
 
 function StatusList({ title, data }: { title: string; data: Record<string, number> }) {
   return (
-    <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-      <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--foreground)' }}>{title}</h3>
+    <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>{title}</h3>
       <div className="space-y-2">
-        {Object.entries(data).length === 0 && <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No records</div>}
+        {Object.entries(data).length === 0 && <div className="text-sm" style={{ color: 'var(--text-muted)' }}>No records</div>}
         {Object.entries(data).map(([status, count]) => (
           <div key={status} className="flex justify-between text-sm">
-            <span style={{ color: 'var(--foreground-muted)' }}>{status.replace(/_/g, ' ')}</span>
-            <span className="font-medium" style={{ color: 'var(--foreground)' }}>{count}</span>
+            <span style={{ color: 'var(--text-muted)' }}>{status.replace(/_/g, ' ')}</span>
+            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{count}</span>
           </div>
         ))}
       </div>
@@ -73,15 +73,15 @@ export default function VisitorDashboard() {
       });
   }, []);
 
-  if (loading) return <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading dashboard...</div>;
-  if (error) return <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>{error}</div>;
+  if (loading) return <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading dashboard...</div>;
+  if (error) return <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>{error}</div>;
   if (!data) return null;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Security Dashboard</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Visitor and material gate overview</p>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Security Dashboard</h1>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Visitor and material gate overview</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

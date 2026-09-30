@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Button, DataTable, Field, PageHeader, StatusBadge, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, Field, OverlayModal, PageHeader, StatusBadge, type Column } from '@/components/ui';
 import { DOCUMENT_CATEGORIES, DOCUMENT_CLASSES, OWNER_ENTITY_TYPES } from '@/lib/platform/document/rules';
 import {
   BUSINESS_CATEGORY_LABELS,
@@ -148,7 +148,7 @@ export default function DocumentTypesPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Document Management"
+        eyebrow="Documents"
         title="Document types"
         description="Each type belongs to a repository bucket and an upload mode. Employees never see HR-only types."
         actions={<Button variant="primary" onClick={openCreate}>Add type</Button>}
@@ -159,33 +159,37 @@ export default function DocumentTypesPage() {
         current configuration adds up to rather than asking HR to set it twice.
       */}
       {rows.length > 0 && (
-        <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)' }}>
-          <span style={{ color: 'var(--foreground-muted)' }}>Company upload policy: </span>
-          <span className="font-medium">
+        <Alert tone="info">
+          Company upload policy:{' '}
+          <strong>
             {describeCompanyUploadPolicy(rows.filter((r) => r.isActive).map((r) => r.uploadMode)).label}
-          </span>
-        </div>
+          </strong>
+        </Alert>
       )}
-      {error && <p className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <Alert tone="danger">{error}</Alert>}
       <DataTable
         variant="card"
         columns={columns}
         data={rows}
         loading={loading}
         emptyMessage="No document types. Seed types or add one."
-        renderRowActions={(row) => (
-          <button type="button" className="text-xs font-medium" style={{ color: 'var(--accent)' }} onClick={() => openEdit(row)}>
-            Edit
-          </button>
-        )}
+        onEdit={openEdit}
         rowKey={(r) => r.id}
       />
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={() => setOpen(false)}>
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl p-5 shadow-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }} onClick={(e) => e.stopPropagation()}>
-            <h2 className="mb-4 text-base font-semibold">{editing ? 'Edit type' : 'Add type'}</h2>
-            <div className="grid grid-cols-2 gap-3">
+      <OverlayModal
+        open={open}
+        title={editing ? 'Edit type' : 'Add type'}
+        onClose={() => setOpen(false)}
+        size="lg"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={saving} onClick={() => void save()}>Save</Button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 pb-2">
               <Field def={{ name: 'code', label: 'Code', type: 'text', required: true, disabled: !!editing }} value={form.code} onChange={(v) => setForm((f) => ({ ...f, code: String(v).toUpperCase() }))} />
               <Field def={{ name: 'name', label: 'Name', type: 'text', required: true }} value={form.name} onChange={(v) => setForm((f) => ({ ...f, name: String(v) }))} />
               <Field
@@ -218,17 +222,11 @@ export default function DocumentTypesPage() {
               <Field def={{ name: 'verificationRequired', label: 'HR must verify', type: 'checkbox' }} value={form.verificationRequired} onChange={(v) => setForm((f) => ({ ...f, verificationRequired: Boolean(v) }))} />
               <Field def={{ name: 'expiryRequired', label: 'Expiry date required', type: 'checkbox' }} value={form.expiryRequired} onChange={(v) => setForm((f) => ({ ...f, expiryRequired: Boolean(v) }))} />
               <Field def={{ name: 'isActive', label: 'Active', type: 'checkbox' }} value={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: Boolean(v) }))} />
-              {form.verificationRequired && (
-                <Field def={{ name: 'verifierRole', label: 'Verifier role code', type: 'text' }} value={form.verifierRole} onChange={(v) => setForm((f) => ({ ...f, verifierRole: String(v) }))} />
-              )}
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button variant="primary" loading={saving} onClick={() => void save()}>Save</Button>
-            </div>
-          </div>
+          {form.verificationRequired && (
+            <Field def={{ name: 'verifierRole', label: 'Verifier role code', type: 'text' }} value={form.verifierRole} onChange={(v) => setForm((f) => ({ ...f, verifierRole: String(v) }))} />
+          )}
         </div>
-      )}
+      </OverlayModal>
     </div>
   );
 }

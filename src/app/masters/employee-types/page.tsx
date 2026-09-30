@@ -12,9 +12,11 @@ export default function EmployeeTypesPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Employee" />
       <SimpleMasterPage
-        statsModule="employee-types"
         title="Employee Types"
         subtitle="Manage workplace classification schemes, probation rules, overtime eligibility, and statutory assignments."
+        apiPath="/api/masters/employee-types"
+        mastersGroup="org"
+        statsModule="employee-types"
         icon={<Users2 />}
         extraStat={{
           label: 'Mapped Workforce',
@@ -22,7 +24,6 @@ export default function EmployeeTypesPage() {
           icon: <BarChart3 />,
           subtitle: 'Active staff currently classified',
         }}
-        apiPath="/api/masters/employee-types"
         autoCode
       />
     </div>

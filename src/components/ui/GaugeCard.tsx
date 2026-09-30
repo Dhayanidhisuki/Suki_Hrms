@@ -24,7 +24,7 @@ export default function GaugeCard({
   deltaPct: number | null;
   /** Caption after the delta, e.g. "vs last year" or "vs last month". */
   deltaCaption?: string;
-  /** A CSS colour token, e.g. "var(--success)". */
+  /** A CSS colour token, e.g. "var(--color-success)". */
   tone: string;
 }) {
   const pct = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
@@ -66,4 +66,4 @@ export default function GaugeCard({
   );
 }
 
-export const GAUGE_TONES = ['var(--success)', 'var(--info)', 'var(--primary)', 'var(--warning)'];
+export const GAUGE_TONES = ['var(--color-success)', 'var(--color-info)', 'var(--primary)', 'var(--color-warning)'];

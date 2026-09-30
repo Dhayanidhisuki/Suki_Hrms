@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, DataTable, StatusBadge, type Column } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { SectionCard, SectionIcon } from '@/components/employees/SectionCard';
 import { formatDate } from '@/lib/format-date';
 import { BUSINESS_CATEGORY_LABELS, DOCUMENT_BUSINESS_CATEGORIES, type DocumentBusinessCategory } from '@/lib/platform/document/categories';
@@ -90,7 +91,7 @@ export default function EmployeeDocumentsTab({
       action={<Button size="sm" variant="primary" onClick={() => setUploadOpen(true)}>Upload</Button>}
     >
       {completeness && (
-        <div className="mb-4 rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground-muted)' }}>
+        <div className="mb-4 rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
           {completeness.complete
             ? 'Mandatory joining documents are complete.'
             : `Missing: ${completeness.missing.join(', ') || '—'} · Pending: ${completeness.pending.join(', ') || '—'}${completeness.expired.length ? ` · Expired: ${completeness.expired.join(', ')}` : ''}`}
@@ -100,7 +101,7 @@ export default function EmployeeDocumentsTab({
         <button
           type="button"
           className="rounded-full px-3 py-1 text-xs font-medium"
-          style={{ backgroundColor: group === 'ALL' ? 'var(--accent)' : 'var(--surface-muted)', color: group === 'ALL' ? '#fff' : 'var(--foreground-muted)' }}
+          style={{ backgroundColor: group === 'ALL' ? 'var(--primary)' : 'var(--bg-subtle)', color: group === 'ALL' ? 'var(--primary-foreground, #fff)' : 'var(--text-secondary)' }}
           onClick={() => setGroup('ALL')}
         >
           All
@@ -110,21 +111,28 @@ export default function EmployeeDocumentsTab({
             key={code}
             type="button"
             className="rounded-full px-3 py-1 text-xs font-medium"
-            style={{ backgroundColor: group === code ? 'var(--accent)' : 'var(--surface-muted)', color: group === code ? '#fff' : 'var(--foreground-muted)' }}
+            style={{ backgroundColor: group === code ? 'var(--primary)' : 'var(--bg-subtle)', color: group === code ? 'var(--primary-foreground, #fff)' : 'var(--text-secondary)' }}
             onClick={() => setGroup(code)}
           >
             {BUSINESS_CATEGORY_LABELS[code]}
           </button>
         ))}
       </div>
-      {error && <p className="mb-2 text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <p className="mb-2 text-sm" style={{ color: 'var(--color-danger-text)' }}>{error}</p>}
       <DataTable
         columns={columns}
         data={filtered}
         loading={loading}
+        variant="card"
         emptyMessage="No documents on file for this employee yet."
         renderRowActions={(row) => (
-          <button type="button" className="text-xs font-medium" style={{ color: 'var(--accent)' }} onClick={() => setPreview(row)}>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-xs font-medium hover:underline"
+            style={{ color: 'var(--primary)' }}
+            onClick={() => setPreview(row)}
+          >
+            <Icon name="view" size={14} strokeWidth={2} />
             Open
           </button>
         )}

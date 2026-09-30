@@ -11,8 +11,9 @@
 import { Eye, Pencil } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, Spinner, StatusBadge,
-  type Column, type BadgeTone, RowAction } from '@/components/ui';
+  Alert, Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge,
+  type Column, type BadgeTone, RowAction,
+} from '@/components/ui';
 import WeightageBuilder, { type BuilderKra, type MasterKpi, type MasterKra } from '@/components/performance/WeightageBuilder';
 
 interface TemplateKpi {
@@ -48,9 +49,6 @@ interface TemplateRow {
 }
 
 interface Option { id: number; code: string; name: string }
-
-const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 w-full';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
 
 const STATUS_TONE: Record<TemplateRow['status'], BadgeTone> = {
   DRAFT: 'neutral',
@@ -267,49 +265,58 @@ export default function GoalTemplatesPage() {
       {building ? (
         <SectionCard title={mode === 'create' ? 'New template' : mode === 'view' ? `View ${header.name}` : `Edit ${header.name}`}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="text-xs sm:col-span-2">
-              <span style={{ color: 'var(--foreground-muted)' }}>Name *</span>
-              <input className={inputCls} style={inputStyle} value={header.name} disabled={readOnly}
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Name *</label>
+              <input className="form-control" value={header.name} disabled={readOnly}
                 onChange={(e) => setHeader({ ...header, name: e.target.value })} />
-            </label>
-            <label className="text-xs">
-              <span style={{ color: 'var(--foreground-muted)' }}>Status</span>
-              <select className={inputCls} style={inputStyle} value={header.status} disabled={readOnly}
-                onChange={(e) => setHeader({ ...header, status: e.target.value as Header['status'] })}>
-                <option value="DRAFT">Draft</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
-            </label>
-            <label className="text-xs">
-              <span style={{ color: 'var(--foreground-muted)' }}>Department (optional default)</span>
-              <select className={inputCls} style={inputStyle} value={header.departmentId} disabled={readOnly}
-                onChange={(e) => setHeader({ ...header, departmentId: e.target.value })}>
-                <option value="">Any department</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs">
-              <span style={{ color: 'var(--foreground-muted)' }}>Designation (optional default)</span>
-              <select className={inputCls} style={inputStyle} value={header.designationId} disabled={readOnly}
-                onChange={(e) => setHeader({ ...header, designationId: e.target.value })}>
-                <option value="">Any designation</option>
-                {designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs">
-              <span style={{ color: 'var(--foreground-muted)' }}>Job role (optional)</span>
-              <input className={inputCls} style={inputStyle} value={header.jobRole} disabled={readOnly} maxLength={100}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Status</label>
+              <SearchableSelect
+                value={header.status}
+                options={[
+                  { value: 'DRAFT', label: 'Draft' },
+                  { value: 'ACTIVE', label: 'Active' },
+                  { value: 'INACTIVE', label: 'Inactive' },
+                ]}
+                disabled={readOnly}
+                onChange={(v) => { if (v !== '') setHeader({ ...header, status: v as Header['status'] }); }}
+                placeholder="Status"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Department (optional default)</label>
+              <SearchableSelect
+                value={header.departmentId}
+                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                disabled={readOnly}
+                onChange={(v) => setHeader({ ...header, departmentId: String(v) })}
+                placeholder="Any department"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Designation (optional default)</label>
+              <SearchableSelect
+                value={header.designationId}
+                options={designations.map((d) => ({ value: d.id, label: d.name }))}
+                disabled={readOnly}
+                onChange={(v) => setHeader({ ...header, designationId: String(v) })}
+                placeholder="Any designation"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Job role (optional)</label>
+              <input className="form-control" value={header.jobRole} disabled={readOnly} maxLength={100}
                 onChange={(e) => setHeader({ ...header, jobRole: e.target.value })} />
-            </label>
-            <label className="text-xs sm:col-span-2 lg:col-span-3">
-              <span style={{ color: 'var(--foreground-muted)' }}>Description</span>
-              <textarea rows={2} className={inputCls} style={inputStyle} value={header.description} disabled={readOnly}
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Description</label>
+              <textarea rows={2} className="form-control" value={header.description} disabled={readOnly}
                 onChange={(e) => setHeader({ ...header, description: e.target.value })} />
-            </label>
+            </div>
           </div>
           {mode === 'create' && (
-            <p className="mt-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
               Template code is generated on save (GT-0001, GT-0002, …).
             </p>
           )}
@@ -341,20 +348,34 @@ export default function GoalTemplatesPage() {
           emptyMessage="No templates yet. Add one to reuse a KRA/KPI set across employees."
           filters={
             <>
-              <select className={inputCls} style={{ ...inputStyle, width: '11rem' }} value={filterDept} onChange={(e) => setFilterDept(e.target.value)}>
-                <option value="">All departments</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <select className={inputCls} style={{ ...inputStyle, width: '11rem' }} value={filterDesig} onChange={(e) => setFilterDesig(e.target.value)}>
-                <option value="">All designations</option>
-                {designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <select className={inputCls} style={{ ...inputStyle, width: '9rem' }} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-                <option value="">All statuses</option>
-                <option value="DRAFT">Draft</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
+              <div className="w-44">
+                <SearchableSelect
+                  value={filterDept}
+                  options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                  onChange={(v) => setFilterDept(String(v))}
+                  placeholder="All departments"
+                />
+              </div>
+              <div className="w-44">
+                <SearchableSelect
+                  value={filterDesig}
+                  options={designations.map((d) => ({ value: d.id, label: d.name }))}
+                  onChange={(v) => setFilterDesig(String(v))}
+                  placeholder="All designations"
+                />
+              </div>
+              <div className="w-36">
+                <SearchableSelect
+                  value={filterStatus}
+                  options={[
+                    { value: 'DRAFT', label: 'Draft' },
+                    { value: 'ACTIVE', label: 'Active' },
+                    { value: 'INACTIVE', label: 'Inactive' },
+                  ]}
+                  onChange={(v) => setFilterStatus(String(v))}
+                  placeholder="All statuses"
+                />
+              </div>
             </>
           }
           renderRowActions={(row) => (

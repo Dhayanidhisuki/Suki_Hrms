@@ -49,9 +49,9 @@ const columns: Column<LwfRateRow>[] = [
 export default function LwfRatesPage() {
   return (
     <SlabPage<LwfRateRow>
-      statsModule="lwf-rates"
       title="LWF Rates"
       apiPath="/api/masters/lwf-rates"
+      mastersGroup="statutory"
       fields={fields}
       columns={columns}
       itemLabel="LWF Rate"

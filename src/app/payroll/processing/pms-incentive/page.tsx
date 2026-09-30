@@ -8,7 +8,9 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
-import { useToast } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import FilePicker from '@/components/ui/FilePicker';
+import Icon from '@/components/layout/NavIcons';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
 
 interface UserAccess {
@@ -99,16 +101,7 @@ const MONTH_OPTIONS = [
   { value: 12, label: 'December' },
 ];
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  draft: { bg: '#f3f4f6', fg: '#4b5563' },
-  submitted: { bg: '#fef9c3', fg: '#854d0e' },
-  under_review: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  returned: { bg: '#ffedd5', fg: '#9a3412' },
-  finalized: { bg: '#e0e7ff', fg: '#3730a3' },
-  pending_hr: { bg: '#fef9c3', fg: '#854d0e' },
-};
+type GridRow = IncentiveRow & { id: number; sno: number };
 
 function toDateInput(year: number, month: number, day: number): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -153,6 +146,7 @@ export default function PerformanceIncentivePage() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -163,7 +157,6 @@ export default function PerformanceIncentivePage() {
   const [parsingImport, setParsingImport] = useState(false);
   const [duplicatePopup, setDuplicatePopup] = useState<{ code: string; name: string; reason: string }[] | null>(null);
   const [chosenFile, setChosenFile] = useState<File | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<IncentiveRow | null>(null);
   const [modalEmployeeId, setModalEmployeeId] = useState<number | ''>('');
@@ -171,6 +164,12 @@ export default function PerformanceIncentivePage() {
   const [modalMonth, setModalMonth] = useState<number>(0);
   const [modalForm, setModalForm] = useState<RowEdit>({});
   const [modalSaving, setModalSaving] = useState(false);
+  const [confirm, setConfirm] = useState<null | {
+    title: string;
+    message: ReactNode;
+    confirmLabel: string;
+    run: () => void | Promise<void>;
+  }>(null);
 
 
   useEffect(() => {
@@ -180,19 +179,28 @@ export default function PerformanceIncentivePage() {
       .catch(() => {});
   }, []);
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const loadData = useCallback(async () => {
     if (!config.financialYear) return;
     const { year, month } = yearMonthForDate(config.effectiveFrom);
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const [configRes, listRes] = await Promise.all([
         fetch(`/api/payroll/pms?scope=config&financialYear=${config.financialYear}`),
         fetch(`/api/payroll/pms?scope=list&financialYear=${config.financialYear}&year=${year}&month=${month}&status=${statusFilter}&search=${encodeURIComponent(search)}&limit=1000`),
       ]);
-      const configJson = await configRes.json();
-      const listJson = await listRes.json();
+      const configJson = await configRes.json().catch(() => null);
+      if (!configRes.ok) throw new Error(configJson?.error ?? 'Failed to load incentive configuration');
+      const listJson = await listRes.json().catch(() => null);
+      if (!listRes.ok) throw new Error(listJson?.error ?? 'Failed to load incentive records');
+      if (seq !== fetchSeqRef.current) return;
 
-      if (configJson.data) {
+      if (configJson?.data) {
         const c = configJson.data.config;
         if (c) {
           setConfig((prev) => ({
@@ -210,7 +218,7 @@ export default function PerformanceIncentivePage() {
         }
       }
 
-      if (listJson.data?.rows) {
+      if (listJson?.data?.rows) {
         setRows(listJson.data.rows);
         setDepartments(listJson.data.departments ?? []);
       } else {
@@ -219,9 +227,12 @@ export default function PerformanceIncentivePage() {
       }
       setSelectedIds(new Set());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load data');
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to load data';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [config.financialYear, config.effectiveFrom, search, statusFilter, toast]);
 
@@ -246,7 +257,7 @@ export default function PerformanceIncentivePage() {
   };
 
   const departmentOptions = useMemo(() => {
-    return [{ value: '', label: 'All Departments' }, ...departments.map((d) => ({ value: d.id, label: d.name }))];
+    return departments.map((d) => ({ value: d.id, label: d.name }));
   }, [departments]);
 
   const filteredRows = useMemo(() => {
@@ -591,62 +602,109 @@ export default function PerformanceIncentivePage() {
     }
   };
 
+  const gridRows = useMemo<GridRow[]>(
+    () => records.map((r, idx) => ({ ...r, id: r.recordId ?? r.employeeId, sno: idx + 1 })),
+    [records]
+  );
+
+  const columns: Column<GridRow>[] = [
+    { key: 'sno', label: 'S.No', numeric: true },
+    { key: 'employeeCode', label: 'Emp Code' },
+    { key: 'employeeName', label: 'Employee', className: 'font-medium' },
+    { key: 'department', label: 'Dept', render: (r) => r.department?.name ?? '—' },
+    { key: 'designation', label: 'Designation', render: (r) => r.designation?.name ?? '—' },
+    {
+      key: 'manager',
+      label: 'Manager',
+      render: (r) => (r.reportingManager ? `${r.reportingManager.firstName} ${r.reportingManager.lastName}` : '—'),
+    },
+    { key: 'year', label: 'Year', numeric: true },
+    { key: 'month', label: 'Month', numeric: true, render: (r) => MONTH_OPTIONS.find((m) => m.value === r.month)?.label ?? r.month },
+    { key: 'companyPercent', label: 'Company %', numeric: true, render: (r) => `${r.companyPercent.toFixed(2)}%` },
+    { key: 'individualPercent', label: 'Individual %', numeric: true, render: (r) => `${r.individualPercent.toFixed(2)}%` },
+    { key: 'totalPercent', label: 'PMS %', numeric: true, className: 'font-medium', render: (r) => `${r.totalPercent.toFixed(2)}%` },
+    { key: 'status', label: 'Status', render: (r) => <PmsStatusBadge status={r.status} /> },
+    {
+      key: 'file',
+      label: 'File',
+      render: (row) =>
+        row.supportingFileName ? (
+          <a href={row.supportingFilePath ?? '#'} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: 'var(--primary)' }}>
+            {row.supportingFileName}
+          </a>
+        ) : (
+          <input
+            type="file"
+            disabled={!canEditRow(row)}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) uploadFile(row, file);
+            }}
+            className="w-28 text-xs"
+          />
+        ),
+    },
+    { key: 'remarks', label: 'Remarks', render: (r) => r.remarks ?? '' },
+  ];
+
   if (!access) {
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Performance Incentive
-        </h1>
-        <p style={{ color: 'var(--foreground-muted)' }}>Loading...</p>
+        <PageHeader eyebrow="Payroll" title="Performance Incentive" />
+        <p style={{ color: 'var(--text-muted)' }}>Loading...</p>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Performance Incentive
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={exportPmsExcel}
-            disabled={records.length === 0}
-            className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-            style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-          >
-            Export Excel
-          </button>
-          <span className="rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--surface-hover)', color: 'var(--foreground-muted)' }}>
-            {access.canApprove ? 'HR / Admin' : 'Reporting Manager'}
-          </span>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Payroll"
+        title="Performance Incentive"
+        description="Company incentive configuration plus the employee-level incentive grid for the selected period."
+        actions={
+          <>
+            <StatusBadge tone="neutral" size="sm">
+              {access.canApprove ? 'HR / Admin' : 'Reporting Manager'}
+            </StatusBadge>
+            <Button
+              variant="secondary"
+              leftIcon={<Icon name="download" size={14} />}
+              onClick={exportPmsExcel}
+              disabled={records.length === 0}
+            >
+              Export Excel
+            </Button>
+          </>
+        }
+      />
 
       {/* Incentive Configuration */}
       {access.canManageConfig && (
-        <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-            Incentive Configuration
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7 items-end">
+        <SectionCard title="Incentive Configuration">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-7">
             <Select
               label="Year"
               value={configYearMonth.year}
               options={yearOptions}
-              onChange={(v) => setYearMonth(Number(v), configYearMonth.month)}
+              onChange={(v) => {
+                if (v !== '') setYearMonth(Number(v), configYearMonth.month);
+              }}
             />
             <Select
               label="Month"
               value={configYearMonth.month}
               options={MONTH_OPTIONS}
-              onChange={(v) => setYearMonth(configYearMonth.year, Number(v))}
+              onChange={(v) => {
+                if (v !== '') setYearMonth(configYearMonth.year, Number(v));
+              }}
             />
             <Select
               label="Department"
               value={departmentFilter}
               options={departmentOptions}
               onChange={(v) => setDepartmentFilter(v)}
+              placeholder="All Departments"
             />
             <Field
               label="Company %"
@@ -656,594 +714,455 @@ export default function PerformanceIncentivePage() {
             />
             <Field label="Remarks" value={config.remarks} onChange={(v) => setConfig((c) => ({ ...c, remarks: String(v) }))} />
             <div className="flex items-end gap-2">
-              <button
-                onClick={saveConfig}
-                disabled={savingConfig}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+              <Button
+                variant="primary"
+                loading={savingConfig}
+                onClick={() =>
+                  setConfirm({
+                    title: 'Save this configuration?',
+                    message: `It changes the incentive rules applied to all employees for financial year ${config.financialYear}.`,
+                    confirmLabel: 'Save',
+                    run: saveConfig,
+                  })
+                }
               >
-                {savingConfig ? 'Saving...' : 'Save'}
-              </button>
-              <button
-                onClick={bulkApplyCompany}
-                disabled={loading}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: '#0f766e' }}
+                Save
+              </Button>
+              <Button
+                variant="success"
+                loading={loading}
+                onClick={() => {
+                  if (filteredRows.length === 0) {
+                    toast.warning('No employees to apply.');
+                    return;
+                  }
+                  if (config.companyPercent > 50) {
+                    toast.warning('Company % cannot exceed 50.');
+                    return;
+                  }
+                  setConfirm({
+                    title: 'Apply incentive configuration?',
+                    message: `This applies the current configuration to all ${filteredRows.length} employee(s) for ${monthName(configYearMonth.month)} ${configYearMonth.year} (FY ${config.financialYear}).`,
+                    confirmLabel: 'Apply',
+                    run: bulkApplyCompany,
+                  });
+                }}
               >
-                {loading ? 'Applying...' : 'Apply'}
-              </button>
+                Apply
+              </Button>
             </div>
           </div>
-        </section>
+        </SectionCard>
       )}
 
       {/* Individual Incentive */}
-      <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-              Individual Incentive — Employee Level
-            </h2>
-            {access.isReportingManager && !access.canApprove && (
-              <>
-                <select
-                  value={configYearMonth.year}
-                  onChange={(e) => setYearMonth(Number(e.target.value), configYearMonth.month)}
-                  className="rounded-lg border px-2 py-1.5 text-sm"
-                  style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                >
-                  {yearOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <select
-                  value={configYearMonth.month}
-                  onChange={(e) => setYearMonth(configYearMonth.year, Number(e.target.value))}
-                  className="rounded-lg border px-2 py-1.5 text-sm"
-                  style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                >
-                  {MONTH_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-              </>
-            )}
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search..."
-              className="w-36 rounded-lg border px-2 py-1.5 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border px-2 py-1.5 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            >
-              <option value="">All Statuses</option>
-              <option value="draft">Draft</option>
-              <option value="process">Process</option>
-              <option value="hold">Hold</option>
-              <option value="complete">Complete</option>
-            </select>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-            onClick={() => { setImportOpen(true); setImportRows([]); setChosenFile(null); }}
-            className="rounded-lg border px-3 py-1.5 text-sm font-medium"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-          >
-            Import
-          </button>
-          {access.canApprove && (
-            <>
-              <button
-                onClick={() => bulkAction('hold')}
-                disabled={bulkBusy || selectedIds.size === 0}
-                className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-40"
-                style={{ borderColor: '#b45309', color: '#b45309' }}
+      {error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : (
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={gridRows}
+          rowKey={(r) => r.employeeId}
+          loading={loading}
+          searchValue={search}
+          onSearchChange={setSearch}
+          emptyMessage="No records found. Use Add to create one."
+          selectedKeys={selectedIds}
+          onToggleRow={(row) => toggleSelect(row.employeeId)}
+          onToggleAll={() => toggleSelectAll()}
+          renderRowActions={(row) => (
+            <span className="inline-flex items-center gap-1.5">
+              <Button
+                size="xs"
+                variant="ghost"
+                style={{ color: 'var(--primary)' }}
+                disabled={bulkBusy || !canEditRow(row)}
+                onClick={() => openEdit(row)}
               >
-                {bulkBusy ? 'Working…' : `Hold${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-              </button>
-              <button
-                onClick={() => bulkAction('approve')}
-                disabled={bulkBusy || selectedIds.size === 0}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
-                style={{ backgroundColor: '#166534' }}
+                Edit
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                style={{ color: 'var(--color-danger)' }}
+                disabled={bulkBusy || !canEditRow(row)}
+                onClick={() =>
+                  setConfirm({
+                    title: 'Delete incentive record?',
+                    message: `Delete the incentive record for ${row.employeeName} (${row.employeeCode}) — ${monthName(row.month)} ${row.year}?`,
+                    confirmLabel: 'Delete',
+                    run: () => deleteRecord(row),
+                  })
+                }
               >
-                {bulkBusy ? 'Working…' : `Complete${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-              </button>
-            </>
+                Delete
+              </Button>
+            </span>
           )}
-          <button
-            onClick={openAdd}
-            disabled={bulkBusy}
-            className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            Add
-          </button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>
-                  <input
-                    type="checkbox"
-                    checked={records.length > 0 && selectedIds.size === records.length}
-                    onChange={toggleSelectAll}
-                    aria-label="Select all"
-                  />
-                </th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>S.No</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Emp Code</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Employee</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Dept</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Designation</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Manager</th>
-                <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Year</th>
-                <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Month</th>
-                <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Company %</th>
-                <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Individual %</th>
-                <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>PMS %</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Status</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>File</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Remarks</th>
-                <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={16} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                    Loading...
-                  </td>
-                </tr>
-              ) : records.length === 0 ? (
-                <tr>
-                  <td colSpan={16} className="px-3 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                    No records found. Use Add to create one.
-                  </td>
-                </tr>
-              ) : (
-                records.map((row, idx) => (
-                  <tr key={row.recordId} style={{ borderTop: '1px solid var(--border)' }}>
-                    <td className="px-3 py-2">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(row.employeeId)}
-                        onChange={() => toggleSelect(row.employeeId)}
-                        aria-label={`Select ${row.employeeCode}`}
-                      />
-                    </td>
-                    <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{idx + 1}</td>
-                    <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{row.employeeCode}</td>
-                    <td className="px-3 py-2 font-medium" style={{ color: 'var(--foreground)' }}>{row.employeeName}</td>
-                    <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{row.department?.name ?? '—'}</td>
-                    <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{row.designation?.name ?? '—'}</td>
-                    <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>
-                      {row.reportingManager ? `${row.reportingManager.firstName} ${row.reportingManager.lastName}` : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right" style={{ color: 'var(--foreground)' }}>{row.year}</td>
-                    <td className="px-3 py-2 text-right" style={{ color: 'var(--foreground)' }}>{MONTH_OPTIONS.find((m) => m.value === row.month)?.label ?? row.month}</td>
-                    <td className="px-3 py-2 text-right" style={{ color: 'var(--foreground)' }}>{row.companyPercent.toFixed(2)}%</td>
-                    <td className="px-3 py-2 text-right" style={{ color: 'var(--foreground)' }}>{row.individualPercent.toFixed(2)}%</td>
-                    <td className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground)' }}>{row.totalPercent.toFixed(2)}%</td>
-                    <td className="px-3 py-2">
-                      <StatusBadge status={row.status} />
-                    </td>
-                    <td className="px-3 py-2">
-                      {row.supportingFileName ? (
-                        <a href={row.supportingFilePath ?? '#'} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>
-                          {row.supportingFileName}
-                        </a>
-                      ) : (
-                        <input
-                          type="file"
-                          disabled={!canEditRow(row)}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) uploadFile(row, file);
-                          }}
-                          className="w-28 text-xs"
-                        />
-                      )}
-                    </td>
-                    <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{row.remarks ?? ''}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => openEdit(row)}
-                          disabled={bulkBusy || !canEditRow(row)}
-                          className="rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
-                          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => deleteRecord(row)}
-                          disabled={bulkBusy || !canEditRow(row)}
-                          className="rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
-                          style={{ borderColor: '#dc2626', color: '#dc2626' }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-      </section>
-
-      {/* Add / Edit modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border shadow-2xl"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-                {editingRow ? 'Edit' : 'Add'} Performance Incentive
-              </h2>
-              <button onClick={() => setModalOpen(false)} className="text-xl leading-none" style={{ color: 'var(--foreground-muted)' }}>
-                ×
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
-                  Employee Details
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <ModalField label="Employee Name">
-                    <select
-                      value={modalEmployeeId}
-                      disabled={editingRow !== null}
-                      onChange={(e) => setModalEmployeeId(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="w-full rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                    >
-                      <option value="">Select Employee</option>
-                      {(editingRow ? filteredRows : filteredRows.filter((r) => r.recordId === null)).map((e) => (
-                        <option key={e.employeeId} value={e.employeeId}>
-                          {e.employeeCode} — {e.employeeName}
-                        </option>
-                      ))}
-                    </select>
-                    {!editingRow && filteredRows.filter((r) => r.recordId === null).length === 0 && (
-                      <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                        All employees already have a record for this period.
-                      </p>
-                    )}
-                  </ModalField>
-                  <ModalField label="Employee Code">
-                    <input value={modalRow?.employeeCode ?? ''} disabled className="w-full rounded-lg border px-3 py-2 text-sm opacity-70" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-                  </ModalField>
-                  <ModalField label="Department">
-                    <input value={modalRow?.department?.name ?? ''} disabled className="w-full rounded-lg border px-3 py-2 text-sm opacity-70" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-                  </ModalField>
-                  <ModalField label="Designation">
-                    <input value={modalRow?.designation?.name ?? ''} disabled className="w-full rounded-lg border px-3 py-2 text-sm opacity-70" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-                  </ModalField>
-                  <ModalField label="Year">
-                    <select
-                      value={modalYear}
-                      onChange={(e) => setModalYear(Number(e.target.value))}
-                      className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-70"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                    >
-                      {yearOptions.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                  </ModalField>
-                  <ModalField label="Month">
-                    <select
-                      value={modalMonth}
-                      onChange={(e) => setModalMonth(Number(e.target.value))}
-                      className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-70"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                    >
-                      {MONTH_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                  </ModalField>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--foreground-muted)' }}>
-                  Incentive Details
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {access.canApprove && (
-                    <ModalField label="Company %">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        max={50}
-                        value={modalForm.companyPercent ?? ''}
-                        onChange={(e) => setModalForm((f) => ({ ...f, companyPercent: e.target.value === '' ? '' : Number(e.target.value) }))}
-                        className="w-full rounded-lg border px-3 py-2 text-sm"
-                        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                      />
-                    </ModalField>
-                  )}
-                  {(modalRow?.incentiveType ?? 'percentage') !== 'fixed' ? (
-                    <ModalField label="Individual %">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        max={50}
-                        value={modalForm.individualPercent ?? ''}
-                        onChange={(e) => setModalForm((f) => ({ ...f, individualPercent: e.target.value === '' ? '' : Number(e.target.value) }))}
-                        className="w-full rounded-lg border px-3 py-2 text-sm"
-                        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                      />
-                    </ModalField>
-                  ) : (
-                    <ModalField label="Individual Value (₹)">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        value={modalForm.individualValue ?? ''}
-                        onChange={(e) => setModalForm((f) => ({ ...f, individualValue: e.target.value === '' ? null : Number(e.target.value) }))}
-                        className="w-full rounded-lg border px-3 py-2 text-sm"
-                        style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-                      />
-                    </ModalField>
-                  )}
-                  <ModalField label="Remarks">
-                    <input
-                      value={modalForm.remarks ?? ''}
-                      onChange={(e) => setModalForm((f) => ({ ...f, remarks: e.target.value }))}
-                      className="w-full rounded-lg border px-3 py-2 text-sm"
-                      style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+          filters={
+            <>
+              {access.isReportingManager && !access.canApprove && (
+                <>
+                  <div className="w-28">
+                    <SearchableSelect
+                      value={configYearMonth.year}
+                      options={yearOptions}
+                      onChange={(v) => {
+                        if (v !== '') setYearMonth(Number(v), configYearMonth.month);
+                      }}
                     />
-                  </ModalField>
-                </div>
+                  </div>
+                  <div className="w-36">
+                    <SearchableSelect
+                      value={configYearMonth.month}
+                      options={MONTH_OPTIONS}
+                      onChange={(v) => {
+                        if (v !== '') setYearMonth(configYearMonth.year, Number(v));
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+              <div className="w-40">
+                <SearchableSelect
+                  value={statusFilter}
+                  options={[
+                    { value: 'draft', label: 'Draft' },
+                    { value: 'process', label: 'Process' },
+                    { value: 'hold', label: 'Hold' },
+                    { value: 'complete', label: 'Complete' },
+                  ]}
+                  onChange={(v) => setStatusFilter(String(v))}
+                  placeholder="All Statuses"
+                />
               </div>
-
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalForm({});
-                  setModalEmployeeId('');
-                }}
-                className="rounded-lg border px-4 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Clear
-              </button>
-              <button
-                type="button"
-                onClick={saveModal}
-                disabled={modalSaving}
-                className="rounded-lg px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {modalSaving ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </div>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<Icon name="upload" size={14} />}
+                  onClick={() => { setImportOpen(true); setImportRows([]); setChosenFile(null); }}
+                >
+                  Import
+                </Button>
+                {access.canApprove && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      style={{ color: 'var(--color-warning)', borderColor: 'var(--color-warning)' }}
+                      disabled={bulkBusy || selectedIds.size === 0}
+                      onClick={() =>
+                        setConfirm({
+                          title: `Put ${selectedIds.size} incentive record(s) on hold?`,
+                          message: `This puts the ${selectedIds.size} selected incentive record(s) on hold.`,
+                          confirmLabel: 'Put on Hold',
+                          run: () => bulkAction('hold'),
+                        })
+                      }
+                    >
+                      {bulkBusy ? 'Working…' : `Hold${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="success"
+                      disabled={bulkBusy || selectedIds.size === 0}
+                      onClick={() =>
+                        setConfirm({
+                          title: `Approve ${selectedIds.size} incentive record(s)?`,
+                          message: `This marks the ${selectedIds.size} selected incentive record(s) complete.`,
+                          confirmLabel: 'Approve',
+                          run: () => bulkAction('approve'),
+                        })
+                      }
+                    >
+                      {bulkBusy ? 'Working…' : `Complete${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" variant="primary" disabled={bulkBusy} onClick={openAdd}>
+                  Add
+                </Button>
+              </div>
+            </>
+          }
+        />
       )}
 
-      {/* Import Modal */}
-      {importOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-          onClick={() => setImportOpen(false)}
-        >
-          <div
-            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border shadow-2xl"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <div>
-                <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-                  Import PMS Incentive
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {monthName(configYearMonth.month)} {configYearMonth.year} — {access.canApprove ? 'all employees' : 'your team'} — fill the Individual % column in the template.
-                </p>
-              </div>
-              <button onClick={() => setImportOpen(false)} className="text-xl leading-none" style={{ color: 'var(--foreground-muted)' }}>
-                ×
-              </button>
+      {/* Add / Edit modal */}
+      <OverlayModal
+        open={modalOpen}
+        title={`${editingRow ? 'Edit' : 'Add'} Performance Incentive`}
+        onClose={() => setModalOpen(false)}
+        size="lg"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                setModalForm({});
+                setModalEmployeeId('');
+              }}
+            >
+              Clear
+            </Button>
+            <Button size="sm" variant="primary" loading={modalSaving} onClick={saveModal}>
+              Save
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 pb-4">
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+              Employee Details
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <ModalField label="Employee Name">
+                <SearchableSelect
+                  value={modalEmployeeId}
+                  disabled={editingRow !== null}
+                  options={(editingRow ? filteredRows : filteredRows.filter((r) => r.recordId === null)).map((e) => ({ value: e.employeeId, label: `${e.employeeCode} — ${e.employeeName}` }))}
+                  onChange={(v) => setModalEmployeeId(v === '' ? '' : Number(v))}
+                  placeholder="Select Employee"
+                />
+                {!editingRow && filteredRows.filter((r) => r.recordId === null).length === 0 && (
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    All employees already have a record for this period.
+                  </p>
+                )}
+              </ModalField>
+              <ModalField label="Employee Code">
+                <input value={modalRow?.employeeCode ?? ''} disabled className="form-control" />
+              </ModalField>
+              <ModalField label="Department">
+                <input value={modalRow?.department?.name ?? ''} disabled className="form-control" />
+              </ModalField>
+              <ModalField label="Designation">
+                <input value={modalRow?.designation?.name ?? ''} disabled className="form-control" />
+              </ModalField>
+              <ModalField label="Year">
+                <SearchableSelect
+                  value={modalYear}
+                  options={yearOptions}
+                  onChange={(v) => {
+                    if (v !== '') setModalYear(Number(v));
+                  }}
+                />
+              </ModalField>
+              <ModalField label="Month">
+                <SearchableSelect
+                  value={modalMonth}
+                  options={MONTH_OPTIONS}
+                  onChange={(v) => {
+                    if (v !== '') setModalMonth(Number(v));
+                  }}
+                />
+              </ModalField>
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="rounded-lg border px-3 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Choose File
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+              Incentive Details
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {access.canApprove && (
+                <ModalField label="Company %">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={50}
+                    value={modalForm.companyPercent ?? ''}
+                    onChange={(e) => setModalForm((f) => ({ ...f, companyPercent: e.target.value === '' ? '' : Number(e.target.value) }))}
+                    className="form-control"
+                  />
+                </ModalField>
+              )}
+              {(modalRow?.incentiveType ?? 'percentage') !== 'fixed' ? (
+                <ModalField label="Individual %">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={50}
+                    value={modalForm.individualPercent ?? ''}
+                    onChange={(e) => setModalForm((f) => ({ ...f, individualPercent: e.target.value === '' ? '' : Number(e.target.value) }))}
+                    className="form-control"
+                  />
+                </ModalField>
+              ) : (
+                <ModalField label="Individual Value (₹)">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={modalForm.individualValue ?? ''}
+                    onChange={(e) => setModalForm((f) => ({ ...f, individualValue: e.target.value === '' ? null : Number(e.target.value) }))}
+                    className="form-control"
+                  />
+                </ModalField>
+              )}
+              <ModalField label="Remarks">
+                <input
+                  value={modalForm.remarks ?? ''}
+                  onChange={(e) => setModalForm((f) => ({ ...f, remarks: e.target.value }))}
+                  className="form-control"
+                />
+              </ModalField>
+            </div>
+          </div>
+        </div>
+      </OverlayModal>
+
+      {/* Import Modal */}
+      <OverlayModal
+        open={importOpen}
+        title="Import PMS Incentive"
+        subtitle={`${monthName(configYearMonth.month)} ${configYearMonth.year} — ${access.canApprove ? 'all employees' : 'your team'} — fill the Individual % column in the template.`}
+        onClose={() => setImportOpen(false)}
+        size="xl"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button size="sm" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={importing}
+              disabled={importRows.every((r) => r.status !== 'ready')}
+              onClick={runImport}
+            >
+              Confirm
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 pb-4">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="w-full sm:w-96">
+              <FilePicker
                 accept=".xlsx,.xls"
-                className="hidden"
-                onChange={(e) => {
-                  setChosenFile(e.target.files?.[0] ?? null);
+                fileName={chosenFile?.name ?? null}
+                hint="Filled PMS template (.xlsx, .xls)"
+                onChange={(file) => {
+                  setChosenFile(file);
                   setImportRows([]);
-                  e.target.value = '';
                 }}
               />
-              <button
-                type="button"
-                onClick={handleImportFile}
-                disabled={parsingImport}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {parsingImport ? 'Reading…' : 'Upload'}
-              </button>
-              <button
-                type="button"
-                onClick={downloadPmsTemplate}
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <Button size="sm" variant="primary" loading={parsingImport} onClick={handleImportFile}>
+                Upload
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                leftIcon={<Icon name="download" size={14} />}
                 disabled={filteredRows.length === 0}
-                className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                onClick={downloadPmsTemplate}
               >
                 Sample
-              </button>
-
-              {chosenFile && (
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                  {chosenFile.name}
-                </span>
-              )}
+              </Button>
             </div>
+          </div>
 
-            <div className="min-h-[240px] flex-1 overflow-auto p-4">
-              {importRows.length === 0 ? (
-                <div className="py-10 text-center text-sm" style={{ color: 'var(--foreground-muted)' }}>
-                  No records found. Choose a filled template and click Upload.
+          <div className="min-h-[240px]">
+            {importRows.length === 0 ? (
+              <div className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                No records found. Choose a filled template and click Upload.
+              </div>
+            ) : (
+              <>
+                <div className="mb-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  {importRows.length} row(s) — {importRows.filter((r) => r.status === 'ready').length} ready
+                  {importRows.some((r) => r.status === 'applied') ? `, ${importRows.filter((r) => r.status === 'applied').length} imported` : ''}
+                  {importRows.some((r) => r.status === 'failed') ? `, ${importRows.filter((r) => r.status === 'failed').length} failed` : ''}
                 </div>
-              ) : (
-                <>
-                  <div className="mb-2 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-                    {importRows.length} row(s) — {importRows.filter((r) => r.status === 'ready').length} ready
-                    {importRows.some((r) => r.status === 'applied') ? `, ${importRows.filter((r) => r.status === 'applied').length} imported` : ''}
-                    {importRows.some((r) => r.status === 'failed') ? `, ${importRows.filter((r) => r.status === 'failed').length} failed` : ''}
-                  </div>
+                <div className="overflow-x-auto rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
                   <table className="min-w-full text-sm">
                     <thead>
-                      <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                        <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Row</th>
-                        <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Employee</th>
-                        <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Company %</th>
-                        <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Individual %</th>
-                        <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Remarks</th>
-                        <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Status</th>
+                      <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                        <th className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Row</th>
+                        <th className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Employee</th>
+                        <th className="px-3 py-2 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Company %</th>
+                        <th className="px-3 py-2 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Individual %</th>
+                        <th className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Remarks</th>
+                        <th className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {importRows.map((r) => (
-                        <tr key={r.row} style={{ borderTop: '1px solid var(--border)' }}>
-                          <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{r.row}</td>
-                          <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>
+                        <tr key={r.row} style={{ borderTop: '1px solid var(--border-main)' }}>
+                          <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.row}</td>
+                          <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                             {r.employeeCode}
-                            {r.employeeName ? <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}> — {r.employeeName}</span> : null}
+                            {r.employeeName ? <span className="text-xs" style={{ color: 'var(--text-muted)' }}> — {r.employeeName}</span> : null}
                           </td>
-                          <td className="px-3 py-2 text-right" style={{ color: 'var(--foreground)' }}>{r.companyPercent ?? '—'}</td>
-                          <td className="px-3 py-2 text-right" style={{ color: 'var(--foreground)' }}>{r.individualPercent ?? '—'}</td>
-                          <td className="px-3 py-2" style={{ color: 'var(--foreground)' }}>{r.remarks ?? ''}</td>
+                          <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.companyPercent ?? '—'}</td>
+                          <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.individualPercent ?? '—'}</td>
+                          <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{r.remarks ?? ''}</td>
                           <td className="px-3 py-2">
                             {r.status === 'failed' ? (
-                              <span className="text-xs font-medium" style={{ color: '#dc2626' }}>{r.error ?? 'Failed'}</span>
+                              <span className="text-xs font-medium" style={{ color: 'var(--color-danger)' }}>{r.error ?? 'Failed'}</span>
                             ) : (
-                              <span
-                                className="rounded-full px-2 py-0.5 text-xs font-medium"
-                                style={{
-                                  backgroundColor: r.status === 'applied' ? '#dcfce7' : r.status === 'applying' ? '#fef9c3' : '#f3f4f6',
-                                  color: r.status === 'applied' ? '#166534' : r.status === 'applying' ? '#854d0e' : '#4b5563',
-                                }}
-                              >
+                              <StatusBadge tone={r.status === 'applied' ? 'success' : r.status === 'applying' ? 'warning' : 'neutral'}>
                                 {r.status === 'applied' ? 'Imported' : r.status === 'applying' ? 'Applying…' : 'ready'}
-                              </span>
+                              </StatusBadge>
                             )}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
-                onClick={() => setImportOpen(false)}
-                className="rounded-lg border px-4 py-1.5 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={runImport}
-                disabled={importing || importRows.every((r) => r.status !== 'ready')}
-                className="rounded-lg px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {importing ? 'Importing…' : 'Confirm'}
-              </button>
-            </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
-      )}
+      </OverlayModal>
 
       {/* Duplicate entries popup — import rows skipped because the employee
           already has a record for this period (or appears twice in the file) */}
-      {duplicatePopup && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-          onClick={() => setDuplicatePopup(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-xl border p-5"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-              Duplicate entries skipped ({duplicatePopup.length})
-            </h3>
-            <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Same employee, year and month cannot be imported twice.
-            </p>
-            <div className="mt-3 max-h-64 overflow-y-auto">
-              {duplicatePopup.map((d, i) => (
-                <div key={i} className="border-b py-2 text-sm last:border-b-0" style={{ borderColor: 'var(--border)' }}>
-                  <span className="font-medium" style={{ color: 'var(--foreground)' }}>{d.code}</span>
-                  {d.name && <span style={{ color: 'var(--foreground)' }}> — {d.name}</span>}
-                  <div className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{d.reason}</div>
-                </div>
-              ))}
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                onClick={() => setDuplicatePopup(null)}
-                className="rounded-lg px-4 py-1.5 text-sm font-medium text-white"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                OK
-              </button>
-            </div>
+      <OverlayModal
+        open={duplicatePopup !== null}
+        title={`Duplicate entries skipped (${duplicatePopup?.length ?? 0})`}
+        subtitle="Same employee, year and month cannot be imported twice."
+        onClose={() => setDuplicatePopup(null)}
+        size="md"
+        layer="nested"
+        footer={
+          <div className="flex w-full justify-end">
+            <Button size="sm" variant="primary" onClick={() => setDuplicatePopup(null)}>
+              OK
+            </Button>
           </div>
+        }
+      >
+        <div className="max-h-64 overflow-y-auto pb-4">
+          {(duplicatePopup ?? []).map((d, i) => (
+            <div key={i} className="border-b py-2 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{d.code}</span>
+              {d.name && <span style={{ color: 'var(--text-primary)' }}> — {d.name}</span>}
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.reason}</div>
+            </div>
+          ))}
         </div>
-      )}
+      </OverlayModal>
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? ''}
+        confirmLabel={confirm?.confirmLabel}
+        onConfirm={() => {
+          confirm?.run();
+        }}
+        onClose={() => setConfirm(null)}
+      />
     </div>
   );
 }
@@ -1265,7 +1184,7 @@ function Field({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+      <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
       <input
@@ -1273,15 +1192,9 @@ function Field({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
-        className="w-full rounded-lg border px-3 py-2 text-sm"
-        style={{
-          backgroundColor: disabled ? 'var(--surface-muted)' : 'var(--surface)',
-          color: 'var(--foreground)',
-          borderColor: 'var(--border)',
-          opacity: disabled ? 0.7 : 1,
-        }}
+        className="form-control"
       />
-      {help && <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{help}</span>}
+      {help && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{help}</span>}
     </div>
   );
 }
@@ -1292,34 +1205,21 @@ function Select({
   options,
   onChange,
   disabled = false,
+  placeholder,
 }: {
   label: string;
   value: string | number;
   options: { value: string | number; label: string }[];
   onChange: (v: string | number) => void;
   disabled?: boolean;
+  placeholder?: string;
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+      <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
-      <select
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border px-3 py-2 text-sm"
-        style={{
-          backgroundColor: disabled ? 'var(--surface-muted)' : 'var(--surface)',
-          color: 'var(--foreground)',
-          borderColor: 'var(--border)',
-          opacity: disabled ? 0.7 : 1,
-        }}
-      >
-        {options.map((o) => (
-          <option key={String(o.value)} value={o.value}>{o.label}</option>
-        ))}
-      </select>
+      <SearchableSelect value={value} options={options} onChange={onChange} disabled={disabled} placeholder={placeholder} />
     </div>
   );
 }
@@ -1338,30 +1238,22 @@ const STATUS_BUCKET: Record<string, string> = {
   finalized: 'complete',
 };
 
-const BUCKET_COLORS: Record<string, { bg: string; fg: string }> = {
-  draft: STATUS_COLORS.draft,
-  process: STATUS_COLORS.submitted,
-  hold: STATUS_COLORS.rejected,
-  complete: STATUS_COLORS.approved,
+const BUCKET_TONES: Record<string, BadgeTone> = {
+  draft: 'neutral',
+  process: 'warning',
+  hold: 'danger',
+  complete: 'success',
 };
 
-function StatusBadge({ status }: { status: string }) {
+function PmsStatusBadge({ status }: { status: string }) {
   const bucket = STATUS_BUCKET[status] ?? status;
-  const colors = BUCKET_COLORS[bucket] ?? BUCKET_COLORS.draft;
-  return (
-    <span
-      className="rounded-full px-2 py-0.5 text-xs font-medium"
-      style={{ backgroundColor: colors.bg, color: colors.fg }}
-    >
-      {bucket}
-    </span>
-  );
+  return <StatusBadge tone={BUCKET_TONES[bucket] ?? 'neutral'}>{bucket}</StatusBadge>;
 }
 
 function ModalField({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+      <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
       {children}

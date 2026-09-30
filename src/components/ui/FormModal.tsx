@@ -1,17 +1,56 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import Field, { FieldDef } from './Field';
+import Field, { FieldDef, FieldValue } from './Field';
+import ConfirmDialog from './ConfirmDialog';
+import Icon from '@/components/layout/NavIcons';
+
+/**
+ * A field's effective grid width. Explicit span always wins. Otherwise it
+ * depends on `layout`: 'single-column' (the original, default behavior —
+ * every field spans both columns, so every existing FormModal caller across
+ * the app renders unchanged) or 'two-column' (opt-in — textarea/repeater get
+ * the room, everything else sits two-up).
+ */
+const effectiveSpan = (f: FieldDef, layout: 'single-column' | 'two-column'): 'half' | 'full' => {
+  if (f.span) return f.span;
+  if (layout === 'single-column') return 'full';
+  return f.type === 'textarea' || f.type === 'repeater' ? 'full' : 'half';
+};
 
 interface FormModalProps {
   title: string;
   fields: FieldDef[];
-  initialValues?: Record<string, string | number | boolean | undefined>;
+  initialValues?: Record<string, FieldValue | undefined>;
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Kept at the original narrow type so every existing handler across the
+   * app still type-checks unchanged. A page whose fields include a
+   * 'repeater' gets the real RepeaterRow[] values at runtime regardless —
+   * this annotation is just conservative for everyone who doesn't use one.
+   * Write `onSubmit: (values: Record<string, FieldValue>) => ...` locally
+   * (import FieldValue from '@/components/ui') to get that field typed.
+   */
   onSubmit: (values: Record<string, string | number | boolean>) => Promise<void>;
   submitLabel?: string;
   children?: React.ReactNode;
+  /** 'md' (default — centered ~512px modal) · 'lg' (centered, wider — for forms with many fields, or any 'two-column' layout) · 'drawer' (full-height panel sliding in from the right, for the largest forms). */
+  size?: 'md' | 'lg' | 'drawer';
+  /**
+   * 'single-column' (default — every field spans both grid columns, exactly
+   * the original behavior) · 'two-column' (opt-in — short fields sit side by
+   * side, textarea/repeater stay full width, and `size` defaults to 'lg'
+   * instead of 'md' unless overridden). Scoped so only callers that opt in
+   * get the new layout; every other FormModal in the app is unaffected.
+   */
+  layout?: 'single-column' | 'two-column';
+  /**
+   * Extra "has unsaved changes" signal for state the modal can't see — e.g.
+   * a file picker rendered in `children`. When true, a backdrop click or
+   * Escape asks before discarding, exactly as an edited field would.
+   */
+  dirty?: boolean;
   /**
    * Called once, right after a specific field changes (before compute), with
    * that field's new value and the form's other current values — for a
@@ -29,6 +68,22 @@ interface FormModalProps {
   ) => Record<string, string | number | boolean | undefined> | void;
 }
 
+const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
+  md: 'max-h-[90vh] w-full max-w-lg rounded-2xl',
+  lg: 'max-h-[90vh] w-full max-w-2xl rounded-2xl',
+  drawer: 'h-full w-full max-w-xl',
+};
+
+/** compute/showIf/requiredIf stay narrow-typed (see FieldDef) since no field's
+ * predicate is meant to branch on a repeater's row array — this narrows the
+ * form's internal wide `values` back down for those calls. */
+const narrow = (v: Record<string, FieldValue | undefined>) => v as Record<string, string | number | boolean | undefined>;
+
+/** Field value for "did the user change anything" purposes — undefined, null
+ * and '' are all "empty", and a repeater compares by content. */
+const normalize = (v: FieldValue | undefined) =>
+  v === undefined || v === null || v === '' ? '' : typeof v === 'object' ? JSON.stringify(v) : v;
+
 export default function FormModal({
   title,
   fields,
@@ -38,12 +93,21 @@ export default function FormModal({
   onSubmit,
   submitLabel = 'Save',
   children,
+  size,
+  layout = 'single-column',
+  dirty = false,
   onFieldChange,
 }: FormModalProps) {
-  const [values, setValues] = useState<Record<string, string | number | boolean | undefined>>({});
+  const effectiveSize = size ?? (layout === 'two-column' ? 'lg' : 'md');
+  const [values, setValues] = useState<Record<string, FieldValue | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // What the form opened with (after defaults + computed fields) — the
+  // baseline for "has anything changed" when the user tries to close.
+  const [seeded, setSeeded] = useState<Record<string, FieldValue | undefined>>({});
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   // Mirrors `values` synchronously so handleChange can read the latest state
   // without the functional setState form — needed because onFieldChange may
@@ -60,11 +124,11 @@ export default function FormModal({
   }, [values]);
 
   const applyComputedFields = useCallback(
-    (v: Record<string, string | number | boolean | undefined>) => {
+    (v: Record<string, FieldValue | undefined>) => {
       let next = v;
       for (const f of fields) {
         if (!f.compute) continue;
-        const computed = f.compute(next);
+        const computed = f.compute(narrow(next));
         if (next[f.name] !== computed) next = { ...next, [f.name]: computed };
       }
       return next;
@@ -95,18 +159,20 @@ export default function FormModal({
         }
       }
       const finalSeeded = applyComputedFields(seeded);
+      setSeeded(finalSeeded);
       valuesRef.current = finalSeeded;
       setValues(finalSeeded);
       setErrors({});
       setSubmitError(null);
+      setConfirmDiscard(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialValues]);
 
   const handleChange = useCallback(
-    (name: string, value: string | number | boolean) => {
+    (name: string, value: FieldValue) => {
       const merged = { ...valuesRef.current, [name]: value };
-      const suggested = onFieldChange?.(name, value, merged);
+      const suggested = onFieldChange?.(name, value as string | number | boolean, narrow(merged));
       const next = applyComputedFields(suggested ? { ...merged, ...suggested } : merged);
       valuesRef.current = next;
       setValues(next);
@@ -114,6 +180,28 @@ export default function FormModal({
     },
     [applyComputedFields, onFieldChange]
   );
+
+  const hasUnsavedChanges =
+    dirty || fields.some((f) => normalize(values[f.name]) !== normalize(seeded[f.name]));
+
+  // Every "close without saving" path (backdrop, ×, Cancel, Escape) goes
+  // through here: a stray click on a half-filled form shouldn't wipe it.
+  const requestClose = useCallback(() => {
+    if (submitting) return;
+    if (hasUnsavedChanges) setConfirmDiscard(true);
+    else onClose();
+  }, [submitting, hasUnsavedChanges, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      // While the discard prompt is up, Escape belongs to it (it closes the
+      // prompt and returns to the form), not to the form itself.
+      if (e.key === 'Escape' && !confirmDiscard) requestClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, confirmDiscard, requestClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,8 +211,8 @@ export default function FormModal({
     // Basic required-field validation (Zod validation happens in the API)
     const newErrors: Record<string, string> = {};
     for (const f of fields) {
-      if (f.showIf && !f.showIf(values)) continue;
-      const isRequired = f.required || Boolean(f.requiredIf?.(values));
+      if (f.showIf && !f.showIf(narrow(values))) continue;
+      const isRequired = f.required || Boolean(f.requiredIf?.(narrow(values)));
       if (isRequired) {
         const v = values[f.name];
         if (v === undefined || v === '' || v === null) {
@@ -135,6 +223,13 @@ export default function FormModal({
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       setSubmitting(false);
+      // Focus the first invalid field in field-list order, not object-key
+      // order (insertion order isn't guaranteed to match visually).
+      const firstInvalid = fields.find((f) => newErrors[f.name])?.name;
+      if (firstInvalid) {
+        const el = fieldRefs.current[firstInvalid];
+        el?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      }
       return;
     }
 
@@ -152,11 +247,11 @@ export default function FormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${effectiveSize === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
+      onClick={requestClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl shadow-2xl"
+        className={`overflow-y-auto shadow-2xl ${SIZE_CLASS[effectiveSize]}`}
         style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -169,27 +264,38 @@ export default function FormModal({
             {title}
           </h2>
           <button
-            onClick={onClose}
-            className="text-lg leading-none hover:opacity-70"
-            style={{ color: 'var(--foreground-muted)' }}
+            type="button"
+            onClick={requestClose}
+            className="leading-none hover:opacity-70"
+            style={{ color: 'var(--text-muted)' }}
+            aria-label="Close"
           >
-            ×
+            <Icon name="close" size={18} />
           </button>
         </div>
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
-          {fields
-            .filter((f) => !f.hidden && (!f.showIf || f.showIf(values)))
-            .map((f) => (
-              <Field
-                key={f.name}
-                def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(values) } : f}
-                value={values[f.name]}
-                error={errors[f.name]}
-                onChange={(v) => handleChange(f.name, v)}
-              />
-            ))}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {fields
+              .filter((f) => !f.hidden && (!f.showIf || f.showIf(narrow(values))))
+              .map((f) => (
+                <div
+                  key={f.name}
+                  ref={(el) => {
+                    fieldRefs.current[f.name] = el;
+                  }}
+                  className={effectiveSpan(f, layout) === 'full' ? 'sm:col-span-2' : ''}
+                >
+                  <Field
+                    def={f.requiredIf ? { ...f, required: f.required || f.requiredIf(narrow(values)) } : f}
+                    value={values[f.name]}
+                    error={errors[f.name]}
+                    onChange={(v) => handleChange(f.name, v)}
+                  />
+                </div>
+              ))}
+          </div>
 
           {children}
 
@@ -206,7 +312,7 @@ export default function FormModal({
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="form-btn-cancel cursor-pointer"
             >
               Cancel
@@ -220,6 +326,16 @@ export default function FormModal({
             </button>
           </div>
         </form>
+
+        <ConfirmDialog
+          title="Discard unsaved changes?"
+          message="You have changes in this form that haven't been saved. Close it and lose them?"
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          isOpen={confirmDiscard}
+          onConfirm={onClose}
+          onClose={() => setConfirmDiscard(false)}
+        />
       </div>
     </div>
   );

@@ -7,7 +7,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import * as XLSX from 'xlsx';
-import { useToast } from '@/components/ui';
+import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
@@ -22,6 +23,15 @@ interface ReportData {
     opening: number; accrued: number; availed: number; closing: number;
   }>;
 }
+
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
+
+const Th = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
+  <th className={`px-4 py-2.5 text-xs font-semibold ${right ? 'text-right' : 'text-left'}`} style={{ color: 'var(--text-secondary)' }}>{children}</th>
+);
 
 export default function LeaveReportPage() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -72,55 +82,88 @@ export default function LeaveReportPage() {
   const hasRows = (data?.balances.length ?? 0) > 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Leave Report</h1>
-        <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>)}
-          </select>
-          <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-24 rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }} />
-          <button onClick={handleExport} disabled={!hasRows} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: 'var(--primary)' }}>Export CSV</button>
-          <button onClick={handleExportExcel} disabled={!hasRows} className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>Download Excel</button>
-          <button onClick={handleExportPdf} disabled={!hasRows} className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-40" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>Download PDF</button>
-        </div>
-      </div>
-      {loading ? <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div> : data ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-4 gap-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total</div><div className="text-2xl font-bold">{data.totalApplications}</div></div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm text-green-600">Approved</div><div className="text-2xl font-bold text-green-600">{data.approved}</div></div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm text-yellow-600">Pending</div><div className="text-2xl font-bold text-yellow-600">{data.pending}</div></div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}><div className="text-sm text-red-600">Rejected</div><div className="text-2xl font-bold text-red-600">{data.rejected}</div></div>
-          </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Reports"
+        title="Leave Report"
+        description="Leave applications, balances, and utilization by leave type for a selected period."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                placeholder="Month"
+              />
+            </div>
+            <div className="w-24">
+              <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" aria-label="Year" />
+            </div>
+            <Button variant="primary" size="sm" onClick={handleExport} disabled={!hasRows} leftIcon={<Icon name="export" size={14} />}>
+              Export CSV
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleExportExcel} disabled={!hasRows} leftIcon={<Icon name="download" size={14} />}>
+              Excel
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleExportPdf} disabled={!hasRows} leftIcon={<Icon name="download" size={14} />}>
+              PDF
+            </Button>
+          </>
+        }
+      />
+      {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : data ? (
+        <div className="space-y-4">
+          <KPIGrid columns={4}>
+            <KPICard label="Total" value={data.totalApplications} tone="info" />
+            <KPICard label="Approved" value={data.approved} tone="success" />
+            <KPICard label="Pending" value={data.pending} tone="warning" />
+            <KPICard label="Rejected" value={data.rejected} tone="danger" />
+          </KPIGrid>
           {data.byLeaveType.length > 0 && (
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>By Leave Type</h2>
+            <SectionCard title="By Leave Type" count={data.byLeaveType.length} flush>
               <table className="w-full text-sm">
-                <thead><tr className="border-b" style={{ borderColor: 'var(--border)' }}><th className="py-2 text-left">Leave Type</th><th className="py-2 text-right">Count</th><th className="py-2 text-right">Days</th></tr></thead>
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <Th>Leave Type</Th><Th right>Count</Th><Th right>Days</Th>
+                  </tr>
+                </thead>
                 <tbody>
                   {data.byLeaveType.map((t, i) => (
-                    <tr key={i} className="border-b" style={{ borderColor: 'var(--border)' }}><td className="py-2">{t.leaveType}</td><td className="py-2 text-right">{t.count}</td><td className="py-2 text-right">{t.days}</td></tr>
+                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{t.leaveType}</td>
+                      <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
+                      <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.days}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </SectionCard>
           )}
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Leave Balances</h2>
+          <SectionCard title="Leave Balances" count={data.balances.length} flush>
             <div className="max-h-96 overflow-auto">
               <table className="w-full text-sm">
-                <thead><tr className="border-b" style={{ borderColor: 'var(--border)' }}><th className="py-2 text-left">Code</th><th className="py-2 text-left">Name</th><th className="py-2 text-left">Leave Type</th><th className="py-2 text-right">Opening</th><th className="py-2 text-right">Accrued</th><th className="py-2 text-right">Availed</th><th className="py-2 text-right">Closing</th></tr></thead>
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <Th>Code</Th><Th>Name</Th><Th>Leave Type</Th><Th right>Opening</Th><Th right>Accrued</Th><Th right>Availed</Th><Th right>Closing</Th>
+                  </tr>
+                </thead>
                 <tbody>
                   {data.balances.map((b, i) => (
-                    <tr key={i} className="border-b" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-2">{b.employeeCode}</td><td className="py-2">{b.name}</td><td className="py-2">{b.leaveType}</td><td className="py-2 text-right">{b.opening}</td><td className="py-2 text-right">{b.accrued}</td><td className="py-2 text-right">{b.availed}</td><td className="py-2 text-right font-medium">{b.closing}</td>
+                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{b.employeeCode}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{b.name}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{b.leaveType}</td>
+                      <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{b.opening}</td>
+                      <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{b.accrued}</td>
+                      <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{b.availed}</td>
+                      <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.closing}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </SectionCard>
         </div>
       ) : null}
     </div>

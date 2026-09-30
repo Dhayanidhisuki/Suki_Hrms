@@ -154,14 +154,15 @@ const GROSS_TIER_OPTIONS: readonly InlineSelectOption<GrossTier>[] = [
 ];
 
 const GROSS_TIER_TONE: Record<GrossTier, string> = {
-  FIXED: 'var(--accent)',
-  ADDITIONAL: 'var(--success)',
-  NON_PAYROLL: 'var(--foreground-muted)',
-  PAYROLL_HIDDEN: 'var(--warning)',
+  FIXED: 'var(--primary)',
+  ADDITIONAL: 'var(--color-success)',
+  NON_PAYROLL: 'var(--text-muted)',
+  PAYROLL_HIDDEN: 'var(--color-warning)',
 };
 
 export default function SalaryComponentsPage() {
   const toast = useToast();
+  const { stats } = useModuleStats('salary-components');
   const [records, setRecords] = useState<SalaryComponentRow[]>([]);
   // Includes soft-deleted rows (unlike `records`, which drives the table) —
   // only used to seed the auto-code generator's max-suffix search, since a
@@ -173,8 +174,6 @@ export default function SalaryComponentsPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [codeSortDir, setCodeSortDir] = useState<'asc' | 'desc'>('asc');
-
-  const { stats } = useModuleStats('salary-components');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -366,10 +365,10 @@ export default function SalaryComponentsPage() {
             }}
             placeholder="—"
             className="w-16 rounded border px-1 py-0.5 text-xs"
-            style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
           />
         ) : (
-          <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span style={{ color: 'var(--text-muted)' }}>—</span>
         ),
     },
     {
@@ -405,7 +404,7 @@ export default function SalaryComponentsPage() {
               onClick={() => toggleActive(r)}
               title={r.isActive ? 'Deactivate' : 'Activate'}
               className="hover:opacity-70"
-              style={{ color: r.isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}
+              style={{ color: r.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
             >
               {r.isActive ? (
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -419,7 +418,7 @@ export default function SalaryComponentsPage() {
                 </svg>
               )}
             </button>
-            <button onClick={() => handleEdit(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
+            <button onClick={() => handleEdit(r)} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
               Edit
             </button>
             <button onClick={() => setDeleteId(r.id)} className="text-xs font-medium hover:underline text-red-500">
@@ -433,13 +432,13 @@ export default function SalaryComponentsPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
           Salary Components
         </h1>
         <button
           onClick={handleAdd}
           className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
+          style={{ backgroundColor: 'var(--primary)' }}
         >
           + Add Component
         </button>
@@ -466,6 +465,7 @@ export default function SalaryComponentsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

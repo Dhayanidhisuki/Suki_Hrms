@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
 interface Resource { id: number; name: string; resourceType: string | null; quantity: number; status: string; venueId: number | null; serialNumber: string | null; }
 
@@ -15,6 +15,13 @@ const fields: FieldDef[] = [
   { name: 'status', label: 'Status', type: 'select', options: [{ label: 'Available', value: 'AVAILABLE' }, { label: 'Booked', value: 'BOOKED' }, { label: 'Maintenance', value: 'MAINTENANCE' }, { label: 'Retired', value: 'RETIRED' }] },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  AVAILABLE: 'success',
+  BOOKED: 'warning',
+  MAINTENANCE: 'info',
+  RETIRED: 'neutral',
+};
 
 export default function ResourcesPage() {
   const [records, setRecords] = useState<Resource[]>([]);
@@ -63,18 +70,22 @@ export default function ResourcesPage() {
     { key: 'name', label: 'Resource', sortable: true },
     { key: 'resourceType', label: 'Type', render: (r) => r.resourceType ?? '—' },
     { key: 'quantity', label: 'Qty' },
-    { key: 'status', label: 'Status', render: (r) => r.status },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge> },
     { key: 'serialNumber', label: 'Serial', render: (r) => r.serialNumber ?? '—' },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Resources</h1>
-        <button onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add Resource
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Resources"
+        description="Equipment, licences and venues used to deliver training."
+        actions={
+          <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
+            + Add Resource
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Resources" value={records.length} tone="info" />
@@ -82,9 +93,9 @@ export default function ResourcesPage() {
         <KPICard label="Booked" value={records.filter((r) => r.status === "BOOKED").length} tone="warning" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, resourceType: row.resourceType ?? '', venueId: row.venueId ?? '', serialNumber: row.serialNumber ?? '', quantity: row.quantity, status: row.status });
         setModalOpen(true);
@@ -98,6 +109,7 @@ export default function ResourcesPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

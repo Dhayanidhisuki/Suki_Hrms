@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Trainer {
@@ -105,12 +105,16 @@ export default function TrainersPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Trainers & Mentors</h1>
-        <button onClick={handleAdd} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add Trainer
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Trainers & Mentors"
+        description="Internal and external trainers, with vendor and commercial details."
+        actions={
+          <Button variant="primary" onClick={handleAdd}>
+            + Add Trainer
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Trainers" value={records.length} tone="info" />
@@ -118,9 +122,9 @@ export default function TrainersPage() {
         <KPICard label="External" value={records.filter((r) => r.isExternal).length} tone="warning" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
+      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
 
       <FormModal
         title={editingId ? 'Edit Trainer' : 'Add Trainer'}
@@ -130,6 +134,7 @@ export default function TrainersPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

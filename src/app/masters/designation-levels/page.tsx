@@ -5,6 +5,7 @@ export default function Page() {
     <SimpleMasterPage
       title="Designation Levels"
       apiPath="/api/masters/designation-levels"
+      mastersGroup="definition"
       codeLabel="Level Code"
       nameLabel="Level Name"
     />

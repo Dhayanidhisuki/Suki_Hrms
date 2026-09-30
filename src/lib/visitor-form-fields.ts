@@ -67,20 +67,20 @@ export function statusTone(status: string): { bg: string; fg: string } {
   switch (status) {
     case 'DRAFT':
     case 'PENDING_APPROVAL':
-      return { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
+      return { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
     case 'APPROVED':
-      return { bg: 'var(--accent-soft)', fg: 'var(--accent)' };
+      return { bg: 'var(--primary-subtle)', fg: 'var(--primary)' };
     case 'CHECKED_IN':
-      return { bg: 'var(--success-soft)', fg: 'var(--success)' };
+      return { bg: 'var(--color-success-bg)', fg: 'var(--color-success)' };
     case 'CHECKED_OUT':
-      return { bg: 'var(--info-soft)', fg: 'var(--info)' };
+      return { bg: 'var(--color-info-bg)', fg: 'var(--color-info)' };
     case 'COMPLETED':
-      return { bg: 'var(--success-soft)', fg: 'var(--success)' };
+      return { bg: 'var(--color-success-bg)', fg: 'var(--color-success)' };
     case 'REJECTED':
     case 'CANCELLED':
     case 'EXPIRED':
-      return { bg: 'var(--danger-soft)', fg: 'var(--danger)' };
+      return { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger)' };
     default:
-      return { bg: 'var(--surface-muted)', fg: 'var(--foreground-muted)' };
+      return { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
   }
 }

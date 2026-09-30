@@ -1,0 +1,38 @@
+/** "current / sanctioned" with a short / over / Full badge — the same cell on Departments and Sub Departments. */
+export default function HeadcountCell({ current, sanctioned }: { current: number; sanctioned: number | null }) {
+  if (sanctioned == null) {
+    return (
+      <span style={{ color: 'var(--text-primary)' }}>
+        {current} / —
+      </span>
+    );
+  }
+  const shortBy = sanctioned - current;
+  const badge =
+    shortBy > 0
+      ? {
+          text: `${shortBy} short`,
+          bg: 'var(--color-warning-bg)',
+          fg: 'var(--color-warning-text)',
+          title: `${shortBy} position${shortBy === 1 ? '' : 's'} still open against the sanctioned headcount`,
+        }
+      : shortBy < 0
+        ? {
+            text: `${-shortBy} over`,
+            bg: 'var(--color-danger-bg)',
+            fg: 'var(--color-danger-text)',
+            title: 'Currently staffed above the sanctioned headcount',
+          }
+        : { text: 'Full', bg: 'var(--color-success-bg)', fg: 'var(--color-success-text)', title: undefined };
+
+  return (
+    <div className="flex items-center gap-2">
+      <span style={{ color: 'var(--text-primary)' }}>
+        {current} / {sanctioned}
+      </span>
+      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: badge.bg, color: badge.fg }} title={badge.title}>
+        {badge.text}
+      </span>
+    </div>
+  );
+}

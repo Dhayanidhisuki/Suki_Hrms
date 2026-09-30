@@ -46,6 +46,7 @@ export default function CostCentresPage() {
       <SimpleMasterPage
         title="Cost Centres"
         apiPath="/api/masters/cost-centres"
+        mastersGroup="org"
         addLabel="Add Cost Centre"
         codeLabel="CC Code"
         extraFields={extraFields}

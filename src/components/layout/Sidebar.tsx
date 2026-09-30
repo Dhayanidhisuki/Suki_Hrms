@@ -26,6 +26,8 @@ interface CurrentUser {
   isManager: boolean;
   name?: string | null;
   roleName?: string | null;
+  /** Catalog keys the superadmin disabled for this company. */
+  disabledModules: string[];
 }
 
 /**
@@ -86,6 +88,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             isManager: !!data.isManager,
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
+            disabledModules: data.disabledModules ?? [],
           });
       })
       .catch(() => {});
@@ -128,11 +131,17 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       return navigation.filter((mod) => mod.label === "Superadmin");
     }
 
+    // Modules the superadmin switched off for this company — hidden from
+    // the rail and the module search; proxy.ts independently blocks their
+    // routes, so hiding here is the UX half of the same rule.
+    const disabled = new Set(me?.disabledModules ?? []);
+    const moduleOff = (mod: NavModule) => mod.key !== undefined && disabled.has(mod.key);
+
     if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
       const employeeNav = navigation.filter(isEmployeeModule);
       // A plain employee who manages someone still has approval queues to
       // work — the manager stage is gated on the org chart, not on RBAC.
-      if (me.isManager) {
+      if (me.isManager && !disabled.has("approval-center")) {
         const approvals = navigation.find((mod) => mod.label === "Approval Center");
         const managerView = approvals ? managerApprovalModule(approvals) : null;
         if (managerView) employeeNav.splice(1, 0, managerView);
@@ -143,6 +152,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     return navigation
       .filter((mod) => {
         if (mod.label === "Superadmin") return false;
+        if (moduleOff(mod)) return false;
         if (mod.label === "Administration") return me ? me.hasAdminAccess : false;
         // An HR user with no employee record has no self-service data to show,
         // so those modules stay hidden for them and only for them.

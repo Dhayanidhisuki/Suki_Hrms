@@ -1,7 +1,9 @@
 'use client';
 
-import { Eye, Pencil, Trash2 } from 'lucide-react';
-import { ReactNode } from 'react';
+import { Fragment, ReactNode, useMemo, useState, type CSSProperties } from 'react';
+import Icon from '@/components/layout/NavIcons';
+import EmptyState from './EmptyState';
+import Checkbox from './Checkbox';
 
 export interface Column<T> {
   key: string;
@@ -9,6 +11,18 @@ export interface Column<T> {
   render?: (row: T) => ReactNode;
   sortable?: boolean;
   className?: string;
+  /** Right-align, tabular-nums, and mute the cell when its value is exactly 0. */
+  numeric?: boolean;
+  /**
+   * Raw number backing a `render`-formatted numeric cell, used only to decide
+   * whether to mute it as a zero — e.g. a column that renders "2.00h" still
+   * needs the plain 2 to compare against 0.
+   */
+  numericValue?: (row: T) => number;
+  /** Pin this column while the rest of the table scrolls horizontally. Pass a pixel width so header and body cells line up; only leading columns (in array order) should be pinned. */
+  stickyWidth?: number;
+  /** Highlight this cell as a genuine exception (subtle warning background) when true. */
+  warn?: (row: T) => boolean;
 }
 
 export interface Pagination {
@@ -41,10 +55,24 @@ interface DataTableProps<T> {
   /** Extra per-row action(s) rendered before Edit/Delete in the Actions cell. */
   renderRowActions?: (row: T) => ReactNode;
   /**
+   * Whole-row click — e.g. open a detail drawer or navigate to a record. The
+   * selection and Actions cells stopPropagation; a custom `render` cell that
+   * carries its own button/link should stopPropagation itself.
+   */
+  onRowClick?: (row: T) => void;
+  /**
+   * Optional expandable-row content: return non-null to render a full-width
+   * row directly beneath that data row (accordion style). Callers that
+   * don't pass it get exactly the old single-row rendering.
+   */
+  renderExpandedRow?: (row: T) => ReactNode;
+  /**
    * React key per row. Defaults to row.id, which is unique within a single
    * table — but not across a merged dataset, where two modules can both
    * carry id 9. Was declared but never read until now, so any caller passing
-   * it was silently ignored.
+   * it was silently ignored. REQUIRED for rows without an `id` field (falls
+   * back to the row index, which breaks keys on reorder) and for row
+   * selection on id-less data.
    */
   rowKey?: (row: T) => string | number;
   emptyMessage?: string;
@@ -55,6 +83,70 @@ interface DataTableProps<T> {
    * numbered centred pagination), opted into by redesigned pages only.
    */
   variant?: 'default' | 'card';
+  /** Alternate row backgrounds for easier scanning on wide/dense tables. Opt-in so existing tables don't shift unannounced. */
+  zebra?: boolean;
+  /** `text` (default) keeps the existing "Edit"/"Delete" links every consumer already expects. `icon` swaps them for pencil/trash icon buttons — opt in per page. */
+  actionStyle?: 'text' | 'icon';
+  /**
+   * Leading checkbox column for multi-row selection (e.g. a bulk-action
+   * toolbar). Fully opt-in — omit all three and the table renders exactly as
+   * before. `selectedKeys` should use the same identity as `rowKey`/`row.id`.
+   */
+  selectedKeys?: Set<string | number>;
+  onToggleRow?: (row: T) => void;
+  onToggleAll?: (checked: boolean) => void;
+  /**
+   * When true, `data` is the FULL dataset (not a pre-paginated slice) —
+   * DataTable searches, sorts (`Column.sortable`), status-filters, and
+   * paginates it entirely client-side, with no network round-trip per
+   * keystroke/click. Only correct when the caller actually fetched
+   * everything; a page-only subset here would silently sort/filter less
+   * than the real dataset. `pagination`/`onPageChange` are ignored in this
+   * mode — DataTable owns paging itself. `searchValue`/`onSearchChange`
+   * still work if passed (e.g. to sync the query into a URL param), but the
+   * filtering itself happens internally either way.
+   */
+  clientPaging?: boolean;
+  /** Page size for `clientPaging`. Defaults to 20, matching the server-paged default elsewhere. */
+  clientPageSize?: number;
+  /**
+   * Field on T holding an `isActive`-style boolean — renders an "All /
+   * Active / Inactive" select next to search. Only meaningful (and only
+   * rendered) with `clientPaging`, for the same reason sort is: filtering
+   * a boolean on only the current server page would under-count silently.
+   */
+  statusFilterKey?: string;
+  /**
+   * Server-side sort (opt-in, independent of `clientPaging`): the caller
+   * owns the sort state (e.g. synced to the URL) and re-fetches on change.
+   * When set (including `null`, meaning "no sort applied"), `Column.sortable`
+   * headers become clickable and call `onSortChange` with the next state —
+   * same asc → desc → none cycle as `clientPaging`'s own sort, just reported
+   * outward instead of applied locally. Ignored when `clientPaging` is true.
+   */
+  sortState?: { key: string; dir: SortDir } | null;
+  onSortChange?: (next: { key: string; dir: SortDir } | null) => void;
+}
+
+type SortDir = 'asc' | 'desc';
+
+/** Column value for sorting: numericValue() if the column has one, else the raw field. */
+function sortValueOf<T>(row: T, col: Column<T>): string | number {
+  if (col.numericValue) return col.numericValue(row);
+  const raw = (row as Record<string, unknown>)[col.key];
+  return typeof raw === 'number' ? raw : String(raw ?? '');
+}
+
+/** Cumulative left offsets for columns carrying `stickyWidth`, keyed by column key. Only leading columns should be pinned — a sticky column after a non-sticky one would overlap it while scrolling. */
+function stickyOffsets<T>(columns: Column<T>[]): Map<string, { left: number; width: number; isLast: boolean }> {
+  const map = new Map<string, { left: number; width: number; isLast: boolean }>();
+  let left = 0;
+  const stickyCols = columns.filter((c) => c.stickyWidth != null);
+  stickyCols.forEach((c, i) => {
+    map.set(c.key, { left, width: c.stickyWidth!, isLast: i === stickyCols.length - 1 });
+    left += c.stickyWidth!;
+  });
+  return map;
 }
 
 /** Builds the page-number strip: 1 2 3 4 5 … (with ellipsis) around the current page. */
@@ -75,24 +167,16 @@ function pageItems(current: number, total: number): Array<number | '…'> {
   return items;
 }
 
-const SearchIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="11" cy="11" r="8" />
-    <path d="m21 21-4.3-4.3" />
-  </svg>
-);
+const SearchIcon = () => <Icon name="search" size={16} strokeWidth={2} />;
 
+/** NavIcons only draws the right-pointing glyph; 'left' is the same path mirrored via CSS. */
 const Chevron = ({ dir, double }: { dir: 'left' | 'right'; double?: boolean }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    {double ? (
-      <>
-        <path d={dir === 'left' ? 'm11 17-5-5 5-5' : 'm13 17 5-5-5-5'} />
-        <path d={dir === 'left' ? 'm18 17-5-5 5-5' : 'm6 17 5-5-5-5'} />
-      </>
-    ) : (
-      <path d={dir === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} />
-    )}
-  </svg>
+  <Icon
+    name={double ? 'chevron-double' : 'chevron'}
+    size={16}
+    strokeWidth={2}
+    style={dir === 'left' ? { transform: 'rotate(180deg)' } : undefined}
+  />
 );
 
 
@@ -132,7 +216,7 @@ export function RowAction({
   );
 }
 
-export default function DataTable<T extends { id: number }>({
+export default function DataTable<T extends { id?: number | string }>({
   columns,
   data,
   pagination,
@@ -146,30 +230,195 @@ export default function DataTable<T extends { id: number }>({
   onView,
   onEdit,
   onDelete,
+  onRowClick,
   rowKey,
   renderRowActions,
+  renderExpandedRow,
   emptyMessage = 'No records found.',
   variant = 'default',
+  zebra = false,
+  actionStyle = 'text',
+  selectedKeys,
+  onToggleRow,
+  onToggleAll,
+  clientPaging = false,
+  clientPageSize = 20,
+  statusFilterKey,
+  sortState,
+  onSortChange,
 }: DataTableProps<T>) {
   const card = variant === 'card';
   const hasActions = Boolean(onView || onEdit || onDelete || renderRowActions);
-  const colSpan = columns.length + (hasActions ? 1 : 0);
+  const selectable = Boolean(selectedKeys && onToggleRow);
+  const sticky = useMemo(() => stickyOffsets(columns), [columns]);
+
+  // ── Client-side search/sort/status-filter/pagination (opt-in) ──────────
+  const [clientSearch, setClientSearch] = useState('');
+  const [clientPage, setClientPage] = useState(1);
+  const [internalSort, setInternalSort] = useState<{ key: string; dir: SortDir } | null>(null);
+  // Server sort is controlled by the caller (`sortState`/`onSortChange`);
+  // client sort stays internal state, same as before this prop existed.
+  const sort = clientPaging ? internalSort : (onSortChange ? (sortState ?? null) : null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+
+  const byStatus = useMemo(() => {
+    if (!clientPaging || !statusFilterKey || statusFilter === 'all') return data;
+    return data.filter((row) => Boolean((row as Record<string, unknown>)[statusFilterKey]) === (statusFilter === 'active'));
+  }, [clientPaging, statusFilterKey, statusFilter, data]);
+
+  const bySearch = useMemo(() => {
+    if (!clientPaging) return byStatus;
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return byStatus;
+    return byStatus.filter((row) =>
+      columns.some((col) => {
+        const raw = col.render ? undefined : (row as Record<string, unknown>)[col.key];
+        return raw != null && String(raw).toLowerCase().includes(q);
+      }),
+    );
+  }, [clientPaging, byStatus, clientSearch, columns]);
+
+  const sorted = useMemo(() => {
+    if (!clientPaging || !sort) return bySearch;
+    const col = columns.find((c) => c.key === sort.key);
+    if (!col) return bySearch;
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return [...bySearch].sort((a, b) => {
+      const va = sortValueOf(a, col);
+      const vb = sortValueOf(b, col);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb)) * dir;
+    });
+  }, [clientPaging, sort, bySearch, columns]);
+
+  const clientTotalPages = Math.max(1, Math.ceil(sorted.length / clientPageSize));
+  const effectiveClientPage = Math.min(clientPage, clientTotalPages);
+
+  const displayedData = clientPaging ? sorted.slice((effectiveClientPage - 1) * clientPageSize, effectiveClientPage * clientPageSize) : data;
+  const effectivePagination: Pagination | undefined = clientPaging
+    ? { page: effectiveClientPage, limit: clientPageSize, total: sorted.length, totalPages: clientTotalPages }
+    : pagination;
+  const effectiveSearchValue = clientPaging ? clientSearch : searchValue;
+  const handleSearchChange = (v: string) => {
+    if (clientPaging) {
+      setClientSearch(v);
+      setClientPage(1);
+    }
+    onSearchChange?.(v);
+  };
+  const handlePageChange = (p: number) => {
+    if (clientPaging) setClientPage(p);
+    else onPageChange?.(p);
+  };
+  const toggleSort = (key: string) => {
+    const next: { key: string; dir: SortDir } | null =
+      sort?.key === key ? (sort.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' };
+    if (clientPaging) {
+      setInternalSort(next);
+      setClientPage(1);
+    } else {
+      onSortChange?.(next);
+    }
+  };
+  // Distinguishes "this table has no rows at all" from "a search/filter is
+  // hiding every row" — the former needs the plain empty state (e.g. an Add
+  // prompt), the latter needs a way back out. In clientPaging mode `data` is
+  // the whole fetched dataset, so a non-empty data with an empty displayed
+  // slice means a filter did it; without clientPaging, `data` is already the
+  // filtered server page, so a non-empty search string is the signal instead.
+  const isFilteredEmpty = clientPaging
+    ? displayedData.length === 0 && data.length > 0
+    : displayedData.length === 0 && Boolean(searchValue?.trim());
+  const clearFilters = () => {
+    if (clientPaging) {
+      setClientSearch('');
+      setStatusFilter('all');
+      setClientPage(1);
+    }
+    onSearchChange?.('');
+  };
+
+  const colSpan = columns.length + (hasActions ? 1 : 0) + (selectable ? 1 : 0);
+  // Row identity: rowKey wins, then row.id, then the row index (last resort —
+  // fine for React keys on a static slice, wrong for selection membership,
+  // which is why the rowKey doc makes it required for id-less selected rows).
+  const keyOf = (row: T, index?: number): string | number => rowKey?.(row) ?? row.id ?? index ?? 0;
+  const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(keyOf(row)));
+
+  const statusFilterControl = clientPaging && statusFilterKey && (
+    <select
+      value={statusFilter}
+      onChange={(e) => {
+        setStatusFilter(e.target.value as 'all' | 'active' | 'inactive');
+        setClientPage(1);
+      }}
+      className="rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1"
+      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+      aria-label="Filter by status"
+    >
+      <option value="all">All statuses</option>
+      <option value="active">Active</option>
+      <option value="inactive">Inactive</option>
+    </select>
+  );
+
+  /** Shared by header and body so a pinned column's edge lines up exactly. */
+  function stickyCellStyle(col: Column<T>, rowBg: string): CSSProperties {
+    const s = sticky.get(col.key);
+    if (!s) return {};
+    return {
+      position: 'sticky',
+      left: s.left,
+      minWidth: s.width,
+      maxWidth: s.width,
+      backgroundColor: rowBg,
+      boxShadow: s.isLast ? '1px 0 0 var(--border-main)' : undefined,
+    };
+  }
 
   const table = (
     <table className="min-w-full text-sm">
       <thead>
         <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
-          {columns.map((col) => (
-            <th
-              key={col.key}
-              className={`px-4 py-3 text-left text-xs font-semibold ${col.className ?? ''}`}
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              {col.label}
+          {selectable && (
+            <th className="w-10 px-4 py-3">
+              <Checkbox
+                checked={allSelected}
+                indeterminate={!allSelected && displayedData.some((row) => selectedKeys!.has(keyOf(row)))}
+                onChange={(checked) => onToggleAll?.(checked)}
+                aria-label={allSelected ? 'Deselect all rows' : 'Select all rows'}
+              />
             </th>
-          ))}
+          )}
+          {columns.map((col) => {
+            const canSort = Boolean(col.sortable && (clientPaging || onSortChange));
+            const active = sort?.key === col.key;
+            return (
+              <th
+                key={col.key}
+                onClick={canSort ? () => toggleSort(col.key) : undefined}
+                className={`px-4 py-3 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${col.className ?? ''}`}
+                style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, ...stickyCellStyle(col, 'var(--bg-subtle)') }}
+              >
+                <span className="inline-flex items-center gap-1">
+                  {col.label}
+                  {canSort && (
+                    <Icon
+                      name={active && sort!.dir === 'desc' ? 'arrow-down' : 'arrow-up'}
+                      size={12}
+                      strokeWidth={2}
+                      style={{ opacity: active ? 1 : 0.3 }}
+                    />
+                  )}
+                </span>
+              </th>
+            );
+          })}
           {hasActions && (
-            <th className="px-4 py-3 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            <th
+              className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap"
+              style={{ color: 'var(--text-secondary)', position: 'sticky', right: 0, zIndex: 2, backgroundColor: 'var(--bg-subtle)', boxShadow: '-1px 0 0 var(--border-main)' }}
+            >
               Actions
             </th>
           )}
@@ -178,59 +427,164 @@ export default function DataTable<T extends { id: number }>({
       <tbody>
         {loading ? (
           <tr>
-            <td colSpan={colSpan} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
+            <td colSpan={colSpan} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
               Loading...
             </td>
           </tr>
-        ) : data.length === 0 ? (
+        ) : displayedData.length === 0 ? (
           <tr>
-            <td colSpan={colSpan} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-              {emptyMessage}
+            <td colSpan={colSpan}>
+              {isFilteredEmpty ? (
+                <EmptyState
+                  title="No matching records"
+                  description="Try a different search term or status."
+                  compact
+                  action={
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="rounded-lg border px-3 py-1.5 text-xs font-medium"
+                      style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+                    >
+                      Clear filters
+                    </button>
+                  }
+                />
+              ) : (
+                <EmptyState title={emptyMessage} compact />
+              )}
             </td>
           </tr>
         ) : (
-          data.map((row) => (
+          displayedData.map((row, idx) => {
+            const zebraBg = zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
+            const expanded = renderExpandedRow?.(row);
+            return (
+            <Fragment key={keyOf(row, idx)}>
             <tr
-              key={rowKey ? rowKey(row) : row.id}
-              className="transition-colors hover:bg-[var(--bg-hover)]"
-              style={{ borderTop: '1px solid var(--border-main)' }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              className={`transition-colors hover:bg-[var(--bg-hover)] ${onRowClick ? 'cursor-pointer' : ''}`}
+              style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
             >
-              {columns.map((col) => (
-                <td key={col.key} className={`px-4 py-3 text-[13px] ${col.className ?? ''}`} style={{ color: 'var(--text-primary)' }}>
-                  {col.render ? col.render(row) : String((row as Record<string, unknown>)[col.key] ?? '—')}
+              {selectable && (
+                <td className="px-4 py-3" onClick={onRowClick ? (e) => e.stopPropagation() : undefined}>
+                  <Checkbox
+                    checked={selectedKeys!.has(keyOf(row))}
+                    onChange={() => onToggleRow?.(row)}
+                    aria-label="Select row"
+                  />
                 </td>
-              ))}
-              {/* Narrower padding than a data cell: three icons plus the
-                  default px-4 made the actions column wide enough to push a
-                  table into horizontal scroll on its own. */}
+              )}
+              {columns.map((col) => {
+                const raw = (row as Record<string, unknown>)[col.key];
+                const numericVal = col.numericValue ? col.numericValue(row) : typeof raw === 'number' ? raw : undefined;
+                const isZero = col.numeric && numericVal === 0;
+                const isWarn = col.warn?.(row) ?? false;
+                const cellBg = isWarn ? 'var(--color-warning-bg)' : sticky.has(col.key) ? (zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'var(--bg-card)') : undefined;
+                return (
+                  <td
+                    key={col.key}
+                    className={`px-4 py-3 text-[13px] ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
+                    style={{
+                      color: isZero ? 'var(--text-muted)' : 'var(--text-primary)',
+                      opacity: isZero ? 0.55 : 1,
+                      ...stickyCellStyle(col, cellBg ?? 'transparent'),
+                      ...(isWarn && !sticky.has(col.key) ? { backgroundColor: 'var(--color-warning-bg)' } : undefined),
+                    }}
+                  >
+                    {col.render ? col.render(row) : String(raw ?? '—')}
+                  </td>
+                );
+              })}
               {hasActions && (
-                <td className="w-px whitespace-nowrap px-2 py-3 text-right">
-                  <span className="inline-flex items-center justify-end gap-0.5">
-                    {renderRowActions && (
-                      <span className="inline-flex items-center">{renderRowActions(row)}</span>
-                    )}
-                    {onView && (
-                      <RowAction label="View" onClick={() => onView(row)}>
-                        <Eye className="h-3.5 w-3.5" />
-                      </RowAction>
-                    )}
-                    {onEdit && (
-                      <RowAction label="Edit" onClick={() => onEdit(row)}>
-                        <Pencil className="h-3.5 w-3.5" />
-                      </RowAction>
-                    )}
-                    {onDelete && (
-                      <RowAction label="Delete" tone="danger" onClick={() => onDelete(row)}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </RowAction>
-                    )}
-                  </span>
+                <td
+                  className="px-4 py-3 text-right whitespace-nowrap"
+                  onClick={onRowClick ? (e) => e.stopPropagation() : undefined}
+                  style={{ position: 'sticky', right: 0, backgroundColor: zebraBg === 'transparent' ? 'var(--bg-card)' : zebraBg, boxShadow: '-1px 0 0 var(--border-main)' }}
+                >
+                  {renderRowActions && (
+                    <span className={`inline-flex items-center ${onView || onEdit || onDelete ? 'mr-3' : ''}`}>
+                      {renderRowActions(row)}
+                    </span>
+                  )}
+                  {onView && (
+                    actionStyle === 'icon' ? (
+                      <button
+                        onClick={() => onView(row)}
+                        title="View"
+                        aria-label="View"
+                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        <Icon name="view" size={15} strokeWidth={2} />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onView(row)}
+                        className="text-xs font-medium mr-3 hover:underline"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        View
+                      </button>
+                    )
+                  )}
+                  {onEdit && (
+                    actionStyle === 'icon' ? (
+                      <button
+                        onClick={() => onEdit(row)}
+                        title="Edit"
+                        aria-label="Edit"
+                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        <Icon name="edit" size={15} strokeWidth={2} />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onEdit(row)}
+                        className="text-xs font-medium mr-3 hover:underline"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        Edit
+                      </button>
+                    )
+                  )}
+                  {onDelete && (
+                    actionStyle === 'icon' ? (
+                      <button
+                        onClick={() => onDelete(row)}
+                        title="Delete"
+                        aria-label="Delete"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--color-danger)' }}
+                      >
+                        <Icon name="delete" size={15} strokeWidth={2} />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onDelete(row)}
+                        className="text-xs font-medium hover:underline"
+                        style={{ color: 'var(--color-danger)' }}
+                      >
+                        Delete
+                      </button>
+                    )
+                  )}
                 </td>
               )}
             </tr>
-          ))
+            {expanded != null && (
+              <tr style={{ borderTop: '1px solid var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                <td colSpan={colSpan} className="px-4 py-4">
+                  {expanded}
+                </td>
+              </tr>
+            )}
+            </Fragment>
+            );
+          })
         )}
       </tbody>
     </table>
@@ -240,23 +594,24 @@ export default function DataTable<T extends { id: number }>({
   if (!card) {
     return (
       <div className="space-y-3">
-        {(onSearchChange || filters) && (
+        {(onSearchChange || filters || clientPaging) && (
           <div className="flex flex-wrap items-center gap-2">
             {filtersLead && filters}
-            {onSearchChange && (
+            {(onSearchChange || clientPaging) && (
               <input
                 type="text"
-                value={searchValue ?? ''}
-                onChange={(e) => onSearchChange(e.target.value)}
+                value={effectiveSearchValue ?? ''}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 className={`rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${filtersLead ? 'ml-auto w-full max-w-[320px]' : 'min-w-[200px] flex-1'}`}
                 style={{
-                  backgroundColor: 'var(--surface)',
-                  color: 'var(--foreground)',
-                  borderColor: 'var(--border)',
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--text-primary)',
+                  borderColor: 'var(--border-main)',
                 }}
               />
             )}
+            {statusFilterControl}
             {!filtersLead && filters}
           </div>
         )}
@@ -265,28 +620,28 @@ export default function DataTable<T extends { id: number }>({
           {table}
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
+        {effectivePagination && effectivePagination.totalPages > 1 && (
           <div className="flex items-center justify-between">
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              {pagination.total} record{pagination.total !== 1 ? 's' : ''}
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {effectivePagination.total} record{effectivePagination.total !== 1 ? 's' : ''}
             </span>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => onPageChange?.(pagination.page - 1)}
-                disabled={pagination.page <= 1}
+                onClick={() => handlePageChange(effectivePagination.page - 1)}
+                disabled={effectivePagination.page <= 1}
                 className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 Prev
               </button>
-              <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-                Page {pagination.page} of {pagination.totalPages}
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Page {effectivePagination.page} of {effectivePagination.totalPages}
               </span>
               <button
-                onClick={() => onPageChange?.(pagination.page + 1)}
-                disabled={pagination.page >= pagination.totalPages}
+                onClick={() => handlePageChange(effectivePagination.page + 1)}
+                disabled={effectivePagination.page >= effectivePagination.totalPages}
                 className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >
                 Next
               </button>
@@ -300,10 +655,10 @@ export default function DataTable<T extends { id: number }>({
   /* ── Card (redesigned) layout ──────────────────────────────────────── */
   return (
     <div className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-      {(onSearchChange || filters) && (
-        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+      {(onSearchChange || filters || clientPaging) && (
+        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
           {filtersLead && filters}
-          {onSearchChange && (
+          {(onSearchChange || clientPaging) && (
             <label
               className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm focus-within:ring-1 ${filtersLead ? 'ml-auto w-full max-w-[340px]' : 'min-w-[240px] flex-1'}`}
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
@@ -311,43 +666,44 @@ export default function DataTable<T extends { id: number }>({
               <SearchIcon />
               <input
                 type="text"
-                value={searchValue ?? ''}
-                onChange={(e) => onSearchChange(e.target.value)}
+                value={effectiveSearchValue ?? ''}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="w-full bg-transparent focus:outline-none"
-                style={{ color: 'var(--foreground)' }}
+                style={{ color: 'var(--text-primary)' }}
               />
             </label>
           )}
+          {statusFilterControl}
           {!filtersLead && filters}
         </div>
       )}
 
       <div className="overflow-x-auto">{table}</div>
 
-      {pagination && pagination.total > 0 && (
-        <div className="flex items-center justify-center gap-1 border-t px-4 py-3" style={{ borderColor: 'var(--border)' }}>
-          <PageButton disabled={pagination.page <= 1} onClick={() => onPageChange?.(1)} label="First page">
+      {effectivePagination && effectivePagination.total > 0 && (
+        <div className="flex items-center justify-center gap-1 border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          <PageButton disabled={effectivePagination.page <= 1} onClick={() => handlePageChange(1)} label="First page">
             <Chevron dir="left" double />
           </PageButton>
-          <PageButton disabled={pagination.page <= 1} onClick={() => onPageChange?.(pagination.page - 1)} label="Previous page">
+          <PageButton disabled={effectivePagination.page <= 1} onClick={() => handlePageChange(effectivePagination.page - 1)} label="Previous page">
             <Chevron dir="left" />
           </PageButton>
-          {pageItems(pagination.page, Math.max(1, pagination.totalPages)).map((item, i) =>
+          {pageItems(effectivePagination.page, Math.max(1, effectivePagination.totalPages)).map((item, i) =>
             item === '…' ? (
-              <span key={`e${i}`} className="px-2 text-xs" style={{ color: 'var(--foreground-muted)' }}>
+              <span key={`e${i}`} className="px-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 …
               </span>
             ) : (
-              <PageButton key={item} active={item === pagination.page} onClick={() => onPageChange?.(item)} label={`Page ${item}`}>
+              <PageButton key={item} active={item === effectivePagination.page} onClick={() => handlePageChange(item)} label={`Page ${item}`}>
                 {item}
               </PageButton>
             ),
           )}
-          <PageButton disabled={pagination.page >= pagination.totalPages} onClick={() => onPageChange?.(pagination.page + 1)} label="Next page">
+          <PageButton disabled={effectivePagination.page >= effectivePagination.totalPages} onClick={() => handlePageChange(effectivePagination.page + 1)} label="Next page">
             <Chevron dir="right" />
           </PageButton>
-          <PageButton disabled={pagination.page >= pagination.totalPages} onClick={() => onPageChange?.(pagination.totalPages)} label="Last page">
+          <PageButton disabled={effectivePagination.page >= effectivePagination.totalPages} onClick={() => handlePageChange(effectivePagination.totalPages)} label="Last page">
             <Chevron dir="right" double />
           </PageButton>
         </div>
@@ -378,11 +734,11 @@ function PageButton({
       aria-current={active ? 'page' : undefined}
       className="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-lg px-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
       style={{
-        backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-        color: active ? 'var(--accent)' : 'var(--foreground)',
+        backgroundColor: active ? 'var(--primary-light)' : 'transparent',
+        color: active ? 'var(--primary)' : 'var(--text-primary)',
       }}
       onMouseEnter={(e) => {
-        if (!active && !disabled) e.currentTarget.style.backgroundColor = 'var(--surface-hover)';
+        if (!active && !disabled) e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
       }}
       onMouseLeave={(e) => {
         if (!active) e.currentTarget.style.backgroundColor = 'transparent';

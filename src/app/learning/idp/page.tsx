@@ -7,8 +7,8 @@
  */
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -37,11 +37,11 @@ const fields: FieldDef[] = [
   { name: 'targetDate', label: 'Target Date', type: 'date' },
 ];
 
-const TONE: Record<string, { bg: string; fg: string }> = {
-  ACTIVE: { bg: '#dbeafe', fg: '#1e40af' },
-  COMPLETED: { bg: '#dcfce7', fg: '#166534' },
-  ON_HOLD: { bg: '#fef9c3', fg: '#854d0e' },
-  CANCELLED: { bg: '#f1f5f9', fg: '#475569' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  ACTIVE: 'info',
+  COMPLETED: 'success',
+  ON_HOLD: 'warning',
+  CANCELLED: 'neutral',
 };
 
 export default function IdpPage() {
@@ -91,56 +91,60 @@ export default function IdpPage() {
     { key: 'targetDate', label: 'Target', render: (r) => r.targetDate?.slice(0, 10) ?? '—' },
     {
       key: 'status', label: 'Status',
-      render: (r) => {
-        const t = TONE[r.status] ?? TONE.ACTIVE;
-        return <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: t.bg, color: t.fg }}>{r.status.replace('_', ' ')}</span>;
-      },
+      render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'info'}>{r.status.replace('_', ' ')}</StatusBadge>,
     },
     {
       key: 'actions', label: 'Approval',
       render: (r) => r.approvedByUserId
-        ? <span className="text-xs" style={{ color: '#166534' }}>Approved</span>
-        : <button onClick={() => approve(r.id)} className="rounded px-2 py-0.5 text-xs font-medium text-white" style={{ backgroundColor: '#16a34a' }}>Approve</button>,
+        ? <span className="text-xs" style={{ color: 'var(--color-success)' }}>Approved</span>
+        : <Button size="xs" variant="success" onClick={() => approve(r.id)}>Approve</Button>,
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Individual Development Plans</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => exportCsv('idp.csv', rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('idp.xlsx', rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' })), 'IDP')}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('Individual Development Plans', [
-              { label: 'Employee', value: (r: { employeeId: number }) => r.employeeId },
-              { label: 'Title', value: (r: { title: string }) => r.title },
-              { label: 'Goal', value: (r: { goal: string | null }) => r.goal },
-              { label: 'Mentor', value: (r: { mentorEmployeeId: number | null }) => r.mentorEmployeeId },
-              { label: 'Target', value: (r: { targetDate: string | null }) => r.targetDate?.slice(0, 10) },
-              { label: 'Status', value: (r: { status: string }) => r.status },
-              { label: 'Approved', value: (r: { approvedByUserId: number | null }) => (r.approvedByUserId ? 'Yes' : 'No') },
-            ], rows)}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-          <button onClick={() => { setEditing(null); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}>
-            + New IDP
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Learning"
+        title="Individual Development Plans"
+        description="Career-development goals tied to competency gaps, target levels and mentors."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportCsv('idp.csv', rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => exportXlsx('idp.xlsx', rows.map((r) => ({ Employee: r.employeeId, Title: r.title, Goal: r.goal ?? '', Mentor: r.mentorEmployeeId ?? '', Target: r.targetDate?.slice(0, 10) ?? '', Status: r.status, Approved: r.approvedByUserId ? 'Yes' : 'No' })), 'IDP')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => printTable('Individual Development Plans', [
+                { label: 'Employee', value: (r: { employeeId: number }) => r.employeeId },
+                { label: 'Title', value: (r: { title: string }) => r.title },
+                { label: 'Goal', value: (r: { goal: string | null }) => r.goal },
+                { label: 'Mentor', value: (r: { mentorEmployeeId: number | null }) => r.mentorEmployeeId },
+                { label: 'Target', value: (r: { targetDate: string | null }) => r.targetDate?.slice(0, 10) },
+                { label: 'Status', value: (r: { status: string }) => r.status },
+                { label: 'Approved', value: (r: { approvedByUserId: number | null }) => (r.approvedByUserId ? 'Yes' : 'No') },
+              ], rows)}
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => { setEditing(null); setModalOpen(true); }}>
+              + New IDP
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Total Plans" value={rows.length} tone="info" />
@@ -149,20 +153,26 @@ export default function IdpPage() {
         <KPICard label="Approved" value={rows.filter((r) => r.approvedByUserId).length} tone="success" />
       </KPIGrid>
 
-      <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }}>
-        <option value="">All Statuses</option>
-        {Object.keys(TONE).map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-      </select>
-
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
         columns={columns}
         data={rows}
         loading={loading}
         onEdit={(r) => { setEditing(r); setModalOpen(true); }}
         onDelete={(r) => setDeleteId(r.id)}
         emptyMessage="No development plans yet."
+        filters={
+          <div className="w-44">
+            <SearchableSelect
+              value={statusFilter}
+              options={Object.keys(STATUS_TONE).map((s) => ({ value: s, label: s.replace('_', ' ') }))}
+              onChange={(v) => setStatusFilter(String(v))}
+              placeholder="All Statuses"
+            />
+          </div>
+        }
       />
 
       <FormModal

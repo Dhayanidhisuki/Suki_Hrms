@@ -2,14 +2,28 @@
  * Exit Form — records an employee's separation (ExitInterview), the
  * prerequisite Gratuity Phase 1 needed. One per employee (enforced by the
  * API, 409 on a duplicate). Recording a separation also flips the
- * employee's status to resigned/terminated.
+ * employee's status to resigned/terminated — so the submit is gated by a
+ * confirmation that states exactly that.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
 import Link from 'next/link';
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  DataTable,
+  PageHeader,
+  SearchableSelect,
+  SectionCard,
+  StatusBadge,
+  useToast,
+  type Column,
+} from '@/components/ui';
+import { FNF_CLEARANCE_CODES } from '@/lib/fnf/types';
+import { displayName } from '@/lib/displayName';
 
 interface EmployeeOption {
   id: number;
@@ -30,8 +44,40 @@ interface SeparationRow {
   gratuityRecord: { id: number; status: string } | null;
 }
 
+type ExitType = 'resignation' | 'termination' | 'retirement' | 'death' | 'absconding' | 'contract_expiry' | 'other';
+
+const EXIT_TYPE_OPTIONS: { label: string; value: ExitType }[] = [
+  { label: 'Resignation', value: 'resignation' },
+  { label: 'Termination', value: 'termination' },
+  { label: 'Retirement', value: 'retirement' },
+  { label: 'Death', value: 'death' },
+  { label: 'Absconding', value: 'absconding' },
+  { label: 'Contract expiry', value: 'contract_expiry' },
+  { label: 'Other', value: 'other' },
+];
+
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function FieldLabel({ children, required }: { children: React.ReactNode; required?: boolean }) {
+  return (
+    <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+      {children}
+      {required && (
+        <span className="ml-0.5" style={{ color: 'var(--color-danger)' }}>
+          *
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** How many of the four clearances are done — the same rule the API uses to
+ * flip clearanceStatus, so the line under the chips can't disagree with it. */
+function clearedCount(r: SeparationRow): number {
+  if (r.clearanceStatus === 'CLEARED') return FNF_CLEARANCE_CODES.length;
+  return FNF_CLEARANCE_CODES.filter((code) => r.clearanceChecks?.some((c) => c.checkCode === code && c.status === 'CLEARED')).length;
 }
 
 export default function ExitFormPage() {
@@ -42,7 +88,7 @@ export default function ExitFormPage() {
 
   const [employeeId, setEmployeeId] = useState<number | ''>('');
   const [exitDate, setExitDate] = useState(todayIso());
-  const [exitType, setExitType] = useState<'resignation' | 'termination' | 'retirement' | 'death' | 'absconding' | 'contract_expiry' | 'other'>('resignation');
+  const [exitType, setExitType] = useState<ExitType>('resignation');
   const [exitReason, setExitReason] = useState('');
   const [resignationDate, setResignationDate] = useState('');
   const [noticePeriodDays, setNoticePeriodDays] = useState('30');
@@ -51,6 +97,7 @@ export default function ExitFormPage() {
   const [approvedLastWorkingDay, setApprovedLastWorkingDay] = useState(todayIso());
   const [rehireEligible, setRehireEligible] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -77,6 +124,16 @@ export default function ExitFormPage() {
 
   const separatedEmployeeIds = new Set(separations.map((s) => s.employeeId));
   const eligibleEmployees = employees.filter((e) => !separatedEmployeeIds.has(e.id));
+  const selectedEmployee = eligibleEmployees.find((e) => e.id === employeeId) ?? null;
+
+  // Gate: the button opens the confirmation; only confirming calls submit().
+  const requestSubmit = () => {
+    if (!employeeId) {
+      toast.warning('Select an employee');
+      return;
+    }
+    setConfirmOpen(true);
+  };
 
   const submit = async () => {
     if (!employeeId) {
@@ -122,191 +179,170 @@ export default function ExitFormPage() {
     }
   };
 
+  const exitTypeLabel = EXIT_TYPE_OPTIONS.find((o) => o.value === exitType)?.label ?? exitType;
+
   const columns: Column<SeparationRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'exitDate', label: 'Exit Date', render: (r) => new Date(r.exitDate).toLocaleDateString() },
-    { key: 'exitType', label: 'Type', render: (r) => r.exitType.charAt(0).toUpperCase() + r.exitType.slice(1) },
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (r) => (
+        <span>
+          <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{displayName(r.employee)}</span>
+          <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>({r.employee.employeeCode})</span>
+        </span>
+      ),
+    },
+    { key: 'exitDate', label: 'Exit Date', className: 'whitespace-nowrap', render: (r) => new Date(r.exitDate).toLocaleDateString() },
+    { key: 'exitType', label: 'Type', render: (r) => EXIT_TYPE_OPTIONS.find((o) => o.value === r.exitType)?.label ?? r.exitType },
     { key: 'exitReason', label: 'Reason', render: (r) => r.exitReason ?? '—' },
     {
       key: 'clearance',
       label: 'Clearance',
-      render: (r) => (
-        <div className="flex flex-wrap gap-1">
-          {(['MANAGER', 'IT', 'FINANCE', 'HR'] as const).map((code) => {
-            const row = r.clearanceChecks?.find((c) => c.checkCode === code);
-            const cleared = row?.status === 'CLEARED' || r.clearanceStatus === 'CLEARED';
-            return (
-              <button
-                key={code}
-                type="button"
-                className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                style={{
-                  backgroundColor: cleared ? '#dcfce7' : '#fef9c3',
-                  color: cleared ? '#166534' : '#854d0e',
-                }}
-                onClick={async () => {
-                  const res = await fetch(`/api/employees/${r.employeeId}/exit/clearance`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ checkCode: code, status: cleared ? 'PENDING' : 'CLEARED' }),
-                  });
-                  if (!res.ok) {
-                    const err = await res.json().catch(() => ({}));
-                    toast.error(err.error ?? 'Clearance update failed');
-                    return;
-                  }
-                  await fetchData();
-                }}
-              >
-                {code}
-              </button>
-            );
-          })}
-        </div>
-      ),
+      render: (r) => {
+        const done = clearedCount(r);
+        const total = FNF_CLEARANCE_CODES.length;
+        const all = done === total;
+        return (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap gap-1">
+              {FNF_CLEARANCE_CODES.map((code) => {
+                const row = r.clearanceChecks?.find((c) => c.checkCode === code);
+                const cleared = row?.status === 'CLEARED' || r.clearanceStatus === 'CLEARED';
+                return (
+                  // Immediate, reversible toggle — clicking again flips it back.
+                  <button
+                    key={code}
+                    type="button"
+                    title={cleared ? `${code}: cleared — click to reopen` : `${code}: pending — click to clear`}
+                    className="cursor-pointer rounded-full transition hover:opacity-80"
+                    onClick={async () => {
+                      const res = await fetch(`/api/employees/${r.employeeId}/exit/clearance`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ checkCode: code, status: cleared ? 'PENDING' : 'CLEARED' }),
+                      });
+                      if (!res.ok) {
+                        const err = await res.json().catch(() => ({}));
+                        toast.error(err.error ?? 'Clearance update failed');
+                        return;
+                      }
+                      await fetchData();
+                    }}
+                  >
+                    <StatusBadge tone={cleared ? 'success' : 'warning'} dot>
+                      {code}
+                    </StatusBadge>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: all ? 'var(--color-success)' : 'var(--text-muted)' }}>
+              {all ? 'All clearances complete. Eligible for Full & Final.' : `${done} of ${total} clearances complete`}
+            </span>
+          </div>
+        );
+      },
     },
     {
       key: 'gratuity',
       label: 'Gratuity',
-      render: (r) =>
-        r.gratuityRecord ? (
-          <Link href="/payroll/processing/gratuity" className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
-            {r.gratuityRecord.status}
-          </Link>
-        ) : (
-          <Link href="/payroll/processing/gratuity" className="text-xs font-medium hover:underline" style={{ color: 'var(--accent)' }}>
-            Not calculated
-          </Link>
-        ),
+      render: (r) => (
+        <Link href="/payroll/processing/gratuity" className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+          {r.gratuityRecord ? r.gratuityRecord.status : 'Not calculated'}
+        </Link>
+      ),
     },
   ];
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Exit Form</h1>
+      <PageHeader
+        eyebrow="Employees · Separation"
+        title="Exit Form"
+        description="Record an employee's separation. One separation per employee — it marks them as separated and starts exit clearance for Full & Final."
+      />
 
-      <div className="rounded-xl border p-4 space-y-3" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Record a Separation</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Employee <span className="text-red-500">*</span></label>
+      <SectionCard title="Record a Separation">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="flex flex-col gap-1">
+            <FieldLabel required>Employee</FieldLabel>
             <SearchableSelect
               value={employeeId}
-              options={eligibleEmployees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
+              options={eligibleEmployees.map((e) => ({ label: `${e.employeeCode} — ${displayName(e)}`, value: e.id }))}
               onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
             />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Exit Date <span className="text-red-500">*</span></label>
-            <input
-              type="date"
-              value={exitDate}
-              onChange={(e) => setExitDate(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Exit Type <span className="text-red-500">*</span></label>
-            <select
-              value={exitType}
-              onChange={(e) => setExitType(e.target.value as typeof exitType)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            >
-              <option value="resignation">Resignation</option>
-              <option value="termination">Termination</option>
-              <option value="retirement">Retirement</option>
-              <option value="death">Death</option>
-              <option value="absconding">Absconding</option>
-              <option value="contract_expiry">Contract expiry</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Reason</label>
-            <input
-              type="text"
-              value={exitReason}
-              onChange={(e) => setExitReason(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Resignation date</label>
-            <input
-              type="date"
-              value={resignationDate}
-              onChange={(e) => setResignationDate(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Notice period (days)</label>
-            <input
-              type="number"
-              min={0}
-              value={noticePeriodDays}
-              onChange={(e) => setNoticePeriodDays(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Notice served (days)</label>
-            <input
-              type="number"
-              min={0}
-              value={noticeServedDays}
-              onChange={(e) => setNoticeServedDays(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Notice waived (days)</label>
-            <input
-              type="number"
-              min={0}
-              value={noticeWaivedDays}
-              onChange={(e) => setNoticeWaivedDays(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Approved last working day</label>
-            <input
-              type="date"
-              value={approvedLastWorkingDay}
-              onChange={(e) => setApprovedLastWorkingDay(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-            />
-          </div>
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-            <input type="checkbox" checked={rehireEligible} onChange={(e) => setRehireEligible(e.target.checked)} />
-            Eligible for rehire
           </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel required>Exit Date</FieldLabel>
+            <input type="date" value={exitDate} onChange={(e) => setExitDate(e.target.value)} className="form-control" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel required>Exit Type</FieldLabel>
+            <SearchableSelect value={exitType} options={EXIT_TYPE_OPTIONS} onChange={(v) => setExitType((v || 'resignation') as ExitType)} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Reason</FieldLabel>
+            <input type="text" value={exitReason} onChange={(e) => setExitReason(e.target.value)} className="form-control" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Resignation date</FieldLabel>
+            <input type="date" value={resignationDate} onChange={(e) => setResignationDate(e.target.value)} className="form-control" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Notice period (days)</FieldLabel>
+            <input type="number" min={0} value={noticePeriodDays} onChange={(e) => setNoticePeriodDays(e.target.value)} className="form-control" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Notice served (days)</FieldLabel>
+            <input type="number" min={0} value={noticeServedDays} onChange={(e) => setNoticeServedDays(e.target.value)} className="form-control" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Notice waived (days)</FieldLabel>
+            <input type="number" min={0} value={noticeWaivedDays} onChange={(e) => setNoticeWaivedDays(e.target.value)} className="form-control" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Approved last working day</FieldLabel>
+            <input type="date" value={approvedLastWorkingDay} onChange={(e) => setApprovedLastWorkingDay(e.target.value)} className="form-control" />
+          </label>
+          <Checkbox
+            checked={rehireEligible}
+            onChange={setRehireEligible}
+            label="Eligible for rehire"
+            className="self-end pb-2"
+          />
         </div>
-        <div className="flex justify-end">
-          <button
-            disabled={submitting}
-            onClick={submit}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
+        <div className="mt-4 flex justify-end">
+          <Button variant="primary" onClick={requestSubmit} loading={submitting}>
             {submitting ? 'Saving...' : 'Record Separation'}
-          </button>
+          </Button>
         </div>
-      </div>
+      </SectionCard>
 
-      <div>
-        <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Recorded Separations</h2>
-        <DataTable columns={columns} data={separations} loading={loading} emptyMessage="No separations recorded yet." />
-      </div>
+      <SectionCard title="Recorded Separations" count={loading ? undefined : separations.length} flush>
+        <DataTable variant="card" columns={columns} data={separations} loading={loading} emptyMessage="No separations recorded yet." />
+      </SectionCard>
+
+      <ConfirmDialog
+        title="Record this separation?"
+        confirmLabel="Record Separation"
+        isOpen={confirmOpen}
+        onConfirm={submit}
+        onClose={() => setConfirmOpen(false)}
+        message={
+          <span className="block space-y-2">
+            <span className="block">
+              <strong style={{ color: 'var(--text-primary)' }}>{selectedEmployee ? displayName(selectedEmployee) : '—'}</strong>
+              {selectedEmployee ? ` (${selectedEmployee.employeeCode})` : ''}
+            </span>
+            <span className="block">
+              {exitTypeLabel} · Exit date {exitDate || '—'} · Last working day {approvedLastWorkingDay || '—'}
+            </span>
+            <span className="block" style={{ color: 'var(--color-danger-text)' }}>
+              This marks the employee as separated. A separation can only be recorded once for this employee.
+            </span>
+          </span>
+        }
+      />
     </div>
   );
 }

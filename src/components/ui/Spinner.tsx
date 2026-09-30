@@ -28,7 +28,7 @@ export default function Spinner({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="var(--border)"
+          stroke="var(--border-main)"
           strokeWidth={stroke}
         />
         <circle
@@ -36,7 +36,7 @@ export default function Spinner({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="var(--accent)"
+          stroke="var(--primary)"
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={`${r * Math.PI * 0.5} ${r * Math.PI * 1.5}`}

@@ -38,6 +38,7 @@ beforeAll(async () => {
     data: {
       companyId,
       employeeCode: `FNF${Date.now().toString(36)}`.slice(0, 20),
+      oldEmployeeCode: `FNFO${Date.now().toString(36)}`.slice(0, 20),
       firstName: 'FnfFlow',
       lastName: 'Case',
     },
@@ -134,7 +135,7 @@ describe('F&F API workflow', () => {
     expect(csvRes.status).toBe(200);
     const csv = await csvRes.text();
     expect(csv).toContain('EmployeeCode');
-    expect(csv).toContain(body.employee.employeeCode);
+    expect(csv).toContain(body.employee.oldEmployeeCode);
 
     const { POST: paid } = await import('@/app/api/payroll/fnf/[id]/mark-paid/route');
     const paidRes = await paid(

@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
+import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -63,6 +63,12 @@ const gapStatuses = [
   { label: 'Open', value: 'open' },
   { label: 'Critical', value: 'critical' },
 ];
+
+const GAP_TONE: Record<'met' | 'open' | 'critical', BadgeTone> = {
+  met: 'success',
+  open: 'warning',
+  critical: 'danger',
+};
 
 export default function SkillMatrixPage() {
   const [records, setRecords] = useState<MatrixRow[]>([]);
@@ -199,25 +205,14 @@ export default function SkillMatrixPage() {
   };
 
   const levelBadge = (name: string, color: string | null) => (
-    <span
-      className="rounded px-2 py-0.5 text-xs font-medium"
-      style={{ backgroundColor: color ?? '#e5e7eb', color: '#111827' }}
-    >
-      {name}
-    </span>
+    <StatusBadge color={color ?? undefined}>{name}</StatusBadge>
   );
 
-  const gapBadge = (gap: number, status: 'met' | 'open' | 'critical') => {
-    const color = status === 'met' ? '#22c55e' : status === 'open' ? '#eab308' : '#ef4444';
-    return (
-      <span
-        className="rounded px-2 py-0.5 text-xs font-semibold text-white"
-        style={{ backgroundColor: color }}
-      >
-        {gap > 0 ? `-${gap}` : gap}
-      </span>
-    );
-  };
+  const gapBadge = (gap: number, status: 'met' | 'open' | 'critical') => (
+    <StatusBadge tone={GAP_TONE[status]}>
+      {gap > 0 ? `-${gap}` : gap}
+    </StatusBadge>
+  );
 
   const columns: Column<MatrixRow>[] = [
     { key: 'employeeCode', label: 'Employee Code' },
@@ -230,7 +225,15 @@ export default function SkillMatrixPage() {
     { key: 'currentLevelName', label: 'Current', render: (row) => levelBadge(row.currentLevelName, row.currentColor) },
     { key: 'targetLevelName', label: 'Target', render: (row) => (row.targetLevelName ? levelBadge(row.targetLevelName, null) : '—') },
     { key: 'gap', label: 'Gap', render: (row) => gapBadge(row.gap, row.gapStatus) },
-    { key: 'gapStatus', label: 'Status', render: (row) => <span className="capitalize">{row.gapStatus}</span> },
+    {
+      key: 'gapStatus',
+      label: 'Status',
+      render: (row) => (
+        <StatusBadge tone={GAP_TONE[row.gapStatus]} dot className="capitalize">
+          {row.gapStatus}
+        </StatusBadge>
+      ),
+    },
   ];
 
   const fields: FieldDef[] = [
@@ -258,49 +261,53 @@ export default function SkillMatrixPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Skill Matrix</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => exportCsv('skill-matrix.csv', records.map((r) => ({
-              Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-              Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
-              Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
-              Gap: r.gap, Status: r.gapStatus,
-            })))}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--accent)' }}
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={() => exportXlsx('skill-matrix.xlsx', records.map((r) => ({
-              Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
-              Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
-              Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
-              Gap: r.gap, Status: r.gapStatus,
-            })), 'Skill Matrix')}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-          >
-            Export Excel
-          </button>
-          <button
-            onClick={() => printTable('Skill Matrix', [
-              { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
-              { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
-              { label: 'Department', value: (r: { departmentName: string | null }) => r.departmentName },
-              { label: 'Item', value: (r: { competencyName: string }) => r.competencyName },
-              { label: 'Required', value: (r: { requiredLevelName: string | null }) => r.requiredLevelName },
-              { label: 'Current', value: (r: { currentLevelName: string | null }) => r.currentLevelName },
-              { label: 'Gap', value: (r: { gap: number }) => r.gap },
-              { label: 'Status', value: (r: { gapStatus: string }) => r.gapStatus },
-            ], records)}
-            className="rounded-lg px-4 py-2 text-sm font-medium" style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}
-            title="Print or save as PDF via the browser print dialog"
-          >
-            Print / PDF
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Skill Matrix"
+        description="Required vs current proficiency per employee and skill — open gaps drive training nominations."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => exportCsv('skill-matrix.csv', records.map((r) => ({
+                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
+                Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
+                Gap: r.gap, Status: r.gapStatus,
+              })))}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => exportXlsx('skill-matrix.xlsx', records.map((r) => ({
+                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
+                Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
+                Gap: r.gap, Status: r.gapStatus,
+              })), 'Skill Matrix')}
+            >
+              Export Excel
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => printTable('Skill Matrix', [
+                { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
+                { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
+                { label: 'Department', value: (r: { departmentName: string | null }) => r.departmentName },
+                { label: 'Item', value: (r: { competencyName: string }) => r.competencyName },
+                { label: 'Required', value: (r: { requiredLevelName: string | null }) => r.requiredLevelName },
+                { label: 'Current', value: (r: { currentLevelName: string | null }) => r.currentLevelName },
+                { label: 'Gap', value: (r: { gap: number }) => r.gap },
+                { label: 'Status', value: (r: { gapStatus: string }) => r.gapStatus },
+              ], records)}
+              title="Print or save as PDF via the browser print dialog"
+            >
+              Print / PDF
+            </Button>
+          </>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Employees Assessed" value={kpis.employeesAssessed} tone="info" />
@@ -309,61 +316,69 @@ export default function SkillMatrixPage() {
         <KPICard label="Critical Gaps" value={kpis.criticalGaps} tone="danger" />
       </KPIGrid>
 
-      {error && (
-        <div
-          className="rounded-lg px-3 py-2 text-sm"
-          style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <select
-          value={view}
-          onChange={(e) => setView(e.target.value)}
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        >
-          {views.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-        </select>
-        <select
-          value={gapStatus}
-          onChange={(e) => setGapStatus(e.target.value)}
-          className="rounded border bg-transparent px-3 py-2 text-sm"
-        >
-          {gapStatuses.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-        </select>
-        <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm">
-          <option value="">All Departments</option>
-          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <select value={designationId} onChange={(e) => setDesignationId(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm">
-          <option value="">All Roles</option>
-          {designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <select value={locationId} onChange={(e) => setLocationId(e.target.value)} className="rounded border bg-transparent px-3 py-2 text-sm">
-          <option value="">All Locations</option>
-          {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search employee or skill..."
-          className="rounded border bg-transparent px-3 py-2 text-sm"
+      <SectionCard title="Skill Gaps" count={loading ? undefined : records.length} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={records}
+          loading={loading}
+          onEdit={handleEdit}
+          searchValue={search}
+          searchPlaceholder="Search employee or skill..."
+          onSearchChange={setSearch}
+          filters={
+            <>
+              <div className="w-40">
+                <SearchableSelect
+                  value={view}
+                  options={views}
+                  onChange={(v) => { if (v !== '') setView(String(v)); }}
+                  placeholder="View"
+                />
+              </div>
+              <div className="w-32">
+                <SearchableSelect
+                  value={gapStatus}
+                  options={gapStatuses.filter((s) => s.value !== '')}
+                  onChange={(v) => setGapStatus(String(v))}
+                  placeholder="All"
+                />
+              </div>
+              <div className="w-44">
+                <SearchableSelect
+                  value={departmentId}
+                  options={departments.map((d) => ({ label: d.name, value: d.id }))}
+                  onChange={(v) => setDepartmentId(String(v))}
+                  placeholder="All Departments"
+                />
+              </div>
+              <div className="w-44">
+                <SearchableSelect
+                  value={designationId}
+                  options={designations.map((d) => ({ label: d.name, value: d.id }))}
+                  onChange={(v) => setDesignationId(String(v))}
+                  placeholder="All Roles"
+                />
+              </div>
+              <div className="w-44">
+                <SearchableSelect
+                  value={locationId}
+                  options={locations.map((l) => ({ label: l.name, value: l.id }))}
+                  onChange={(v) => setLocationId(String(v))}
+                  placeholder="All Locations"
+                />
+              </div>
+              <Checkbox
+                checked={myTeam}
+                onChange={(c) => setMyTeam(c)}
+                label="My Team"
+              />
+            </>
+          }
         />
-        <label className="flex items-center gap-1.5 rounded border bg-transparent px-3 py-2 text-sm">
-          <input type="checkbox" checked={myTeam} onChange={(e) => setMyTeam(e.target.checked)} />
-          My Team
-        </label>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={records}
-        loading={loading}
-        onEdit={handleEdit}
-      />
+      </SectionCard>
 
       <FormModal
         title={editingRow ? `Update Level — ${editingRow.employeeName} · ${editingRow.competencyName}` : 'Update Level'}

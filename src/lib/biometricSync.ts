@@ -329,9 +329,9 @@ export function defaultSyncRange(now = new Date()): { rangeStart: Date; rangeEnd
 export async function sinceLastRunSyncRange(companyId: number, source: 'biometric' | 'app' = 'biometric', now = new Date()): Promise<{ rangeStart: Date; rangeEnd: Date }> {
   const { rangeStart: lookbackStart, rangeEnd } = defaultSyncRange(now);
   const lookback = Math.max(0, Number(process.env.BIOMETRIC_SYNC_LOOKBACK_DAYS ?? 2));
-  // Both feeds keep the same run-log shape; the app's lives in AttendanceSyncRun.
+  // Both feeds keep the same run-log shape; the combined app+device run logs to AttendanceSyncRun (source 'erp-db', formerly 'app').
   const runs = source === 'app' ? prisma.attendanceSyncRun : prisma.biometricSyncRun;
-  const okWhere = source === 'app' ? { companyId, source: 'app', status: 'success' } : { companyId, status: 'success' };
+  const okWhere = source === 'app' ? { companyId, source: { in: ['erp-db', 'app'] }, status: 'success' } : { companyId, status: 'success' };
   const last = await runs.findFirst({
     where: okWhere,
     orderBy: { startedAt: 'desc' },

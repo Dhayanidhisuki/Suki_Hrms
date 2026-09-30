@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, KPICard, KPIGrid } from '@/components/ui';
-import type { Column, FieldDef } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 
 interface PlanLine {
   id: number;
@@ -37,47 +37,50 @@ interface Opt { id: number; name: string; }
 interface AnnualPlan { id: number; year: number; name: string | null; }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: '#e5e7eb', fg: '#374151' },
-  SUBMITTED: { bg: '#fef9c3', fg: '#854d0e' },
-  UNDER_REVIEW: { bg: '#fef9c3', fg: '#854d0e' },
-  APPROVED: { bg: '#dbeafe', fg: '#1e40af' },
-  SCHEDULED: { bg: '#dbeafe', fg: '#1e40af' },
-  IN_PROGRESS: { bg: '#ffedd5', fg: '#9a3412' },
-  COMPLETED: { bg: '#dcfce7', fg: '#166534' },
-  CANCELLED: { bg: '#fee2e2', fg: '#991b1b' },
-  POSTPONED: { bg: '#ffedd5', fg: '#9a3412' },
+const STATUS_TONE: Record<string, BadgeTone> = {
+  DRAFT: 'neutral',
+  SUBMITTED: 'warning',
+  UNDER_REVIEW: 'warning',
+  APPROVED: 'info',
+  SCHEDULED: 'info',
+  IN_PROGRESS: 'warning',
+  COMPLETED: 'success',
+  CANCELLED: 'danger',
+  POSTPONED: 'warning',
 };
 
 // Actions offered per status (mirrors API TRANSITIONS).
-const ACTIONS: Record<string, { action: string; label: string; color: string }[]> = {
-  DRAFT: [{ action: 'SUBMIT', label: 'Submit', color: 'var(--accent)' }],
+const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVariant }[]> = {
+  DRAFT: [{ action: 'SUBMIT', label: 'Submit', variant: 'primary' }],
   SUBMITTED: [
-    { action: 'REVIEW', label: 'Start Review', color: '#d97706' },
-    { action: 'APPROVE', label: 'Approve', color: '#16a34a' },
-    { action: 'RETURN', label: 'Return', color: '#d97706' },
+    { action: 'REVIEW', label: 'Start Review', variant: 'secondary' },
+    { action: 'APPROVE', label: 'Approve', variant: 'success' },
+    { action: 'RETURN', label: 'Return', variant: 'secondary' },
   ],
   UNDER_REVIEW: [
-    { action: 'APPROVE', label: 'Approve', color: '#16a34a' },
-    { action: 'RETURN', label: 'Return', color: '#d97706' },
+    { action: 'APPROVE', label: 'Approve', variant: 'success' },
+    { action: 'RETURN', label: 'Return', variant: 'secondary' },
   ],
   APPROVED: [
-    { action: 'SCHEDULE', label: 'Schedule', color: 'var(--accent)' },
-    { action: 'START', label: 'Start', color: '#16a34a' },
-    { action: 'POSTPONE', label: 'Postpone', color: '#d97706' },
-    { action: 'CANCEL', label: 'Cancel', color: '#dc2626' },
+    { action: 'SCHEDULE', label: 'Schedule', variant: 'primary' },
+    { action: 'START', label: 'Start', variant: 'success' },
+    { action: 'POSTPONE', label: 'Postpone', variant: 'secondary' },
+    { action: 'CANCEL', label: 'Cancel', variant: 'danger' },
   ],
   SCHEDULED: [
-    { action: 'START', label: 'Start', color: '#16a34a' },
-    { action: 'POSTPONE', label: 'Postpone', color: '#d97706' },
-    { action: 'CANCEL', label: 'Cancel', color: '#dc2626' },
+    { action: 'START', label: 'Start', variant: 'success' },
+    { action: 'POSTPONE', label: 'Postpone', variant: 'secondary' },
+    { action: 'CANCEL', label: 'Cancel', variant: 'danger' },
   ],
-  IN_PROGRESS: [{ action: 'COMPLETE', label: 'Complete', color: '#16a34a' }],
+  IN_PROGRESS: [{ action: 'COMPLETE', label: 'Complete', variant: 'success' }],
   POSTPONED: [
-    { action: 'SUBMIT', label: 'Re-Submit', color: 'var(--accent)' },
-    { action: 'CANCEL', label: 'Cancel', color: '#dc2626' },
+    { action: 'SUBMIT', label: 'Re-Submit', variant: 'primary' },
+    { action: 'CANCEL', label: 'Cancel', variant: 'danger' },
   ],
 };
+
+// Actions that used an amber fill — shown as warning-tinted secondary buttons.
+const WARNING_ACTIONS = new Set(['REVIEW', 'RETURN', 'POSTPONE']);
 
 export default function MonthlyPlanPage() {
   const [records, setRecords] = useState<MonthlyPlan[]>([]);
@@ -232,15 +235,22 @@ export default function MonthlyPlanPage() {
     { key: 'departmentId', label: 'Department', render: (r) => departments.find((d) => d.id === r.departmentId)?.name ?? '— All —' },
     { key: 'lines', label: 'Programs', render: (r) => r.lines.length },
     { key: 'estimatedCost', label: 'Est. Cost', render: (r) => r.lines.reduce((s, l) => s + (Number(l.estimatedCost) || 0), 0).toLocaleString() },
-    { key: 'status', label: 'Status', render: (r) => {
-      const c = STATUS_TONE[r.status] ?? STATUS_TONE.DRAFT;
-      return <span className="rounded px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: c.bg, color: c.fg }}>{r.status.replace(/_/g, ' ')}</span>;
-    } },
+    { key: 'status', label: 'Status', render: (r) => (
+      <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status.replace(/_/g, ' ')}</StatusBadge>
+    ) },
     { key: 'id', label: 'Actions', render: (r) => (
-      <div className="flex gap-1">
-        <button onClick={() => setDetail(r)} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: 'var(--accent)' }}>View</button>
+      <div className="flex gap-1.5">
+        <Button size="xs" variant="primary" onClick={() => setDetail(r)}>View</Button>
         {(ACTIONS[r.status] ?? []).slice(0, 1).map((a) => (
-          <button key={a.action} onClick={() => void handleAction(r.id, a.action)} className="rounded px-2 py-0.5 text-xs text-white" style={{ backgroundColor: a.color }}>{a.label}</button>
+          <Button
+            key={a.action}
+            size="xs"
+            variant={a.variant}
+            onClick={() => void handleAction(r.id, a.action)}
+            style={WARNING_ACTIONS.has(a.action) ? { color: 'var(--color-warning)' } : undefined}
+          >
+            {a.label}
+          </Button>
         ))}
       </div>
     ) },
@@ -255,12 +265,16 @@ export default function MonthlyPlanPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Monthly Training Plan</h1>
-        <button onClick={() => setModalOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + New Monthly Plan
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Monthly Training Plan"
+        description="Monthly plans generated from the annual plan, with the approval workflow."
+        actions={
+          <Button variant="primary" onClick={() => setModalOpen(true)}>
+            + New Monthly Plan
+          </Button>
+        }
+      />
 
       <KPIGrid columns={4}>
         <KPICard label="Total Plans" value={kpis.total} tone="info" />
@@ -269,17 +283,36 @@ export default function MonthlyPlanPage() {
         <KPICard label="Completed" value={kpis.completed} tone="info" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input type="number" value={year} onChange={(e) => { setYear(e.target.value); setPage(1); }} placeholder="Year" className="w-28 rounded border bg-transparent px-3 py-2 text-sm" />
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="rounded border bg-transparent px-3 py-2 text-sm">
-          <option value="">All statuses</option>
-          {Object.keys(STATUS_TONE).map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-        </select>
-      </div>
-
-      <DataTable columns={columns} data={records} pagination={pagination} loading={loading} onPageChange={setPage} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={records}
+        pagination={pagination}
+        loading={loading}
+        onPageChange={setPage}
+        emptyMessage="No monthly plans yet."
+        filters={
+          <>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => { setYear(e.target.value); setPage(1); }}
+              placeholder="Year"
+              className="form-control w-28"
+            />
+            <div className="w-44">
+              <SearchableSelect
+                value={status}
+                options={Object.keys(STATUS_TONE).map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
+                onChange={(v) => { setStatus(String(v)); setPage(1); }}
+                placeholder="All statuses"
+              />
+            </div>
+          </>
+        }
+      />
 
       <FormModal
         title="New Monthly Training Plan"
@@ -290,33 +323,36 @@ export default function MonthlyPlanPage() {
         submitLabel="Create"
       />
 
-      {detail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl p-5" style={{ backgroundColor: 'var(--surface)' }}>
-            <div className="mb-4 flex items-start justify-between">
-              <div>
-                <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>
-                  {MONTHS[detail.month - 1]} {detail.year} Plan
-                </h2>
-                <span className="mt-1 inline-block rounded px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: STATUS_TONE[detail.status]?.bg, color: STATUS_TONE[detail.status]?.fg }}>
-                  {detail.status.replace(/_/g, ' ')}
-                </span>
-              </div>
-              <button onClick={() => setDetail(null)} className="rounded px-2 py-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>✕</button>
-            </div>
+      <OverlayModal
+        open={detail !== null}
+        title={detail ? `${MONTHS[detail.month - 1]} ${detail.year} Plan` : ''}
+        onClose={() => setDetail(null)}
+        size="xl"
+      >
+        {detail && (
+          <>
+            <StatusBadge tone={STATUS_TONE[detail.status] ?? 'neutral'} className="mb-4">
+              {detail.status.replace(/_/g, ' ')}
+            </StatusBadge>
 
             <div className="mb-4 flex flex-wrap gap-2">
               {(ACTIONS[detail.status] ?? []).map((a) => (
-                <button key={a.action} onClick={() => void handleAction(detail.id, a.action)} className="rounded px-3 py-1 text-xs font-medium text-white" style={{ backgroundColor: a.color }}>
+                <Button
+                  key={a.action}
+                  size="sm"
+                  variant={a.variant}
+                  onClick={() => void handleAction(detail.id, a.action)}
+                  style={WARNING_ACTIONS.has(a.action) ? { color: 'var(--color-warning)' } : undefined}
+                >
                   {a.label}
-                </button>
+                </Button>
               ))}
             </div>
 
-            <h3 className="mb-2 text-sm font-medium" style={{ color: 'var(--foreground-muted)' }}>Plan Lines ({detail.lines.length})</h3>
-            <table className="mb-4 w-full text-left text-sm">
+            <h3 className="mb-2 text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Plan Lines ({detail.lines.length})</h3>
+            <table className="mb-4 w-full text-left text-sm" style={{ color: 'var(--text-primary)' }}>
               <thead>
-                <tr style={{ color: 'var(--foreground-muted)' }}>
+                <tr style={{ color: 'var(--text-muted)' }}>
                   <th className="py-1 pr-2 font-medium">Program</th>
                   <th className="py-1 pr-2 font-medium">Date</th>
                   <th className="py-1 pr-2 font-medium">Trainer</th>
@@ -327,7 +363,7 @@ export default function MonthlyPlanPage() {
               </thead>
               <tbody>
                 {detail.lines.map((l) => (
-                  <tr key={l.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                  <tr key={l.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
                     <td className="py-1.5 pr-2">{l.trainingProgram.name}</td>
                     <td className="py-1.5 pr-2">{l.plannedDate ? new Date(l.plannedDate).toLocaleDateString() : '—'}</td>
                     <td className="py-1.5 pr-2">{trainers.find((t) => t.id === l.trainerId)?.name ?? '—'}</td>
@@ -336,38 +372,50 @@ export default function MonthlyPlanPage() {
                     <td className="py-1.5 pr-2">{l.estimatedCost != null ? Number(l.estimatedCost).toLocaleString() : '—'}</td>
                   </tr>
                 ))}
-                {detail.lines.length === 0 && <tr><td colSpan={6} className="py-4 text-center" style={{ color: 'var(--foreground-muted)' }}>No lines yet.</td></tr>}
+                {detail.lines.length === 0 && <tr><td colSpan={6} className="py-4 text-center" style={{ color: 'var(--text-muted)' }}>No lines yet.</td></tr>}
               </tbody>
             </table>
 
             {['DRAFT', 'POSTPONED'].includes(detail.status) && (
-              <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-                <h4 className="mb-2 text-xs font-semibold" style={{ color: 'var(--foreground-muted)' }}>Add Line</h4>
+              <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                <h4 className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>Add Line</h4>
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-                  <select value={lineForm.trainingProgramId} onChange={(e) => setLineForm((f) => ({ ...f, trainingProgramId: e.target.value }))} className="rounded border bg-transparent px-2 py-1.5 text-sm">
-                    <option value="">Program…</option>
-                    {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <input type="date" value={lineForm.plannedDate} onChange={(e) => setLineForm((f) => ({ ...f, plannedDate: e.target.value }))} className="rounded border bg-transparent px-2 py-1.5 text-sm" />
-                  <select value={lineForm.trainerId} onChange={(e) => setLineForm((f) => ({ ...f, trainerId: e.target.value }))} className="rounded border bg-transparent px-2 py-1.5 text-sm">
-                    <option value="">Trainer…</option>
-                    {trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                  <select value={lineForm.venueId} onChange={(e) => setLineForm((f) => ({ ...f, venueId: e.target.value }))} className="rounded border bg-transparent px-2 py-1.5 text-sm">
-                    <option value="">Venue…</option>
-                    {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                  </select>
-                  <input type="number" value={lineForm.participantCount} onChange={(e) => setLineForm((f) => ({ ...f, participantCount: e.target.value }))} placeholder="Participants" className="rounded border bg-transparent px-2 py-1.5 text-sm" />
-                  <input type="number" value={lineForm.estimatedCost} onChange={(e) => setLineForm((f) => ({ ...f, estimatedCost: e.target.value }))} placeholder="Est. cost" className="rounded border bg-transparent px-2 py-1.5 text-sm" />
+                  <SearchableSelect
+                    value={lineForm.trainingProgramId}
+                    options={programs.map((p) => ({ value: p.id, label: p.name }))}
+                    onChange={(v) => setLineForm((f) => ({ ...f, trainingProgramId: String(v) }))}
+                    placeholder="Program…"
+                  />
+                  <input type="date" value={lineForm.plannedDate} onChange={(e) => setLineForm((f) => ({ ...f, plannedDate: e.target.value }))} className="form-control" />
+                  <SearchableSelect
+                    value={lineForm.trainerId}
+                    options={trainers.map((t) => ({ value: t.id, label: t.name }))}
+                    onChange={(v) => setLineForm((f) => ({ ...f, trainerId: String(v) }))}
+                    placeholder="Trainer…"
+                  />
+                  <SearchableSelect
+                    value={lineForm.venueId}
+                    options={venues.map((v) => ({ value: v.id, label: v.name }))}
+                    onChange={(v) => setLineForm((f) => ({ ...f, venueId: String(v) }))}
+                    placeholder="Venue…"
+                  />
+                  <input type="number" value={lineForm.participantCount} onChange={(e) => setLineForm((f) => ({ ...f, participantCount: e.target.value }))} placeholder="Participants" className="form-control" />
+                  <input type="number" value={lineForm.estimatedCost} onChange={(e) => setLineForm((f) => ({ ...f, estimatedCost: e.target.value }))} placeholder="Est. cost" className="form-control" />
                 </div>
-                <button onClick={() => void handleAddLine()} disabled={!lineForm.trainingProgramId} className="mt-2 rounded px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50" style={{ backgroundColor: 'var(--accent)' }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleAddLine()}
+                  disabled={!lineForm.trainingProgramId}
+                  className="mt-2"
+                >
                   + Add Line
-                </button>
+                </Button>
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </OverlayModal>
     </div>
   );
 }

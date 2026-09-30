@@ -57,6 +57,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { computeEmployeeOtForMonth, type OtPlanLike, type OtIncentiveSlabLike } from '@/lib/payroll/otCalculation';
+import { displayName } from '@/lib/displayName';
 
 export function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -336,7 +337,7 @@ export async function computeOtIncentiveRegister(
     prisma.esiRate.findFirst({ where: { effectiveTo: null, isActive: true } }),
     prisma.monthlyAttendanceSummary.findMany({
       where: { employeeId: { in: allEmpIds }, year, month },
-      select: { employeeId: true, payableDays: true, lopDays: true, totalWorkingDays: true, status: true },
+      select: { employeeId: true, payableDays: true, lopDays: true, totalWorkingDays: true, status: true, verifiedAt: true },
     }),
   ]);
 
@@ -356,7 +357,7 @@ export async function computeOtIncentiveRegister(
     // Same lopFactor derivation calculatePayrollRun uses, so the OT hourly
     // rate resolves identically.
     const summary = summaryByEmp.get(emp.id);
-    if (!summary || summary.status === 'OPEN') return null;
+    if (!summary || summary.status === 'OPEN' || !summary.verifiedAt) return null;
     const payableDays = Number(summary.payableDays ?? (summary.totalWorkingDays - Number(summary.lopDays)));
     const totalDays = summary.totalWorkingDays > 0 ? summary.totalWorkingDays : totalWorkingDaysInMonth;
     const lopFactor = totalDays > 0 ? Math.min(1, Math.max(0, payableDays / totalDays)) : 0;
@@ -600,7 +601,7 @@ export async function computeOtIncentiveRegister(
       // the manual workbook's "Emp ID" column (17, 173, 216…): the legacy
       // code wins when the employee has one.
       employeeCode: emp.oldEmployeeCode?.trim() || emp.employeeCode,
-      employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
+      employeeName: displayName(emp),
       monthYearLabel,
       category: jobInfo?.category?.name ?? null,
       department: jobInfo?.department?.name ?? null,

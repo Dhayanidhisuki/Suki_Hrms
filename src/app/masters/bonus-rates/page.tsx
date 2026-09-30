@@ -108,9 +108,9 @@ const EyeIcon = ({ open }: { open: boolean }) =>
 export default function BonusRatesPage() {
   return (
     <SlabPage<BonusRateRow>
-      statsModule="bonus-rates"
       title="Bonus Rates"
       apiPath="/api/masters/bonus-rates"
+      mastersGroup="statutory"
       fields={buildFields}
       columns={columns}
       itemLabel="Bonus Rate"
@@ -123,7 +123,7 @@ export default function BonusRatesPage() {
           }}
           title={row.isActive ? 'Deactivate' : 'Activate'}
           className="hover:opacity-70"
-          style={{ color: row.isActive ? 'var(--accent)' : 'var(--foreground-muted)' }}
+          style={{ color: row.isActive ? 'var(--primary)' : 'var(--text-muted)' }}
         >
           <EyeIcon open={row.isActive} />
         </button>

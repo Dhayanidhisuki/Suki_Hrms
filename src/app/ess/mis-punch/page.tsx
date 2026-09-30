@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, Button, GaugeCard, PageBreadcrumb, useToast, type Column } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
   id: number;
@@ -39,13 +39,6 @@ interface MispunchPolicySummary {
   remainingCount: number;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#fef9c3', fg: '#854d0e' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-  cancelled: { bg: '#f3f4f6', fg: '#4b5563' },
-};
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
   pending_hr: 'Pending HR',
@@ -83,6 +76,7 @@ export default function MisPunchRequestsPage() {
   const [policy, setPolicy] = useState<MispunchPolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [withdrawId, setWithdrawId] = useState<number | null>(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -130,7 +124,6 @@ export default function MisPunchRequestsPage() {
   // Withdraw a request still awaiting a decision — nothing has been written
   // to attendance at that point, so it simply leaves the approval queues.
   const handleWithdraw = async (id: number) => {
-    if (!window.confirm('Withdraw this correction request?')) return;
     const res = await fetch(`/api/workforce/mispunch/${id}/cancel`, { method: 'POST' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -149,14 +142,9 @@ export default function MisPunchRequestsPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => (
+        <StatusBadge tone={leaveStatusTone(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>
+      ),
     },
     {
       key: 'rejectionReason',
@@ -168,7 +156,7 @@ export default function MisPunchRequestsPage() {
       label: '',
       render: (r) =>
         r.status === 'pending_manager' || r.status === 'pending_hr' ? (
-          <Button variant="secondary" size="sm" onClick={() => handleWithdraw(r.id)}>
+          <Button variant="secondary" size="sm" onClick={() => setWithdrawId(r.id)}>
             Withdraw
           </Button>
         ) : null,
@@ -176,61 +164,48 @@ export default function MisPunchRequestsPage() {
   ];
 
   return (
-    <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'Mis-Punch Requests' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Mis-Punch Requests</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
-          Missed or wrong in/out punch? Request a correction — your Reporting Manager reviews it first, then HR gives final approval.
-        </p>
-      </div>
-
-      {policy && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <GaugeCard
-            label="Mis-Punch Requests This Month"
-            value={policy.remainingCount}
-            max={policy.maxRequestsPerMonth}
-            deltaPct={null}
-            tone="var(--info)"
-          />
-          <div className="grid grid-cols-3 gap-4">
-            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Monthly Limit</div>
-              <div className="mt-1 text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{policy.maxRequestsPerMonth}</div>
-            </div>
-            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Used</div>
-              <div className="mt-1 text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{policy.usedCount}</div>
-            </div>
-            <div
-              className="rounded-2xl border p-4"
-              style={{ borderColor: policy.remainingCount > 0 ? 'var(--border-main)' : '#fcd34d', backgroundColor: 'var(--bg-card)' }}
-            >
-              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Remaining</div>
-              <div className="mt-1 text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{policy.remainingCount}</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>My Requests</h2>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Self Service"
+        title="Mis-Punch Requests"
+        description="Missed or wrong in/out punch? Request a correction — your Reporting Manager reviews it first, then HR gives final approval."
+        actions={
           <Button
             variant="primary"
             onClick={() => setModalOpen(true)}
             disabled={policy?.remainingCount === 0}
             title={policy?.remainingCount === 0 ? `You've reached your limit of ${policy.maxRequestsPerMonth} requests this month.` : undefined}
           >
-            Submit Request
+            + Request Correction
           </Button>
-        </div>
+        }
+      />
 
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." />
-      </div>
+      {policy && (
+        <KPIGrid columns={3}>
+          <KPICard label="Monthly Limit" value={policy.maxRequestsPerMonth} tone="info" />
+          <KPICard label="Used" value={policy.usedCount} tone="accent" />
+          <KPICard
+            label="Remaining"
+            value={policy.remainingCount}
+            tone={policy.remainingCount > 0 ? 'success' : 'warning'}
+            subtitle={policy.remainingCount <= 0 ? "You've reached this month's request limit." : undefined}
+          />
+        </KPIGrid>
+      )}
+
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." />
 
       <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} />
+
+      <ConfirmDialog
+        isOpen={withdrawId !== null}
+        title="Withdraw Correction Request"
+        message="Withdraw this correction request? It leaves the approval queues and no attendance change is applied."
+        confirmLabel="Withdraw"
+        onConfirm={() => { if (withdrawId !== null) handleWithdraw(withdrawId); }}
+        onClose={() => setWithdrawId(null)}
+      />
     </div>
   );
 }
@@ -337,176 +312,141 @@ function MisPunchModal({
 
   if (!isOpen) return null;
 
-  const inputStyle = {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-    borderColor: 'var(--border)',
-  };
-  const labelClass = 'mb-1 block text-sm font-medium';
+  const labelClass = 'mb-1 block text-xs font-medium';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-      onClick={onClose}
+    <OverlayModal
+      open={isOpen}
+      onClose={onClose}
+      title="Request Mis-Punch Correction"
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="mis-punch-request-form" variant="primary" loading={submitting}>
+            Submit Request
+          </Button>
+        </div>
+      }
     >
-      <div
-        className="w-full max-w-lg overflow-y-auto rounded-xl shadow-2xl max-h-[90vh]"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-            Request Mis-Punch Correction
-          </h2>
-          <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>
-            ×
-          </button>
+      <form id="mis-punch-request-form" onSubmit={handleSubmit} className="space-y-4 pb-2">
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Date <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <input
+            type="date"
+            value={form.date}
+            onChange={(e) => pickDate(e.target.value)}
+            required
+            className="form-control"
+          />
+          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Corrections can be requested up to {maxBackdateDays} days back.
+          </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+        {(lookingUp || lookedUp) && (
+          <Alert tone="info">
+            {lookingUp ? (
+              'Loading recorded punches…'
+            ) : recorded ? (
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span style={{ color: 'var(--text-muted)' }}>Biometric record:</span>
+                <span>
+                  In <strong>{formatWallClockTime(recorded.inTime)}</strong>
+                </span>
+                <span>
+                  Out <strong>{formatWallClockTime(recorded.outTime)}</strong>
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>({recorded.status})</span>
+              </span>
+            ) : (
+              'No attendance recorded for this date.'
+            )}
+          </Alert>
+        )}
+
+        {/* The device buckets punches by calendar date, so a shift crossing
+            midnight leaves the day unclosed and its exit punch sitting on the
+            next day. The sync only auto-pairs an unambiguous night shift —
+            everything else lands here, and the employee has no way to know
+            which of the two cases they are in unless we say so. */}
+        {lookedUp && recorded && recorded.inTime && !recorded.outTime && (
+          <Alert tone="warning" className="text-xs">
+            <strong>No out-punch was recorded for this day.</strong>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4" style={{ color: 'var(--text-muted)' }}>
+              <li>Enter the time you actually left, then give a reason.</li>
+              <li>If your shift ended the <strong>next morning</strong>, tick “Out time is on the next day” below.</li>
+              <li>
+                If you worked straight through into another shift, file this correction against the day you
+                <strong> started</strong>, and raise a second one for the following day — the device logged your exit
+                there as a fresh entry.
+              </li>
+            </ul>
+            <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
+              Until this is approved the day counts as <strong>zero hours worked</strong>.
+            </div>
+          </Alert>
+        )}
+
+        {lookedUp && recorded && !recorded.inTime && recorded.outTime && (
+          <Alert tone="warning" className="text-xs">
+            <strong>No in-punch was recorded for this day.</strong>
+            <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
+              Enter the time you actually arrived. If this time is really the exit from a night shift that started the
+              previous day, file the correction against <strong>that</strong> day instead.
+            </div>
+          </Alert>
+        )}
+
+        <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Date <span style={{ color: '#dc2626' }}>*</span>
-            </label>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Correct In Time</label>
             <input
-              type="date"
-              value={form.date}
-              onChange={(e) => pickDate(e.target.value)}
-              required
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
-            />
-            <p className="mt-1 text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              Corrections can be requested up to {maxBackdateDays} days back.
-            </p>
-          </div>
-
-          {(lookingUp || lookedUp) && (
-            <div className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'rgba(59,130,246,0.06)' }}>
-              {lookingUp ? (
-                <span style={{ color: 'var(--foreground-muted)' }}>Loading recorded punches…</span>
-              ) : recorded ? (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span style={{ color: 'var(--foreground-muted)' }}>Biometric record:</span>
-                  <span style={{ color: 'var(--foreground)' }}>
-                    In <strong>{formatWallClockTime(recorded.inTime)}</strong>
-                  </span>
-                  <span style={{ color: 'var(--foreground)' }}>
-                    Out <strong>{formatWallClockTime(recorded.outTime)}</strong>
-                  </span>
-                  <span style={{ color: 'var(--foreground-muted)' }}>({recorded.status})</span>
-                </div>
-              ) : (
-                <span style={{ color: 'var(--foreground-muted)' }}>No attendance recorded for this date.</span>
-              )}
-            </div>
-          )}
-
-          {/* The device buckets punches by calendar date, so a shift crossing
-              midnight leaves the day unclosed and its exit punch sitting on the
-              next day. The sync only auto-pairs an unambiguous night shift —
-              everything else lands here, and the employee has no way to know
-              which of the two cases they are in unless we say so. */}
-          {lookedUp && recorded && recorded.inTime && !recorded.outTime && (
-            <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: '#fcd34d', backgroundColor: 'rgba(250,204,21,0.10)', color: 'var(--foreground)' }}>
-              <strong>No out-punch was recorded for this day.</strong>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4" style={{ color: 'var(--foreground-muted)' }}>
-                <li>Enter the time you actually left, then give a reason.</li>
-                <li>If your shift ended the <strong>next morning</strong>, tick “Out time is on the next day” below.</li>
-                <li>
-                  If you worked straight through into another shift, file this correction against the day you
-                  <strong> started</strong>, and raise a second one for the following day — the device logged your exit
-                  there as a fresh entry.
-                </li>
-              </ul>
-              <div className="mt-1" style={{ color: 'var(--foreground-muted)' }}>
-                Until this is approved the day counts as <strong>zero hours worked</strong>.
-              </div>
-            </div>
-          )}
-
-          {lookedUp && recorded && !recorded.inTime && recorded.outTime && (
-            <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: '#fcd34d', backgroundColor: 'rgba(250,204,21,0.10)', color: 'var(--foreground)' }}>
-              <strong>No in-punch was recorded for this day.</strong>
-              <div className="mt-1" style={{ color: 'var(--foreground-muted)' }}>
-                Enter the time you actually arrived. If this time is really the exit from a night shift that started the
-                previous day, file the correction against <strong>that</strong> day instead.
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>Correct In Time</label>
-              <input
-                type="time"
-                value={form.inTime}
-                onChange={(e) => setForm({ ...form, inTime: e.target.value })}
-                disabled={!form.date}
-                className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>Correct Out Time</label>
-              <input
-                type="time"
-                value={form.outTime}
-                onChange={(e) => setForm({ ...form, outTime: e.target.value })}
-                disabled={!form.date}
-                className="w-full rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
-                style={inputStyle}
-              />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
-            <input
-              type="checkbox"
-              checked={form.outNextDay}
-              onChange={(e) => setForm({ ...form, outNextDay: e.target.checked })}
+              type="time"
+              value={form.inTime}
+              onChange={(e) => setForm({ ...form, inTime: e.target.value })}
               disabled={!form.date}
+              className="form-control"
             />
-            Out time is on the next day (night shift)
-          </label>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-            Prefilled from the biometric record where available — change only the punch that is wrong.
-          </p>
-
+          </div>
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Reason <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <textarea
-              value={form.reason}
-              onChange={(e) => setForm({ ...form, reason: e.target.value })}
-              required
-              rows={3}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Correct Out Time</label>
+            <input
+              type="time"
+              value={form.outTime}
+              onChange={(e) => setForm({ ...form, outTime: e.target.value })}
+              disabled={!form.date}
+              className="form-control"
             />
           </div>
+        </div>
+        <Checkbox
+          checked={form.outNextDay}
+          onChange={(c) => setForm({ ...form, outNextDay: c })}
+          disabled={!form.date}
+          label="Out time is on the next day (night shift)"
+        />
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Prefilled from the biometric record where available — change only the punch that is wrong.
+        </p>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Saving…' : 'Submit Request'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Reason <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <textarea
+            value={form.reason}
+            onChange={(e) => setForm({ ...form, reason: e.target.value })}
+            required
+            rows={3}
+            className="form-control"
+          />
+        </div>
+      </form>
+    </OverlayModal>
   );
 }

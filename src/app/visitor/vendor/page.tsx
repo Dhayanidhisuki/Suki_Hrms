@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useToast } from '@/components/ui';
+import { Button, EmptyState, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
 import { fetchVisitorOptions, type VisitorOptions } from '@/lib/visitor-form-fields';
 
 const CATEGORIES: { key: keyof VisitorOptions; label: string }[] = [
@@ -74,58 +74,56 @@ export default function VendorPage() {
     }
   };
 
-  if (allowed === null) {
-    return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Checking access...</p>;
-  }
-  if (!allowed) {
-    return <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Redirecting...</p>;
+  if (allowed === null || !allowed) {
+    return (
+      <div className="flex justify-center p-8"><Spinner /></div>
+    );
   }
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Vendor</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Manage Visitor Type and Purpose options</p>
-      </div>
+      <PageHeader
+        eyebrow="Visitor"
+        title="Vendor"
+        description="Manage Visitor Type and Purpose options"
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {CATEGORIES.map((cat) => (
-          <div key={cat.key} className="card p-5 space-y-4">
-            <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>{cat.label}</h2>
+          <SectionCard key={cat.key} title={cat.label}>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={newLabel[cat.key] ?? ''}
                 onChange={(e) => setNewLabel((p) => ({ ...p, [cat.key]: e.target.value }))}
                 placeholder={`New ${cat.label.toLowerCase()}...`}
-                className="flex-1 rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
+                className="form-control flex-1"
               />
-              <button
+              <Button
+                variant="primary"
                 onClick={() => addOption(cat.key)}
+                loading={adding === cat.key}
                 disabled={adding === cat.key || !newLabel[cat.key]?.trim()}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
               >
-                {adding === cat.key ? 'Adding...' : 'Add'}
-              </button>
+                Add
+              </Button>
             </div>
 
-            <div className="space-y-1">
+            <div className="mt-4 space-y-1">
               {loading ? (
-                <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading...</p>
+                <div className="flex justify-center py-3"><Spinner /></div>
               ) : options[cat.key].length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>No entries yet.</p>
+                <EmptyState title="No entries yet." compact />
               ) : (
                 options[cat.key].map((opt) => (
-                  <div key={opt.value} className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+                  <div key={opt.value} className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                     <span>{opt.label}</span>
-                    <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>{opt.value}</span>
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{opt.value}</span>
                   </div>
                 ))
               )}
             </div>
-          </div>
+          </SectionCard>
         ))}
       </div>
     </div>

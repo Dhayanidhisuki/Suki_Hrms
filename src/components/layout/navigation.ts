@@ -35,6 +35,12 @@ export type NavGroup = {
 export type NavModule = {
   /** Full BRD module name. */
   label: string;
+  /**
+   * Stable catalog key for superadmin per-company module access
+   * (src/lib/moduleCatalog.ts). Set only on company-facing modules —
+   * Superadmin and ESS modules are not toggleable and carry no key.
+   */
+  key?: string;
   /** Compact name shown in the sidebar rail. Falls back to `label`. */
   short?: string;
   icon: IconName;
@@ -57,6 +63,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Dashboard",
+    key: "dashboard",
     icon: "home",
     href: "/",
     groups: [
@@ -74,17 +81,17 @@ export const navigation: NavModule[] = [
           { label: "Attrition", href: "/dashboard/attrition", ready: true },
           { label: "Attendance Summary", href: "/dashboard/attendance-summary", ready: true },
           { label: "Leave Summary", href: "/dashboard/leave-summary", ready: true },
-          { label: "Payroll Status", href: "/dashboard/payroll-status" },
+          { label: "Payroll Status", href: "/dashboard/payroll-status", ready: true },
         ],
       },
       {
         label: "Payroll",
         items: [
-          { label: "Payroll Processing Status", short: "Processing Status", href: "/dashboard/payroll-processing-status" },
+          { label: "Payroll Processing Status", short: "Processing Status", href: "/dashboard/payroll-processing-status", ready: true },
           { label: "Salary Cost", href: "/dashboard/salary-cost", ready: true },
           { label: "Salary Dashboard", short: "Salary BI", href: "/dashboard/salary-bi", ready: true },
           { label: "Statutory Summary", href: "/dashboard/statutory-summary", ready: true },
-          { label: "Pending Salary", href: "/dashboard/pending-salary" },
+          { label: "Pending Salary", href: "/dashboard/pending-salary", ready: true },
         ],
       },
     ],
@@ -92,6 +99,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Masters",
+    key: "masters",
     icon: "masters",
     href: "/masters",
     groups: [
@@ -180,48 +188,48 @@ export const navigation: NavModule[] = [
       {
         label: "Interview Config",
         items: [
-          { label: "Interview Process", short: "Process", href: "/masters/interview-process" },
-          { label: "Interview Levels", short: "Levels", href: "/masters/interview-levels" },
-          { label: "Interview Types", short: "Types", href: "/masters/interview-types" },
-          { label: "Interview Criteria", short: "Criteria", href: "/masters/interview-criteria" },
-          { label: "Score & Weightage", short: "Scoring", href: "/masters/interview-scores" },
-          { label: "Interview Panel", short: "Panel", href: "/masters/interview-panel" },
+          { label: "Interview Process", short: "Process", href: "/masters/interview-process", ready: true },
+          { label: "Interview Levels", short: "Levels", href: "/masters/interview-levels", ready: true },
+          { label: "Interview Types", short: "Types", href: "/masters/interview-types", ready: true },
+          { label: "Interview Criteria", short: "Criteria", href: "/masters/interview-criteria", ready: true },
+          { label: "Score & Weightage", short: "Scoring", href: "/masters/interview-scores", ready: true },
+          { label: "Interview Panel", short: "Panel", href: "/masters/interview-panel", ready: true },
         ],
       },
       {
         label: "Recruitment Setup",
         items: [
-          { label: "Recruitment Status", short: "Status", href: "/masters/recruitment-status" },
-          { label: "Document Types", short: "Doc Types", href: "/masters/document-types" },
-          { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels" },
-          { label: "BGV Steps", short: "BGV", href: "/masters/bgv-steps" },
-          { label: "SLA Config", short: "SLA", href: "/masters/sla-config" },
-          { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master" },
-          { label: "Other Joining Doc Types", short: "Other Docs", href: "/masters/other-joining-doc-types" },
-          { label: "Designation Levels", short: "Desig. Levels", href: "/masters/designation-levels" },
-          { label: "Employee ID Config", short: "Emp ID", href: "/masters/employee-id-config" },
+          { label: "Recruitment Status", short: "Status", href: "/masters/recruitment-status", ready: true },
+          { label: "Document Types", short: "Doc Types", href: "/masters/document-types", ready: true },
+          { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels", ready: true },
+          { label: "BGV Steps", short: "BGV", href: "/masters/bgv-steps", ready: true },
+          { label: "SLA Config", short: "SLA", href: "/masters/sla-config", ready: true },
+          { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master", ready: true },
+          { label: "Other Joining Doc Types", short: "Other Docs", href: "/masters/other-joining-doc-types", ready: true },
+          { label: "Designation Levels", short: "Desig. Levels", href: "/masters/designation-levels", ready: true },
+          { label: "Employee ID Config", short: "Emp ID", href: "/masters/employee-id-config", ready: true },
         ],
       },
       {
         label: "Templates",
         items: [
-          { label: "Email Templates", short: "Email", href: "/masters/email-templates" },
-          { label: "Offer Letter Templates", short: "Offer Letter", href: "/masters/offer-templates" },
-          { label: "Appointment Templates", short: "Appointment", href: "/masters/appointment-templates" },
-          { label: "Internship Policy", short: "Internship", href: "/masters/internship-policies" },
+          { label: "Email Templates", short: "Email", href: "/masters/email-templates", ready: true },
+          { label: "Offer Letter Templates", short: "Offer Letter", href: "/masters/offer-templates", ready: true },
+          { label: "Appointment Templates", short: "Appointment", href: "/masters/appointment-templates", ready: true },
+          { label: "Internship Policy", short: "Internship", href: "/masters/internship-policies", ready: true },
         ],
       },
       {
         label: "Approval Config",
         items: [
-          { label: "Recruitment Approval Matrix", short: "Recruit. Matrix", href: "/masters/recruitment-approval" },
-          { label: "Joining Approval Matrix", short: "Joining Matrix", href: "/masters/joining-approval" },
+          { label: "Recruitment Approval Matrix", short: "Recruit. Matrix", href: "/masters/recruitment-approval", ready: true },
+          { label: "Joining Approval Matrix", short: "Joining Matrix", href: "/masters/joining-approval", ready: true },
         ],
       },
       {
         label: "HR Masters",
         items: [
-          { label: "Interview Criteria", href: "/masters/interview-criteria" },
+          { label: "Interview Criteria", href: "/masters/interview-criteria", ready: true },
           { label: "JD Master", href: "/masters/jd-master", ready: true },
           { label: "Performance Cycles", href: "/masters/performance-cycles", ready: true },
           { label: "KRA Master", href: "/masters/kra", ready: true },
@@ -243,6 +251,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Recruitment",
+    key: "recruitment",
     icon: "recruitment",
     href: "/recruitment",
     groups: [
@@ -271,6 +280,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Employees",
+    key: "employees",
     icon: "employee",
     href: "/employees",
     groups: [
@@ -314,6 +324,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Workforce",
+    key: "workforce",
     icon: "workforce",
     href: "/workforce",
     groups: [
@@ -324,7 +335,7 @@ export const navigation: NavModule[] = [
           { label: "Monthly Attendance", href: "/workforce/attendance/monthly", ready: true },
           { label: "Attendance Overview", short: "Overview", href: "/workforce/attendance/overview", ready: true },
           { label: "Biometric Integration", short: "Biometric", href: "/workforce/attendance/biometric", ready: true },
-          { label: "Time Office Final", href: "/workforce/attendance/time-office-final" },
+          { label: "Time Office Final", href: "/workforce/attendance/time-office-final", ready: true },
           { label: "Shift Plan", href: "/workforce/shift-plan", ready: true },
           { label: "Shift Change Request", short: "Shift Change", href: "/workforce/shift-change-request", ready: true },
           { label: "Shift Notifications", short: "Notifications", href: "/workforce/shift-notifications", ready: true },
@@ -370,6 +381,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Payroll",
+    key: "payroll",
     icon: "payroll",
     href: "/payroll",
     groups: [
@@ -403,18 +415,17 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Payslip (Individual)", short: "Payslip", href: "/payroll/outputs/payslip", ready: true },
           { label: "Payslip (Bulk)", short: "Bulk Payslip", href: "/payroll/outputs/payslip-bulk" },
-          { label: "Payroll Summary", href: "/payroll/outputs/summary" },
+          { label: "Payroll Summary", href: "/payroll/outputs/summary", ready: true },
           { label: "Bank Transfer File", short: "Bank Transfer", href: "/payroll/outputs/bank-transfer" },
-          { label: "Payroll Reconciliation", short: "Reconciliation", href: "/payroll/outputs/reconciliation" },
+          { label: "Payroll Reconciliation", short: "Reconciliation", href: "/payroll/outputs/reconciliation", ready: true },
         ],
       },
     ],
   },
 
   {
-    // KPI/KRA Performance Management — BRD §17 goal setting. Assessment,
-    // scoring and dashboards are later phases; the masters live under
-    // Masters > HR Masters.
+    // KPI/KRA Performance Management — BRD §17 goal setting. Assessment and
+    // scoring are later phases; the masters live under Masters > HR Masters.
     label: "Performance",
     icon: "award",
     href: "/performance",
@@ -422,6 +433,7 @@ export const navigation: NavModule[] = [
       {
         label: "Goal Setting",
         items: [
+          { label: "Cycle Overview", href: "/performance", ready: true },
           { label: "Goal Templates", href: "/performance/goal-templates", ready: true },
           { label: "Goal Assignment", href: "/performance/goal-assignment", ready: true },
           { label: "My Goals", href: "/performance/my-goals", ready: true },
@@ -432,6 +444,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Learning & Development",
+    key: "learning",
     icon: "learning",
     short: "Learning",
     href: "/learning",
@@ -462,27 +475,28 @@ export const navigation: NavModule[] = [
 
   {
     label: "Visitor",
+    key: "visitor",
     icon: "visitor",
     href: "/visitor",
     groups: [
       {
         label: "Gate",
         items: [
-          { label: "Gate Inward", href: "/visitor/gate-inward" },
-          { label: "Gate Outward", href: "/visitor/gate-outward" },
+          { label: "Gate Inward", href: "/visitor/gate-inward", ready: true },
+          { label: "Gate Outward", href: "/visitor/gate-outward", ready: true },
         ],
       },
       {
         label: "Material",
         items: [
-          { label: "GNR Register", href: "/visitor/gnr" },
+          { label: "GNR Register", href: "/visitor/gnr", ready: true },
         ],
       },
       {
         label: "Visitor",
         items: [
-          { label: "Vendor", href: "/visitor/vendor", requiredRole: "company-admin" },
-          { label: "Visitor Pass", href: "/visitor/pass" },
+          { label: "Vendor", href: "/visitor/vendor", requiredRole: "company-admin", ready: true },
+          { label: "Visitor Pass", href: "/visitor/pass", ready: true },
         ],
       },
     ],
@@ -490,6 +504,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Document Management",
+    key: "documents",
     icon: "document",
     short: "Documents",
     href: "/documents",
@@ -511,6 +526,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Approval Center",
+    key: "approval-center",
     icon: "approval",
     short: "Approvals",
     href: "/approvals",
@@ -518,10 +534,10 @@ export const navigation: NavModule[] = [
       {
         label: "Recruitment",
         items: [
-          { label: "Hiring Approval", short: "Hiring", href: "/approvals/recruitment/hiring" },
-          { label: "Final Selection Approval", short: "Selection", href: "/approvals/recruitment/final-selection" },
-          { label: "Offer Approval", short: "Offer", href: "/approvals/recruitment/offer" },
-          { label: "Employee Joining Approval", short: "Employee Joining", href: "/approvals/recruitment/joining" },
+          { label: "Hiring Approval", short: "Hiring", href: "/approvals/recruitment/hiring", ready: true },
+          { label: "Final Selection Approval", short: "Selection", href: "/approvals/recruitment/final-selection", ready: true },
+          { label: "Offer Approval", short: "Offer", href: "/approvals/recruitment/offer", ready: true },
+          { label: "Employee Joining Approval", short: "Employee Joining", href: "/approvals/recruitment/joining", ready: true },
         ],
       },
       {
@@ -550,7 +566,7 @@ export const navigation: NavModule[] = [
           // (settling Sunday/holiday OT as Comp-Off instead of paid overtime) and
           // spent as a normal leave application against the "Compensatory Off"
           // leave type, reviewed on the existing Leave Approval page.
-          { label: "Comp-Off Approval", short: "Comp-Off", href: "/workforce/leave/approval" },
+          { label: "Comp-Off Approval", short: "Comp-Off", href: "/workforce/leave/approval", ready: true },
           { label: "Permission Approval", short: "Permission", href: "/approvals/workforce/permission", ready: true, managerQueue: true },
         ],
       },
@@ -659,6 +675,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Compliance",
+    key: "compliance",
     icon: "compliance",
     href: "/compliance",
     groups: [
@@ -678,6 +695,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Reports",
+    key: "reports",
     icon: "reports",
     href: "/reports",
     groups: [
@@ -687,25 +705,25 @@ export const navigation: NavModule[] = [
           { label: "Employee Summary", short: "Summary", href: "/reports/employee/summary" },
           { label: "KYC Report", short: "KYC", href: "/reports/employee/kyc" },
           { label: "Birthday List", short: "Birthdays", href: "/reports/employee/birthday" },
-          { label: "Headcount", href: "/reports/headcount" },
+          { label: "Headcount", href: "/reports/headcount", ready: true },
         ],
       },
       {
         label: "Attendance",
         items: [
-          { label: "Attendance Summary", short: "Summary", href: "/reports/attendance-summary" },
-          { label: "Attendance Statement", short: "Statement", href: "/reports/attendance/statement" },
-          { label: "Leave Summary", href: "/reports/leave" },
-          { label: "Leave Report", short: "Leave", href: "/reports/attendance/leave-summary" },
-          { label: "OT Report", short: "Overtime", href: "/reports/attendance/overtime" },
-          { label: "Comp-Off Report", short: "Comp-Off", href: "/reports/attendance/comp-off" },
+          { label: "Attendance Summary", short: "Summary", href: "/reports/attendance-summary", ready: true },
+          { label: "Attendance Statement", short: "Statement", href: "/reports/attendance/statement", ready: true },
+          { label: "Leave Summary", href: "/reports/leave", ready: true },
+          { label: "Leave Report", short: "Leave", href: "/reports/attendance/leave-summary", ready: true },
+          { label: "OT Report", short: "Overtime", href: "/reports/attendance/overtime", ready: true },
+          { label: "Comp-Off Report", short: "Comp-Off", href: "/reports/attendance/comp-off", ready: true },
         ],
       },
       {
         label: "Payroll",
         items: [
-          { label: "Payroll Summary", short: "Summary", href: "/reports/payroll-summary" },
-          { label: "Exception Report", short: "Exceptions", href: "/reports/exceptions" },
+          { label: "Payroll Summary", short: "Summary", href: "/reports/payroll-summary", ready: true },
+          { label: "Exception Report", short: "Exceptions", href: "/reports/exceptions", ready: true },
           { label: "Salary Statement", href: "/reports/payroll/salary-statement" },
           { label: "Bank Statement", href: "/reports/payroll/bank-statement" },
           { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true },
@@ -771,6 +789,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Administration",
+    key: "administration",
     icon: "admin",
     short: "Admin",
     href: "/admin",

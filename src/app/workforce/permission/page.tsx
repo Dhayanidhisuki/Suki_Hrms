@@ -11,7 +11,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { Users, Clock, CircleAlert, Timer } from 'lucide-react';
+import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, SearchableSelect, ConfirmDialog, useToast, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 
 interface UsageRow {
@@ -54,6 +55,7 @@ export default function PermissionPolicyPage() {
 
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -77,6 +79,7 @@ export default function PermissionPolicyPage() {
   }, [fetchData]);
 
   const saveAllowance = async () => {
+    setConfirmSaveOpen(false);
     setSaving(true);
     try {
       const res = await fetch('/api/masters/permission-policy', {
@@ -101,41 +104,41 @@ export default function PermissionPolicyPage() {
   const columns: Column<UsageRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => r.employeeCode ? `${r.employeeCode} — ${r.employeeName}` : r.employeeName },
     { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
-    { key: 'approvedHours', label: 'Approved', render: (r) => hrs(r.approvedHours) },
-    { key: 'pendingHours', label: 'Awaiting', render: (r) => hrs(r.pendingHours) },
-    { key: 'usedHours', label: 'Used', render: (r) => <span className="font-semibold">{hrs(r.usedHours)}</span> },
-    { key: 'remainingHours', label: 'Remaining', render: (r) => hrs(r.remainingHours) },
+    { key: 'approvedHours', label: 'Approved', numeric: true, numericValue: (r) => r.approvedHours, render: (r) => hrs(r.approvedHours) },
+    { key: 'pendingHours', label: 'Awaiting', numeric: true, numericValue: (r) => r.pendingHours, render: (r) => hrs(r.pendingHours) },
+    {
+      key: 'usedHours', label: 'Used', numeric: true, numericValue: (r) => r.usedHours,
+      render: (r) => <span className="font-semibold">{hrs(r.usedHours)}</span>,
+    },
+    { key: 'remainingHours', label: 'Remaining', numeric: true, numericValue: (r) => r.remainingHours, render: (r) => hrs(r.remainingHours) },
     {
       key: 'excessHours',
       label: 'Over Allowance',
+      numeric: true,
+      numericValue: (r) => r.excessHours,
       render: (r) =>
         r.excessHours > 0 ? (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
-            +{hrs(r.excessHours)}
-          </span>
+          <StatusBadge tone="danger">+{hrs(r.excessHours)}</StatusBadge>
         ) : (
-          <span style={{ color: 'var(--foreground-muted)' }}>—</span>
+          <span style={{ color: 'var(--text-secondary)' }}>—</span>
         ),
     },
   ];
 
-  const inputStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
+  const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Permission Policy &amp; Usage</h1>
-        <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Set the monthly short-leave allowance and see how much of it each employee has used. Employees spend it in
-          any split they like; hours beyond the allowance are flagged, not deducted automatically.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Requests"
+        title="Permission Policy & Usage"
+        description="Set the monthly short-leave allowance and see how much of it each employee has used. Employees spend it in any split they like; hours beyond the allowance are flagged, not deducted automatically."
+      />
 
-      <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-        <div className="mb-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Monthly Allowance</div>
+      <SectionCard title="Monthly Allowance">
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="mb-1 block text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Hours per employee, per month</label>
+            <label className="mb-1 block text-xs uppercase" style={{ color: 'var(--text-secondary)' }}>Hours per employee, per month</label>
             <input
               type="number"
               min="0"
@@ -146,25 +149,24 @@ export default function PermissionPolicyPage() {
               style={inputStyle}
             />
           </div>
-          <button
-            onClick={saveAllowance}
-            disabled={saving || draft === '' || Number(draft) === allowance}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
+          <Button variant="primary" onClick={() => setConfirmSaveOpen(true)} disabled={saving || draft === '' || Number(draft) === allowance} loading={saving}>
             {saving ? 'Saving…' : 'Save Allowance'}
-          </button>
-          <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+          </Button>
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             Applies to every employee in the company. Quarter-hour steps.
           </span>
         </div>
-      </div>
+      </SectionCard>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
         <div className="flex items-center gap-2">
-          <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-            {MONTHS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
+          <div className="w-36">
+            <SearchableSelect
+              value={month}
+              onChange={(v) => setMonth(Number(v))}
+              options={MONTHS.map((m) => ({ label: m.label, value: m.value }))}
+            />
+          </div>
           <input
             type="number"
             value={year}
@@ -175,8 +177,11 @@ export default function PermissionPolicyPage() {
         </div>
         <div className="flex items-center gap-2">
           {(['csv', 'excel', 'pdf'] as const).map((fmt) => (
-            <button
+            <Button
               key={fmt}
+              size="sm"
+              variant="primary"
+              disabled={rows.length === 0}
               onClick={() =>
                 handleExport({
                   filename: `permission-usage_${year}-${String(month).padStart(2, '0')}`,
@@ -189,44 +194,40 @@ export default function PermissionPolicyPage() {
                   title: `Permission Usage — ${MONTHS[month - 1].label} ${year}`,
                 })
               }
-              disabled={rows.length === 0}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--primary, #2563eb)' }}
             >
               {fmt.toUpperCase()}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       {totals && (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Employees</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{totals.employees}</div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Used Permission</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{totals.usingPermission}</div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Over Allowance</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: totals.overAllowance > 0 ? '#991b1b' : 'var(--foreground)' }}>
-              {totals.overAllowance}
-            </div>
-          </div>
-          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-            <div className="text-xs uppercase" style={{ color: 'var(--foreground-muted)' }}>Total Hours</div>
-            <div className="mt-1 text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{hrs(totals.totalHours)}</div>
-          </div>
-        </div>
+        <KPIGrid columns={4}>
+          <KPICard label="Employees" value={totals.employees} tone="info" icon={<Users />} />
+          <KPICard label="Used Permission" value={totals.usingPermission} tone="info" icon={<Clock />} />
+          <KPICard label="Over Allowance" value={totals.overAllowance} tone={totals.overAllowance > 0 ? 'danger' : 'success'} icon={<CircleAlert />} />
+          <KPICard label="Total Hours" value={hrs(totals.totalHours)} tone="accent" icon={<Timer />} />
+        </KPIGrid>
       )}
 
-      <DataTable
-        columns={columns}
-        data={rows}
-        loading={loading}
-        emptyMessage="No active employees."
+      <SectionCard title="Employee Usage" count={loading ? undefined : rows.length} flush>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={rows}
+          loading={loading}
+          zebra
+          emptyMessage="No active employees."
+        />
+      </SectionCard>
+
+      <ConfirmDialog
+        title="Change Monthly Allowance"
+        message={`Set the company-wide monthly short-leave allowance to ${draft !== '' ? hrs(Number(draft)) : '—'}${allowance !== null ? ` (currently ${hrs(allowance)})` : ''}? This applies to every employee going forward.`}
+        isOpen={confirmSaveOpen}
+        onConfirm={saveAllowance}
+        onClose={() => setConfirmSaveOpen(false)}
+        confirmLabel="Save Allowance"
       />
     </div>
   );

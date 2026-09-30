@@ -26,9 +26,23 @@
 
 'use client';
 
-import { useState, useMemo } from 'react';
-import Link from 'next/link';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import * as XLSX from 'xlsx';
+import {
+  Alert,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  KPICard,
+  KPIGrid,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+  type BadgeTone,
+  type Column,
+} from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
+import FilePicker from '@/components/ui/FilePicker';
 import { fetchAllMaster, fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import {
   buildTemplateWorkbook,
@@ -101,6 +115,23 @@ export default function BulkUploadEmployeesPage() {
   const [sheetsSeen, setSheetsSeen] = useState<string[]>([]);
   const [blankCodeCount, setBlankCodeCount] = useState(0);
   const [showHelp, setShowHelp] = useState(true);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [confirmImport, setConfirmImport] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [hasRun, setHasRun] = useState(false);
+  const importRunRef = useRef(false);
+
+  // Closing the tab mid-batch abandons it half-written — arm the browser's
+  // own prompt only while a run is in progress.
+  useEffect(() => {
+    if (!importing) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [importing]);
 
   const loadMasters = useMemo(
     () => async (): Promise<{ masters: BulkImportMasters; employees: EmployeeRef[] }> => {
@@ -246,10 +277,18 @@ export default function BulkUploadEmployeesPage() {
   }
 
   const runImport = async () => {
+    // Synchronous re-entry guard: `importing` state alone leaves a gap
+    // before the re-render in which a double-click could start the loop
+    // twice — and this import is not transactional.
+    if (importRunRef.current) return;
+    importRunRef.current = true;
+    const total = rows.filter((r) => r.state !== 'blocked').length;
+    setProgress({ done: 0, total });
     setImporting(true);
     try {
       for (let i = 0; i < rows.length; i++) {
         if (rows[i].state === 'blocked') continue;
+        setProgress((p) => ({ ...p, done: p.done + 1 }));
         setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, state: 'running' } : r)));
 
         const row = rows[i];
@@ -323,6 +362,8 @@ export default function BulkUploadEmployeesPage() {
       }
     } finally {
       setImporting(false);
+      setHasRun(true);
+      importRunRef.current = false;
     }
   };
 
@@ -332,76 +373,150 @@ export default function BulkUploadEmployeesPage() {
   const partialCount = rows.filter((r) => r.state === 'partial').length;
   const failedCount = rows.filter((r) => r.state === 'failed').length;
   const finishedCount = importedCount + partialCount + failedCount;
+  const newCount = rows.filter((r) => r.state === 'ready' && r.data.isNewEmployee).length;
+  const updateCount = readyCount - newCount;
 
   const STATE_LABEL: Record<RowState, string> = {
     blocked: 'Blocked', ready: 'Ready', running: 'Importing…', imported: 'Imported', partial: 'Partial', failed: 'Failed',
   };
-  const STATE_COLOR: Record<RowState, string> = {
-    blocked: 'var(--danger)', ready: 'var(--foreground-muted)', running: 'var(--warning)',
-    imported: 'var(--success)', partial: 'var(--warning)', failed: 'var(--danger)',
+  const STATE_TONE: Record<RowState, BadgeTone> = {
+    blocked: 'danger', ready: 'neutral', running: 'warning', imported: 'success', partial: 'warning', failed: 'danger',
   };
+  const CELL_TONE: Record<string, BadgeTone> = {
+    ok: 'success', missing: 'danger', error: 'danger', failed: 'danger', pending: 'neutral', skipped: 'neutral',
+  };
+
+  /** Per-sheet status for one row — the same rule the table cells use. */
+  const phaseCell = (r: RuntimeRow, p: Phase): string => {
+    if (r.state !== 'blocked') return r.phase[p];
+    const presence: Record<Phase, { present: boolean; errors: string[] }> = {
+      basic: r.data.basic, jobProfile: r.data.jobProfile, ctc: r.data.ctc, salary: r.data.salary, kyc: r.data.kyc,
+    };
+    return !presence[p].present ? 'missing' : presence[p].errors.length > 0 ? 'error' : 'ok';
+  };
+  const failedSheets = (r: RuntimeRow): string[] => [
+    ...PHASES.filter((p) => phaseCell(r, p) !== 'ok' && phaseCell(r, p) !== 'pending').map((p) => PHASE_LABEL[p]),
+    ...r.extraErrors.map((e) => e.split(':')[0]),
+  ];
+  const rowDetails = (r: RuntimeRow): string[] =>
+    r.state === 'blocked'
+      ? r.data.blockReasons
+      : [...Object.entries(r.phaseError).map(([p, e]) => `${PHASE_LABEL[p as Phase]}: ${e}`), ...r.extraErrors].length
+        ? [...Object.entries(r.phaseError).map(([p, e]) => `${PHASE_LABEL[p as Phase]}: ${e}`), ...r.extraErrors]
+        : r.data.warnings;
+
+  /** Result CSV from the finished run: one line per employee, which sheets failed, and why. */
+  const downloadResultCsv = () => {
+    const header = ['Employee Code', 'Name', 'New?', 'Result', 'Failed sheets', 'Details'];
+    const esc = (v: unknown) => {
+      const s = v == null ? '' : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = rows.map((r) => [
+      r.resolvedEmployeeCode ?? r.data.code,
+      r.data.displayName,
+      r.data.isNewEmployee ? 'Yes' : 'No',
+      STATE_LABEL[r.state],
+      failedSheets(r).join('; '),
+      rowDetails(r).join('; '),
+    ]);
+    const csv = [header, ...lines].map((l) => l.map(esc).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `employee-bulk-upload-result-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  type TableRow = RuntimeRow & { id: number };
+  const tableRows: TableRow[] = rows.map((r, id) => ({ ...r, id }));
+
+  const columns: Column<TableRow>[] = [
+    { key: 'code', label: 'Employee Code', className: 'font-medium', stickyWidth: 150, render: (r) => r.resolvedEmployeeCode ?? r.data.code },
+    { key: 'name', label: 'Name', render: (r) => r.data.displayName },
+    { key: 'new', label: 'New?', render: (r) => (r.data.isNewEmployee ? 'Yes' : 'No') },
+    {
+      key: 'state',
+      label: 'Status',
+      render: (r) => (
+        <StatusBadge tone={STATE_TONE[r.state]} dot>
+          {STATE_LABEL[r.state]}
+        </StatusBadge>
+      ),
+    },
+    ...PHASES.map<Column<TableRow>>((p) => ({
+      key: p,
+      label: PHASE_LABEL[p],
+      render: (r) => {
+        const v = phaseCell(r, p);
+        return <StatusBadge tone={CELL_TONE[v] ?? 'neutral'}>{v}</StatusBadge>;
+      },
+    })),
+    {
+      key: 'details',
+      label: 'Details',
+      render: (r) => {
+        const items = rowDetails(r);
+        if (items.length === 0) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+        return (
+          <ul className="max-w-md list-disc space-y-0.5 pl-4 text-xs" style={{ color: 'var(--text-muted)' }}>
+            {items.map((d, i) => (
+              <li key={i}>{d}</li>
+            ))}
+          </ul>
+        );
+      },
+    },
+  ];
+
+  const importDisabled = importing || hasRun || readyCount === 0;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-            Bulk Upload Employees
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
-            Download the segment-wise template — one sheet per Employee page tab — fill one row per employee per
-            sheet keyed by Employee Code, then upload it here. Basic, Job Profile, CTC, Salary and KYC &amp;
-            Statutory are mandatory for every employee; the rest are optional.
-          </p>
-        </div>
-        <Link
-          href="/employees"
-          className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80 shrink-0"
-          style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-        >
-          Back to Employee Master
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow="Employees · Profile"
+        title="Bulk Upload Employees"
+        description="Download the segment-wise template — one sheet per Employee page tab — fill one row per employee per sheet keyed by Employee Code, then upload it here. Basic, Job Profile, CTC, Salary and KYC & Statutory are mandatory for every employee; the rest are optional."
+        actions={
+          <Button variant="secondary" onClick={() => (window.location.href = '/employees')}>
+            Back to Employee Master
+          </Button>
+        }
+      />
 
-      <div className="card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-            How to fill this in
-          </h2>
-          <button
-            type="button"
-            onClick={() => setShowHelp((v) => !v)}
-            className="text-sm font-medium hover:underline"
-            style={{ color: 'var(--accent)' }}
-          >
+      <SectionCard
+        title="How to fill this in"
+        actions={
+          <Button variant="ghost" size="sm" onClick={() => setShowHelp((v) => !v)}>
             {showHelp ? 'Hide' : 'Show'}
-          </button>
-        </div>
-
+          </Button>
+        }
+      >
         {showHelp && (
-          <div className="space-y-4 text-sm" style={{ color: 'var(--foreground)' }}>
-            <ol className="list-decimal list-inside space-y-1.5" style={{ color: 'var(--foreground-muted)' }}>
+          <div className="space-y-4 text-sm" style={{ color: 'var(--text-primary)' }}>
+            <ol className="list-decimal list-inside space-y-1.5" style={{ color: 'var(--text-muted)' }}>
               <li>
-                Start with the <strong style={{ color: 'var(--foreground)' }}>Basic</strong> sheet — every other sheet is
-                matched to it by the <strong style={{ color: 'var(--foreground)' }}>Employee Code</strong> column.
+                Start with the <strong style={{ color: 'var(--text-primary)' }}>Basic</strong> sheet — every other sheet is
+                matched to it by the <strong style={{ color: 'var(--text-primary)' }}>Employee Code</strong> column.
               </li>
               <li>
                 Hiring someone new? Invent a short temporary code, e.g. <code>NEW-001</code>, <code>NEW-002</code> — and
                 use that exact same code on every sheet you fill in for that person.
               </li>
               <li>Updating someone already in the system? Use their real Employee Code (or Device ID) from the Employee Master — not a temporary code.</li>
-              <li>The 5 sheets marked <strong style={{ color: 'var(--danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported.</li>
+              <li>The 5 sheets marked <strong style={{ color: 'var(--color-danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported.</li>
               <li>The rest are optional — leave a sheet blank for someone if it does not apply. Several can have more than one row per employee (add as many rows as needed, repeating the Employee Code).</li>
               <li>
                 For Company / Department / Designation / Employee Type / Category / Grade / Level / Asset Type, type the
-                name exactly as it appears on the <strong style={{ color: 'var(--foreground)' }}>Reference Lists</strong>{' '}
+                name exactly as it appears on the <strong style={{ color: 'var(--text-primary)' }}>Reference Lists</strong>{' '}
                 sheet — copy-paste from there is safest.
               </li>
               <li>Dates go in YYYY-MM-DD. Yes/No columns take the word &quot;Yes&quot; or &quot;No&quot;.</li>
               <li>Upload the filled file below — nothing is saved yet. You get a report first, per employee, per sheet.</li>
               <li>
-                Anyone marked <strong style={{ color: 'var(--danger)' }}>Blocked</strong> was not imported.{' '}
-                <strong style={{ color: 'var(--foreground)' }}>Download Error File</strong> — it&apos;s this same template
+                Anyone marked <strong style={{ color: 'var(--color-danger)' }}>Blocked</strong> was not imported.{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>Download Error File</strong> — it&apos;s this same template
                 with only the people still needing fixes, showing exactly what&apos;s wrong. Fix those cells and upload it
                 again.
               </li>
@@ -410,7 +525,7 @@ export default function BulkUploadEmployeesPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
+                  <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
                     <th className="py-1.5 pr-4">Sheet</th>
                     <th className="py-1.5 pr-4">Mandatory?</th>
                     <th className="py-1.5 pr-4">Rows / employee</th>
@@ -419,158 +534,130 @@ export default function BulkUploadEmployeesPage() {
                 </thead>
                 <tbody>
                   {SHEET_GUIDE.map((s) => (
-                    <tr key={s.sheet} style={{ borderTop: '1px solid var(--border)' }}>
+                    <tr key={s.sheet} style={{ borderTop: '1px solid var(--border-main)' }}>
                       <td className="py-1.5 pr-4 font-medium">{s.sheet}</td>
-                      <td className="py-1.5 pr-4" style={{ color: s.mandatory ? 'var(--danger)' : 'var(--foreground-muted)' }}>
-                        {s.mandatory ? 'Mandatory' : 'Optional'}
+                      <td className="py-1.5 pr-4">
+                        <StatusBadge tone={s.mandatory ? 'danger' : 'neutral'}>{s.mandatory ? 'Mandatory' : 'Optional'}</StatusBadge>
                       </td>
-                      <td className="py-1.5 pr-4" style={{ color: 'var(--foreground-muted)' }}>{s.rows}</td>
-                      <td className="py-1.5 pr-4" style={{ color: 'var(--foreground-muted)' }}>{s.covers}</td>
+                      <td className="py-1.5 pr-4" style={{ color: 'var(--text-muted)' }}>{s.rows}</td>
+                      <td className="py-1.5 pr-4" style={{ color: 'var(--text-muted)' }}>{s.covers}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               The same instructions are built into the workbook itself, on its first sheet — &quot;Read Me First&quot; —
               so they travel with the file even if someone else opens it later.
             </p>
           </div>
         )}
-      </div>
+      </SectionCard>
 
-      <div className="card p-5 space-y-3">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          Step 1 — Download template
-        </h2>
-        <button
-          type="button"
-          onClick={downloadTemplate}
-          disabled={downloading}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
+      <SectionCard title="Step 1 — Download template">
+        <Button variant="primary" onClick={downloadTemplate} loading={downloading} leftIcon={<Icon name="download" size={16} />}>
           {downloading ? 'Preparing…' : 'Download Excel Template'}
-        </button>
-      </div>
+        </Button>
+      </SectionCard>
 
-      <div className="card p-5 space-y-3">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-          Step 2 — Upload filled template
-        </h2>
-        <input
-          type="file"
-          accept=".xlsx,.xls"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) handleFile(f);
-          }}
-          className="text-sm"
-        />
-        {parsing && <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Reading and validating…</p>}
-        {fileError && (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
-            {fileError}
-          </div>
-        )}
-        {blankCodeCount > 0 && (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--warning-soft)', color: 'var(--warning)' }}>
-            {blankCodeCount} row{blankCodeCount !== 1 ? 's' : ''} across the workbook had a blank Employee Code and could not be
-            matched to anyone — they were skipped.
-          </div>
-        )}
-        {rows.length > 0 && sheetsSeen.length < 5 && (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--warning-soft)', color: 'var(--warning)' }}>
-            Only found sheet(s): {sheetsSeen.join(', ') || 'none'}. Missing mandatory sheets are treated as missing for every
-            employee.
-          </div>
-        )}
-      </div>
+      <SectionCard title="Step 2 — Upload filled template">
+        <div className="space-y-3">
+          <FilePicker
+            accept=".xlsx,.xls"
+            fileName={fileName}
+            hint="Excel workbook (.xlsx / .xls) built from the template above — nothing is saved on upload"
+            onChange={(f) => {
+              setFileName(f?.name ?? null);
+              if (f) handleFile(f);
+            }}
+          />
+          {parsing && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Reading and validating…</p>}
+          {fileError && <Alert tone="danger">{fileError}</Alert>}
+          {blankCodeCount > 0 && (
+            <Alert tone="warning">
+              {blankCodeCount} row{blankCodeCount !== 1 ? 's' : ''} across the workbook had a blank Employee Code and could not be
+              matched to anyone — they were skipped.
+            </Alert>
+          )}
+          {rows.length > 0 && sheetsSeen.length < 5 && (
+            <Alert tone="warning">
+              Only found sheet(s): {sheetsSeen.join(', ') || 'none'}. Missing mandatory sheets are treated as missing for every
+              employee.
+            </Alert>
+          )}
+        </div>
+      </SectionCard>
 
       {rows.length > 0 && (
-        <div className="card p-5 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
-              Step 3 — Review &amp; import ({rows.length} employee{rows.length !== 1 ? 's' : ''} found, {blockedCount} blocked,{' '}
-              {readyCount} ready
-              {finishedCount > 0
-                ? `, ${importedCount} imported${partialCount ? `, ${partialCount} partial` : ''}${failedCount ? `, ${failedCount} failed` : ''}`
-                : ''}
-              )
-            </h2>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={downloadErrorFile}
-                disabled={blockedCount + failedCount + partialCount === 0}
-                className="rounded-lg border px-4 py-2 text-sm font-medium transition disabled:opacity-50"
-                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-              >
-                Download Error File
-              </button>
-              <button
-                type="button"
-                onClick={runImport}
-                disabled={importing || readyCount === 0}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {importing ? 'Importing…' : `Import ${readyCount} Employee${readyCount !== 1 ? 's' : ''}`}
-              </button>
-            </div>
-          </div>
+        <>
+          <KPIGrid columns={finishedCount > 0 ? 4 : 3}>
+            <KPICard label="Found" value={rows.length} tone="info" subtitle="employees in the workbook" />
+            <KPICard label="Ready" value={readyCount} tone={readyCount > 0 ? 'success' : 'warning'} subtitle={`${newCount} new · ${updateCount} update${updateCount === 1 ? '' : 's'}`} />
+            <KPICard label="Blocked" value={blockedCount} tone={blockedCount > 0 ? 'danger' : 'success'} subtitle="not imported — see Details" />
+            {finishedCount > 0 && (
+              <KPICard
+                label="Result"
+                value={`${importedCount} / ${partialCount} / ${failedCount}`}
+                tone={failedCount + partialCount > 0 ? 'warning' : 'success'}
+                subtitle="imported / partial / failed"
+              />
+            )}
+          </KPIGrid>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
-                  <th className="py-2 pr-4">Employee Code</th>
-                  <th className="py-2 pr-4">Name</th>
-                  <th className="py-2 pr-4">New?</th>
-                  <th className="py-2 pr-4">Status</th>
-                  {PHASES.map((p) => (
-                    <th key={p} className="py-2 pr-4">{PHASE_LABEL[p]}</th>
-                  ))}
-                  <th className="py-2 pr-4">Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, idx) => {
-                  const mandatoryPresence: Record<Phase, { present: boolean; errors: string[] }> = {
-                    basic: r.data.basic, jobProfile: r.data.jobProfile, ctc: r.data.ctc, salary: r.data.salary, kyc: r.data.kyc,
-                  };
-                  return (
-                    <tr key={r.data.code + idx} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td className="py-2 pr-4">{r.resolvedEmployeeCode ?? r.data.code}</td>
-                      <td className="py-2 pr-4">{r.data.displayName}</td>
-                      <td className="py-2 pr-4">{r.data.isNewEmployee ? 'Yes' : 'No'}</td>
-                      <td className="py-2 pr-4 font-medium" style={{ color: STATE_COLOR[r.state] }}>
-                        {STATE_LABEL[r.state]}
-                      </td>
-                      {PHASES.map((p) => (
-                        <td key={p} className="py-2 pr-4" style={{ color: 'var(--foreground-muted)' }}>
-                          {r.state === 'blocked'
-                            ? !mandatoryPresence[p].present
-                              ? 'missing'
-                              : mandatoryPresence[p].errors.length > 0
-                                ? 'error'
-                                : 'ok'
-                            : r.phase[p]}
-                        </td>
-                      ))}
-                      <td className="py-2 pr-4 max-w-md" style={{ color: 'var(--foreground-muted)' }}>
-                        {r.state === 'blocked'
-                          ? r.data.blockReasons.join('; ')
-                          : [...Object.values(r.phaseError), ...r.extraErrors].join('; ') || (r.data.warnings.length ? r.data.warnings.join('; ') : '')}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          <SectionCard
+            title="Step 3 — Review & import"
+            count={rows.length}
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                {importing && (
+                  <span className="text-sm font-medium" style={{ color: 'var(--color-warning)' }}>
+                    Importing {progress.done} of {progress.total}…
+                  </span>
+                )}
+                <Button variant="secondary" onClick={downloadErrorFile} disabled={blockedCount + failedCount + partialCount === 0} leftIcon={<Icon name="download" size={16} />}>
+                  Download Error File
+                </Button>
+                {finishedCount > 0 && !importing && (
+                  <Button variant="secondary" onClick={downloadResultCsv} leftIcon={<Icon name="download" size={16} />}>
+                    Download Result (CSV)
+                  </Button>
+                )}
+                <Button variant="primary" onClick={() => setConfirmImport(true)} disabled={importDisabled} loading={importing}>
+                  {importing
+                    ? `Importing ${progress.done} of ${progress.total}…`
+                    : hasRun
+                      ? 'Import finished'
+                      : `Import ${readyCount} Employee${readyCount !== 1 ? 's' : ''}`}
+                </Button>
+              </div>
+            }
+            flush
+          >
+            <DataTable variant="card" columns={columns} data={tableRows} rowKey={(r) => r.id} emptyMessage="No rows." />
+          </SectionCard>
+        </>
       )}
+
+      <ConfirmDialog
+        title={`Import ${readyCount} employee${readyCount !== 1 ? 's' : ''}?`}
+        confirmLabel={`Import ${readyCount} Employee${readyCount !== 1 ? 's' : ''}`}
+        isOpen={confirmImport}
+        onConfirm={runImport}
+        onClose={() => setConfirmImport(false)}
+        message={
+          <span className="block space-y-2">
+            <span className="block">
+              This creates <strong style={{ color: 'var(--text-primary)' }}>{newCount}</strong> new employee record{newCount === 1 ? '' : 's'} and
+              updates <strong style={{ color: 'var(--text-primary)' }}>{updateCount}</strong>, and writes their Job Profile, CTC, Salary and KYC
+              (plus any optional sheets).
+            </span>
+            <span className="block" style={{ color: 'var(--color-danger-text)' }}>
+              It can&apos;t be undone from here. The import is not one transaction: a sheet that fails after Basic leaves that
+              employee partially imported — you&apos;ll see exactly which sheets in the result.
+            </span>
+          </span>
+        }
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission, checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -18,6 +19,33 @@ import { recordReportingChange, resolveNoticePeriod } from '@/lib/employee/resol
 import { scopeContextFromHeaders, visibleEmployeeWhere } from '@/lib/employee/scope';
 import { audit } from '@/lib/platform/audit/service';
 import { emitPlatformEvent } from '@/lib/platform/events';
+
+/**
+ * Sort allowlist for the Employees list (UI-redesign scope exception —
+ * see CLAUDE.md: sortBy/sortDir on a GET list endpoint, fields never taken
+ * from the client string directly). `name` sorts by first name then last
+ * name; department/designation/unit are deliberately not offered — they
+ * live on `jobInfos`, a to-many relation Prisma can't order a query by
+ * without a raw query or a schema change, out of scope here.
+ */
+const EMPLOYEE_SORT_FIELDS: Record<string, Prisma.EmployeeOrderByWithRelationInput[]> = {
+  name: [{ firstName: 'asc' }, { lastName: 'asc' }],
+  employeeCode: [{ employeeCode: 'asc' }],
+  createdAt: [{ createdAt: 'asc' }],
+  status: [{ status: 'asc' }],
+};
+
+function employeeOrderBy(sortBy: string | null, sortDir: string | null): Prisma.EmployeeOrderByWithRelationInput[] {
+  const fields = sortBy ? EMPLOYEE_SORT_FIELDS[sortBy] : undefined;
+  // Unknown/absent sortBy falls back to the exact pre-existing default —
+  // every caller that never passes sortBy is unaffected.
+  if (!fields) return [{ createdAt: 'desc' }];
+  const dir = sortDir === 'desc' ? 'desc' : 'asc';
+  return fields.map((f) => {
+    const [key] = Object.keys(f);
+    return { [key]: dir } as Prisma.EmployeeOrderByWithRelationInput;
+  });
+}
 
 export async function GET(request: NextRequest) {
   const permErr = await checkEmployeePermission(request);
@@ -37,15 +65,19 @@ export async function GET(request: NextRequest) {
   const departmentId = searchParams.get('departmentId');
   const designationId = searchParams.get('designationId');
   const employeeTypeId = searchParams.get('employeeTypeId');
+  const unitId = searchParams.get('unitId');
+  const sortBy = searchParams.get('sortBy');
+  const sortDir = searchParams.get('sortDir');
 
   const jobInfoFilter =
-    departmentId || designationId || employeeTypeId
+    departmentId || designationId || employeeTypeId || unitId
       ? {
           some: {
             effectiveTo: null,
             ...(departmentId ? { departmentId: parseInt(departmentId) } : {}),
             ...(designationId ? { designationId: parseInt(designationId) } : {}),
             ...(employeeTypeId ? { employeeTypeId: parseInt(employeeTypeId) } : {}),
+            ...(unitId ? { unitId: parseInt(unitId) } : {}),
           },
         }
       : undefined;
@@ -78,7 +110,7 @@ export async function GET(request: NextRequest) {
       where,
       skip: (page - 1) * limit,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: employeeOrderBy(sortBy, sortDir),
       include: {
         company: { select: { id: true, name: true } },
         personalDetails: true,

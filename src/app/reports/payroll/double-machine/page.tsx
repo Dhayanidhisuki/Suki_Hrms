@@ -9,8 +9,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useToast } from '@/components/ui';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import {
+  Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  StatusBadge, statusTone, useToast, type BadgeTone,
+} from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DmDailyRow {
@@ -71,17 +75,16 @@ interface ReportData {
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const statusColor: Record<string, string> = {
-  APPROVED: '#166534',
-  PENDING: '#b45309',
-  REJECTED: '#dc2626',
-};
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
+  value: m,
+  label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
+}));
 
-const legacyStatusColor: Record<string, string> = {
-  draft: '#6b7280',
-  process: '#b45309',
-  hold: '#dc2626',
-  complete: '#166534',
+const legacyStatusTone: Record<string, BadgeTone> = {
+  draft: 'neutral',
+  process: 'warning',
+  hold: 'danger',
+  complete: 'success',
 };
 
 export default function DoubleMachineReportPage() {
@@ -89,23 +92,32 @@ export default function DoubleMachineReportPage() {
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
 
+  // Discards a stale response rather than letting it clobber a later one —
+  // React dev-mode's StrictMode double-invoke otherwise fires two real
+  // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/reports/payroll/double-machine?year=${year}&month=${month}`);
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error ?? 'Failed to load report');
-      }
-      setData(await res.json());
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? 'Failed to load report');
+      if (seq !== fetchSeqRef.current) return;
+      setData(json);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setData(null);
-      toast.error(err instanceof Error ? err.message : 'Failed to load report');
+      const message = err instanceof Error ? err.message : 'Failed to load report';
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
 
@@ -137,241 +149,238 @@ export default function DoubleMachineReportPage() {
     downloadUrl(`/api/reports/payroll/double-machine?${params.toString()}`);
   };
 
+  const sourceComputedDiff = data ? Math.abs(data.totals.totalApprovedIncentive - data.totals.computedDmIncentive) : 0;
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Complete Double Machine Report</h1>
-        <div className="flex items-center gap-2">
-          <select
-            value={month}
-            onChange={(e) => setMonth(Number(e.target.value))}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-              <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' })}</option>
-            ))}
-          </select>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' }}
-          />
-          <button onClick={() => handleExport(false)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: 'var(--primary)' }}>
-            Export Summary CSV
-          </button>
-          <button onClick={() => handleExport(true)} className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-            Export Detail CSV
-          </button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Reports"
+        title="Complete Double Machine Report"
+        description="Per-employee double-machine incentive — source day entries and legacy manual HR entries reconciled against the payroll-computed DM incentive."
+        actions={
+          <>
+            <div className="w-40">
+              <SearchableSelect
+                value={month}
+                options={MONTH_OPTIONS}
+                onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+                placeholder="Month"
+              />
+            </div>
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="form-control w-24"
+            />
+            <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
+              Export Summary CSV
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
+              Export Detail CSV
+            </Button>
+          </>
+        }
+      />
 
       {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
+        <div className="flex justify-center p-8"><Spinner /></div>
+      ) : error ? (
+        <Alert tone="danger">{error}</Alert>
       ) : data ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Summary Cards */}
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Employees with DM Entries</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{data.rows.length}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Total Approved Incentive (Source)</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.totalApprovedIncentive)}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Computed DM Incentive (Payroll)</div>
-              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.computedDmIncentive)}</div>
-            </div>
-            <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Source vs Computed Diff</div>
-              <div className="text-2xl font-bold" style={{ color: Math.abs(data.totals.totalApprovedIncentive - data.totals.computedDmIncentive) > 1 ? '#dc2626' : '#166534' }}>
-                {money(Math.abs(data.totals.totalApprovedIncentive - data.totals.computedDmIncentive))}
-              </div>
-            </div>
-          </div>
-
-          {/* Expand/Collapse controls */}
-          <div className="flex items-center gap-2">
-            <button onClick={expandAll} className="rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Expand All
-            </button>
-            <button onClick={collapseAll} className="rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-              Collapse All
-            </button>
-          </div>
+          <KPIGrid columns={4}>
+            <KPICard label="Employees with DM Entries" value={data.rows.length} tone="info" />
+            <KPICard label="Total Approved Incentive (Source)" value={money(data.totals.totalApprovedIncentive)} tone="success" />
+            <KPICard label="Computed DM Incentive (Payroll)" value={money(data.totals.computedDmIncentive)} tone="accent" />
+            <KPICard label="Source vs Computed Diff" value={money(sourceComputedDiff)} tone={sourceComputedDiff > 1 ? 'danger' : 'success'} />
+          </KPIGrid>
 
           {/* Monthly Summary Table */}
-          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}></th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Code</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Name</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Dept</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Entries</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Approved</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Pending</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Work Hrs</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Calc Incentive<br />(Source)</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Approved Incentive<br />(Source)</th>
-                  <th className="px-3 py-3 text-right font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>DM Incentive<br />(Payroll)</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Match</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Legacy DM</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--foreground-muted)' }}>Legacy Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--foreground-muted)' }}>
-                      No double machine entries found for this period.
-                    </td>
+          <SectionCard
+            title="Per-Employee Double Machine"
+            count={data.rows.length}
+            actions={
+              <>
+                <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
+                <Button size="xs" variant="secondary" onClick={collapseAll}>Collapse All</Button>
+              </>
+            }
+            flush
+          >
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Entries</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Work Hrs</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Calc Incentive<br />(Source)</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved Incentive<br />(Source)</th>
+                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>DM Incentive<br />(Payroll)</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Match</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Legacy DM</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Legacy Status</th>
                   </tr>
-                ) : (
-                  data.rows.map((r) => (
-                    <>
-                      <tr
-                        key={r.id}
-                        className="transition-colors cursor-pointer"
-                        style={{ borderTop: '1px solid var(--border)' }}
-                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-hover)')}
-                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                        onClick={() => r.totalEntries > 0 && toggleRow(r.id)}
-                      >
-                        <td className="px-3 py-3 text-center">
-                          {r.totalEntries > 0 && (
-                            <span className="text-xs" style={{ color: 'var(--accent)' }}>
-                              {expandedRows.has(r.id) ? '▼' : '▶'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--foreground)' }}>{r.employeeCode}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{r.employeeName}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--foreground)' }}>{r.department}</td>
-                        <td className="px-3 py-3 text-center" style={{ color: 'var(--foreground)' }}>{r.totalEntries}</td>
-                        <td className="px-3 py-3 text-center">
-                          <span className="text-xs font-medium text-green-600">{r.approvedEntries}</span>
-                        </td>
-                        <td className="px-3 py-3 text-center">
-                          <span className="text-xs font-medium" style={{ color: r.pendingEntries > 0 ? '#b45309' : 'var(--foreground-muted)' }}>{r.pendingEntries}</span>
-                        </td>
-                        <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground)' }}>{r.totalWorkingHours.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground-muted)' }}>{money(r.totalCalculatedIncentive)}</td>
-                        <td className="px-3 py-3 text-right font-medium" style={{ color: 'var(--foreground)' }}>{money(r.totalApprovedIncentive)}</td>
-                        <td className="px-3 py-3 text-right font-medium" style={{ color: 'var(--foreground)' }}>{money(r.computedDmIncentive)}</td>
-                        <td className="px-3 py-3 text-center">
-                          {r.totalApprovedIncentive > 0 || r.computedDmIncentive > 0 ? (
-                            <span className={`text-xs font-bold ${r.sourceVsComputedMatch ? 'text-green-600' : 'text-red-500'}`}>
-                              {r.sourceVsComputedMatch ? '✓' : '✗'}
-                            </span>
-                          ) : (
-                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 text-right" style={{ color: 'var(--foreground-muted)' }}>
-                          {r.legacyDoubleMachine > 0 ? money(r.legacyDoubleMachine) : '—'}
-                        </td>
-                        <td className="px-3 py-3 text-center">
-                          {r.legacyStatus !== '—' ? (
-                            <span className="text-xs font-medium" style={{ color: legacyStatusColor[r.legacyStatus] ?? 'var(--foreground)' }}>
-                              {r.legacyStatus}
-                            </span>
-                          ) : (
-                            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>—</span>
-                          )}
-                        </td>
-                      </tr>
-                      {expandedRows.has(r.id) && r.dailyBreakdown.length > 0 && (
-                        <tr style={{ backgroundColor: 'var(--surface-hover)' }}>
-                          <td colSpan={14} className="px-6 py-3">
-                            <div className="overflow-x-auto">
-                              <table className="min-w-full text-xs">
-                                <thead>
-                                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Date</th>
-                                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Machine 1</th>
-                                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>Machine 2</th>
-                                    <th className="px-2 py-2 text-center font-medium" style={{ color: 'var(--foreground-muted)' }}>Num Machines</th>
-                                    <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Working Hours</th>
-                                    <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Incentive Rate</th>
-                                    <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground-muted)' }}>Calculated Incentive</th>
-                                    <th className="px-2 py-2 text-center font-medium" style={{ color: 'var(--foreground-muted)' }}>Status</th>
-                                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--foreground-muted)' }}>HR Remarks</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {r.dailyBreakdown.map((d, i) => (
-                                    <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
-                                      <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.date}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.machine1}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--foreground)' }}>{d.machine2}</td>
-                                      <td className="px-2 py-2 text-center" style={{ color: 'var(--foreground)' }}>{d.numMachines}</td>
-                                      <td className="px-2 py-2 text-right" style={{ color: 'var(--foreground)' }}>{d.workingHours.toFixed(2)}</td>
-                                      <td className="px-2 py-2 text-right" style={{ color: 'var(--foreground)' }}>{money(d.incentiveRate)}</td>
-                                      <td className="px-2 py-2 text-right font-medium" style={{ color: 'var(--foreground)' }}>{money(d.calculatedIncentive)}</td>
-                                      <td className="px-2 py-2 text-center">
-                                        <span className="text-xs font-medium" style={{ color: statusColor[d.status] ?? 'var(--foreground)' }}>
-                                          {d.status}
-                                        </span>
-                                      </td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--foreground-muted)' }}>{d.hrRemarks ?? '—'}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                                <tfoot>
-                                  <tr style={{ borderTop: '2px solid var(--border)' }}>
-                                    <td colSpan={4} className="px-2 py-2 text-right font-bold" style={{ color: 'var(--foreground)' }}>Totals:</td>
-                                    <td className="px-2 py-2 text-right font-bold" style={{ color: 'var(--foreground)' }}>{r.totalWorkingHours.toFixed(2)}</td>
-                                    <td></td>
-                                    <td className="px-2 py-2 text-right font-bold" style={{ color: 'var(--foreground)' }}>{money(r.totalCalculatedIncentive)}</td>
-                                    <td colSpan={2}></td>
-                                  </tr>
-                                </tfoot>
-                              </table>
-                            </div>
-                            {/* Legacy entry info */}
-                            {r.legacyDoubleMachine > 0 && (
-                              <div className="mt-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border)' }}>
-                                <div className="font-semibold mb-1" style={{ color: 'var(--foreground)' }}>Legacy DoubleMachineIncentive Entry (Manual HR)</div>
-                                <div className="grid grid-cols-2 gap-2 md:grid-cols-5" style={{ color: 'var(--foreground)' }}>
-                                  <div>DM: <span className="font-medium">{money(r.legacyDoubleMachine)}</span></div>
-                                  <div>Att Bonus: <span className="font-medium">{money(r.legacyAttendanceBonus)}</span></div>
-                                  <div>Shift Inc: <span className="font-medium">{money(r.legacyShiftIncentive)}</span></div>
-                                  <div>OT Weekly: <span className="font-medium">{money(r.legacyOtWeeklyInc)}</span></div>
-                                  <div>Employee R: <span className="font-medium">{money(r.legacyEmployeeR)}</span></div>
-                                </div>
-                                <div className="mt-1" style={{ color: 'var(--foreground-muted)' }}>Status: {r.legacyStatus}</div>
-                              </div>
+                </thead>
+                <tbody>
+                  {data.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                        No double machine entries found for this period.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.rows.map((r, idx) => (
+                      <Fragment key={r.id}>
+                        <tr
+                          className="transition-colors cursor-pointer"
+                          style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent')}
+                          onClick={() => r.totalEntries > 0 && toggleRow(r.id)}
+                        >
+                          <td className="px-3 py-3 text-center">
+                            {r.totalEntries > 0 && (
+                              <Icon
+                                name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'}
+                                size={14}
+                                strokeWidth={2}
+                                className="inline-block"
+                                style={{ color: 'var(--primary)' }}
+                              />
+                            )}
+                          </td>
+                          <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeCode}</td>
+                          <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
+                          <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
+                          <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalEntries}</td>
+                          <td className="px-3 py-3 text-center">
+                            <span className="text-xs font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>{r.approvedEntries}</span>
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <span className="text-xs font-medium tabular-nums" style={{ color: r.pendingEntries > 0 ? 'var(--color-warning)' : 'var(--text-muted)' }}>{r.pendingEntries}</span>
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalWorkingHours.toFixed(2)}</td>
+                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{money(r.totalCalculatedIncentive)}</td>
+                          <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.totalApprovedIncentive)}</td>
+                          <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.computedDmIncentive)}</td>
+                          <td className="px-3 py-3 text-center">
+                            {r.totalApprovedIncentive > 0 || r.computedDmIncentive > 0 ? (
+                              <StatusBadge tone={r.sourceVsComputedMatch ? 'success' : 'danger'}>
+                                <Icon name={r.sourceVsComputedMatch ? 'check' : 'close'} size={12} strokeWidth={2.5} />
+                                {r.sourceVsComputedMatch ? 'Match' : 'Mismatch'}
+                              </StatusBadge>
+                            ) : (
+                              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                            {r.legacyDoubleMachine > 0 ? money(r.legacyDoubleMachine) : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            {r.legacyStatus !== '—' ? (
+                              <StatusBadge tone={legacyStatusTone[r.legacyStatus] ?? 'neutral'}>
+                                {r.legacyStatus}
+                              </StatusBadge>
+                            ) : (
+                              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
                             )}
                           </td>
                         </tr>
-                      )}
-                    </>
-                  ))
+                        {expandedRows.has(r.id) && r.dailyBreakdown.length > 0 && (
+                          <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                            <td colSpan={14} className="px-6 py-3">
+                              <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                                <table className="min-w-full text-xs">
+                                  <thead>
+                                    <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+                                      <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Date</th>
+                                      <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Machine 1</th>
+                                      <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Machine 2</th>
+                                      <th className="px-2 py-2 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Num Machines</th>
+                                      <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Working Hours</th>
+                                      <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Incentive Rate</th>
+                                      <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Calculated Incentive</th>
+                                      <th className="px-2 py-2 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                                      <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>HR Remarks</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {r.dailyBreakdown.map((d, i) => (
+                                      <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                                        <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.date}</td>
+                                        <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.machine1}</td>
+                                        <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.machine2}</td>
+                                        <td className="px-2 py-2 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.numMachines}</td>
+                                        <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.workingHours.toFixed(2)}</td>
+                                        <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(d.incentiveRate)}</td>
+                                        <td className="px-2 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(d.calculatedIncentive)}</td>
+                                        <td className="px-2 py-2 text-center">
+                                          <StatusBadge tone={statusTone(d.status)}>
+                                            {d.status}
+                                          </StatusBadge>
+                                        </td>
+                                        <td className="px-2 py-2" style={{ color: 'var(--text-muted)' }}>{d.hrRemarks ?? '—'}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                  <tfoot>
+                                    <tr style={{ borderTop: '2px solid var(--border-main)' }}>
+                                      <td colSpan={4} className="px-2 py-2 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Totals:</td>
+                                      <td className="px-2 py-2 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalWorkingHours.toFixed(2)}</td>
+                                      <td></td>
+                                      <td className="px-2 py-2 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.totalCalculatedIncentive)}</td>
+                                      <td colSpan={2}></td>
+                                    </tr>
+                                  </tfoot>
+                                </table>
+                              </div>
+                              {/* Legacy entry info */}
+                              {r.legacyDoubleMachine > 0 && (
+                                <div className="mt-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                                  <div className="font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Legacy DoubleMachineIncentive Entry (Manual HR)</div>
+                                  <div className="grid grid-cols-2 gap-2 md:grid-cols-5" style={{ color: 'var(--text-primary)' }}>
+                                    <div>DM: <span className="font-medium tabular-nums">{money(r.legacyDoubleMachine)}</span></div>
+                                    <div>Att Bonus: <span className="font-medium tabular-nums">{money(r.legacyAttendanceBonus)}</span></div>
+                                    <div>Shift Inc: <span className="font-medium tabular-nums">{money(r.legacyShiftIncentive)}</span></div>
+                                    <div>OT Weekly: <span className="font-medium tabular-nums">{money(r.legacyOtWeeklyInc)}</span></div>
+                                    <div>Employee R: <span className="font-medium tabular-nums">{money(r.legacyEmployeeR)}</span></div>
+                                  </div>
+                                  <div className="mt-1" style={{ color: 'var(--text-muted)' }}>Status: {r.legacyStatus}</div>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    ))
+                  )}
+                </tbody>
+                {data.rows.length > 0 && (
+                  <tfoot>
+                    <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+                      <td colSpan={4}></td>
+                      <td className="px-3 py-3 text-center font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.totals.totalEntries}</td>
+                      <td className="px-3 py-3 text-center font-bold tabular-nums" style={{ color: 'var(--color-success)' }}>{data.totals.approvedEntries}</td>
+                      <td></td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.totals.totalWorkingHours.toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.totalCalculatedIncentive)}</td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.totalApprovedIncentive)}</td>
+                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.computedDmIncentive)}</td>
+                      <td colSpan={3}></td>
+                    </tr>
+                  </tfoot>
                 )}
-              </tbody>
-              {data.rows.length > 0 && (
-                <tfoot>
-                  <tr style={{ borderTop: '2px solid var(--border)', backgroundColor: 'var(--surface-hover)' }}>
-                    <td colSpan={4}></td>
-                    <td className="px-3 py-3 text-center font-bold" style={{ color: 'var(--foreground)' }}>{data.totals.totalEntries}</td>
-                    <td className="px-3 py-3 text-center font-bold text-green-600">{data.totals.approvedEntries}</td>
-                    <td></td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{data.totals.totalWorkingHours.toFixed(2)}</td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.totalCalculatedIncentive)}</td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.totalApprovedIncentive)}</td>
-                    <td className="px-3 py-3 text-right font-bold" style={{ color: 'var(--foreground)' }}>{money(data.totals.computedDmIncentive)}</td>
-                    <td colSpan={3}></td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
+              </table>
+            </div>
+          </SectionCard>
         </div>
       ) : null}
     </div>

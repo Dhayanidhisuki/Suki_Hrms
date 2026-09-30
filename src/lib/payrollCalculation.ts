@@ -227,7 +227,7 @@ export async function calculatePayrollRun(payrollRunId: number) {
       where: { employeeId_year_month: { employeeId: emp.id, year, month } },
     });
 
-    if (!summary || summary.status === 'OPEN') {
+    if (!summary || summary.status === 'OPEN' || !summary.verifiedAt) {
       await prisma.payrollLine.update({
         where: { id: line.id },
         data: {
@@ -248,7 +248,11 @@ export async function calculatePayrollRun(payrollRunId: number) {
           otherDeductionsTotal: 0,
           netSalary: 0,
           status: 'HOLD',
-          holdReason: !summary ? 'No attendance record for this period' : 'Attendance not finalized for this period',
+          holdReason: !summary
+            ? 'No attendance record for this period'
+            : summary.status === 'OPEN'
+              ? 'Attendance not finalized for this period'
+              : 'Attendance not verified for this period',
         },
       });
       await prisma.payrollLineComponent.deleteMany({ where: { payrollLineId: line.id, isAdhoc: false } });

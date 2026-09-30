@@ -17,11 +17,11 @@ interface AttendanceSeriesItem {
 function Column({ item }: { item: AttendanceSeriesItem }) {
   const overlay =
     item.present > 0
-      ? { value: item.present, color: "var(--success)", soft: "var(--success-soft)" }
+      ? { value: item.present, color: "var(--color-success)", soft: "var(--color-success-bg)" }
       : item.absent > 0
-        ? { value: item.absent, color: "var(--warning)", soft: "var(--warning-soft)" }
+        ? { value: item.absent, color: "var(--color-warning)", soft: "var(--color-warning-bg)" }
         : item.leave > 0
-          ? { value: item.leave, color: "var(--danger)", soft: "var(--danger-soft)" }
+          ? { value: item.leave, color: "var(--color-danger)", soft: "var(--color-danger-bg)" }
           : null;
 
   const pct = (value: number) => `${(value / MAX) * 100}%`;
@@ -43,7 +43,7 @@ function Column({ item }: { item: AttendanceSeriesItem }) {
           />
         )}
       </div>
-      <span className="w-full truncate text-center text-[11px]" style={{ color: "var(--foreground-muted)" }}>
+      <span className="w-full truncate text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
         {item.label}
       </span>
     </div>
@@ -54,9 +54,9 @@ export default function AttendanceChart() {
   const [series, setSeries] = useState<AttendanceSeriesItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [legend, setLegend] = useState([
-    { label: "Present", color: "var(--success)" },
-    { label: "Absent", color: "var(--warning)" },
-    { label: "Leave", color: "var(--danger)" },
+    { label: "Present", color: "var(--color-success)" },
+    { label: "Absent", color: "var(--color-warning)" },
+    { label: "Leave", color: "var(--color-danger)" },
   ]);
 
   useEffect(() => {
@@ -75,9 +75,9 @@ export default function AttendanceChart() {
 
           if (total > 0) {
             setLegend([
-              { label: `Present ${Math.round((totalPresent / total) * 100)}%`, color: "var(--success)" },
-              { label: `Absent ${Math.round((totalAbsent / total) * 100)}%`, color: "var(--warning)" },
-              { label: `Leave ${Math.round((totalLeave / total) * 100)}%`, color: "var(--danger)" },
+              { label: `Present ${Math.round((totalPresent / total) * 100)}%`, color: "var(--color-success)" },
+              { label: `Absent ${Math.round((totalAbsent / total) * 100)}%`, color: "var(--color-warning)" },
+              { label: `Leave ${Math.round((totalLeave / total) * 100)}%`, color: "var(--color-danger)" },
             ]);
           }
         }
@@ -108,7 +108,7 @@ export default function AttendanceChart() {
           <select
             defaultValue="Daily"
             className="rounded-full border px-3 py-1.5 text-[11px] font-semibold outline-none"
-            style={{ borderColor: "var(--border)", color: "var(--foreground-muted)", background: "var(--surface)" }}
+            style={{ borderColor: "var(--border-main)", color: "var(--text-muted)", background: "var(--bg-card)" }}
             aria-label="Chart range"
           >
             <option>Daily</option>
@@ -119,7 +119,7 @@ export default function AttendanceChart() {
       >
         <div className="ml-auto flex flex-wrap items-center gap-4">
           {legend.map((entry) => (
-            <span key={entry.label} className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--foreground-muted)" }}>
+            <span key={entry.label} className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: entry.color }} />
               {entry.label}
             </span>
@@ -128,7 +128,7 @@ export default function AttendanceChart() {
       </PanelHeader>
 
       <div className="flex items-start gap-3 px-5 pb-5">
-        <div className="flex h-[240px] w-9 flex-col justify-between pb-0 text-right text-[10px]" style={{ color: "var(--foreground-muted)" }}>
+        <div className="flex h-[240px] w-9 flex-col justify-between pb-0 text-right text-[10px]" style={{ color: "var(--text-muted)" }}>
           {AXIS.map((tick) => (
             <span key={tick}>{tick}%</span>
           ))}
@@ -139,7 +139,7 @@ export default function AttendanceChart() {
               <Column key={item.label} item={item} />
             ))
           ) : (
-            <p style={{ color: "var(--foreground-muted)" }} className="text-center py-4 w-full">
+            <p style={{ color: "var(--text-muted)" }} className="text-center py-4 w-full">
               No attendance data available
             </p>
           )}

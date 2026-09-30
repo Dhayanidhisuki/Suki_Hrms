@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface ChecklistItem {
@@ -113,16 +113,19 @@ export default function ChecklistsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Training Checklists</h1>
-        <button
-          onClick={() => { setEditingId(null); setInitialValues({ checklistType: 'GENERAL' }); setModalOpen(true); }}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          + Add Checklist
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Training Checklists"
+        description="Reusable pre/post-training task lists — prefix an item with ! to make it mandatory."
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => { setEditingId(null); setInitialValues({ checklistType: 'GENERAL' }); setModalOpen(true); }}
+          >
+            + Add Checklist
+          </Button>
+        }
+      />
 
       <KPIGrid columns={3}>
         <KPICard label="Checklists" value={records.length} tone="info" />
@@ -130,9 +133,12 @@ export default function ChecklistsPage() {
         <KPICard label="Post-Training" value={records.filter((r) => r.checklistType === 'POST').length} tone="success" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <DataTable
+        variant="card"
+        clientPaging
+        statusFilterKey="isActive"
         columns={columns}
         data={records}
         loading={loading}
@@ -146,7 +152,7 @@ export default function ChecklistsPage() {
 
       <FormModal title={editingId ? 'Edit Checklist' : 'Add Checklist'} fields={fields} initialValues={initialValues}
         isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit}
-        submitLabel={editingId ? 'Update' : 'Create'} />
+        submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
 
       <ConfirmDialog title="Delete Checklist" message="Delete this checklist and all its items?"
         isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />

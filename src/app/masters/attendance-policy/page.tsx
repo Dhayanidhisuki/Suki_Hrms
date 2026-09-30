@@ -1,3 +1,8 @@
+/**
+ * Attendance Policy — company-scoped single-row config for break rules,
+ * grace periods, and half-day rules.
+ */
+
 'use client';
 
 import SingleConfigPage from '@/components/SingleConfigPage';

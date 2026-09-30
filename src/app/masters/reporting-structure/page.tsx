@@ -13,8 +13,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { KPIGrid, KPICard, useToast, useConfirm } from '@/components/ui';
-import { ArrowLeftRight, Briefcase, CircleCheck, Clock, Download, RefreshCw, Users } from 'lucide-react';
+import { KPIGrid, KPICard, PageHeader, Checkbox, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
+import { Briefcase, CircleCheck, Clock, Users } from 'lucide-react';
+import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import OrgChartCanvas from '@/components/masters/OrgChartCanvas';
 
@@ -71,8 +72,13 @@ interface ApiResponse {
   };
 }
 
+/** Above this many direct reports, the tree shows a "Show all N reports"
+ * expander instead of always rendering the full list — otherwise one large
+ * team dominates the whole screen. Only applies with no search/filter
+ * active; a live search always shows every match regardless of count. */
+const LARGE_TEAM_THRESHOLD = 15;
+
 export default function ReportingStructurePage() {
-  const { confirm } = useConfirm();
   const toast = useToast();
   const [tree, setTree] = useState<EmployeeNode[]>([]);
   const [flatList, setFlatList] = useState<FlatEmployee[]>([]);
@@ -90,13 +96,18 @@ export default function ReportingStructurePage() {
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'MANAGERS' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
   const [viewMode, setViewMode] = useState<'chart' | 'tree' | 'table'>('chart');
+  const [tablePage, setTablePage] = useState(1);
   const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
+  // Manager ids whose direct-report list has been expanded past the
+  // LARGE_TEAM_THRESHOLD cap via "Show all N reports".
+  const [expandedReportLists, setExpandedReportLists] = useState<Set<number>>(new Set());
 
   // Multi-select state for bulk assignment
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkManagerId, setBulkManagerId] = useState<string>('');
   const [bulkSecondManagerId, setBulkSecondManagerId] = useState<string>('');
   const [submittingBulk, setSubmittingBulk] = useState(false);
+  const [confirmUnassignOpen, setConfirmUnassignOpen] = useState(false);
 
   // Single edit modal/state
   const [editingEmployee, setEditingEmployee] = useState<FlatEmployee | null>(null);
@@ -133,18 +144,12 @@ export default function ReportingStructurePage() {
         setManagerOptions(json.managers);
       }
 
-      // Default expand all root nodes with direct reports
-      const autoExpand = new Set<number>();
-      const addExp = (nodes: EmployeeNode[]) => {
-        nodes.forEach((n) => {
-          if (n.directReports.length > 0) {
-            autoExpand.add(n.id);
-            addExp(n.directReports);
-          }
-        });
-      };
-      addExp(json.data || []);
-      setExpandedNodes(autoExpand);
+      // Start fully collapsed — at real company scale, auto-expanding every
+      // node (or even every root's whole subtree) means the first render
+      // tries to draw the entire org chart open. A search/filter still
+      // reveals its matches (see searchRevealIds below); this only affects
+      // what's open with no search active.
+      setExpandedNodes(new Set());
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch hierarchy';
       toast.error(msg);
@@ -288,6 +293,26 @@ export default function ReportingStructurePage() {
     return node.directReports.some(isTreeMatch);
   }, [visibleIdSet]);
 
+  const isFiltering = Boolean(search || deptFilter || statusFilter !== 'ALL');
+
+  // While a search/filter is active, auto-expand every node that has a
+  // matching descendant — otherwise a match hidden under a collapsed
+  // ancestor is invisible even though the search found it. Doesn't touch
+  // expandedNodes itself, so clearing the search reverts to whatever the
+  // user had manually expanded before searching.
+  const searchRevealIds = useMemo(() => {
+    if (!isFiltering) return new Set<number>();
+    const reveal = new Set<number>();
+    const walk = (node: EmployeeNode): boolean => {
+      const childMatch = node.directReports.map(walk).some(Boolean);
+      const selfMatch = visibleIdSet.has(node.id);
+      if (childMatch) reveal.add(node.id);
+      return selfMatch || childMatch;
+    };
+    tree.forEach(walk);
+    return reveal;
+  }, [isFiltering, tree, visibleIdSet]);
+
   // Bulk Assignment Handler
   const handleBulkAssign = async () => {
     if (selectedIds.size === 0) return;
@@ -332,18 +357,6 @@ export default function ReportingStructurePage() {
 
   // Bulk Unassign / Remove Manager
   const handleBulkUnassign = async () => {
-    if (selectedIds.size === 0) return;
-    if (
-      !(await confirm({
-        title: 'Remove manager assignment?',
-        message: `${selectedIds.size} selected employee(s) will become Root employees.`,
-        confirmLabel: 'Remove assignment',
-        tone: 'danger',
-      }))
-    ) {
-      return;
-    }
-
     setSubmittingBulk(true);
     try {
       const res = await fetch('/api/masters/reporting-structure', {
@@ -447,9 +460,12 @@ export default function ReportingStructurePage() {
     const initials = parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : name.slice(0, 2);
     return (
       <div
-        className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
-          isMgr ? 'bg-indigo-600 text-white shadow-sm' : 'bg-[var(--border-main)] text-[var(--text-primary)]'
-        }`}
+        className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+        style={
+          isMgr
+            ? { backgroundColor: 'var(--primary)', color: '#fff' }
+            : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }
+        }
       >
         {initials.toUpperCase()}
       </div>
@@ -461,47 +477,47 @@ export default function ReportingStructurePage() {
     if (!isTreeMatch(node)) return null;
 
     const hasReports = node.directReports.length > 0;
-    const isExpanded = expandedNodes.has(node.id);
+    const isExpanded = expandedNodes.has(node.id) || searchRevealIds.has(node.id);
     const isSelected = selectedIds.has(node.id);
+    const isUnassignedRoot = depth === 0 && node.reportingManagerId === null;
     const fullName = `${node.firstName} ${node.lastName}`.trim();
 
     return (
       <div key={node.id} className="relative">
         {/* Node Card */}
         <div
-          className={`flex items-center gap-3 py-2.5 px-3 rounded-lg border transition-all mb-1.5 ${
-            isSelected
-              ? 'bg-blue-50/90 border-blue-400 shadow-sm'
-              : 'bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)]/90 border-[var(--border-main)]'
-          }`}
-          style={{ marginLeft: `${depth * 28}px` }}
+          className="flex items-center gap-3 py-2.5 px-3 rounded-lg border transition-all mb-1.5"
+          style={{
+            marginLeft: `${depth * 28}px`,
+            backgroundColor: isSelected ? 'var(--primary-light)' : isUnassignedRoot ? 'var(--color-warning-bg)' : 'var(--bg-card)',
+            borderColor: isSelected ? 'var(--primary)' : isUnassignedRoot ? 'var(--color-warning)' : 'var(--border-main)',
+          }}
         >
           {/* Depth connector indent line indicator */}
           {depth > 0 && (
-            <div className="absolute -left-3.5 top-1/2 w-3.5 h-px bg-[var(--border-main)]" />
+            <div className="absolute -left-3.5 top-1/2 w-3.5 h-px" style={{ backgroundColor: 'var(--border-main)' }} />
           )}
 
           {/* Expand/Collapse Toggle Button */}
           {hasReports ? (
             <button
               onClick={() => toggleNode(node.id)}
-              className="w-5 h-5 flex items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] font-mono text-sm shrink-0 transition"
+              className="w-5 h-5 flex items-center justify-center rounded shrink-0 transition"
+              style={{ color: 'var(--text-muted)' }}
               title={isExpanded ? 'Collapse team' : 'Expand team'}
             >
-              {isExpanded ? '▼' : '▶'}
+              <Icon name="chevron" size={14} style={{ transform: isExpanded ? 'rotate(90deg)' : undefined }} />
             </button>
           ) : (
-            <div className="w-5 h-5 flex items-center justify-center text-slate-300 text-xs shrink-0">
+            <div className="w-5 h-5 flex items-center justify-center text-xs shrink-0" style={{ color: 'var(--text-muted)' }}>
               •
             </div>
           )}
 
           {/* Selection Checkbox */}
-          <input
-            type="checkbox"
+          <Checkbox
             checked={isSelected}
             onChange={() => toggleSelect(node.id)}
-            className="w-4 h-4 rounded border-[var(--border-main)] text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
           />
 
           {/* Avatar */}
@@ -509,27 +525,36 @@ export default function ReportingStructurePage() {
 
           {/* Employee Info */}
           <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
-            <span className="font-medium text-[var(--text-primary)] text-sm truncate">
+            <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>
               {fullName}
             </span>
-            <span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded">
+            <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
               {node.employeeCode}
             </span>
 
             {node.designation && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] font-medium">
+              <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
                 {node.designation}
               </span>
             )}
 
             {node.department && (
-              <span className="text-xs text-[var(--text-muted)] hidden sm:inline">
+              <span className="text-xs hidden sm:inline" style={{ color: 'var(--text-muted)' }}>
                 · {node.department}
               </span>
             )}
 
+            {isUnassignedRoot && (
+              <span className="text-xs px-2 py-0.5 rounded-full font-medium shrink-0" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)' }}>
+                No manager
+              </span>
+            )}
+
             {hasReports && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium shrink-0">
+              <span
+                className="text-xs px-2 py-0.5 rounded-full font-medium shrink-0 border"
+                style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)', borderColor: 'var(--primary)' }}
+              >
                 {node.directReports.length} direct report{node.directReports.length > 1 ? 's' : ''}
               </span>
             )}
@@ -538,18 +563,32 @@ export default function ReportingStructurePage() {
           {/* Quick Edit Action */}
           <button
             onClick={() => openEditModal(node.id)}
-            className="text-xs text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2.5 py-1 rounded border border-transparent hover:border-blue-200 transition shrink-0"
+            className="text-xs px-2.5 py-1 rounded border border-transparent transition shrink-0"
+            style={{ color: 'var(--primary)' }}
           >
             Edit Manager
           </button>
         </div>
 
         {/* Child nodes */}
-        {hasReports && isExpanded && (
-          <div className="border-l border-[var(--border-main)] ml-4 pl-1">
-            {node.directReports.map((child) => renderTreeNode(child, depth + 1))}
-          </div>
-        )}
+        {hasReports && isExpanded && (() => {
+          const capped = !isFiltering && node.directReports.length > LARGE_TEAM_THRESHOLD && !expandedReportLists.has(node.id);
+          const visibleChildren = capped ? node.directReports.slice(0, LARGE_TEAM_THRESHOLD) : node.directReports;
+          return (
+            <div className="border-l ml-4 pl-1" style={{ borderColor: 'var(--border-main)' }}>
+              {visibleChildren.map((child) => renderTreeNode(child, depth + 1))}
+              {capped && (
+                <button
+                  onClick={() => setExpandedReportLists((prev) => new Set(prev).add(node.id))}
+                  className="text-xs font-medium px-3 py-1.5 rounded-lg border ml-1 mt-1 mb-1.5"
+                  style={{ color: 'var(--primary)', borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+                >
+                  Show all {node.directReports.length} reports
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   };
@@ -557,53 +596,160 @@ export default function ReportingStructurePage() {
   const allVisibleSelected = filteredFlatList.length > 0 && filteredFlatList.every((e) => selectedIds.has(e.id));
   const someVisibleSelected = filteredFlatList.some((e) => selectedIds.has(e.id)) && !allVisibleSelected;
 
+  const selectStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
+
+  // Directory Table pagination — client-side, over the already-filtered list
+  // (flatList is fetched in full up front, same as the tree). Bounded to
+  // filteredFlatList.length so switching filters can't strand tablePage past
+  // the last real page.
+  const TABLE_PAGE_SIZE = 20;
+  const tableTotalPages = Math.max(1, Math.ceil(filteredFlatList.length / TABLE_PAGE_SIZE));
+  const effectiveTablePage = Math.min(tablePage, tableTotalPages);
+  const pagedFlatList = filteredFlatList.slice((effectiveTablePage - 1) * TABLE_PAGE_SIZE, effectiveTablePage * TABLE_PAGE_SIZE);
+  const tablePagination = { page: effectiveTablePage, limit: TABLE_PAGE_SIZE, total: filteredFlatList.length, totalPages: tableTotalPages };
+
+  // DataTable's own header checkbox is scoped to the current page (its
+  // "select all" only ever sees the `data` slice we hand it) — the separate
+  // "Select all N filtered" control above the table (existing behavior,
+  // unchanged) is what selects across every page. Two distinct, clearly
+  // different scopes rather than one ambiguous "select all".
+  const handleToggleAllOnPage = (checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      pagedFlatList.forEach((row) => (checked ? next.add(row.id) : next.delete(row.id)));
+      return next;
+    });
+  };
+
+  // Spells out what "N selected" actually covers, since with pagination now
+  // in place that's genuinely ambiguous — bulk-assigning without knowing
+  // whether it's this page or every filtered row risks reassigning the
+  // wrong (or an incomplete) set of people.
+  const selectionScopeLabel = (() => {
+    const n = selectedIds.size;
+    const allFilteredSelected = filteredFlatList.length > 0 && n === filteredFlatList.length && filteredFlatList.every((e) => selectedIds.has(e.id));
+    if (allFilteredSelected) return `All ${n} matching employees selected`;
+    const allOnPageSelected = viewMode === 'table' && pagedFlatList.length > 0 && n === pagedFlatList.length && pagedFlatList.every((e) => selectedIds.has(e.id));
+    if (allOnPageSelected) return `${n} selected on this page`;
+    return `${n} selected`;
+  })();
+
+  const directoryColumns: Column<FlatEmployee>[] = [
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (emp) => (
+        <div className="flex items-center gap-2.5">
+          {renderAvatar(emp.fullName, emp.isManager)}
+          <div>
+            <div className="font-medium" style={{ color: 'var(--text-primary)' }}>{emp.fullName}</div>
+            <div className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{emp.employeeCode}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'designation',
+      label: 'Designation & Dept',
+      render: (emp) => (
+        <div className="space-y-0.5">
+          {emp.designation ? (
+            <span className="inline-block text-xs font-medium px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+              {emp.designation}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Not assigned</span>
+          )}
+          {emp.department && <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{emp.department}</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'manager1',
+      label: 'Reporting Manager (L1)',
+      render: (emp) =>
+        emp.reportingManager ? (
+          <div className="text-xs">
+            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+              {emp.reportingManager.firstName} {emp.reportingManager.lastName}
+            </span>
+            <span className="font-mono ml-1" style={{ color: 'var(--text-muted)' }}>({emp.reportingManager.employeeCode})</span>
+          </div>
+        ) : (
+          <span className="text-xs font-medium px-2 py-0.5 rounded-full border" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', borderColor: 'var(--color-warning)' }}>
+            Root Manager (None)
+          </span>
+        ),
+    },
+    {
+      key: 'manager2',
+      label: '2nd Manager (L2)',
+      render: (emp) =>
+        emp.secondReportingManager ? (
+          <div className="text-xs">
+            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+              {emp.secondReportingManager.firstName} {emp.secondReportingManager.lastName}
+            </span>
+            <span className="font-mono ml-1" style={{ color: 'var(--text-muted)' }}>({emp.secondReportingManager.employeeCode})</span>
+          </div>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+    {
+      key: 'directReportsCount',
+      label: 'Direct Reports',
+      className: 'text-center',
+      render: (emp) =>
+        emp.directReportsCount > 0 ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)', borderColor: 'var(--primary)' }}>
+            {emp.directReportsCount} reports
+          </span>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
+        ),
+    },
+  ];
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <MasterGroupTabs groupLabel="Organization" />
-      {/* Header & Page Title */}
-      <div
-        className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-start sm:justify-between"
-        style={{ borderColor: 'var(--border-main)' }}
-      >
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
-            Reporting Structure
-          </h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Manage organizational hierarchy, team leads, and reporting managers across all departments.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setShowReassign(!showReassign)}
-            className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition hover:opacity-80"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-          >
-            <ArrowLeftRight className="h-4 w-4" />
-            <span>{showReassign ? 'Close Reassign' : 'Bulk Reassign Reports'}</span>
-          </button>
+      <PageHeader
+        title="Reporting Structure"
+        description="Manage organizational hierarchy, team leads, and reporting managers across all departments."
+        actions={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              onClick={() => setShowReassign(!showReassign)}
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            >
+              <Icon name="swap" size={16} />
+              <span>{showReassign ? 'Close Reassign' : 'Bulk Reassign Reports'}</span>
+            </button>
 
-          <button
-            onClick={handleExportCsv}
-            className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium shadow-sm transition hover:opacity-80"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-          >
-            <Download className="h-4 w-4" />
-            <span>Export</span>
-          </button>
+            <button
+              onClick={handleExportCsv}
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border shadow-sm transition flex items-center gap-1.5"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            >
+              <Icon name="download" size={16} />
+              <span>Export</span>
+            </button>
 
-          <button
-            onClick={fetchHierarchy}
-            className="flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:opacity-80"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
-            title="Refresh"
-          >
-            <RefreshCw className="h-4 w-4" />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
+            <button
+              onClick={fetchHierarchy}
+              className="px-3 py-2 text-sm font-medium rounded-lg border transition flex items-center gap-1.5"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
+              title="Refresh"
+            >
+              <Icon name="refresh" size={14} />
+              Refresh
+            </button>
+          </div>
+        }
+      />
 
       {/* KPI Stats Overview */}
       <KPIGrid columns={4}>
@@ -650,7 +796,7 @@ export default function ReportingStructurePage() {
         <KPICard
           label="Active Managers"
           value={stats.managersCount}
-          tone="accent"
+          tone="info"
           icon={<Briefcase />}
           subtitle="Employees leading teams"
         />
@@ -658,33 +804,35 @@ export default function ReportingStructurePage() {
 
       {/* Collapsible Bulk Reassign Reports Drawer */}
       {showReassign && (
-        <div className="bg-gradient-to-r from-slate-50 to-indigo-50/40 border border-[var(--border-main)] rounded-xl p-5 shadow-sm space-y-4">
+        <div className="rounded-xl p-5 shadow-sm space-y-4 border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
           <div className="flex items-start justify-between">
             <div>
-              <h3 className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                <span>⇄</span> Reassign Reports for Departing / Transitioning Manager
+              <h3 className="text-base font-semibold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+                <Icon name="swap" size={16} /> Reassign Reports for Departing / Transitioning Manager
               </h3>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 Automatically transfers all direct reports from one manager to another in a single atomic action.
               </p>
             </div>
             <button
               onClick={() => setShowReassign(false)}
-              className="text-[var(--text-muted)] hover:text-[var(--text-muted)] text-sm"
+              style={{ color: 'var(--text-muted)' }}
+              aria-label="Close"
             >
-              ✕
+              <Icon name="close" size={16} />
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
             <div className="sm:col-span-5">
-              <label className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
+              <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
                 Departing / Previous Manager
               </label>
               <select
                 value={reassignOld}
                 onChange={(e) => setReassignOld(e.target.value)}
-                className="w-full bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                style={selectStyle}
               >
                 <option value="">— Select Departing Manager —</option>
                 {managerOptions
@@ -698,13 +846,14 @@ export default function ReportingStructurePage() {
             </div>
 
             <div className="sm:col-span-5">
-              <label className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
+              <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
                 New Reporting Manager
               </label>
               <select
                 value={reassignNew}
                 onChange={(e) => setReassignNew(e.target.value)}
-                className="w-full bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                style={selectStyle}
               >
                 <option value="">— Unassign (Make Root Employees) —</option>
                 {managerOptions
@@ -721,7 +870,8 @@ export default function ReportingStructurePage() {
               <button
                 onClick={handleReassignDeparting}
                 disabled={!reassignOld || reassigning}
-                className="w-full bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-medium text-sm px-4 py-2 rounded-lg transition shadow-sm"
+                className="w-full font-medium text-sm px-4 py-2 rounded-lg transition shadow-sm disabled:opacity-50"
+                style={{ backgroundColor: 'var(--color-danger)', color: '#fff' }}
               >
                 {reassigning ? 'Reassigning…' : 'Reassign All'}
               </button>
@@ -732,13 +882,13 @@ export default function ReportingStructurePage() {
 
       {/* Floating / Sticky Bulk Assign Action Bar */}
       {selectedIds.size > 0 && (
-        <div className="sticky top-4 z-40 bg-slate-900 text-white rounded-xl p-4 shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="sticky top-4 z-40 rounded-xl p-4 shadow-2xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--primary)' }}>
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="bg-blue-500 text-white text-xs font-bold px-2.5 py-1 rounded-full">
-                {selectedIds.size} Selected
+              <span className="text-white text-xs font-bold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'var(--primary)' }}>
+                {selectionScopeLabel}
               </span>
-              <span className="text-sm font-medium text-slate-200">
+              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                 Bulk Assign Manager to selected employees:
               </span>
             </div>
@@ -749,7 +899,8 @@ export default function ReportingStructurePage() {
                 <select
                   value={bulkManagerId}
                   onChange={(e) => setBulkManagerId(e.target.value)}
-                  className="w-full bg-slate-800 text-white border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-1.5 text-xs focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— Select Reporting Manager (L1) —</option>
                   {managerOptions
@@ -767,7 +918,8 @@ export default function ReportingStructurePage() {
                 <select
                   value={bulkSecondManagerId}
                   onChange={(e) => setBulkSecondManagerId(e.target.value)}
-                  className="w-full bg-slate-800 text-white border border-slate-700 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-1.5 text-xs focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— Optional: 2nd Manager (L2) —</option>
                   {managerOptions
@@ -784,22 +936,25 @@ export default function ReportingStructurePage() {
               <button
                 onClick={handleBulkAssign}
                 disabled={submittingBulk || !bulkManagerId}
-                className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5"
+                className="text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+                style={{ backgroundColor: 'var(--primary)' }}
               >
                 {submittingBulk ? 'Assigning…' : '✓ Assign Manager'}
               </button>
 
               <button
-                onClick={handleBulkUnassign}
+                onClick={() => setConfirmUnassignOpen(true)}
                 disabled={submittingBulk}
-                className="bg-slate-800 hover:bg-slate-700 text-rose-300 text-xs font-medium px-3 py-2 rounded-lg border border-slate-700 transition"
+                className="text-xs font-medium px-3 py-2 rounded-lg border transition disabled:opacity-50"
+                style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger-text)', borderColor: 'var(--color-danger)' }}
               >
                 Unassign
               </button>
 
               <button
                 onClick={() => setSelectedIds(new Set())}
-                className="text-[var(--text-muted)] hover:text-white text-xs px-2 py-2"
+                className="text-xs px-2 py-2"
+                style={{ color: 'var(--text-muted)' }}
               >
                 Cancel
               </button>
@@ -809,9 +964,9 @@ export default function ReportingStructurePage() {
       )}
 
       {/* Main Workspace Card */}
-      <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-main)] shadow-sm overflow-hidden">
+      <div className="rounded-xl border shadow-sm overflow-hidden" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
         {/* Controls Toolbar */}
-        <div className="p-4 border-b border-[var(--border-main)] bg-[var(--bg-subtle)]/60 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="p-4 border-b flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
           {/* Left: Search & Filter */}
           <div className="flex items-center gap-2 flex-1 flex-wrap">
             <div className="relative min-w-[240px] flex-1 max-w-sm">
@@ -819,16 +974,21 @@ export default function ReportingStructurePage() {
                 type="text"
                 placeholder="Search employee, designation, code..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 text-sm bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                onChange={(e) => { setSearch(e.target.value); setTablePage(1); }}
+                className="w-full pl-9 pr-8 py-1.5 text-sm rounded-lg border focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                style={selectStyle}
               />
-              <span className="absolute left-3 top-2 text-[var(--text-muted)] text-xs">🔍</span>
+              <span className="absolute left-2.5 top-1.5" style={{ color: 'var(--text-muted)' }}>
+                <Icon name="search" size={16} />
+              </span>
               {search && (
                 <button
-                  onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-2 text-[var(--text-muted)] hover:text-[var(--text-muted)] text-xs"
+                  onClick={() => { setSearch(''); setTablePage(1); }}
+                  className="absolute right-2.5 top-1.5"
+                  style={{ color: 'var(--text-muted)' }}
+                  aria-label="Clear search"
                 >
-                  ✕
+                  <Icon name="close" size={14} />
                 </button>
               )}
             </div>
@@ -836,8 +996,9 @@ export default function ReportingStructurePage() {
             {/* Department Filter */}
             <select
               value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-              className="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none"
+              onChange={(e) => { setDeptFilter(e.target.value); setTablePage(1); }}
+              className="rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
+              style={selectStyle}
             >
               <option value="">All Departments ({departments.length})</option>
               {departments.map((dept) => (
@@ -850,8 +1011,9 @@ export default function ReportingStructurePage() {
             {/* Status Filter */}
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-              className="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none"
+              onChange={(e) => { setStatusFilter(e.target.value as typeof statusFilter); setTablePage(1); }}
+              className="rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
+              style={selectStyle}
             >
               <option value="ALL">All Hierarchy Status</option>
               <option value="MANAGERS">Managers Only (Lead Teams)</option>
@@ -863,16 +1025,18 @@ export default function ReportingStructurePage() {
           {/* Right: View Toggle & Tree Tools */}
           <div className="flex items-center gap-2 justify-between md:justify-end">
             {(viewMode === 'tree' || viewMode === 'chart') && (
-              <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] mr-2">
+              <div className="flex items-center gap-1.5 text-xs mr-2" style={{ color: 'var(--text-muted)' }}>
                 <button
                   onClick={expandAll}
-                  className="px-2 py-1 bg-[var(--bg-card)] border border-[var(--border-main)] rounded hover:bg-[var(--bg-subtle)] transition"
+                  className="px-2 py-1 rounded border transition"
+                  style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
                 >
                   Expand All
                 </button>
                 <button
                   onClick={collapseAll}
-                  className="px-2 py-1 bg-[var(--bg-card)] border border-[var(--border-main)] rounded hover:bg-[var(--bg-subtle)] transition"
+                  className="px-2 py-1 rounded border transition"
+                  style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
                 >
                   Collapse All
                 </button>
@@ -880,39 +1044,57 @@ export default function ReportingStructurePage() {
             )}
 
             {/* Select All Checkbox Button */}
-            <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] bg-[var(--bg-card)] px-2.5 py-1.5 rounded border border-[var(--border-main)] cursor-pointer hover:bg-[var(--bg-subtle)]">
-              <input
-                type="checkbox"
+            <label
+              className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border cursor-pointer"
+              style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
+              title="Selects every filtered employee, not just the ones currently visible on screen"
+            >
+              <Checkbox
                 checked={allVisibleSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = someVisibleSelected;
-                }}
-                onChange={(e) => handleSelectAll(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-[var(--border-main)] text-blue-600"
+                indeterminate={someVisibleSelected}
+                onChange={handleSelectAll}
               />
-              <span>Select All ({filteredFlatList.length})</span>
+              <span>Select all {filteredFlatList.length} filtered</span>
             </label>
 
             {/* View Mode Switch */}
-            <div className="inline-flex rounded-lg border border-[var(--border-main)] p-0.5 bg-[var(--bg-card)] shadow-xs">
-              {([
-                { id: 'chart', label: 'Visual Org Chart' },
-                { id: 'tree', label: 'List / Tree' },
-                { id: 'table', label: 'Directory Table' },
-              ] as const).map((v) => (
-                <button
-                  key={v.id}
-                  onClick={() => setViewMode(v.id)}
-                  className="rounded-md px-3 py-1 text-xs font-medium transition"
-                  style={
-                    viewMode === v.id
-                      ? { backgroundColor: 'var(--primary)', color: '#fff' }
-                      : { color: 'var(--text-muted)' }
-                  }
-                >
-                  {v.label}
-                </button>
-              ))}
+            <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+              <button
+                onClick={() => setViewMode('chart')}
+                className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
+                style={
+                  viewMode === 'chart'
+                    ? { backgroundColor: 'var(--primary)', color: '#fff' }
+                    : { color: 'var(--text-muted)' }
+                }
+              >
+                <Icon name="view" size={14} />
+                Org Chart
+              </button>
+              <button
+                onClick={() => setViewMode('tree')}
+                className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
+                style={
+                  viewMode === 'tree'
+                    ? { backgroundColor: 'var(--primary)', color: '#fff' }
+                    : { color: 'var(--text-muted)' }
+                }
+              >
+                <Icon name="tree" size={14} />
+                Tree View
+              </button>
+              <button
+                onClick={() => setViewMode('table')}
+                className="px-3 py-1 text-xs font-medium rounded-md transition flex items-center gap-1.5"
+                style={
+                  viewMode === 'table'
+                    ? { backgroundColor: 'var(--primary)', color: '#fff' }
+                    : { color: 'var(--text-muted)' }
+                }
+              >
+                <Icon name="table" size={14} />
+                Directory Table
+              </button>
             </div>
           </div>
         </div>
@@ -920,14 +1102,14 @@ export default function ReportingStructurePage() {
         {/* Content Display */}
         <div className="p-4 min-h-[400px]">
           {loading ? (
-            <div className="py-20 flex flex-col items-center justify-center text-[var(--text-muted)]">
-              <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-3" />
+            <div className="py-20 flex flex-col items-center justify-center" style={{ color: 'var(--text-muted)' }}>
+              <div className="w-8 h-8 border-2 rounded-full animate-spin mb-3" style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} />
               <p className="text-sm">Loading company hierarchy…</p>
             </div>
           ) : filteredFlatList.length === 0 ? (
-            <div className="py-16 text-center text-[var(--text-muted)]">
-              <p className="text-base font-medium">No matching employees found</p>
-              <p className="text-xs text-[var(--text-muted)] mt-1">
+            <div className="py-16 text-center" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-base font-medium" style={{ color: 'var(--text-primary)' }}>No matching employees found</p>
+              <p className="text-xs mt-1">
                 Try clearing search query or adjusting department/status filters.
               </p>
             </div>
@@ -946,155 +1128,51 @@ export default function ReportingStructurePage() {
             </div>
           ) : (
             /* DIRECTORY TABLE VIEW */
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-[var(--text-primary)]">
-                <thead className="bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-muted)] uppercase border-b border-[var(--border-main)]">
-                  <tr>
-                    <th className="py-3 px-3 w-10">
-                      <input
-                        type="checkbox"
-                        checked={allVisibleSelected}
-                        ref={(el) => {
-                          if (el) el.indeterminate = someVisibleSelected;
-                        }}
-                        onChange={(e) => handleSelectAll(e.target.checked)}
-                        className="w-4 h-4 rounded border-[var(--border-main)] text-blue-600"
-                      />
-                    </th>
-                    <th className="py-3 px-3">Employee</th>
-                    <th className="py-3 px-3">Designation & Dept</th>
-                    <th className="py-3 px-3">Reporting Manager (L1)</th>
-                    <th className="py-3 px-3">2nd Manager (L2)</th>
-                    <th className="py-3 px-3 text-center">Direct Reports</th>
-                    <th className="py-3 px-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredFlatList.map((emp) => {
-                    const isSelected = selectedIds.has(emp.id);
-                    return (
-                      <tr
-                        key={emp.id}
-                        className={`hover:bg-[var(--bg-subtle)] transition ${
-                          isSelected ? 'bg-blue-50/70' : ''
-                        }`}
-                      >
-                        <td className="py-3 px-3">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelect(emp.id)}
-                            className="w-4 h-4 rounded border-[var(--border-main)] text-blue-600 cursor-pointer"
-                          />
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-2.5">
-                            {renderAvatar(emp.fullName, emp.isManager)}
-                            <div>
-                              <div className="font-medium text-[var(--text-primary)]">{emp.fullName}</div>
-                              <div className="text-xs font-mono text-[var(--text-muted)]">{emp.employeeCode}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="space-y-0.5">
-                            {emp.designation ? (
-                              <span className="inline-block text-xs font-medium px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)]">
-                                {emp.designation}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-[var(--text-muted)]">Not assigned</span>
-                            )}
-                            {emp.department && (
-                              <div className="text-xs text-[var(--text-muted)]">{emp.department}</div>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          {emp.reportingManager ? (
-                            <div className="text-xs">
-                              <span className="font-medium text-[var(--text-primary)]">
-                                {emp.reportingManager.firstName} {emp.reportingManager.lastName}
-                              </span>
-                              <span className="text-[var(--text-muted)] font-mono ml-1">
-                                ({emp.reportingManager.employeeCode})
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                              Root Manager (None)
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          {emp.secondReportingManager ? (
-                            <div className="text-xs">
-                              <span className="font-medium text-[var(--text-primary)]">
-                                {emp.secondReportingManager.firstName} {emp.secondReportingManager.lastName}
-                              </span>
-                              <span className="text-[var(--text-muted)] font-mono ml-1">
-                                ({emp.secondReportingManager.employeeCode})
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-[var(--text-muted)]">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          {emp.directReportsCount > 0 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                              {emp.directReportsCount} reports
-                            </span>
-                          ) : (
-                            <span className="text-xs text-[var(--text-muted)]">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            onClick={() => openEditModal(emp.id)}
-                            className="text-xs font-medium text-blue-600 hover:text-blue-800 px-2.5 py-1 rounded hover:bg-blue-50 transition"
-                          >
-                            Edit
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<FlatEmployee>
+              columns={directoryColumns}
+              data={pagedFlatList}
+              pagination={tablePagination}
+              onPageChange={setTablePage}
+              rowKey={(emp) => emp.id}
+              selectedKeys={selectedIds}
+              onToggleRow={(emp) => toggleSelect(emp.id)}
+              onToggleAll={handleToggleAllOnPage}
+              onEdit={(emp) => openEditModal(emp.id)}
+              emptyMessage="No matching employees found."
+            />
           )}
         </div>
       </div>
 
       {/* Single Employee Edit Modal */}
       {editingEmployee && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-[var(--bg-card)] rounded-xl max-w-lg w-full shadow-2xl border border-[var(--border-main)] p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-start justify-between border-b border-[var(--border-main)] pb-3">
+        <div className="fixed inset-0 backdrop-blur-xs flex items-center justify-center p-4 z-50" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <div className="rounded-xl max-w-lg w-full shadow-2xl border p-6 space-y-5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
+            <div className="flex items-start justify-between border-b pb-3" style={{ borderColor: 'var(--border-main)' }}>
               <div>
-                <h3 className="text-lg font-bold text-[var(--text-primary)]">
+                <h3 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
                   Update Reporting Manager
                 </h3>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                   Set Level 1 and Level 2 managers for {editingEmployee.fullName} ({editingEmployee.employeeCode})
                 </p>
               </div>
               <button
                 onClick={() => setEditingEmployee(null)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-muted)] text-sm"
+                style={{ color: 'var(--text-muted)' }}
+                aria-label="Close"
               >
-                ✕
+                <Icon name="close" size={16} />
               </button>
             </div>
 
             <div className="space-y-4">
               {/* Employee Summary Card */}
-              <div className="p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-main)] flex items-center gap-3">
+              <div className="p-3 rounded-lg border flex items-center gap-3" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }}>
                 {renderAvatar(editingEmployee.fullName, editingEmployee.isManager)}
                 <div>
-                  <div className="font-semibold text-sm text-[var(--text-primary)]">{editingEmployee.fullName}</div>
-                  <div className="text-xs text-[var(--text-muted)]">
+                  <div className="font-semibold text-sm" style={{ color: 'var(--text-primary)' }}>{editingEmployee.fullName}</div>
+                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     {editingEmployee.designation || 'Staff'} · {editingEmployee.department || 'General'}
                   </div>
                 </div>
@@ -1102,13 +1180,14 @@ export default function ReportingStructurePage() {
 
               {/* Level 1 Manager */}
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
+                <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
                   Reporting Manager (Level 1)
                 </label>
                 <select
                   value={editManagerId}
                   onChange={(e) => setEditManagerId(e.target.value)}
-                  className="w-full bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— No Manager (Top Level / Root) —</option>
                   {managerOptions
@@ -1123,13 +1202,14 @@ export default function ReportingStructurePage() {
 
               {/* Level 2 Manager */}
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
+                <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
                   Second Reporting Manager (Level 2 / Skip-Level)
                 </label>
                 <select
                   value={editSecondManagerId}
                   onChange={(e) => setEditSecondManagerId(e.target.value)}
-                  className="w-full bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3 py-2 text-sm focus:ring-2 focus:ring-[var(--primary)] focus:outline-none"
+                  style={selectStyle}
                 >
                   <option value="">— No 2nd Manager —</option>
                   {managerOptions
@@ -1143,11 +1223,12 @@ export default function ReportingStructurePage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-main)]">
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t" style={{ borderColor: 'var(--border-main)' }}>
               <button
                 type="button"
                 onClick={() => setEditingEmployee(null)}
-                className="px-4 py-2 text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium rounded-lg hover:bg-[var(--bg-subtle)] transition"
+                className="px-4 py-2 text-sm font-medium rounded-lg transition"
+                style={{ color: 'var(--text-muted)' }}
               >
                 Cancel
               </button>
@@ -1155,7 +1236,8 @@ export default function ReportingStructurePage() {
                 type="button"
                 onClick={handleSaveSingleEdit}
                 disabled={savingEdit}
-                className="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium rounded-lg shadow-sm transition"
+                className="px-5 py-2 text-sm text-white font-medium rounded-lg shadow-sm transition disabled:opacity-50"
+                style={{ backgroundColor: 'var(--primary)' }}
               >
                 {savingEdit ? 'Saving…' : 'Save Changes'}
               </button>
@@ -1163,7 +1245,18 @@ export default function ReportingStructurePage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        title="Remove Manager Assignment"
+        message={`Are you sure you want to remove manager assignment from ${selectedIds.size} selected employee(s)? They will become Root employees.`}
+        confirmLabel={submittingBulk ? 'Removing…' : 'Remove Assignment'}
+        isOpen={confirmUnassignOpen}
+        onConfirm={() => {
+          setConfirmUnassignOpen(false);
+          handleBulkUnassign();
+        }}
+        onClose={() => setConfirmUnassignOpen(false)}
+      />
     </div>
   );
 }
-

@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, IdCard, Users, VenetianMask } from 'lucide-react';
-import { PageHeader, Spinner } from '@/components/ui';
+import { Alert, PageHeader, Spinner } from '@/components/ui';
 import {
   ReportBarChart,
   ReportChartCard,
@@ -75,10 +75,8 @@ export default function HeadcountDashboardPage() {
   if (error || !data) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Headcount" description="Department-wise headcount" />
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
-          <p className="text-sm text-[var(--text-muted)]">{error ?? 'No data returned.'}</p>
-        </div>
+        <PageHeader title="Headcount" description="Department-wise headcount" eyebrow="Dashboard" />
+        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
       </div>
     );
   }

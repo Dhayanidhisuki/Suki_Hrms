@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, Button, GaugeCard, PageBreadcrumb, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -23,19 +23,13 @@ interface PermissionRow {
   rejectionReason: string | null;
 }
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  pending_manager: { bg: '#fef9c3', fg: '#854d0e' },
-  pending_hr: { bg: '#dbeafe', fg: '#1e40af' },
-  approved: { bg: '#dcfce7', fg: '#166534' },
-  rejected: { bg: '#fee2e2', fg: '#991b1b' },
-};
-
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
   pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
 };
+
 
 function formatWallClockTime(iso: string | null): string {
   if (!iso) return '—';
@@ -129,14 +123,7 @@ export default function PermissionRequestsPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => {
-        const tone = STATUS_TONE[r.status] ?? { bg: '#f3f4f6', fg: '#4b5563' };
-        return (
-          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </span>
-        );
-      },
+      render: (r) => <StatusBadge tone={statusTone(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>,
     },
     {
       key: 'allowance',
@@ -146,53 +133,38 @@ export default function PermissionRequestsPage() {
   ];
 
   return (
-    <div className="space-y-5">
-      <div>
-        <PageBreadcrumb items={[{ label: 'Dashboard', href: '/ess/dashboard' }, { label: 'Permission Requests' }]} />
-        <h1 className="mt-1 text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Permission Requests</h1>
-        <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
-          Short leave during the day, in hours. Use your monthly allowance in any split you like — 30 minutes one
-          day, an hour another. Hours beyond it are flagged for HR, not deducted automatically.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Self Service"
+        title="Permission Requests"
+        description="Short leave during the day, in hours. Use your monthly allowance in any split you like — 30 minutes one day, an hour another. Hours beyond it are flagged for HR, not deducted automatically."
+        actions={
+          <Button variant="primary" onClick={() => setModalOpen(true)}>
+            + Request Permission
+          </Button>
+        }
+      />
 
       {allowance && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <GaugeCard
-            label={`Permission (${new Date(`${allowance.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })})`}
-            value={Math.round(allowance.remainingHours)}
-            max={allowance.freeHoursPerMonth}
-            deltaPct={null}
-            tone="var(--info)"
+        <KPIGrid columns={4}>
+          <KPICard
+            label="Monthly Allowance"
+            value={hrs(allowance.freeHoursPerMonth)}
+            tone="info"
+            subtitle={new Date(`${allowance.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
           />
-          <div className="grid grid-cols-3 gap-4">
-            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Monthly Allowance</div>
-              <div className="mt-1 text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{hrs(allowance.freeHoursPerMonth)}</div>
-            </div>
-            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Approved</div>
-              <div className="mt-1 text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{hrs(allowance.approvedHours)}</div>
-            </div>
-            <div
-              className="rounded-2xl border p-4"
-              style={{ borderColor: allowance.remainingHours > 0 ? 'var(--border-main)' : '#fcd34d', backgroundColor: 'var(--bg-card)' }}
-            >
-              <div className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Awaiting Approval</div>
-              <div className="mt-1 text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{hrs(allowance.pendingHours)}</div>
-            </div>
-          </div>
-        </div>
+          <KPICard label="Approved" value={hrs(allowance.approvedHours)} tone="success" />
+          <KPICard label="Awaiting Approval" value={hrs(allowance.pendingHours)} tone="warning" />
+          <KPICard
+            label="Remaining"
+            value={hrs(allowance.remainingHours)}
+            tone={allowance.remainingHours > 0 ? 'accent' : 'warning'}
+            subtitle={allowance.remainingHours <= 0 ? 'Further requests will be flagged as excess.' : undefined}
+          />
+        </KPIGrid>
       )}
 
-      <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>My Requests</h2>
-          <Button variant="primary" onClick={() => setModalOpen(true)}>Submit Request</Button>
-        </div>
-
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No permission requests yet." />
-      </div>
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No permission requests yet." />
 
       <PermissionModal
         isOpen={modalOpen}
@@ -253,140 +225,102 @@ function PermissionModal({
 
   if (!isOpen) return null;
 
-  const inputStyle = {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--foreground)',
-    borderColor: 'var(--border)',
-  };
-  const labelClass = 'mb-1 block text-sm font-medium';
+  const labelClass = 'mb-1 block text-xs font-medium';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-      onClick={onClose}
+    <OverlayModal
+      open={isOpen}
+      onClose={onClose}
+      title="Request Permission"
+      size="md"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="permission-request-form" variant="primary" loading={submitting}>
+            Submit Request
+          </Button>
+        </div>
+      }
     >
-      <div
-        className="w-full max-w-lg overflow-y-auto rounded-xl shadow-2xl max-h-[90vh]"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-            Request Permission
-          </h2>
-          <button onClick={onClose} className="text-lg leading-none hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>
-            ×
-          </button>
+      <form id="permission-request-form" onSubmit={handleSubmit} className="space-y-4 pb-2">
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Date <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <input
+            type="date"
+            value={form.date}
+            onChange={(e) => setForm({ ...form, date: e.target.value })}
+            max={new Date().toISOString().slice(0, 10)}
+            required
+            className="form-control"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+        <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Date <span style={{ color: '#dc2626' }}>*</span>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              From Time <span style={{ color: 'var(--color-danger)' }}>*</span>
             </label>
             <input
-              type="date"
-              value={form.date}
-              onChange={(e) => setForm({ ...form, date: e.target.value })}
-              max={new Date().toISOString().slice(0, 10)}
+              type="time"
+              value={form.fromTime}
+              onChange={(e) => setForm({ ...form, fromTime: e.target.value })}
               required
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
+              className="form-control"
             />
           </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-                From Time <span style={{ color: '#dc2626' }}>*</span>
-              </label>
-              <input
-                type="time"
-                value={form.fromTime}
-                onChange={(e) => setForm({ ...form, fromTime: e.target.value })}
-                required
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-                To Time <span style={{ color: '#dc2626' }}>*</span>
-              </label>
-              <input
-                type="time"
-                value={form.toTime}
-                onChange={(e) => setForm({ ...form, toTime: e.target.value })}
-                required
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-                style={inputStyle}
-              />
-            </div>
-          </div>
-
-          {/* Duration is derived, never typed — it updates the instant either
-              time is picked, using the exact same rounding the API applies,
-              so this can never disagree with what actually gets saved. */}
-          {form.fromTime && form.toTime && (
-            <div
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{
-                borderColor: exceedsAllowance ? '#fcd34d' : 'var(--border)',
-                backgroundColor: exceedsAllowance ? 'rgba(250,204,21,0.10)' : 'rgba(59,130,246,0.06)',
-              }}
-            >
-              {computedHours === null ? (
-                <span style={{ color: '#dc2626' }}>To time must be after from time.</span>
-              ) : (
-                <>
-                  <span style={{ color: 'var(--foreground-muted)' }}>Duration: </span>
-                  <strong style={{ color: 'var(--foreground)' }}>{hrs(computedHours)}</strong>
-                  {exceedsAllowance && (
-                    <span style={{ color: '#854d0e' }}>
-                      {' '}
-                      — exceeds your remaining allowance of {hrs(remainingHours!)}; it will be refused at submission.
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
           <div>
-            <label className={labelClass} style={{ color: 'var(--foreground)' }}>
-              Reason <span style={{ color: '#dc2626' }}>*</span>
+            <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+              To Time <span style={{ color: 'var(--color-danger)' }}>*</span>
             </label>
-            <textarea
-              value={form.reason}
-              onChange={(e) => setForm({ ...form, reason: e.target.value })}
+            <input
+              type="time"
+              value={form.toTime}
+              onChange={(e) => setForm({ ...form, toTime: e.target.value })}
               required
-              rows={3}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={inputStyle}
+              className="form-control"
             />
           </div>
+        </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {submitting ? 'Submitting…' : 'Submit Request'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {/* Duration is derived, never typed — it updates the instant either
+            time is picked, using the exact same rounding the API applies,
+            so this can never disagree with what actually gets saved. */}
+        {form.fromTime && form.toTime && (
+          <Alert tone={computedHours === null ? 'danger' : exceedsAllowance ? 'warning' : 'info'}>
+            {computedHours === null ? (
+              'To time must be after from time.'
+            ) : (
+              <>
+                <span style={{ color: 'var(--text-muted)' }}>Duration: </span>
+                <strong>{hrs(computedHours)}</strong>
+                {exceedsAllowance && (
+                  <span>
+                    {' '}
+                    — exceeds your remaining allowance of {hrs(remainingHours!)}; it will be refused at submission.
+                  </span>
+                )}
+              </>
+            )}
+          </Alert>
+        )}
+
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+            Reason <span style={{ color: 'var(--color-danger)' }}>*</span>
+          </label>
+          <textarea
+            value={form.reason}
+            onChange={(e) => setForm({ ...form, reason: e.target.value })}
+            required
+            rows={3}
+            className="form-control"
+          />
+        </div>
+      </form>
+    </OverlayModal>
   );
 }

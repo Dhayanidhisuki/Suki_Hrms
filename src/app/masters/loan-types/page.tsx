@@ -10,10 +10,11 @@ import SimpleMasterPage from '@/components/SimpleMasterPage';
 export default function LoanTypesPage() {
   return (
     <SimpleMasterPage
-      statsModule="loan-types"
       title="Loan Types"
       apiPath="/api/masters/loan-types"
-      extraFields={[
+      mastersGroup="definition"
+      autoCode
+      detailFields={[
         { name: 'minAmount', label: 'Minimum Slab', type: 'number', min: 0, placeholder: 'e.g. 5000' },
         { name: 'maxAmount', label: 'Maximum Slab', type: 'number', min: 0, placeholder: 'e.g. 100000' },
       ]}

@@ -44,9 +44,9 @@ export default function OTIncentiveSlabsPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
       <SlabPage<OTIncentiveSlabRow>
-        statsModule="ot-incentive-slabs"
         title="OT Incentive Slabs"
         apiPath="/api/masters/ot-incentive-slabs"
+        mastersGroup="definition"
         fields={fields}
         columns={columns}
         itemLabel="OT Incentive Slab"

@@ -12,8 +12,9 @@
 import { Eye } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge,
-  type Column, type BadgeTone, RowAction } from '@/components/ui';
+  Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge,
+  type Column, type BadgeTone, RowAction,
+} from '@/components/ui';
 
 interface Cycle { id: number; code: string; name: string; status: string; startDate: string; endDate: string }
 interface Employee {
@@ -86,9 +87,6 @@ const STATUS_LABEL: Record<AssignmentRow['status'], string> = {
   RETURNED: 'Returned',
   COMPLETED: 'Completed',
 };
-
-const inputCls = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2';
-const inputStyle = { backgroundColor: 'var(--background)', color: 'var(--foreground)', borderColor: 'var(--border)' } as const;
 
 const fullName = (e: AssignmentRow['employee'] | Employee | null) =>
   e ? `${e.employeeCode} — ${e.firstName} ${e.lastName}` : 'Unknown employee';
@@ -272,14 +270,14 @@ export default function GoalAssignmentPage() {
           )}
           <div className="space-y-3">
             {(viewing.kras ?? []).map((kra) => (
-              <div key={kra.id} className="rounded-lg border" style={{ borderColor: 'var(--border)' }}>
-                <div className="flex justify-between gap-2 border-b p-2.5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-muted)' }}>
+              <div key={kra.id} className="rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="flex justify-between gap-2 border-b p-2.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                   <span className="font-medium">{kra.kraCode ?? kra.kra.code} — {kra.kraName ?? kra.kra.name}</span>
                   <StatusBadge tone="accent">{Number(kra.weightage)}%</StatusBadge>
                 </div>
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left" style={{ color: 'var(--foreground-muted)' }}>
+                    <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
                       <th className="px-2.5 py-2 font-medium">KPI</th>
                       <th className="px-2.5 py-2 font-medium">Target</th>
                       <th className="px-2.5 py-2 font-medium">Weight</th>
@@ -287,7 +285,7 @@ export default function GoalAssignmentPage() {
                   </thead>
                   <tbody>
                     {kra.kpis.map((kpi) => (
-                      <tr key={kpi.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                      <tr key={kpi.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
                         <td className="px-2.5 py-2">{kpi.kpi.code} — {kpi.kpi.name}</td>
                         <td className="px-2.5 py-2 tabular-nums">{Number(kpi.target)} {kpi.unit}</td>
                         <td className="px-2.5 py-2 tabular-nums">{Number(kpi.weightage)}%</td>
@@ -302,27 +300,31 @@ export default function GoalAssignmentPage() {
       ) : wizard ? (
         <SectionCard title="Assign Goals">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="text-xs">
-              <span className="block" style={{ color: 'var(--foreground-muted)' }}>Cycle *</span>
-              <select className={inputCls} style={{ ...inputStyle, width: '100%' }} value={wizCycleId} onChange={(e) => setWizCycleId(e.target.value)}>
-                <option value="">Choose a cycle…</option>
-                {cycles.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name} ({c.status})</option>)}
-              </select>
-            </label>
-            <label className="text-xs sm:col-span-2">
-              <span className="block" style={{ color: 'var(--foreground-muted)' }}>Template *</span>
-              <select className={inputCls} style={{ ...inputStyle, width: '100%' }} value={wizTemplateId} onChange={(e) => setWizTemplateId(e.target.value)}>
-                <option value="">Choose an Active template…</option>
-                {templates.map((t) => <option key={t.id} value={t.id}>{t.code} — {t.name}</option>)}
-              </select>
-            </label>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Cycle *</label>
+              <SearchableSelect
+                value={wizCycleId}
+                options={cycles.map((c) => ({ value: c.id, label: `${c.code} — ${c.name} (${c.status})` }))}
+                onChange={(v) => setWizCycleId(String(v))}
+                placeholder="Choose a cycle…"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Template *</label>
+              <SearchableSelect
+                value={wizTemplateId}
+                options={templates.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))}
+                onChange={(v) => setWizTemplateId(String(v))}
+                placeholder="Choose an Active template…"
+              />
+            </div>
           </div>
           {wizCycle && wizCycle.status !== 'ACTIVE' && (
             <Alert tone="warning">Goals can only be assigned while a cycle is Active — this one is {wizCycle.status.toLowerCase()}.</Alert>
           )}
 
           {preview && (
-            <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="mt-4 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <div className="mb-2 text-sm font-medium">Preview — {preview.code}</div>
               {/*
                 Full KRA → KPI breakdown, not just a count: this is exactly the
@@ -334,7 +336,7 @@ export default function GoalAssignmentPage() {
                   <li key={k.kraId}>
                     <div className="flex justify-between gap-2 font-medium">
                       <span>{k.kraCode ?? k.kra?.code ? `${k.kraCode ?? k.kra?.code} — ${k.kraName ?? k.kra?.name}` : `KRA #${k.kraId}`}</span>
-                      <span className="tabular-nums" style={{ color: 'var(--foreground-muted)' }}>
+                      <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
                         {Number(k.weightage)}%
                       </span>
                     </div>
@@ -343,7 +345,7 @@ export default function GoalAssignmentPage() {
                         <li
                           key={p.kpiId}
                           className="flex justify-between gap-2 text-xs"
-                          style={{ color: 'var(--foreground-muted)' }}
+                          style={{ color: 'var(--text-muted)' }}
                         >
                           <span className="truncate">{p.kpi ? `${p.kpi.code} — ${p.kpi.name}` : `KPI #${p.kpiId}`}</span>
                           <span className="shrink-0 tabular-nums">
@@ -359,38 +361,41 @@ export default function GoalAssignmentPage() {
           )}
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <label className="text-xs">
-              <span className="block" style={{ color: 'var(--foreground-muted)' }}>Filter department</span>
-              <select className={inputCls} style={{ ...inputStyle, width: '100%' }} value={wizDept} onChange={(e) => setWizDept(e.target.value)}>
-                <option value="">All</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs">
-              <span className="block" style={{ color: 'var(--foreground-muted)' }}>Filter designation</span>
-              <select className={inputCls} style={{ ...inputStyle, width: '100%' }} value={wizDesig} onChange={(e) => setWizDesig(e.target.value)}>
-                <option value="">All</option>
-                {designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </label>
-            <label className="text-xs">
-              <span className="block" style={{ color: 'var(--foreground-muted)' }}>Search employees</span>
-              <input className={inputCls} style={{ ...inputStyle, width: '100%' }} value={wizSearch} onChange={(e) => setWizSearch(e.target.value)} />
-            </label>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Filter department</label>
+              <SearchableSelect
+                value={wizDept}
+                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                onChange={(v) => setWizDept(String(v))}
+                placeholder="All"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Filter designation</label>
+              <SearchableSelect
+                value={wizDesig}
+                options={designations.map((d) => ({ value: d.id, label: d.name }))}
+                onChange={(v) => setWizDesig(String(v))}
+                placeholder="All"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-muted)' }}>Search employees</label>
+              <input className="form-control" value={wizSearch} onChange={(e) => setWizSearch(e.target.value)} />
+            </div>
           </div>
 
-          <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+          <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             {pickable.length === 0 ? (
-              <p className="p-3 text-sm" style={{ color: 'var(--foreground-muted)' }}>No matching employees (or they already have goals for this cycle).</p>
+              <p className="p-3 text-sm" style={{ color: 'var(--text-muted)' }}>No matching employees (or they already have goals for this cycle).</p>
             ) : pickable.map((emp) => (
-              <label key={emp.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0" style={{ borderColor: 'var(--border)' }}>
-                <input
-                  type="checkbox"
+              <label key={emp.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                <Checkbox
                   checked={selected.includes(emp.id)}
-                  onChange={(e) => setSelected((curr) => (e.target.checked ? [...curr, emp.id] : curr.filter((id) => id !== emp.id)))}
+                  onChange={(c) => setSelected((curr) => (c ? [...curr, emp.id] : curr.filter((id) => id !== emp.id)))}
                 />
                 <span>{fullName(emp)}</span>
-                <span className="ml-auto text-[11px]" style={{ color: 'var(--foreground-muted)' }}>
+                <span className="ml-auto text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   {emp.jobInfos?.[0]?.department?.name ?? ''}
                 </span>
               </label>
@@ -418,21 +423,35 @@ export default function GoalAssignmentPage() {
           searchPlaceholder="Filter in this list…"
           filters={
             <>
-              <select className={inputCls} style={inputStyle} value={cycleId} onChange={(e) => setCycleId(e.target.value)}>
-                <option value="">All cycles</option>
-                {cycles.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
-              </select>
-              <select className={inputCls} style={inputStyle} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                <option value="">All departments</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <select className={inputCls} style={inputStyle} value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="">All statuses</option>
-                <option value="PENDING_ACCEPTANCE">Pending</option>
-                <option value="ACCEPTED">Accepted</option>
-                <option value="RETURNED">Returned</option>
-                <option value="DRAFT">Draft</option>
-              </select>
+              <div className="w-44">
+                <SearchableSelect
+                  value={cycleId}
+                  options={cycles.map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }))}
+                  onChange={(v) => setCycleId(String(v))}
+                  placeholder="All cycles"
+                />
+              </div>
+              <div className="w-44">
+                <SearchableSelect
+                  value={departmentId}
+                  options={departments.map((d) => ({ value: d.id, label: d.name }))}
+                  onChange={(v) => setDepartmentId(String(v))}
+                  placeholder="All departments"
+                />
+              </div>
+              <div className="w-44">
+                <SearchableSelect
+                  value={status}
+                  options={[
+                    { value: 'PENDING_ACCEPTANCE', label: 'Pending' },
+                    { value: 'ACCEPTED', label: 'Accepted' },
+                    { value: 'RETURNED', label: 'Returned' },
+                    { value: 'DRAFT', label: 'Draft' },
+                  ]}
+                  onChange={(v) => setStatus(String(v))}
+                  placeholder="All statuses"
+                />
+              </div>
             </>
           }
           emptyMessage="No goal assignments yet. Use Assign Goals to copy a template onto employees."

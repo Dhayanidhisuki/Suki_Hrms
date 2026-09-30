@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
 interface Certification { id: number; name: string; issuingBody: string | null; validityMonths: number | null; category: string | null; isMandatory: boolean; }
@@ -63,26 +63,30 @@ export default function CertificationsPage() {
     { key: 'issuingBody', label: 'Issuing Body', render: (r) => r.issuingBody ?? '—' },
     { key: 'validityMonths', label: 'Validity', render: (r) => (r.validityMonths ? r.validityMonths + ' mo' : '—') },
     { key: 'category', label: 'Category', render: (r) => r.category ?? '—' },
-    { key: 'isMandatory', label: 'Mandatory', render: (r) => (r.isMandatory ? 'Yes' : 'No') },
+    { key: 'isMandatory', label: 'Mandatory', render: (r) => <StatusBadge tone={r.isMandatory ? 'warning' : 'neutral'}>{r.isMandatory ? 'Yes' : 'No'}</StatusBadge> },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Certification Types</h1>
-        <button onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }} className="rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
-          + Add Certification
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Learning"
+        title="Certification Types"
+        description="Certifications employees can hold — issuing body, validity and whether they're mandatory."
+        actions={
+          <Button variant="primary" onClick={() => { setEditingId(null); setInitialValues({}); setModalOpen(true); }}>
+            + Add Certification
+          </Button>
+        }
+      />
 
       <KPIGrid columns={2}>
         <KPICard label="Certifications" value={records.length} tone="info" />
         <KPICard label="Mandatory" value={records.filter((r) => r.isMandatory).length} tone="warning" />
       </KPIGrid>
 
-      {error && <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>{error}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, issuingBody: row.issuingBody ?? '', validityMonths: row.validityMonths ?? '', category: row.category ?? '', isMandatory: row.isMandatory });
         setModalOpen(true);
@@ -96,6 +100,7 @@ export default function CertificationsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
+        layout="two-column"
       />
 
       <ConfirmDialog

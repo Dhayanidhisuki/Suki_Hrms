@@ -77,12 +77,12 @@ function FilterSelect({
   onChange: (v: string) => void;
 }) {
   return (
-    <label className="relative inline-flex min-w-[150px] items-center rounded-lg border text-sm" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full cursor-pointer select-bare appearance-none bg-transparent py-2 pl-3 pr-8 focus:outline-none" style={{ color: value ? 'var(--foreground)' : 'var(--foreground-muted)' }}>
+    <label className="relative inline-flex min-w-[150px] items-center rounded-lg border text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full cursor-pointer select-bare appearance-none bg-transparent py-2 pl-3 pr-8 focus:outline-none" style={{ color: value ? 'var(--text-primary)' : 'var(--text-muted)' }}>
         <option value="">{label}</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <span className="pointer-events-none absolute right-2.5" style={{ color: 'var(--foreground-muted)' }}><Icon.ChevronDown /></span>
+      <span className="pointer-events-none absolute right-2.5" style={{ color: 'var(--text-muted)' }}><Icon.ChevronDown /></span>
     </label>
   );
 }
@@ -290,18 +290,18 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     <div className="space-y-4">
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h1>
-          {subtitle && <p className="text-sm" style={{ color: 'var(--foreground-muted)' }}>{subtitle}</p>}
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h1>
+          {subtitle && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{subtitle}</p>}
         </div>
         <div className="flex items-center gap-2">
           {headerAction}
           {showExport && (
-            <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+            <button onClick={exportCSV} className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
               Export CSV
             </button>
           )}
           {showAdd && !readOnly && (
-            <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--accent)' }}>
+            <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
               <Icon.Plus /> Add
             </button>
           )}
@@ -327,7 +327,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
               value={dateFrom}
               onChange={(e) => withReset(setDateFrom)(e.target.value)}
               className="rounded-lg border px-3 py-2 text-sm"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
               title="From date"
             />
             <input
@@ -335,7 +335,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
               value={dateTo}
               onChange={(e) => withReset(setDateTo)(e.target.value)}
               className="rounded-lg border px-3 py-2 text-sm"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
               title="To date"
             />
           </>
@@ -351,7 +351,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
                   rel="noopener noreferrer"
                   title="Visitor Pass PDF"
                   className="rounded-md p-1.5 transition hover:opacity-70"
-                  style={{ color: 'var(--accent)' }}
+                  style={{ color: 'var(--primary)' }}
                 >
                   <Icon.File />
                 </a>
@@ -361,7 +361,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
                   rel="noopener noreferrer"
                   title="Gate Pass PDF"
                   className="rounded-md p-1.5 transition hover:opacity-70"
-                  style={{ color: 'var(--foreground-muted)' }}
+                  style={{ color: 'var(--text-muted)' }}
                 >
                   <Icon.File />
                 </a>
@@ -369,25 +369,25 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
             )}
             {row.status === 'DRAFT' && (
               <>
-                <button onClick={() => handleEdit(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--foreground-muted)' }}>Edit</button>
-                <button onClick={() => performAction(row.id, 'submit')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>Submit</button>
-                <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>Delete</button>
+                <button onClick={() => handleEdit(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Edit</button>
+                <button onClick={() => performAction(row.id, 'submit')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Submit</button>
+                <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Delete</button>
               </>
             )}
             {row.status === 'PENDING_APPROVAL' && (
               <>
-                <button onClick={() => performAction(row.id, 'approve')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>Approve</button>
-                <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>Reject</button>
+                <button onClick={() => performAction(row.id, 'approve')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Approve</button>
+                <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Reject</button>
               </>
             )}
             {row.status === 'APPROVED' && (
               <>
-                <button onClick={() => performAction(row.id, 'check-in')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}>Check In</button>
-                <button onClick={() => performAction(row.id, 'cancel')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>Cancel</button>
+                <button onClick={() => performAction(row.id, 'check-in')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Check In</button>
+                <button onClick={() => performAction(row.id, 'cancel')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Cancel</button>
               </>
             )}
             {row.status === 'CHECKED_IN' && (
-              <button onClick={() => performAction(row.id, 'check-out')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>Check Out</button>
+              <button onClick={() => performAction(row.id, 'check-out')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Check Out</button>
             )}
           </span>
         )}

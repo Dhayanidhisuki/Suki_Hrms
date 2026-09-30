@@ -62,14 +62,14 @@ export default function LeaveApplications() {
             <div
               key={`${item.id}-${index}`}
               className="flex items-center gap-3 rounded-2xl border p-3"
-              style={{ borderColor: "var(--border)" }}
+              style={{ borderColor: "var(--border-main)" }}
             >
               <Avatar name={getName(item)} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold" style={{ color: "var(--foreground)" }}>
+                <p className="truncate text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
                   {getName(item)}
                 </p>
-                <p className="truncate text-[11px]" style={{ color: "var(--foreground-muted)" }}>
+                <p className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
                   {item.leaveType?.name || 'Leave'} - {item.status}
                 </p>
               </div>
@@ -77,7 +77,7 @@ export default function LeaveApplications() {
             </div>
           ))
         ) : (
-          <p style={{ color: "var(--foreground-muted)" }} className="text-center py-4">
+          <p style={{ color: "var(--text-muted)" }} className="text-center py-4">
             No leave applications
           </p>
         )}

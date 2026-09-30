@@ -98,9 +98,9 @@ export default function GatePassFormModal({
 
   if (!isOpen) return null;
 
-  const baseInputClass = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]';
+  const baseInputClass = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
   const inputClass = `${baseInputClass} w-full`;
-  const baseStyle = { backgroundColor: 'var(--surface)', color: 'var(--foreground)', borderColor: 'var(--border)' };
+  const baseStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
   const labelClass = 'text-sm font-medium';
 
   return (
@@ -111,19 +111,19 @@ export default function GatePassFormModal({
     >
       <div
         className="w-full max-w-4xl rounded-xl shadow-2xl max-h-[90vh] overflow-y-auto"
-        style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h2 className="text-lg font-semibold" style={{ color: 'var(--foreground)' }}>{title}</h2>
-          <button onClick={onClose} className="text-lg hover:opacity-70" style={{ color: 'var(--foreground-muted)' }}>×</button>
+        <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border-main)' }}>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</h2>
+          <button onClick={onClose} className="text-lg hover:opacity-70" style={{ color: 'var(--text-muted)' }}>×</button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* Left column — visitor details */}
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Visitor</h3>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Visitor</h3>
 
               <div>
                 <label className={labelClass}>Status</label>
@@ -131,7 +131,7 @@ export default function GatePassFormModal({
                   readOnly
                   value={values.status ? String(values.status) : 'DRAFT'}
                   className={inputClass}
-                  style={{ ...baseStyle, backgroundColor: 'var(--surface-muted)', opacity: 0.7 }}
+                  style={{ ...baseStyle, backgroundColor: 'var(--bg-subtle)', opacity: 0.7 }}
                 />
               </div>
 
@@ -237,7 +237,7 @@ export default function GatePassFormModal({
 
             {/* Right column — host / schedule / logistics */}
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Visit & Host</h3>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Visit & Host</h3>
 
               <div>
                 <label className={labelClass}>Gate Pass Date *</label>
@@ -386,19 +386,19 @@ export default function GatePassFormModal({
                   style={baseStyle}
                   placeholder="24"
                 />
-                <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                   Default 24 hrs. How long the QR token stays valid.
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="mt-6 flex justify-end gap-2 border-t pt-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="mt-6 flex justify-end gap-2 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
             <button
               type="button"
               onClick={onClose}
               className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-              style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
             >
               Cancel
             </button>
@@ -406,7 +406,7 @@ export default function GatePassFormModal({
               type="submit"
               disabled={submitting}
               className="rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary)' }}
             >
               {submitting ? 'Saving...' : submitLabel}
             </button>

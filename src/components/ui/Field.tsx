@@ -1,19 +1,35 @@
 'use client';
 
+import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
 
 export interface FieldOption {
   label: string;
   value: string | number;
 }
 
+/**
+ * Convention for the order of a master's field list, so a new page reads the
+ * same as every other one: Code, Name, then FK/lookup selects, then the
+ * rest of the record's own details, then Active last. Not enforced in code —
+ * SimpleMasterPage/SlabPage prepend Code/Name and append Active for you, so
+ * only `extraFields`/`fields` need to follow this for the middle section.
+ */
 export interface FieldDef {
   name: string;
   label: string;
   type: FieldType;
   required?: boolean;
+  /**
+   * Width in the form's 2-column grid. Explicit 'half'/'full' always wins.
+   * Omitted, it's inferred from `type`: 'textarea' and 'repeater' default to
+   * 'full' (they need the room), everything else defaults to 'half' (codes,
+   * selects, dates, numbers, checkboxes read fine two-up). Collapses to one
+   * column on small screens regardless.
+   */
+  span?: 'half' | 'full';
   placeholder?: string;
   options?: FieldOption[];
   min?: number | string; // string for date-type fields, e.g. '2026-08-30'
@@ -25,7 +41,9 @@ export interface FieldDef {
   disabled?: boolean;
   /** When set, FormModal derives this field's value from the rest of the
    * form on every change (e.g. an auto-generated code) and renders it
-   * read-only regardless of `disabled`. */
+   * read-only regardless of `disabled`. Narrow type (not FieldValue) so
+   * existing compute functions keep type-checking unchanged — a repeater
+   * field's own row array isn't meant to feed a `compute`. */
   compute?: (values: Record<string, string | number | boolean | undefined>) => string | number;
   /** When set, FormModal hides this field unless it returns true for the
    * form's current values (e.g. a percentage that only applies to one tier). */
@@ -38,13 +56,88 @@ export interface FieldDef {
    * and submits its value via `compute`) — for fields fully derived from
    * the rest of the form with nothing for the user to see or edit. */
   hidden?: boolean;
+  /** Required when type is 'repeater': the columns of each sub-row, rendered with the same Field component. Value is an array of {columnName: value} records. A `hidden` column isn't rendered but its `defaultValue` is still seeded into every new row — for NOT NULL child-table columns the user never chooses. */
+  repeaterConfig?: { columns: FieldDef[]; addLabel?: string };
+  /** For type 'stepper': trailing label after the +/- input, e.g. 'days / year'. */
+  unit?: string;
 }
+
+/** One row of a repeater field — column name to that column's value. */
+export type RepeaterRow = Record<string, string | number | boolean>;
+
+/** Everything a form field's value can be, including a repeater's row array. */
+export type FieldValue = string | number | boolean | RepeaterRow[];
 
 interface FieldProps {
   def: FieldDef;
-  value: string | number | boolean | undefined;
+  value: FieldValue | undefined;
   error?: string;
+  /** Narrow type (not FieldValue) so every existing caller's handler keeps
+   * type-checking unchanged. The repeater branch below casts its own array
+   * through this — contained here, invisible to callers who don't use one. */
   onChange: (value: string | number | boolean) => void;
+}
+
+function RepeaterField({
+  columns,
+  rows,
+  onChange,
+  addLabel,
+}: {
+  columns: FieldDef[];
+  rows: RepeaterRow[];
+  onChange: (rows: RepeaterRow[]) => void;
+  addLabel?: string;
+}) {
+  const addRow = () => {
+    const blank: RepeaterRow = {};
+    for (const c of columns) if (c.defaultValue !== undefined) blank[c.name] = c.defaultValue;
+    onChange([...rows, blank]);
+  };
+  const updateRow = (idx: number, name: string, val: string | number | boolean) => {
+    onChange(rows.map((r, i) => (i === idx ? { ...r, [name]: val } : r)));
+  };
+  const removeRow = (idx: number) => onChange(rows.filter((_, i) => i !== idx));
+  const visible = columns.filter((c) => !c.hidden);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {rows.length === 0 && (
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          No rows added yet.
+        </p>
+      )}
+      {rows.map((row, idx) => (
+        <div
+          key={idx}
+          className="flex items-end gap-2 rounded-lg border p-2"
+          style={{ borderColor: 'var(--border-main)' }}
+        >
+          <div className="grid flex-1 gap-2" style={{ gridTemplateColumns: `repeat(${visible.length}, minmax(0, 1fr))` }}>
+            {visible.map((col) => (
+              <Field key={col.name} def={col} value={row[col.name]} onChange={(v) => updateRow(idx, col.name, v as string | number | boolean)} />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => removeRow(idx)}
+            className="mb-1.5 shrink-0 text-xs font-medium hover:underline"
+            style={{ color: 'var(--color-danger)' }}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={addRow}
+        className="self-start rounded-lg border px-3 py-1.5 text-xs font-medium"
+        style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+      >
+        + {addLabel ?? 'Add row'}
+      </button>
+    </div>
+  );
 }
 
 export default function Field({ def, value, error, onChange }: FieldProps) {
@@ -64,14 +157,11 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
 
       {def.type === 'checkbox' ? (
         <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={Boolean(value)}
-            onChange={(e) => onChange(e.target.checked)}
-            className="h-4 w-4 rounded"
-            style={{ accentColor: 'var(--accent)' }}
+            onChange={(c) => onChange(c)}
           />
-          <span className="text-sm" style={{ color: 'var(--foreground-muted)' }}>
+          <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
             {def.helpText ?? 'Yes'}
           </span>
         </label>
@@ -95,6 +185,73 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           disabled={def.disabled}
           error={Boolean(error)}
         />
+      ) : def.type === 'repeater' ? (
+        <RepeaterField
+          columns={def.repeaterConfig?.columns ?? []}
+          rows={(value as RepeaterRow[] | undefined) ?? []}
+          onChange={(rows) => (onChange as unknown as (v: RepeaterRow[]) => void)(rows)}
+          addLabel={def.repeaterConfig?.addLabel}
+        />
+      ) : def.type === 'color' ? (
+        <div className="flex items-center gap-2">
+          <input
+            type="color"
+            value={typeof value === 'string' && value ? value : '#3b82f6'}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={def.disabled}
+            className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border p-1"
+            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+          />
+          <input
+            type="text"
+            value={value === undefined || value === null ? '' : String(value)}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={def.placeholder ?? '#3b82f6'}
+            disabled={def.disabled}
+            autoComplete="off"
+            className={inputClass}
+            style={baseStyle}
+          />
+        </div>
+      ) : def.type === 'stepper' ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onChange(Math.max(typeof def.min === 'number' ? def.min : 0, Number(value ?? 0) - 1))}
+            disabled={def.disabled}
+            className="h-9 w-9 rounded-lg border text-lg font-medium leading-none disabled:opacity-50"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+            aria-label="Decrease"
+          >
+            −
+          </button>
+          <input
+            type="number"
+            value={value === undefined || value === null ? '' : String(value)}
+            onChange={(e) => {
+              const min = typeof def.min === 'number' ? def.min : 0;
+              const max = typeof def.max === 'number' ? def.max : Infinity;
+              onChange(e.target.value === '' ? 0 : Math.min(max, Math.max(min, Number(e.target.value))));
+            }}
+            min={def.min}
+            max={def.max}
+            step={def.step ?? '0.5'}
+            disabled={def.disabled}
+            className="w-20 rounded-lg border px-3 py-2 text-sm text-center"
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+          />
+          <button
+            type="button"
+            onClick={() => onChange(Math.min(typeof def.max === 'number' ? def.max : Infinity, Number(value ?? 0) + 1))}
+            disabled={def.disabled}
+            className="h-9 w-9 rounded-lg border text-lg font-medium leading-none disabled:opacity-50"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+            aria-label="Increase"
+          >
+            +
+          </button>
+          {def.unit && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{def.unit}</span>}
+        </div>
       ) : (
         <input
           type={def.type}

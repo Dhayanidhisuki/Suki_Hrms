@@ -26,6 +26,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { displayName } from '@/lib/displayName';
 
 export function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -201,7 +202,7 @@ export async function computePerformanceIncentiveRows(
     return {
       employeeId: e.id,
       employeeCode: displayCode(e),
-      employeeName: `${e.firstName} ${e.lastName}`.trim(),
+      employeeName: displayName(e),
       monthYearLabel,
       department: jobInfo?.department?.name ?? null,
       designation: jobInfo?.designation?.name ?? null,

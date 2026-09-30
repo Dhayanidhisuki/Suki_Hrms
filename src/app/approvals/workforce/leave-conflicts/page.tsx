@@ -133,7 +133,7 @@ function PendingSection() {
       label: 'Decision',
       render: (r) => {
         const d = actioned[r.id];
-        if (!d) return <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Awaiting HR</span>;
+        if (!d) return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting HR</span>;
         const tone = DECISION_TONE[d];
         return (
           <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
@@ -147,8 +147,8 @@ function PendingSection() {
   return (
     <div className="space-y-2">
       <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Pending HR decision</h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Pending HR decision</h2>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           The device recorded a punch on a day covered by approved leave. Nothing has been changed yet — choose whether the day counts as worked
           (leave returned to balance) or the leave stands.
         </p>
@@ -161,7 +161,7 @@ function PendingSection() {
         emptyMessage="No punches on leave days awaiting a decision."
         renderRowActions={(row) =>
           actioned[row.id] ? (
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Done</span>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
           ) : (
             <>
               <button onClick={() => setPresentId(row.id)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>
@@ -186,7 +186,7 @@ function PendingSection() {
         }}
         submitLabel="Count as present"
       >
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           This date is removed from the leave, the day(s) are returned to the employee&apos;s balance, and the punched times are applied.
         </p>
       </FormModal>
@@ -242,8 +242,8 @@ function DecidedSection() {
   return (
     <div className="space-y-2">
       <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Decided</h2>
-        <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Newest first. Read-only.</p>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Decided</h2>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Newest first. Read-only.</p>
       </div>
       <DataTable columns={columns} data={records} loading={loading} emptyMessage="Nothing decided yet." />
     </div>
@@ -253,7 +253,7 @@ function DecidedSection() {
 export default function LeaveConflictsPage() {
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
+      <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
         Leave Conflicts
       </h1>
       <PendingSection />

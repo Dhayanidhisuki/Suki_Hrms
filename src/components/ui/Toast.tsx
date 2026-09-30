@@ -24,8 +24,8 @@ const ERROR_DURATION = 6000;
 
 const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
   success: {
-    bg: 'var(--success-soft)',
-    fg: 'var(--success)',
+    bg: 'var(--color-success-bg)',
+    fg: 'var(--color-success)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
         <path d="M20 6 9 17l-5-5" />
@@ -33,8 +33,8 @@ const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
     ),
   },
   warning: {
-    bg: 'var(--warning-soft)',
-    fg: 'var(--warning)',
+    bg: 'var(--color-warning-bg)',
+    fg: 'var(--color-warning)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 9v4M12 17h.01" />
@@ -43,8 +43,8 @@ const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
     ),
   },
   danger: {
-    bg: 'var(--danger-soft)',
-    fg: 'var(--danger)',
+    bg: 'var(--color-danger-bg)',
+    fg: 'var(--color-danger)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="10" />
@@ -53,8 +53,8 @@ const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
     ),
   },
   info: {
-    bg: 'var(--info-soft)',
-    fg: 'var(--info)',
+    bg: 'var(--color-info-bg)',
+    fg: 'var(--color-info)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="10" />

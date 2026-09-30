@@ -22,12 +22,18 @@
  * - /payroll/*           — payroll run UI pages (JWT check, redirect to / if no token)
  * - /reports/*           — reporting UI pages (JWT check, redirect to / if no token)
  *
- * Permission DB checks happen in route handlers (Node runtime),
- * not in middleware (Edge runtime can't access Prisma).
+ * Permission DB checks happen in route handlers.
+ *
+ * Per-company module gate: in Next 16 proxy runs on the Node runtime, so it
+ * CAN read the database here. After token verification we resolve the
+ * request path to a module-catalog key (src/lib/moduleCatalog.ts) and, for
+ * company users only, redirect the page to / (or 403 the API) when the
+ * superadmin disabled that module. No CompanyModule rows → nothing blocked.
  */
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { verifyTokenJose } from '@/lib/jwt';
+import { disabledModuleKeys, moduleKeyForPath } from '@/lib/moduleCatalog';
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -163,6 +169,23 @@ export async function proxy(request: NextRequest) {
       );
     }
     return NextResponse.redirect(new URL('/login', request.url));
+  }
+
+  // Module gate — superadmin and paths outside the catalog are never gated.
+  if (payload.isSuperAdmin !== true && payload.companyId !== undefined) {
+    const modKey = moduleKeyForPath(pathname);
+    if (modKey) {
+      const disabled = await disabledModuleKeys(Number(payload.companyId));
+      if (disabled.has(modKey)) {
+        if (isApiRoute) {
+          return NextResponse.json(
+            { error: 'This module is disabled for your company' },
+            { status: 403 }
+          );
+        }
+        return NextResponse.redirect(new URL('/', request.url));
+      }
+    }
   }
 
   // Add user info to request headers for downstream route handlers

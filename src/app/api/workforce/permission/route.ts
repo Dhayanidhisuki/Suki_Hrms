@@ -1,10 +1,15 @@
 /**
- * GET  /api/workforce/permission?scope=mine|manager|hr
+ * GET  /api/workforce/permission?scope=mine|manager|hr[&employeeId=]
  *      — mine: the logged-in employee's own requests, any status.
  *      — manager: pending_manager requests for this manager's reports
  *        (hierarchy-gated, no RBAC permission needed).
  *      — hr: all pending_hr requests for the company (RBAC-gated on
  *        workforce.permission.view).
+ *      — employeeId (manager/hr only): narrows the scope's own result set to
+ *        one employee — e.g. Attendance Overview deep-linking into a single
+ *        flagged day. If that employee isn't actually in scope, the param is
+ *        silently ignored and the normal unfiltered scope list comes back —
+ *        no error, so the response never reveals whether the id was valid.
  * POST /api/workforce/permission
  *      — the logged-in employee applies for permission (short leave in
  *        hours) on one of their own days. Self-service: employeeId is
@@ -74,28 +79,44 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const employeeIdParam = Number(request.nextUrl.searchParams.get('employeeId')) || null;
+
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
+    const target = employeeIdParam
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      : null;
     const data = await prisma.permissionRequest.findMany({
-      where: { status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null } },
+      where: {
+        status: 'pending_manager',
+        employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null },
+        ...(target ? { employeeId: target.id } : {}),
+      },
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data, filteredEmployee: target });
   }
 
   if (scopeParam === 'hr') {
     const permErr = await checkSpecificPermission(request, 'workforce.permission.view');
     if (permErr) return permErr;
+    const target = employeeIdParam
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      : null;
     const data = await prisma.permissionRequest.findMany({
-      where: { status: 'pending_hr', employee: { companyId: scope.companyId } },
+      where: {
+        status: 'pending_hr',
+        employee: { companyId: scope.companyId },
+        ...(target ? { employeeId: target.id } : {}),
+      },
       include,
       orderBy: { appliedAt: 'asc' },
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data, filteredEmployee: target });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:

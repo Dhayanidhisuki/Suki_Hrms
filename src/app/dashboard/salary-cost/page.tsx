@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Banknote, Clock, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
-import { PageHeader, Spinner } from '@/components/ui';
+import { Alert, PageHeader, SearchableSelect, Spinner } from '@/components/ui';
 import {
   ReportBarChart,
   ReportChartCard,
@@ -59,25 +59,25 @@ export default function SalaryCostDashboardPage() {
 
   const periodPicker = (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        value={month}
-        onChange={(e) => setMonth(Number(e.target.value))}
-        aria-label="Month"
-        className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
-      >
-        {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-      </select>
-      <select
-        value={year}
-        onChange={(e) => setYear(Number(e.target.value))}
-        aria-label="Year"
-        className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[12px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
-      >
-        {[0, 1, 2, 3].map((back) => {
-          const y = now.getFullYear() - back;
-          return <option key={y} value={y}>{y}</option>;
-        })}
-      </select>
+      <div className="w-36">
+        <SearchableSelect
+          value={month}
+          options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))}
+          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          placeholder="Month"
+        />
+      </div>
+      <div className="w-28">
+        <SearchableSelect
+          value={year}
+          options={[0, 1, 2, 3].map((back) => {
+            const y = now.getFullYear() - back;
+            return { value: y, label: String(y) };
+          })}
+          onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+          placeholder="Year"
+        />
+      </div>
     </div>
   );
 
@@ -106,11 +106,7 @@ export default function SalaryCostDashboardPage() {
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
       ) : error || !data || !t ? (
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
-          <p className="text-sm text-[var(--text-muted)]">
-            {error ?? 'No payroll run for this period.'}
-          </p>
-        </div>
+        <Alert tone="danger">{error ?? 'No payroll run for this period.'}</Alert>
       ) : (
         <>
           <ModuleKpiRow

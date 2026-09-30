@@ -11,8 +11,19 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
+
+/** Both approval stages read as "pending" to the generic status vocabulary, but which one a row is in changes who can act on it — worth its own two-way color split rather than one shared "pending" tone. */
+function stageTone(status: string | undefined): BadgeTone {
+  return status === 'pending_hr' ? 'info' : 'warning';
+}
+
+function bulkResultTone(status: string): BadgeTone {
+  if (status === 'ok') return 'success';
+  if (status === 'skipped') return 'warning';
+  return 'danger';
+}
 
 interface LeaveApplicationRow {
   id: number;
@@ -131,25 +142,19 @@ export default function LeaveApprovalPage() {
         key: 'select',
         className: 'w-10',
         label: (
-          <input
-            type="checkbox"
+          <Checkbox
             checked={allSelected}
-            ref={(el) => {
-              if (el) el.indeterminate = someSelected;
-            }}
+            indeterminate={someSelected}
             onChange={toggleAll}
             disabled={records.length === 0}
             aria-label="Select all"
-            className="cursor-pointer"
           />
         ),
         render: (r) => (
-          <input
-            type="checkbox"
+          <Checkbox
             checked={selectedIds.has(r.id)}
             onChange={() => toggleOne(r.id)}
             aria-label={`Select ${r.employee.employeeCode}`}
-            className="cursor-pointer"
           />
         ),
       },
@@ -157,7 +162,7 @@ export default function LeaveApprovalPage() {
       { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
       { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString() },
       { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString() },
-      { key: 'numberOfDays', label: 'Days' },
+      { key: 'numberOfDays', label: 'Days', numeric: true, numericValue: (r) => Number(r.numberOfDays) },
       {
         key: 'status',
         label: 'Stage',
@@ -166,15 +171,9 @@ export default function LeaveApprovalPage() {
         // needs workforce.leave.approve. Showing the stage stops a bulk
         // approve from silently skipping half the selection.
         render: (r) => (
-          <span
-            className="rounded-full px-2 py-0.5 text-xs font-medium"
-            style={{
-              backgroundColor: r.status === 'pending_hr' ? '#dbeafe' : '#fef9c3',
-              color: r.status === 'pending_hr' ? '#1e40af' : '#854d0e',
-            }}
-          >
+          <StatusBadge tone={stageTone(r.status)}>
             {r.status === 'pending_hr' ? 'With HR' : r.status === 'pending_manager' ? 'With Manager' : (r.status ?? '—')}
-          </span>
+          </StatusBadge>
         ),
       },
       { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },
@@ -186,66 +185,53 @@ export default function LeaveApprovalPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
-          Leave Approval
-        </h1>
-        <div className="flex items-center gap-2">
-          {selectedIds.size > 0 && (
-            <span className="text-xs" style={{ color: 'var(--foreground-muted)' }}>
-              {selectedIds.size} selected
-            </span>
-          )}
-          <button
-            onClick={() => setBulkApproveOpen(true)}
-            disabled={selectedIds.size === 0 || bulkBusy}
-            className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
-            style={{ backgroundColor: '#166534' }}
-          >
-            {bulkBusy ? 'Working…' : `Approve Selected${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-          </button>
-          <button
-            onClick={() => setBulkRejectOpen(true)}
-            disabled={selectedIds.size === 0 || bulkBusy}
-            className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-90 disabled:opacity-40"
-            style={{ borderColor: '#991b1b', color: '#991b1b' }}
-          >
-            Reject Selected{selectedIds.size ? ` (${selectedIds.size})` : ''}
-          </button>
-        </div>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={records}
-        loading={loading}
-        emptyMessage="No pending leave applications."
-        renderRowActions={(row) => (
+      <PageHeader
+        eyebrow="Leave"
+        title="Leave Approval"
+        actions={
           <>
-            <button onClick={() => setApproveId(row.id)} className="mr-3 text-xs font-medium hover:underline" style={{ color: '#166534' }}>
-              Approve
-            </button>
-            <button onClick={() => setRejectId(row.id)} className="text-xs font-medium hover:underline" style={{ color: '#991b1b' }}>
-              Reject
-            </button>
+            {selectedIds.size > 0 && (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {selectedIds.size} selected
+              </span>
+            )}
+            <Button variant="success" disabled={selectedIds.size === 0 || bulkBusy} loading={bulkBusy} onClick={() => setBulkApproveOpen(true)}>
+              {bulkBusy ? 'Working…' : `Approve Selected${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
+            </Button>
+            <Button variant="danger" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => setBulkRejectOpen(true)}>
+              Reject Selected{selectedIds.size ? ` (${selectedIds.size})` : ''}
+            </Button>
           </>
-        )}
+        }
       />
 
+      <SectionCard title="Pending Applications" count={loading ? undefined : records.length} flush>
+        <DataTable
+          columns={columns}
+          data={records}
+          loading={loading}
+          zebra
+          emptyMessage="No pending leave applications."
+          renderRowActions={(row) => (
+            <div className="inline-flex items-center gap-1.5">
+              <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>Approve</Button>
+              <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>Reject</Button>
+            </div>
+          )}
+        />
+      </SectionCard>
+
       {bulkResults && bulkResults.length > 0 && (
-        <section className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Last bulk action</h2>
-            <button onClick={() => setBulkResults(null)} className="text-xs hover:underline" style={{ color: 'var(--foreground-muted)' }}>
-              Dismiss
-            </button>
-          </div>
-          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+        <SectionCard
+          title="Last bulk action"
+          actions={<Button variant="ghost" size="xs" onClick={() => setBulkResults(null)}>Dismiss</Button>}
+        >
+          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             <table className="w-full text-xs">
               <thead>
-                <tr>
+                <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
                   {['Employee', 'Stage', 'Result', 'Detail'].map((h) => (
-                    <th key={h} className="px-2 py-1.5 text-left font-semibold" style={{ color: 'var(--foreground-muted)' }}>{h}</th>
+                    <th key={h} className="px-2 py-1.5 text-left font-semibold" style={{ color: 'var(--text-muted)' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -253,28 +239,23 @@ export default function LeaveApprovalPage() {
                 {/* Anything not fully applied first — that's what needs action. */}
                 {[...bulkResults]
                   .sort((a, b) => (a.status === b.status ? 0 : a.status === 'ok' ? 1 : -1))
-                  .map((r) => (
-                    <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground)' }}>{r.employeeCode ?? r.id}</td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>{r.stage ?? '—'}</td>
+                  .map((r, i) => {
+                    const rowBg = i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
+                    return (
+                    <tr key={r.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: rowBg }}>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-primary)' }}>{r.employeeCode ?? r.id}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-muted)' }}>{r.stage ?? '—'}</td>
                       <td className="px-2 py-1.5">
-                        <span
-                          className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                          style={{
-                            backgroundColor: r.status === 'ok' ? '#dcfce7' : r.status === 'skipped' ? '#fef9c3' : '#fee2e2',
-                            color: r.status === 'ok' ? '#166534' : r.status === 'skipped' ? '#854d0e' : '#991b1b',
-                          }}
-                        >
-                          {r.status}
-                        </span>
+                        <StatusBadge tone={bulkResultTone(r.status)} size="sm">{r.status}</StatusBadge>
                       </td>
-                      <td className="px-2 py-1.5" style={{ color: 'var(--foreground-muted)' }}>{r.message ?? ''}</td>
+                      <td className="px-2 py-1.5" style={{ color: 'var(--text-muted)' }}>{r.message ?? ''}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
               </tbody>
             </table>
           </div>
-        </section>
+        </SectionCard>
       )}
 
       <ConfirmDialog

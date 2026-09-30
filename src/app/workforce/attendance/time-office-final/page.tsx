@@ -7,7 +7,16 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, useToast, type Column } from '@/components/ui';
+import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, SearchableSelect, useToast, periodStatusTone, type Column } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+
+/** Days short of `totalWorkingDays` before a Payable shortfall counts as a genuine exception rather than routine LOP. */
+const PAYABLE_SHORTFALL_THRESHOLD = 3;
+
+/** Whole numbers print bare; fractional day/hour counts keep one or two decimal places. */
+function fmtNum(n: number, decimals: 1 | 2 = 2): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(decimals);
+}
 
 interface TimeOfficeRow {
   id: number;
@@ -35,19 +44,40 @@ interface TimeOfficeRow {
 }
 
 const columns: Column<TimeOfficeRow>[] = [
-  { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium' },
-  { key: 'name', label: 'Name', sortable: true },
-  { key: 'payableDays', label: 'Payable', sortable: true },
-  { key: 'lopDays', label: 'LOP', sortable: true },
-  { key: 'otHours', label: 'OT Hrs (raw)', sortable: true },
-  { key: 'otPayableHours', label: 'OT Pay Hrs', sortable: true },
-  { key: 'lomMinutes', label: 'LOM (min)', sortable: true },
-  { key: 'lateMinutes', label: 'Late (min)', sortable: true },
-  { key: 'earlyOutMinutes', label: 'Early (min)', sortable: true },
-  { key: 'permissionHours', label: 'Perm (hrs)', sortable: true },
-  { key: 'permissionExcessHours', label: 'Perm Excess', sortable: true },
-  { key: 'compOffBalance', label: 'Comp-Off', sortable: true },
-  { key: 'summaryStatus', label: 'Status', sortable: true },
+  { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium', stickyWidth: 90 },
+  { key: 'name', label: 'Name', sortable: true, stickyWidth: 170 },
+  {
+    key: 'payableDays', label: 'Payable', sortable: true, numeric: true,
+    render: (r) => fmtNum(r.payableDays, 1),
+    numericValue: (r) => r.payableDays,
+    // Not every shortfall is an exception — LOP happens routinely. Flag only
+    // a gap wide enough that it's worth a second look before payroll.
+    warn: (r) => r.totalWorkingDays - r.payableDays >= PAYABLE_SHORTFALL_THRESHOLD,
+  },
+  { key: 'lopDays', label: 'LOP', sortable: true, numeric: true, render: (r) => fmtNum(r.lopDays, 1), numericValue: (r) => r.lopDays },
+  { key: 'otHours', label: 'OT Hrs (raw)', sortable: true, numeric: true, render: (r) => fmtNum(r.otHours), numericValue: (r) => r.otHours },
+  { key: 'otPayableHours', label: 'OT Pay Hrs', sortable: true, numeric: true, render: (r) => fmtNum(r.otPayableHours), numericValue: (r) => r.otPayableHours },
+  { key: 'lomMinutes', label: 'LOM (min)', sortable: true, numeric: true },
+  {
+    key: 'lateMinutes', label: 'Late (min)', sortable: true, numeric: true,
+    warn: (r) => r.lateMinutes > 0,
+  },
+  {
+    key: 'earlyOutMinutes', label: 'Early (min)', sortable: true, numeric: true,
+    warn: (r) => r.earlyOutMinutes > 0,
+  },
+  { key: 'permissionHours', label: 'Perm (hrs)', sortable: true, numeric: true, render: (r) => fmtNum(r.permissionHours), numericValue: (r) => r.permissionHours },
+  {
+    key: 'permissionExcessHours', label: 'Perm Excess', sortable: true, numeric: true,
+    render: (r) => fmtNum(r.permissionExcessHours),
+    numericValue: (r) => r.permissionExcessHours,
+    warn: (r) => r.permissionExcessHours > 0,
+  },
+  { key: 'compOffBalance', label: 'Comp-Off', sortable: true, numeric: true, render: (r) => fmtNum(r.compOffBalance), numericValue: (r) => r.compOffBalance },
+  {
+    key: 'summaryStatus', label: 'Status', sortable: true,
+    render: (r) => <StatusBadge tone={periodStatusTone(r.summaryStatus)}>{r.summaryStatus}</StatusBadge>,
+  },
 ];
 
 export default function TimeOfficeFinalPage() {
@@ -76,74 +106,74 @@ export default function TimeOfficeFinalPage() {
   const exceedsCapCount = rows.filter((r) => r.exceedsWeeklyCap).length;
   const openCount = rows.filter((r) => r.summaryStatus === 'OPEN').length;
   const totalLopDays = rows.reduce((sum, r) => sum + r.lopDays, 0);
-  const totalOtHours = rows.reduce((sum, r) => sum + r.otHours, 0);
+
+  // Freeze/reopen can target a single employee, so status is not always
+  // uniform across the period — this breaks it down instead of repeating one
+  // word per row down the whole Status column.
+  const statusCounts = rows.reduce<Record<string, number>>((acc, r) => {
+    acc[r.summaryStatus] = (acc[r.summaryStatus] ?? 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>Time Office Final</h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--foreground-muted)' }}>
-          Per-employee attendance grid for the month. Review before payroll processing.
-        </p>
-      </div>
-
-      {/* Period selector */}
-      <div className="flex gap-3 items-end">
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Year</label>
-          <input
-            type="number"
-            value={year}
-            onChange={(e) => setYear(parseInt(e.target.value))}
-            className="mt-1 w-24 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>Month</label>
-          <select
-            value={month}
-            onChange={(e) => setMonth(parseInt(e.target.value))}
-            className="mt-1 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--foreground)' }}
-          >
-            {Array.from({ length: 12 }, (_, i) => (
-              <option key={i + 1} value={i + 1}>{i + 1}</option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
+      <PageHeader
+        eyebrow="Attendance"
+        title="Time Office Final"
+        description="Per-employee attendance grid for the month. Review before payroll processing."
+        actions={
+          <div className="flex gap-2 items-end">
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(parseInt(e.target.value))}
+              aria-label="Year"
+              className="w-24 rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            />
+            <div className="w-20">
+              <SearchableSelect
+                value={month}
+                onChange={(v) => setMonth(Number(v))}
+                options={Array.from({ length: 12 }, (_, i) => ({ label: String(i + 1), value: i + 1 }))}
+              />
+            </div>
+          </div>
+        }
+      />
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Employees</p>
-          <p className="text-2xl font-semibold mt-1">{rows.length}</p>
+      <KPIGrid columns={4}>
+        <KPICard label="Employees" value={rows.length} tone="info" />
+        <KPICard label="Open Summaries" value={openCount} tone={openCount > 0 ? 'warning' : 'success'} />
+        <KPICard label="Total LOP Days" value={totalLopDays} tone="info" />
+        <KPICard label="Exceed Weekly OT Cap" value={exceedsCapCount} tone={exceedsCapCount > 0 ? 'danger' : 'success'} />
+      </KPIGrid>
+
+      {/* Period status breakdown — replaces repeating the status word down every row */}
+      {!loading && rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Period status:</span>
+          {Object.entries(statusCounts).map(([status, count]) => (
+            <StatusBadge key={status} tone={periodStatusTone(status)} size="sm">
+              {count} {status}
+            </StatusBadge>
+          ))}
         </div>
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Open Summaries</p>
-          <p className="text-2xl font-semibold mt-1" style={{ color: openCount > 0 ? 'var(--warning)' : 'var(--success)' }}>{openCount}</p>
-        </div>
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Total LOP Days</p>
-          <p className="text-2xl font-semibold mt-1">{totalLopDays}</p>
-        </div>
-        <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
-          <p className="text-xs" style={{ color: 'var(--foreground-muted)' }}>Exceed Weekly OT Cap</p>
-          <p className="text-2xl font-semibold mt-1" style={{ color: exceedsCapCount > 0 ? 'var(--danger)' : 'var(--success)' }}>{exceedsCapCount}</p>
-        </div>
-      </div>
+      )}
 
       {/* Grid */}
-      {loading ? (
-        <div className="text-sm" style={{ color: 'var(--foreground-muted)' }}>Loading…</div>
-      ) : (
+      <SectionCard title="Employees" count={loading ? undefined : rows.length} flush>
         <DataTable
+          variant="card"
           data={rows}
+          loading={loading}
           columns={columns}
           emptyMessage="No attendance data for this period"
+          zebra
         />
-      )}
+      </SectionCard>
     </div>
   );
 }
