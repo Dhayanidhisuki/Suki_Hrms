@@ -20,6 +20,11 @@ interface ReturnData {
   manDaysWorked: number;
   leaveDaysAvailed: number;
   overtimeHours: number;
+  factory?: { registrationNumber: string | null; name: string | null; address: string | null };
+  daysWorked?: number;
+  averageDailyWorkers?: number;
+  employmentSplit?: { male: number; female: number };
+  months?: { month: string; daysWorked: number; manDays: number }[];
 }
 
 const YEAR = new Date().getUTCFullYear();
@@ -49,7 +54,7 @@ export default function PeriodicReturnPage({ halfYearly }: { halfYearly: boolean
   }, [toast]);
 
   useEffect(() => {
-    void load(from, to);
+    queueMicrotask(() => void load(from, to));
   }, [from, to, load]);
 
   const items = data
@@ -61,6 +66,12 @@ export default function PeriodicReturnPage({ halfYearly }: { halfYearly: boolean
         { label: 'Man-days worked', value: data.manDaysWorked },
         { label: 'Leave days availed', value: data.leaveDaysAvailed },
         { label: 'Overtime hours', value: data.overtimeHours },
+        ...(data.daysWorked !== undefined ? [{ label: 'Days worked in period', value: data.daysWorked }] : []),
+        ...(data.averageDailyWorkers !== undefined ? [{ label: 'Average daily workers', value: data.averageDailyWorkers }] : []),
+        ...(data.employmentSplit ? [
+          { label: 'Adults — Male', value: data.employmentSplit.male },
+          { label: 'Adults — Female', value: data.employmentSplit.female },
+        ] : []),
       ]
     : [];
 
@@ -73,8 +84,23 @@ export default function PeriodicReturnPage({ halfYearly }: { halfYearly: boolean
       />
 
       <Alert tone="info">
-        Data register — the prescribed Form {halfYearly ? '21' : '22'} layout (fields per the state's factory rules) is pending a format spec.
+        Register of the Form {halfYearly ? '21' : '22'} fields derivable from live data — factory registration, period headcount, movement, man-days, days worked, average daily employment and the male/female split. Occupier, manager and nature of industry are legal signatory details written on the printed form.
       </Alert>
+
+      {data?.factory && (
+        <SectionCard title="Factory Identification">
+          <dl className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+              <dt className="text-xs" style={{ color: 'var(--text-muted)' }}>Registration Number</dt>
+              <dd className="mt-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{data.factory.registrationNumber ?? '—'}</dd>
+            </div>
+            <div className="rounded-xl border p-4 sm:col-span-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+              <dt className="text-xs" style={{ color: 'var(--text-muted)' }}>Name &amp; Address</dt>
+              <dd className="mt-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{[data.factory.name, data.factory.address].filter(Boolean).join(' — ') || '—'}</dd>
+            </div>
+          </dl>
+        </SectionCard>
+      )}
 
       <SectionCard title="Period">
         <div className="flex flex-wrap items-end gap-3">
@@ -120,6 +146,29 @@ export default function PeriodicReturnPage({ halfYearly }: { halfYearly: boolean
           </dl>
         )}
       </SectionCard>
+
+      {data && (data.months?.length ?? 0) > 0 && (
+        <SectionCard title="Working Days — month-wise" description="Days the establishment ran and total man-days, per month.">
+          <table className="text-xs" style={{ minWidth: 420 }}>
+            <thead>
+              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                <th className="px-3 py-2 text-left text-[11px] font-semibold">Month</th>
+                <th className="px-3 py-2 text-right text-[11px] font-semibold">Days Worked</th>
+                <th className="px-3 py-2 text-right text-[11px] font-semibold">Man-Days</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.months!.map((m) => (
+                <tr key={m.month} style={{ borderTop: '1px solid var(--border-main)' }}>
+                  <td className="px-3 py-1.5">{new Date(`${m.month}-01`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{m.daysWorked}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{m.manDays}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </SectionCard>
+      )}
     </div>
   );
 }

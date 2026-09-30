@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
   const acYear = searchParams.get('acYear') ? Number(searchParams.get('acYear')) : undefined;
   const status = searchParams.get('status');
   const unitId = searchParams.get('unitId') ? Number(searchParams.get('unitId')) : undefined;
+  const format = searchParams.get('format');
 
   const data = await prisma.bonusRecord.findMany({
     where: {
@@ -35,8 +36,12 @@ export async function GET(request: NextRequest) {
         select: {
           id: true,
           oldEmployeeCode: true,
+          employeeCode: true,
           firstName: true,
           lastName: true,
+          isActive: true,
+          bankDetail: { select: { bankName: true, accountNumber: true, ifscCode: true } },
+          exitInterview: { select: { exitDate: true } },
           jobInfos: {
             where: { effectiveTo: null },
             take: 1,
@@ -47,6 +52,73 @@ export async function GET(request: NextRequest) {
     },
     orderBy: [{ acYear: 'desc' }, { employee: { oldEmployeeCode: 'asc' } }],
   });
+
+  // KUN "Earned Basic Salary Summary / Bonus to be Payable" sheet: one row
+  // per employee, 12 columns of earned BASIC for the accounting year
+  // (Apr acYear → Mar acYear+1), then Bonus Earned Total / % / Net Payable /
+  // bank / remarks. Monthly basic comes from PayrollLineComponent rows whose
+  // component is named/coded BASIC.
+  if (format === 'csv' && acYear) {
+    const empIds = data.map((r) => r.employeeId);
+    const basicLines = await prisma.payrollLineComponent.findMany({
+      where: {
+        payrollLine: {
+          employeeId: { in: empIds },
+          payrollRun: {
+            companyId: scope.companyId,
+            OR: [
+              { year: acYear, month: { gte: 4 } },
+              { year: acYear + 1, month: { lte: 3 } },
+            ],
+          },
+        },
+        salaryComponent: { OR: [{ code: { in: ['BASIC', 'BASIC_SALARY'] } }, { name: 'Basic' }] },
+      },
+      include: { payrollLine: { select: { employeeId: true, payrollRun: { select: { year: true, month: true } } } } },
+    });
+    // month index 0=Apr … 11=Mar
+    const mIdx = (y: number, m: number) => (m >= 4 ? m - 4 : m + 8);
+    const basicByEmp = new Map<number, number[]>();
+    for (const c of basicLines) {
+      const l = c.payrollLine;
+      const arr = basicByEmp.get(l.employeeId) ?? new Array(12).fill(0);
+      arr[mIdx(l.payrollRun.year, l.payrollRun.month)] += Number(c.amount);
+      basicByEmp.set(l.employeeId, arr);
+    }
+
+    const monthHeads = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
+    const out: string[] = [
+      `Earned Basic Salary Summary Report for the Financial Year ${acYear} - ${acYear + 1}`,
+      `Bonus to be Payable - ${acYear}-${acYear + 1}`,
+      ['Sl.No', 'STATUS', 'Employee Code', 'Name of the Employee', 'D.O.J', 'Department', 'Current Month Gross', 'Basic Salary', ...monthHeads, 'Bonus Earned Total Rs', 'Bonus Percentage', 'Net Bonus Payable', 'Account No', 'IFSC CODE', 'Bank Name', 'Remarks', 'D.O.L'].join(','),
+    ];
+    data.forEach((r, i) => {
+      const job = r.employee.jobInfos[0];
+      const monthly = basicByEmp.get(r.employeeId) ?? new Array(12).fill(0);
+      out.push([
+        i + 1,
+        r.employee.isActive ? 'ACTIVE' : 'INACTIVE',
+        `"${r.employee.oldEmployeeCode ?? r.employee.employeeCode}"`,
+        `"${`${r.employee.firstName} ${r.employee.lastName}`.trim()}"`,
+        r.doj ? r.doj.toISOString().slice(0, 10).split('-').reverse().join('/') : '',
+        `"${job?.department?.name ?? ''}"`,
+        Number(r.currentGross),
+        Number(r.currentBasic),
+        ...monthly.map((v) => Math.round(v * 100) / 100),
+        Math.round(Number(r.annualBonusWage ?? monthly.reduce((s, v) => s + v, 0)) * 100) / 100,
+        Number(r.bonusPercent ?? 0),
+        Math.round(Number(r.bonusAmount ?? 0) * 100) / 100,
+        `"${r.employee.bankDetail?.accountNumber ?? ''}"`,
+        `"${r.employee.bankDetail?.ifscCode ?? ''}"`,
+        `"${r.employee.bankDetail?.bankName ?? ''}"`,
+        `"${r.status}"`,
+        r.employee.exitInterview?.exitDate ? r.employee.exitInterview.exitDate.toISOString().slice(0, 10).split('-').reverse().join('/') : '',
+      ].join(','));
+    });
+    return new NextResponse(out.join('\n'), {
+      headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="bonus-${acYear}-${acYear + 1}.csv"` },
+    });
+  }
 
   return NextResponse.json({ data });
 }

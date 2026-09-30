@@ -8,7 +8,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
-import { exportCsv } from '@/lib/downloadUrl';
+import { exportCsv, downloadUrl } from '@/lib/downloadUrl';
+import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
 
 interface BonusRow {
@@ -53,7 +54,9 @@ export default function BonusReportPage() {
   }, [toast]);
 
   useEffect(() => {
-    void load(acYear);
+    // Defer the load out of the effect's synchronous pass
+    // (react-hooks/set-state-in-effect).
+    queueMicrotask(() => void load(acYear));
   }, [acYear, load]);
 
   const columns: Column<BonusRow>[] = useMemo(() => [
@@ -78,9 +81,14 @@ export default function BonusReportPage() {
       />
 
       <SectionCard title="Accounting Year" actions={
-          <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, ['Code', 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], rows.map((r) => [r.employee.oldEmployeeCode ?? '', `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
-            Export CSV
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/bonus/records?acYear=${acYear}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+              Earned Basic Sheet (KUN)
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, ['Code', 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], rows.map((r) => [r.employee.oldEmployeeCode ?? '', `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
+              Export CSV
+            </Button>
+          </div>
         }>
         <div className="w-48">
           <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Accounting Year</div>

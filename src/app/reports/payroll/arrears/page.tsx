@@ -10,7 +10,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusPillTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { exportCsv } from '@/lib/downloadUrl';
+import { exportCsv, downloadUrl } from '@/lib/downloadUrl';
+import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
 
 interface ArrearRow {
@@ -94,9 +95,14 @@ export default function ArrearsReportPage() {
       />
 
       <SectionCard title="Salary Arrears" actions={
-          <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', 'Code', 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], filtered.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
-            Export CSV
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={() => downloadUrl('/api/payroll/arrears?format=csv')} leftIcon={<Icon name="export" size={14} />}>
+              Arrear Sheet (KUN)
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', 'Code', 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], filtered.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
+              Export CSV
+            </Button>
+          </div>
         }>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>

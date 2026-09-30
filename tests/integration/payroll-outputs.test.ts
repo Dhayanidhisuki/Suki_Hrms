@@ -525,3 +525,126 @@ describe('Employee dossier (KUN Employee Summary workbook)', () => {
     expect(unknown.status).toBe(404);
   });
 });
+
+describe('Increment / arrear / bonus KUN exports', () => {
+  it('increment report: old → new component grid for revisions effective in period', async () => {
+    // Grant the report permissions this suite needs (idempotent).
+    for (const code of ['payroll.revision.view', 'payroll.bonus.view']) {
+      const p = await prisma.permission.findFirst({ where: { code }, select: { id: true } });
+      if (!p) continue;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId: adminAuth.roleId, permissionId: p.id } },
+        create: { roleId: adminAuth.roleId, permissionId: p.id },
+        update: {},
+      });
+    }
+
+    // Two revisions on the fixture employee: old effective Dec-2025, new Jan-2026.
+    const sc = salaryComponentId
+      ? await prisma.salaryComponent.findUnique({ where: { id: salaryComponentId }, select: { id: true } })
+      : null;
+    const rev1 = await prisma.employeeSalaryRevision.create({
+      data: { employeeId, grossSalary: 30000, effectiveFrom: new Date('2025-12-01'), effectiveTo: new Date('2026-01-01') }, // closed range — a DB trigger rejects overlaps
+    });
+    const rev2 = await prisma.employeeSalaryRevision.create({
+      data: { employeeId, grossSalary: 36000, effectiveFrom: new Date('2026-01-01') },
+    });
+    if (sc) {
+      await prisma.employeeSalaryComponent.createMany({
+        data: [
+          { salaryRevisionId: rev1.id, salaryComponentId: sc.id, amount: 12000 },
+          { salaryRevisionId: rev2.id, salaryComponentId: sc.id, amount: 14000 },
+        ],
+      });
+    }
+    try {
+      const { GET } = await import('@/app/api/reports/business/increment/route');
+      const res = await GET(req('http://localhost/api/reports/business/increment?fromMonth=2026-01&toMonth=2026-03', { auth: adminAuth }));
+      expect(res.status).toBe(200);
+      const j = await res.json();
+      const row = j.rows.find((r: { employeeId: number }) => r.employeeId === employeeId);
+      expect(row).toBeTruthy();
+      expect(row.oldGross).toBe(30000);
+      expect(row.newGross).toBe(36000);
+      expect(row.difference).toBe(6000);
+      expect(row.oldComponents).toHaveLength(j.heads.length);
+      expect(j.heads.length).toBeGreaterThanOrEqual(1);
+
+      const csv = await GET(req('http://localhost/api/reports/business/increment?fromMonth=2026-01&toMonth=2026-03&format=csv', { auth: adminAuth }));
+      expect(csv.status).toBe(200);
+      const text = await csv.text();
+      expect(text).toContain('Increment Report for the period of Jan/2026 and Mar/2026');
+      expect(text).toContain('Grand Total');
+
+      const bad = await GET(req('http://localhost/api/reports/business/increment', { auth: adminAuth }));
+      expect(bad.status).toBe(400);
+    } finally {
+      await prisma.employeeSalaryComponent.deleteMany({ where: { salaryRevisionId: { in: [rev1.id, rev2.id] } } });
+      await prisma.employeeSalaryRevision.deleteMany({ where: { id: { in: [rev1.id, rev2.id] } } });
+    }
+  });
+
+  it('arrear sheet CSV: per-month arrear rows with bank details and totals', async () => {
+    const revision = await prisma.salaryRevisionRequest.create({
+      data: { companyId, employeeId, revisionType: 'ANNUAL_INCREMENT', revisionMethod: 'AMOUNT', currentGross: 30000, revisedGross: 36000, effectiveFrom: new Date('2026-01-01'), status: 'APPLIED' },
+    });
+    const arrear = await prisma.salaryArrear.create({
+      data: {
+        salaryRevisionRequestId: revision.id, employeeId, companyId,
+        oldGross: 30000, revisedGross: 36000,
+        arrearFromYear: 2025, arrearFromMonth: 12, arrearToYear: 2025, arrearToMonth: 12,
+        grossArrearTotal: 6000, pfArrearTotal: 720, esiArrearTotal: 45, netArrearTotal: 5235,
+        status: 'CALCULATED',
+      },
+    });
+    const arrearMonth = await prisma.salaryArrearMonth.create({
+      data: { salaryArrearId: arrear.id, year: 2025, month: 12, oldGross: 30000, revisedGross: 36000, grossDifference: 6000, pfArrear: 720, esiArrear: 45, netArrear: 5235 },
+    });
+    try {
+      const { GET } = await import('@/app/api/payroll/arrears/route');
+      const res = await GET(req('http://localhost/api/payroll/arrears?format=csv', { auth: adminAuth }));
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain('Arrear Salary Sheet Report');
+      expect(text).toContain('Arr Earning Total');
+      const row = text.split('\n').find((l) => l.includes('Payroll Outputs'));
+      expect(row).toBeTruthy();
+      expect(row).toContain('Dec/2025');
+      expect(row).toContain('6000');
+      expect(text).toContain('Grand Total');
+    } finally {
+      await prisma.salaryArrearMonth.delete({ where: { id: arrearMonth.id } });
+      await prisma.salaryArrear.delete({ where: { id: arrear.id } });
+      await prisma.salaryRevisionRequest.delete({ where: { id: revision.id } });
+    }
+  });
+
+  it('bonus records CSV: KUN earned-basic sheet with 12 monthly columns', async () => {
+    const bonus = await prisma.bonusRecord.create({
+      data: {
+        companyId, employeeId, acYear: 2026,
+        currentGross: 30000, currentBasic: 12000, doj: new Date('2020-01-01'),
+        yearsOfService: 6.5, eligibilityStatus: 'ELIGIBLE',
+        bonusPercent: 8.33, bonusAmount: 12000, annualBonusWage: 144000,
+        status: 'PENDING',
+      },
+    });
+    try {
+      const { GET } = await import('@/app/api/bonus/records/route');
+      const res = await GET(req('http://localhost/api/bonus/records?acYear=2026&format=csv', { auth: adminAuth }));
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain('Earned Basic Salary Summary Report for the Financial Year 2026 - 2027');
+      expect(text).toContain('Bonus to be Payable');
+      const header = text.split('\n')[2];
+      // Apr..Mar month columns present.
+      for (const m of ['Apr', 'May', 'Mar']) expect(header).toContain(m);
+      const row = text.split('\n').find((l) => l.includes('Payroll Outputs'));
+      expect(row).toBeTruthy();
+      expect(row).toContain('12000'); // net bonus payable
+      expect(row).toContain('8.33');
+    } finally {
+      await prisma.bonusRecord.delete({ where: { id: bonus.id } });
+    }
+  });
+});
