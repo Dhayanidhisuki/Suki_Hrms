@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, LogOut, Search, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { navIcon } from "./navIconMap";
 import { navigation, allNavLeaves, type NavModule, type NavLeaf } from "./navigation";
-import { fetchCurrentUser } from "@/lib/currentUser";
+import { clearCurrentUser, fetchCurrentUser } from "@/lib/currentUser";
 
 interface SidebarProps {
   open: boolean;
@@ -324,6 +324,14 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     );
   };
 
+  const signOut = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      clearCurrentUser();
+      window.location.href = "/login";
+    }
+  };
   const userName = me?.name || "Not signed in";
   const userRole = me?.isSuperAdmin
     ? "Superadmin"
@@ -356,6 +364,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
           >
             <BrandLogo
               variant={collapsed ? "mark" : "full"}
+              gradient
               className={collapsed ? "text-white" : "w-full justify-center text-white"}
             />
           </Link>
@@ -446,7 +455,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         <div className="mt-auto shrink-0 px-2.5 pb-3 pt-4">
           <div
             className={`flex items-center gap-3 rounded-2xl bg-white/5 ${
-              collapsed ? "justify-center p-2" : "px-2.5 py-2.5"
+              collapsed ? "flex-col justify-center gap-2 p-2" : "px-2.5 py-2.5"
             }`}
           >
             <div className="group/tip relative">
@@ -461,6 +470,18 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
                 <p className="truncate text-[10px] leading-tight text-slate-400">{userRole}</p>
               </div>
             )}
+            <div className="group/tip relative shrink-0">
+              <button
+                type="button"
+                onClick={signOut}
+                aria-label="Sign out"
+                title={collapsed ? undefined : "Sign out"}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-500/15 hover:text-rose-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
+              >
+                <LogOut size={16} />
+              </button>
+              {collapsed && <CollapsedTooltip label="Sign out" />}
+            </div>
           </div>
         </div>
       </aside>

@@ -19,6 +19,13 @@ const BLUE = '#1d6fbf';
 const BLUE_DEEP = '#0c4ea3';
 const INK = '#1f2a37';
 const MUTED = '#6b7280';
+// The login page is always blue, whatever theme the user last picked, so the
+// logo's gradient is pinned to the blue theme's palette instead of following it.
+const LOGIN_LOGO_GRADIENT = {
+  '--logo-grad-1': '#071c58',
+  '--logo-grad-2': '#208bf8',
+  '--logo-grad-3': '#bfecff',
+} as React.CSSProperties;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -65,12 +72,17 @@ export default function LoginPage() {
     'flex h-12 w-full items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 transition focus-within:border-[#1d6fbf] focus-within:ring-2 focus-within:ring-[#1d6fbf]/15';
 
   return (
-    <div className="min-h-screen bg-[#e8edf2] p-3 sm:p-4">
+    <div data-login-page className="min-h-screen bg-[#e8edf2] p-3 sm:p-4">
       <div className="mx-auto flex min-h-[calc(100vh-1.5rem)] overflow-hidden rounded-[28px] bg-white shadow-[0_20px_60px_-30px_rgba(15,23,42,0.35)] sm:min-h-[calc(100vh-2rem)]">
         {/* ── Left: form ───────────────────────────────────────────── */}
         <section className="relative flex w-full flex-col justify-center px-6 py-8 sm:px-10 md:w-[44%] md:px-12 lg:px-14">
           <div className="mx-auto flex w-full max-w-[400px] flex-col">
-            <SukiHrmsWordmark accent="#2090FF" className="mb-8 h-16 w-auto self-start text-[#2090FF]" />
+            <SukiHrmsWordmark
+              accent="#2090FF"
+              gradient="light"
+              style={LOGIN_LOGO_GRADIENT}
+              className="mb-8 h-16 w-auto self-start text-[#2090FF]"
+            />
             <h1 className="text-[26px] font-bold tracking-tight" style={{ color: INK }}>
               Log in to your account
             </h1>

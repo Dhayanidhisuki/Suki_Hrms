@@ -12,6 +12,8 @@ interface BrandLogoProps {
    * @deprecated
    */
   plate?: boolean;
+  /** Use the theme's three-stop logo gradient (as the loading logo does). Dark surfaces only. */
+  gradient?: boolean;
   className?: string;
 }
 
@@ -37,11 +39,13 @@ export function BrandLogo({
   variant = "full",
   size = "md",
   plate = false,
+  gradient = false,
   className = "",
 }: BrandLogoProps) {
   const mark = (
     <SukiHrmsWordmark
       variant={variant}
+      gradient={gradient}
       className={variant === "mark" ? "h-10 w-auto" : SIZE_CLASS[size]}
     />
   );

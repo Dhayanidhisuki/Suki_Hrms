@@ -73,7 +73,8 @@ const WIZARD_STEPS: { key: string; label: string; short: string; fieldNames: str
 ];
 
 /** Values the form starts with — anything beyond these counts as "entered". */
-const DEFAULT_KEYS = new Set(['status', 'companyId']);
+// Pre-filled by the form itself, not typed by the user — never "unsaved changes".
+const DEFAULT_KEYS = new Set(['status', 'companyId', 'employeeCode']);
 
 export default function NewEmployeePage() {
   const router = useRouter();
@@ -145,6 +146,16 @@ export default function NewEmployeePage() {
         setValues((v) => ({ ...v, companyId: co[0].id }));
       }
     });
+
+    // Preview the Reference Code this employee will get (e.g. EMP003). Display
+    // only — the server always allocates the real code on save, so if someone
+    // else is added first this one simply takes the next number.
+    fetch('/api/masters/employee-code-policy')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { nextCode?: string } | null) => {
+        if (json?.nextCode) setValues((v) => ({ ...v, employeeCode: json.nextCode }));
+      })
+      .catch(() => {});
 
     // Fetch benefit components for the checkbox list
     fetch('/api/masters/benefit-rates?limit=500')
