@@ -1,12 +1,14 @@
 /**
  * Headcount Report — employee count by department, employee type,
- * designation, and gender.
+ * designation, and gender, plus the KUN MIS grid: salary-structure ×
+ * department movement (Op. Bal. / Joined / Left / Cl. Bal.) for each month
+ * of a financial year.
  */
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Button, KPICard, KPIGrid, PageHeader, SectionCard, useToast } from '@/components/ui';
+import { useState, useEffect, useCallback, Fragment } from 'react';
+import { Button, KPICard, KPIGrid, PageHeader, SectionCard, SearchableSelect, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -19,9 +21,32 @@ interface ReportData {
   byGender: Array<{ gender: string; count: number }>;
 }
 
+interface MisCell { op: number; joined: number; left: number; cl: number }
+interface MisGroup {
+  structure: string;
+  itemCount: number;
+  rows: Array<{ department: string; cells: MisCell[] }>;
+  total: MisCell[];
+}
+interface MisData {
+  mode: 'mis';
+  fy: string;
+  months: string[];
+  groups: MisGroup[];
+  grandTotal: MisCell[];
+}
+
+const th = 'px-2 py-1.5 text-center text-[11px] font-semibold whitespace-nowrap';
+const tdNum = 'px-2 py-1.5 text-right tabular-nums text-xs whitespace-nowrap';
+
 export default function HeadcountReportPage() {
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mis, setMis] = useState<MisData | null>(null);
+  const [misLoading, setMisLoading] = useState(false);
+  const now = new Date();
+  const currentFyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const [fy, setFy] = useState<number>(currentFyStart);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -34,7 +59,21 @@ export default function HeadcountReportPage() {
     finally { setLoading(false); }
   }, [toast]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  const fetchMis = useCallback(async (fyStart: number) => {
+    setMisLoading(true);
+    try {
+      const res = await fetch(`/api/reports/headcount?fy=${fyStart}`);
+      if (!res.ok) throw new Error('Failed');
+      setMis(await res.json());
+    } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
+    finally { setMisLoading(false); }
+  }, [toast]);
+
+  // Defer fetch state updates out of the effect's synchronous pass
+  // (react-hooks/set-state-in-effect).
+  useEffect(() => { queueMicrotask(() => void fetchData()); }, [fetchData]);
+  useEffect(() => { queueMicrotask(() => void fetchMis(fy)); }, [fy, fetchMis]);
+
   const handleExport = () => { downloadUrl('/api/reports/headcount?format=csv'); };
 
   const renderBreakdown = (title: string, data: Array<{ [key: string]: string | number }>, labelKey: string) => (
@@ -58,12 +97,73 @@ export default function HeadcountReportPage() {
     </SectionCard>
   );
 
+  const renderMis = () => {
+    if (!mis) return null;
+    const cellRow = (cells: MisCell[], bold = false) =>
+      cells.flatMap((c, i) => [
+        <td key={`${i}-o`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.op}</td>,
+        <td key={`${i}-j`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.joined}</td>,
+        <td key={`${i}-l`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.left}</td>,
+        <td key={`${i}-c`} className={tdNum} style={{ fontWeight: bold ? 700 : 400 }}>{c.cl}</td>,
+      ]);
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs" style={{ minWidth: 1400 }}>
+          <thead>
+            <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+              <th className={`${th} text-left sticky left-0`} style={{ backgroundColor: 'var(--bg-hover)' }} rowSpan={2}>Sal Structure</th>
+              <th className={`${th} text-left`} rowSpan={2}>Department</th>
+              {mis.months.map((m) => (
+                <th key={m} className={th} colSpan={4} style={{ borderLeft: '1px solid var(--border-main)' }}>{m}</th>
+              ))}
+            </tr>
+            <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+              {mis.months.map((m) => (
+                ['Op. Bal.', 'Joined', 'Left', 'Cl. Bal.'].map((s, i) => (
+                  <th key={`${m}-${s}`} className={th} style={i === 0 ? { borderLeft: '1px solid var(--border-main)' } : undefined}>{s}</th>
+                ))
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {mis.groups.map((g) => (
+              <Fragment key={g.structure}>
+                <tr style={{ backgroundColor: 'var(--bg-subtle)', borderTop: '1px solid var(--border-main)' }}>
+                  <td colSpan={2 + mis.months.length * 4} className="px-2 py-1.5 text-xs font-semibold sticky left-0" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                    {g.structure} : {g.itemCount} Item(s)
+                  </td>
+                </tr>
+                {g.rows.map((r) => (
+                  <tr key={`${g.structure}-${r.department}`} style={{ borderTop: '1px solid var(--border-main)' }}>
+                    <td className="px-2 py-1.5 text-xs sticky left-0" style={{ backgroundColor: 'var(--bg-main)' }}>{g.structure}</td>
+                    <td className="px-2 py-1.5 text-xs" style={{ borderRight: '1px solid var(--border-main)' }}>{r.department}</td>
+                    {cellRow(r.cells)}
+                  </tr>
+                ))}
+                <tr style={{ borderTop: '1px solid var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                  <td className="px-2 py-1.5 text-xs sticky left-0" style={{ backgroundColor: 'var(--bg-subtle)' }} />
+                  <td className="px-2 py-1.5 text-xs font-bold" style={{ borderRight: '1px solid var(--border-main)' }}>Total</td>
+                  {cellRow(g.total, true)}
+                </tr>
+              </Fragment>
+            ))}
+            <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
+              <td className="px-2 py-1.5 text-xs sticky left-0" style={{ backgroundColor: 'var(--bg-hover)' }} />
+              <td className="px-2 py-1.5 text-xs font-bold" style={{ borderRight: '1px solid var(--border-main)' }}>Grand Total</td>
+              {cellRow(mis.grandTotal, true)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Reports"
         title="Headcount Report"
-        description="Employee count by department, employee type, designation, and gender."
+        description="Employee count by department, employee type, designation, and gender — plus the FY MIS movement grid."
         actions={
           <Button variant="primary" size="sm" onClick={handleExport} leftIcon={<Icon name="export" size={14} />}>
             Export CSV
@@ -81,6 +181,31 @@ export default function HeadcountReportPage() {
           {renderBreakdown('By Gender', data.byGender as Array<{ [key: string]: string | number }>, 'Gender')}
         </div>
       ) : null}
+
+      <SectionCard
+        title="MIS Report (Employee HeadCount Report)"
+        description="Salary structure × department movement per month — opening balance, joined, left, closing balance."
+        actions={
+          <div className="flex items-end gap-2">
+            <div className="w-44">
+              <SearchableSelect
+                options={Array.from({ length: 5 }, (_, i) => {
+                  const y = currentFyStart - i;
+                  return { label: `FY ${y}-${String(y + 1).slice(-2)}`, value: y };
+                })}
+                value={fy}
+                onChange={(v) => setFy(Number(v))}
+              />
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/reports/headcount?fy=${fy}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+              CSV
+            </Button>
+          </div>
+        }
+        flush
+      >
+        {misLoading ? <div className="px-4 py-6 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : renderMis()}
+      </SectionCard>
     </div>
   );
 }
