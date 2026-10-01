@@ -18,6 +18,10 @@ const issueSchema = z.object({
   effectiveDate: z.coerce.date().optional(),
   lastWorkingDay: z.coerce.date().optional(),
   explanationDeadline: z.coerce.date().optional(),
+  previousDesignation: z.string().trim().max(100).optional(),
+  previousDepartment: z.string().trim().max(100).optional(),
+  transferLocation: z.string().trim().max(200).optional(),
+  internshipPeriod: z.string().trim().max(100).optional(),
 });
 
 export async function GET(request: NextRequest) {
@@ -105,6 +109,10 @@ export async function POST(request: NextRequest) {
         misconduct: parsed.data.misconduct,
         absencePeriod: parsed.data.absencePeriod,
         explanationDeadline: parsed.data.explanationDeadline,
+        previousDesignation: parsed.data.previousDesignation,
+        previousDepartment: parsed.data.previousDepartment,
+        transferLocation: parsed.data.transferLocation,
+        internshipPeriod: parsed.data.internshipPeriod,
       },
     });
     return NextResponse.json(

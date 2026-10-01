@@ -1,15 +1,15 @@
 /**
- * Daily Attendance — mark/correct one employee's attendance for one date.
- * Pattern A-ish: DataTable + FormModal, but the "list" is scoped to a
- * selected date rather than paginated across all records.
+ * Daily Attendance — one date's attendance across employees: a status
+ * composition bar that doubles as the filter, a missing-out-punch callout,
+ * and mark/correct/bulk actions on top of the same single-row POST.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { CircleHelp, ExternalLink } from 'lucide-react';
-import { DataTable, FormModal, ModuleKpiRow, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, type Column, type FieldDef } from '@/components/ui';
+import { ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
+import { DataTable, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
@@ -44,6 +44,7 @@ interface AttendanceRow {
   otMinutesCalculated: number;
   lomMinutes: number;
   otPayableMinutes: number;
+  permissionExcusedMinutes?: number;
   remarks: string | null;
   inSource: string | null;
   outSource: string | null;
@@ -92,21 +93,39 @@ interface WhyResult {
   leaveError: string | null;
 }
 
-const STATUS_OPTIONS = [
-  'Present',
-  'Absent',
-  'HalfDay',
-  'WeeklyOff',
-  'Holiday',
-  'Leave',
-  'Permission',
-  'OnDuty',
-  'MissingPunch',
-  'LOP',
-].map((s) => ({ label: s, value: s }));
+const STATUS_LABELS: Record<string, string> = {
+  Present: 'Present',
+  OnDuty: 'On duty',
+  HalfDay: 'Half day',
+  Permission: 'Permission',
+  MissingPunch: 'Missing punch',
+  Absent: 'Absent',
+  LOP: 'Loss of pay',
+  Leave: 'On leave',
+  WeeklyOff: 'Weekly off',
+  Holiday: 'Holiday',
+};
 
+/** Legend/bar order: at work first, then problems, then planned time off. */
+const STATUS_ORDER = ['Present', 'OnDuty', 'HalfDay', 'Permission', 'MissingPunch', 'Absent', 'LOP', 'Leave', 'WeeklyOff', 'Holiday'];
+
+const STATUS_OPTIONS = STATUS_ORDER.map((s) => ({ label: STATUS_LABELS[s], value: s }));
+
+const OUT_PUNCH_REASONS = ['Forgot to punch out', 'Biometric device issue', 'On duty outside office', 'Correction by HR'];
+
+/** Local calendar date — the workplace's "today", not UTC's. */
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return new Date().toLocaleDateString('en-CA');
+}
+
+function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+function longDateLabel(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 /**
@@ -120,17 +139,44 @@ function todayIso() {
 function formatWallClockTime(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  const hour = d.getUTCHours();
-  const minute = d.getUTCMinutes();
+  return format12h(d.getUTCHours() * 60 + d.getUTCMinutes());
+}
+
+function format12h(totalMinutes: number): string {
+  const hour = Math.floor(totalMinutes / 60);
+  const minute = totalMinutes % 60;
   const period = hour >= 12 ? 'PM' : 'AM';
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
+function wallClockMinutes(iso: string): number {
+  const d = new Date(iso);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** "18:30" / "18:30:00" → minutes past midnight; null if unparseable. */
+function hhmmToMinutes(hhmm: string | null | undefined): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm ?? '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
 /** A plain YYYY-MM-DD calendar date, not a UTC instant — format with timeZone: 'UTC' so it never shifts by a day for a viewer on a negative UTC offset. */
 function isoDateLabel(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+function statusColor(status: string): string {
+  return toneColors(attendanceStatusTone(status)).fg;
+}
+
+function fullName(e: { firstName: string; lastName: string }): string {
+  return `${e.firstName} ${e.lastName}`.trim();
+}
+
+function initials(e: { firstName: string; lastName: string }): string {
+  return `${e.firstName?.[0] ?? ''}${e.lastName?.[0] ?? ''}`.toUpperCase() || '?';
 }
 
 /** Small "App"/"Bio" tag under a punch time when the merge recorded which feed supplied it. */
@@ -145,6 +191,12 @@ function SourceTag({ source }: { source: string | null }) {
       {label}
     </span>
   );
+}
+
+/** Tinted only when non-zero (DataTable already dims the zeros), so the eye lands on rows that lost or earned time. */
+function MinutesCell({ value, color }: { value: number; color: string }) {
+  if (!value) return <>0</>;
+  return <span className="font-medium" style={{ color }}>{value}</span>;
 }
 
 function WhySection({ title, error, empty, children }: { title: string; error: string | null; empty: string; children: ReactNode }) {
@@ -162,6 +214,8 @@ function WhySection({ title, error, empty, children }: { title: string; error: s
   );
 }
 
+const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
+
 export default function DailyAttendancePage() {
   const toast = useToast();
   const [date, setDate] = useState(todayIso());
@@ -172,6 +226,20 @@ export default function DailyAttendancePage() {
     const q = new URLSearchParams(window.location.search).get('date');
     if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) setDate(q);
   }, []);
+
+  // Wall-clock minutes now, for "as of" and the at-work vs missing-out split.
+  // Set after mount (not during render) so server and client markup agree.
+  const [nowMinutes, setNowMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    };
+    tick();
+    const t = setInterval(tick, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
   const [records, setRecords] = useState<AttendanceRow[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [shiftMasters, setShiftMasters] = useState<ShiftMasterOption[]>([]);
@@ -297,6 +365,36 @@ export default function DailyAttendancePage() {
     fetchData();
   }, [fetchData]);
 
+  const today = todayIso();
+  const isToday = date === today;
+
+  const goToDate = (next: string) => {
+    if (!next || next > today) return;
+    setDate(next);
+    setStatusFilter('');
+    setSelectedIds(new Set());
+  };
+
+  /**
+   * An in-punch with no out-punch is only a problem once the shift is over:
+   * on today's date, before shift end + 30 min, that person is simply still
+   * at work. Past dates, or rows with no shift end to compare to, count as
+   * missing straight away.
+   */
+  const isAtWork = useCallback(
+    (r: AttendanceRow) => {
+      if (!r.inTime || r.outTime || !isToday || nowMinutes === null) return false;
+      const end = hhmmToMinutes(r.shiftMaster?.endTime);
+      const start = hhmmToMinutes(r.shiftMaster?.startTime);
+      if (end === null) return true;
+      // Night shift ends tomorrow — always still "at work" today.
+      if (start !== null && end <= start) return true;
+      return nowMinutes < end + 30;
+    },
+    [isToday, nowMinutes]
+  );
+  const needsOutPunch = useCallback((r: AttendanceRow) => !!r.inTime && !r.outTime && !isAtWork(r), [isAtWork]);
+
   const employeeOptions = employees.map((e) => ({
     label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`,
     value: e.id,
@@ -373,49 +471,32 @@ export default function DailyAttendancePage() {
     fetchData();
   };
 
-  const columns: Column<AttendanceRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'shiftMaster', label: 'Shift', render: (r) => r.shiftMaster?.code ?? 'General' },
-    {
-      key: 'status', label: 'Status',
-      render: (r) => <StatusBadge tone={attendanceStatusTone(r.status)}>{r.status}</StatusBadge>,
-    },
-    // In / Out / Work(min) — one cluster.
-    {
-      key: 'inTime',
-      label: 'In',
-      render: (r) => (
-        <span className="inline-flex flex-col">
-          {formatWallClockTime(r.inTime)}
-          <SourceTag source={r.inTime ? r.inSource : null} />
-        </span>
-      ),
-    },
-    {
-      key: 'outTime',
-      label: 'Out',
-      render: (r) => (
-        <span className="inline-flex flex-col">
-          {formatWallClockTime(r.outTime)}
-          <SourceTag source={r.outTime ? r.outSource : null} />
-        </span>
-      ),
-    },
-    { key: 'workingMinutes', label: 'Work (min)', numeric: true },
-    // Late / Early / OT Raw / OT Pay / LOM — second cluster, set off by a divider.
-    { key: 'lateMinutes', label: 'Late (min)', numeric: true, className: CLUSTER_DIVIDER },
-    { key: 'earlyOutMinutes', label: 'Early (min)', numeric: true },
-    { key: 'otMinutesCalculated', label: 'OT Raw (min)', numeric: true },
-    { key: 'otPayableMinutes', label: 'OT Pay (min)', numeric: true },
-    { key: 'lomMinutes', label: 'LOM (min)', numeric: true },
-    { key: 'remarks', label: 'Remarks', render: (r) => r.remarks ?? '—' },
-  ];
-
   const [statusFilter, setStatusFilter] = useState('');
-  const filteredRecords = useMemo(
-    () => records.filter((r) => !statusFilter || r.status === statusFilter),
-    [records, statusFilter]
-  );
+  const [search, setSearch] = useState('');
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const r of records) counts[r.status] = (counts[r.status] ?? 0) + 1;
+    return counts;
+  }, [records]);
+  const presentStatuses = STATUS_ORDER.filter((s) => statusCounts[s]);
+  // Anything the API returns that STATUS_ORDER doesn't know still gets a segment.
+  const extraStatuses = Object.keys(statusCounts).filter((s) => !STATUS_ORDER.includes(s));
+  const barStatuses = [...presentStatuses, ...extraStatuses];
+  const punchedIn = records.filter((r) => r.inTime).length;
+  const missingOut = records.filter(needsOutPunch);
+  const lateCount = records.filter((r) => r.lateMinutes > 0).length;
+  const lateMinutesTotal = records.reduce((a, r) => a + r.lateMinutes, 0);
+
+  const filteredRecords = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return records.filter(
+      (r) =>
+        (!statusFilter || (statusFilter === '__missingOut' ? needsOutPunch(r) : r.status === statusFilter)) &&
+        (!q || fullName(r.employee).toLowerCase().includes(q) || r.employee.employeeCode.toLowerCase().includes(q))
+    );
+  }, [records, statusFilter, search, needsOutPunch]);
+  const filteredStatuses = new Set(filteredRecords.map((r) => r.status));
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   // selectedIds can carry ids that are no longer in view (date changed,
@@ -445,6 +526,7 @@ export default function DailyAttendancePage() {
   const [bulkRemarks, setBulkRemarks] = useState('');
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const selectedRows = filteredRecords.filter((r) => visibleSelectedIds.has(r.id));
+  const selectedMissingOut = selectedRows.filter(needsOutPunch);
 
   /**
    * Reuses the same single-row POST every "Mark"/"Correct" already goes
@@ -457,9 +539,7 @@ export default function DailyAttendancePage() {
    * to 0 in the API's schema when omitted, so leaving them out would silently
    * zero out real metrics instead of preserving them.
    */
-  const handleBulkApply = async () => {
-    setBulkSubmitting(true);
-    const targets = selectedRows;
+  const postRows = async (targets: AttendanceRow[], build: (row: AttendanceRow) => Record<string, unknown>) => {
     const results = await Promise.allSettled(
       targets.map((row) =>
         fetch('/api/workforce/attendance/daily', {
@@ -469,14 +549,15 @@ export default function DailyAttendancePage() {
             employeeId: row.employeeId,
             date,
             shiftMasterId: row.shiftMaster?.id ?? null,
-            status: bulkStatus,
+            status: row.status,
             inTime: row.inTime,
             outTime: row.outTime,
             workingMinutes: row.workingMinutes,
             lateMinutes: row.lateMinutes,
             earlyOutMinutes: row.earlyOutMinutes,
             otMinutesCalculated: row.otMinutesCalculated,
-            remarks: bulkRemarks,
+            remarks: row.remarks,
+            ...build(row),
           }),
         }).then(async (res) => {
           if (!res.ok) {
@@ -486,87 +567,349 @@ export default function DailyAttendancePage() {
         })
       )
     );
+    return results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  };
 
-    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  const reportFailures = (total: number, failed: PromiseRejectedResult[], success: string) => {
+    if (failed.length === 0) {
+      toast.success(success);
+      return;
+    }
+    const firstReason = failed[0].reason instanceof Error ? failed[0].reason.message : 'failed';
+    toast.error(`${total - failed.length} updated, ${failed.length} failed. ${firstReason}${failed.length > 1 ? ` (+${failed.length - 1} more)` : ''}`);
+  };
+
+  const handleBulkApply = async () => {
+    setBulkSubmitting(true);
+    const targets = selectedRows;
+    const failed = await postRows(targets, () => ({ status: bulkStatus, remarks: bulkRemarks }));
     setBulkSubmitting(false);
     setBulkModalOpen(false);
     setSelectedIds(new Set());
     setBulkStatus('');
     setBulkRemarks('');
-    if (failed.length === 0) {
-      toast.success(`Marked ${targets.length} record${targets.length === 1 ? '' : 's'} as ${bulkStatus}.`);
-    } else {
-      const firstReason = failed[0].reason instanceof Error ? failed[0].reason.message : 'failed';
-      toast.error(
-        `${targets.length - failed.length} updated, ${failed.length} failed. ${firstReason}${failed.length > 1 ? ` (+${failed.length - 1} more)` : ''}`
-      );
-    }
+    reportFailures(targets.length, failed, `Marked ${targets.length} record${targets.length === 1 ? '' : 's'} as ${STATUS_LABELS[bulkStatus] ?? bulkStatus}.`);
     fetchData();
   };
 
-  // Computed client-side from the rows already loaded for this date — no extra query.
-  const summary = useMemo(() => {
-    const count = (status: string) => filteredRecords.filter((r) => r.status === status).length;
-    return [
-      { id: 'present', label: 'Present', value: count('Present') },
-      { id: 'absent', label: 'Absent', value: count('Absent') },
-      { id: 'lop', label: 'LOP', value: count('LOP') },
-      { id: 'leave', label: 'Leave', value: count('Leave') },
-    ];
-  }, [filteredRecords]);
+  // ── Add out-punch ────────────────────────────────────────────────────────
+  const [outTargets, setOutTargets] = useState<AttendanceRow[]>([]);
+  const [outTime, setOutTime] = useState('');
+  const [outReason, setOutReason] = useState(OUT_PUNCH_REASONS[0]);
+  const [outError, setOutError] = useState('');
+  const [outSubmitting, setOutSubmitting] = useState(false);
+
+  const openOutPunch = (targets: AttendanceRow[]) => {
+    if (!targets.length) return;
+    setOutTargets(targets);
+    // Pre-fill the shift end only when it's after every in-punch; otherwise leave it for HR to type.
+    const shiftEnd = targets[0].shiftMaster?.endTime?.slice(0, 5) ?? '18:30';
+    const endMins = hhmmToMinutes(shiftEnd);
+    const latestIn = Math.max(...targets.map((r) => (r.inTime ? wallClockMinutes(r.inTime) : 0)));
+    setOutTime(endMins !== null && endMins > latestIn ? shiftEnd : '');
+    setOutReason(OUT_PUNCH_REASONS[0]);
+    setOutError('');
+  };
+
+  /**
+   * The out time goes up as an explicit-UTC ISO string so it lands on the
+   * same wall-clock convention formatWallClockTime reads back — a bare
+   * "YYYY-MM-DDTHH:MM" would be parsed in the server's local timezone.
+   * A MissingPunch row becomes Present once it has both punches; any other
+   * status (HalfDay, OnDuty, …) is kept as HR set it.
+   */
+  const handleOutPunch = async () => {
+    const mins = hhmmToMinutes(outTime);
+    if (mins === null) return setOutError('Enter an out time.');
+    const tooEarly = outTargets.find((r) => r.inTime && mins <= wallClockMinutes(r.inTime));
+    if (tooEarly) {
+      return setOutError(`Out time must be after ${fullName(tooEarly.employee)}'s in-punch (${formatWallClockTime(tooEarly.inTime)}).`);
+    }
+    setOutSubmitting(true);
+    const failed = await postRows(outTargets, (row) => ({
+      outTime: `${date}T${outTime}:00.000Z`,
+      status: row.status === 'MissingPunch' ? 'Present' : row.status,
+      remarks: outReason,
+    }));
+    setOutSubmitting(false);
+    const n = outTargets.length;
+    setOutTargets([]);
+    setSelectedIds(new Set());
+    reportFailures(n, failed, n === 1 ? `Out-punch added for ${fullName(outTargets[0].employee)}.` : `Out-punch added for ${n} employees.`);
+    fetchData();
+  };
+
+  const columns: Column<AttendanceRow>[] = [
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (r) => (
+        <div className="flex min-w-[200px] items-center gap-2.5">
+          <span
+            className="grid h-8 w-8 flex-none place-items-center rounded-full text-[11px] font-semibold"
+            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+            aria-hidden
+          >
+            {initials(r.employee)}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium capitalize" style={{ color: 'var(--text-primary)' }}>
+              {fullName(r.employee).toLowerCase()}
+            </span>
+            <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</span>
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'shiftMaster',
+      label: 'Shift',
+      render: (r) => (
+        <span className="inline-flex flex-col whitespace-nowrap">
+          <span>{r.shiftMaster?.name ?? 'General'}</span>
+          {r.shiftMaster && (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {r.shiftMaster.startTime}–{r.shiftMaster.endTime}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => (
+        <span className="inline-flex max-w-[190px] flex-col items-start gap-0.5">
+          <StatusBadge tone={attendanceStatusTone(r.status)} dot>{STATUS_LABELS[r.status] ?? r.status}</StatusBadge>
+          {r.remarks && (
+            <span className="max-w-full truncate text-xs" style={{ color: 'var(--text-muted)' }} title={r.remarks}>
+              {r.remarks}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    // In / Out / Work(min) — one cluster.
+    {
+      key: 'inTime',
+      label: 'In',
+      render: (r) => (
+        <span className="inline-flex flex-col whitespace-nowrap">
+          {formatWallClockTime(r.inTime)}
+          <SourceTag source={r.inTime ? r.inSource : null} />
+        </span>
+      ),
+    },
+    {
+      key: 'outTime',
+      label: 'Out',
+      render: (r) => {
+        if (r.outTime) {
+          return (
+            <span className="inline-flex flex-col whitespace-nowrap">
+              {formatWallClockTime(r.outTime)}
+              <SourceTag source={r.outSource} />
+            </span>
+          );
+        }
+        if (isAtWork(r)) return <span style={{ color: 'var(--text-secondary)' }}>At work</span>;
+        if (r.inTime) {
+          return (
+            <button
+              type="button"
+              onClick={() => openOutPunch([r])}
+              title="Add the missing out-punch"
+              className="whitespace-nowrap rounded-lg border px-2 py-0.5 text-xs font-medium transition-opacity hover:opacity-80"
+              style={{ borderColor: 'var(--color-warning)', backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}
+            >
+              Missing · Add
+            </button>
+          );
+        }
+        return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+      },
+    },
+    { key: 'workingMinutes', label: 'Work (min)', numeric: true },
+    // Late / Early / Permission / OT / LOM — second cluster, set off by a divider.
+    {
+      key: 'lateMinutes', label: 'Late (min)', numeric: true, className: CLUSTER_DIVIDER, numericValue: (r) => r.lateMinutes,
+      render: (r) => <MinutesCell value={r.lateMinutes} color="var(--color-warning)" />,
+    },
+    {
+      key: 'earlyOutMinutes', label: 'Early (min)', numeric: true, numericValue: (r) => r.earlyOutMinutes,
+      render: (r) => <MinutesCell value={r.earlyOutMinutes} color="var(--color-warning)" />,
+    },
+    {
+      key: 'permissionExcusedMinutes', label: 'Permission (h)', numeric: true, numericValue: (r) => r.permissionExcusedMinutes ?? 0,
+      render: (r) => <MinutesCell value={Math.round(((r.permissionExcusedMinutes ?? 0) / 60) * 100) / 100} color="var(--text-primary)" />,
+    },
+    { key: 'otMinutesCalculated', label: 'OT Raw (min)', numeric: true },
+    {
+      key: 'otPayableMinutes', label: 'OT Pay (min)', numeric: true, numericValue: (r) => r.otPayableMinutes,
+      render: (r) => <MinutesCell value={r.otPayableMinutes} color="var(--color-success)" />,
+    },
+    {
+      key: 'lomMinutes', label: 'LOM (min)', numeric: true, numericValue: (r) => r.lomMinutes,
+      render: (r) => <MinutesCell value={r.lomMinutes} color="var(--color-danger)" />,
+    },
+  ];
+
+  const clearFilters = () => {
+    setStatusFilter('');
+    setSearch('');
+  };
+  const filtering = !!statusFilter || !!search.trim();
+
+  const legendButton = (key: string, label: string, count: number, color?: string) => {
+    const active = statusFilter === key || (key === '' && !statusFilter);
+    return (
+      <button
+        key={key || 'all'}
+        type="button"
+        aria-pressed={active}
+        onClick={() => setStatusFilter(active && key ? '' : key)}
+        className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-sm transition-colors hover:bg-[var(--bg-hover)]"
+        style={{
+          borderColor: active ? 'var(--border-main)' : 'transparent',
+          backgroundColor: active ? 'var(--bg-subtle)' : 'transparent',
+          color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+        }}
+      >
+        {color && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />}
+        <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{count}</span>
+        {label}
+      </button>
+    );
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Attendance"
         title="Daily Attendance"
+        description={
+          isToday && nowMinutes !== null ? `${longDateLabel(date)}, as of ${format12h(nowMinutes)}` : longDateLabel(date)
+        }
         actions={
-          <div className="flex items-center gap-3">
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-            />
-            <div className="w-40">
-              <SearchableSelect
-                value={statusFilter}
-                onChange={(v) => setStatusFilter(String(v))}
-                placeholder="All Statuses"
-                options={STATUS_OPTIONS}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Choose date"
+              className="flex items-center overflow-hidden rounded-lg border"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+            >
+              <button
+                type="button"
+                aria-label="Previous day"
+                onClick={() => goToDate(addDays(date, -1))}
+                className="px-2 py-2 transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <input
+                type="date"
+                aria-label="Date"
+                value={date}
+                max={today}
+                onChange={(e) => goToDate(e.target.value)}
+                className="border-x px-2.5 py-1.5 text-sm"
+                style={{ ...inputStyle, colorScheme: 'light dark' }}
               />
+              <button
+                type="button"
+                aria-label="Next day"
+                onClick={() => goToDate(addDays(date, 1))}
+                disabled={date >= today}
+                className="px-2 py-2 transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
+            <Button onClick={() => goToDate(today)} disabled={isToday}>Today</Button>
             <Button variant="primary" onClick={handleAdd}>+ Mark Attendance</Button>
           </div>
         }
       />
 
       {!loading && records.length > 0 && (
-        <ModuleKpiRow items={summary} variant="simple" columns={4} className="mb-0" />
+        <section aria-label="Day KPIs" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <KPICard
+            label="Punched in"
+            value={punchedIn}
+            tone="success"
+            icon={<LogIn />}
+            progress={{ max: records.length, label: 'employees' }}
+          />
+          <KPICard
+            label="Missing out-punch"
+            value={missingOut.length}
+            tone={missingOut.length ? 'warning' : 'success'}
+            icon={<TriangleAlert />}
+            highlight={missingOut.length > 0}
+            subtitle={missingOut.length ? 'Hours & OT wait on it' : 'All punches complete'}
+            action={
+              missingOut.length
+                ? {
+                    label: statusFilter === '__missingOut' ? 'Show all' : 'Show them',
+                    onClick: () => setStatusFilter(statusFilter === '__missingOut' ? '' : '__missingOut'),
+                  }
+                : undefined
+            }
+          />
+          <KPICard
+            label="Late arrivals"
+            value={lateCount}
+            tone="warning"
+            icon={<Clock />}
+            subtitle={lateCount ? `${lateMinutesTotal} min late in total` : 'Everyone on time'}
+          />
+          <KPICard
+            label="LOP + absent"
+            value={(statusCounts.LOP ?? 0) + (statusCounts.Absent ?? 0)}
+            tone="danger"
+            icon={<CircleX />}
+            subtitle={`${statusCounts.LOP ?? 0} loss of pay · ${statusCounts.Absent ?? 0} absent`}
+          />
+        </section>
       )}
 
-      {visibleSelectedIds.size > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)' }}>
-          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-            {visibleSelectedIds.size} selected
-          </span>
-          <div className="w-40">
-            <SearchableSelect
-              value={bulkStatus}
-              onChange={(v) => setBulkStatus(String(v))}
-              placeholder="Mark as…"
-              options={STATUS_OPTIONS}
-            />
+      {!loading && records.length > 0 && (
+        <section
+          aria-label="Day summary"
+          className="rounded-2xl border px-5 pb-3.5 pt-4"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+        >
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+            <strong className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Status breakdown
+            </strong>
+            {filtering && (
+              <button type="button" onClick={clearFilters} className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+                Clear filters
+              </button>
+            )}
           </div>
-          <Button variant="primary" size="sm" onClick={() => setBulkModalOpen(true)} disabled={!bulkStatus}>
-            Apply
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
-            Clear selection
-          </Button>
-        </div>
+          <div className="flex h-3 gap-[3px] overflow-hidden rounded-md" style={{ backgroundColor: 'var(--bg-subtle)' }} aria-hidden>
+            {barStatuses.map((s) => (
+              <i
+                key={s}
+                className="block h-full transition-opacity"
+                style={{
+                  flexGrow: statusCounts[s],
+                  backgroundColor: statusColor(s),
+                  opacity: statusFilter && !filteredStatuses.has(s) ? 0.25 : 1,
+                }}
+              />
+            ))}
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            {legendButton('', 'All', records.length)}
+            {barStatuses.map((s) => legendButton(s, STATUS_LABELS[s] ?? s, statusCounts[s], statusColor(s)))}
+          </div>
+        </section>
       )}
 
       <DataTable
@@ -574,6 +917,9 @@ export default function DailyAttendancePage() {
         columns={columns}
         data={filteredRecords}
         loading={loading}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by name or employee code"
         onEdit={handleEdit}
         selectedKeys={visibleSelectedIds}
         onToggleRow={toggleRow}
@@ -595,8 +941,42 @@ export default function DailyAttendancePage() {
         )}
         actionStyle="icon"
         zebra
-        emptyMessage={statusFilter ? `No ${statusFilter} records for ${date}.` : `No attendance marked for ${date} yet.`}
+        emptyMessage={
+          filtering
+            ? 'No employees match these filters.'
+            : `No attendance recorded for ${isoDateLabel(date)} yet.`
+        }
       />
+
+      {visibleSelectedIds.size > 0 && (
+        <div
+          role="region"
+          aria-label="Bulk actions"
+          className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border py-2 pl-4 pr-2 shadow-xl"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+        >
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            {visibleSelectedIds.size} selected
+          </span>
+          <Button variant="primary" size="sm" onClick={() => openOutPunch(selectedMissingOut)} disabled={!selectedMissingOut.length}>
+            {selectedMissingOut.length ? `Add out-punch (${selectedMissingOut.length})` : 'Add out-punch'}
+          </Button>
+          <div className="w-40">
+            <SearchableSelect
+              value={bulkStatus}
+              onChange={(v) => setBulkStatus(String(v))}
+              placeholder="Mark as…"
+              options={STATUS_OPTIONS}
+            />
+          </div>
+          <Button size="sm" onClick={() => setBulkModalOpen(true)} disabled={!bulkStatus}>
+            Apply
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+            Clear
+          </Button>
+        </div>
+      )}
 
       <FormModal
         title={editingRow ? 'Correct Attendance' : 'Mark Attendance'}
@@ -609,9 +989,66 @@ export default function DailyAttendancePage() {
       />
 
       <OverlayModal
+        open={outTargets.length > 0}
+        onClose={() => !outSubmitting && setOutTargets([])}
+        title={outTargets.length > 1 ? `Add out-punch for ${outTargets.length} employees` : 'Add out-punch'}
+        subtitle={
+          outTargets.length > 1
+            ? 'The same out time is applied to everyone selected.'
+            : outTargets[0]
+              ? `${fullName(outTargets[0].employee)} punched in at ${formatWallClockTime(outTargets[0].inTime)} · ${isoDateLabel(date)}`
+              : undefined
+        }
+        size="md"
+      >
+        <div className="space-y-4 pb-4">
+          <div>
+            <label htmlFor="out-time" className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Out time
+            </label>
+            <input
+              id="out-time"
+              type="time"
+              value={outTime}
+              onChange={(e) => { setOutTime(e.target.value); setOutError(''); }}
+              className="w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ ...inputStyle, colorScheme: 'light dark' }}
+            />
+          </div>
+          <div>
+            <label htmlFor="out-reason" className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Reason (saved to remarks and correction history)
+            </label>
+            <select
+              id="out-reason"
+              value={outReason}
+              onChange={(e) => setOutReason(e.target.value)}
+              className="w-full rounded-lg border px-3 py-2 text-sm"
+              style={inputStyle}
+            >
+              {OUT_PUNCH_REASONS.map((r) => <option key={r}>{r}</option>)}
+            </select>
+          </div>
+          {outError && <p role="alert" className="text-sm" style={{ color: 'var(--color-danger)' }}>{outError}</p>}
+          <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
+            {outTargets.every((r) => r.shiftMaster)
+              ? 'Worked, late, early and OT minutes are recalculated from the shift.'
+              : 'No shift is assigned, so worked, late, early and OT minutes won’t be recalculated — use Correct to set a shift.'}{' '}
+            A missing-punch record becomes Present.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setOutTargets([])} disabled={outSubmitting}>Cancel</Button>
+            <Button variant="primary" onClick={handleOutPunch} disabled={outSubmitting || !outTime} loading={outSubmitting}>
+              {outSubmitting ? 'Saving…' : 'Add out-punch'}
+            </Button>
+          </div>
+        </div>
+      </OverlayModal>
+
+      <OverlayModal
         open={whyRow !== null}
         onClose={() => { setWhyRow(null); setWhyResult(null); }}
-        title={whyRow ? `Why ${whyRow.status}?` : ''}
+        title={whyRow ? `Why ${STATUS_LABELS[whyRow.status] ?? whyRow.status}?` : ''}
         subtitle={whyRow ? `${whyRow.employee.employeeCode} — ${whyRow.employee.firstName} ${whyRow.employee.lastName} · ${isoDateLabel(whyRow.date)}` : undefined}
         size="md"
       >
@@ -700,7 +1137,7 @@ export default function DailyAttendancePage() {
       <OverlayModal
         open={bulkModalOpen}
         onClose={() => !bulkSubmitting && setBulkModalOpen(false)}
-        title={`Mark ${selectedRows.length} record${selectedRows.length === 1 ? '' : 's'} as ${bulkStatus}?`}
+        title={`Mark ${selectedRows.length} record${selectedRows.length === 1 ? '' : 's'} as ${STATUS_LABELS[bulkStatus] ?? bulkStatus}?`}
         subtitle={isoDateLabel(date)}
         size="md"
       >
@@ -709,7 +1146,7 @@ export default function DailyAttendancePage() {
             {selectedRows.map((r) => (
               <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
                 <span style={{ color: 'var(--text-primary)' }}>{r.employee.employeeCode} — {r.employee.firstName} {r.employee.lastName}</span>
-                <span style={{ color: 'var(--text-secondary)' }}>{r.status} → {bulkStatus}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{STATUS_LABELS[r.status] ?? r.status} → {STATUS_LABELS[bulkStatus] ?? bulkStatus}</span>
               </div>
             ))}
           </div>
@@ -722,7 +1159,7 @@ export default function DailyAttendancePage() {
               onChange={(e) => setBulkRemarks(e.target.value)}
               rows={3}
               className="w-full rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+              style={inputStyle}
             />
           </div>
           <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
@@ -733,7 +1170,7 @@ export default function DailyAttendancePage() {
               Cancel
             </Button>
             <Button variant="primary" onClick={handleBulkApply} disabled={bulkSubmitting || !bulkRemarks.trim()} loading={bulkSubmitting}>
-              {bulkSubmitting ? 'Applying…' : `Confirm — mark ${selectedRows.length} as ${bulkStatus}`}
+              {bulkSubmitting ? 'Applying…' : `Confirm — mark ${selectedRows.length} as ${STATUS_LABELS[bulkStatus] ?? bulkStatus}`}
             </Button>
           </div>
         </div>

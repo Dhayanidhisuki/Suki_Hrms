@@ -1,16 +1,18 @@
 /**
- * Monthly Attendance — employee × date grid with status badges, KPI summary
- * cards, and filters (search, department, designation, employee type, status).
+ * Monthly Attendance — employee × day grid for one month, with a month
+ * summary strip, issue/verification filters, per-day detail popover,
+ * pinned per-employee totals, bulk verify, and the finalise → freeze →
+ * reopen lifecycle (finalise behind a pre-flight checklist).
  */
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Users, CircleCheck, CircleX, Clock, Briefcase, CalendarDays, AlertTriangle, RotateCcw, ShieldCheck } from 'lucide-react';
-import { FormModal, useToast, type FieldDef, KPICard, StatusBadge, EmptyState, PageHeader, Button, SearchableSelect, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
+import { FormModal, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import { dayStatus } from '@/lib/attendanceDayStatus';
+import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface DayRecord {
@@ -30,6 +32,8 @@ interface DayRecord {
   outSource: string | null;
 }
 
+type PeriodStatus = 'OPEN' | 'FINALIZED' | 'FROZEN' | 'READY_FOR_PAYROLL';
+
 interface EmployeeMonth {
   employeeId: number;
   employeeCode: string;
@@ -40,7 +44,7 @@ interface EmployeeMonth {
   employeeType?: string | null;
   days: DayRecord[];
   summary: {
-    status: 'OPEN' | 'FINALIZED' | 'FROZEN';
+    status: PeriodStatus;
     reopenedAt: string | null;
     reopenedByName: string | null;
     reopenReason: string | null;
@@ -60,6 +64,63 @@ interface MasterOption {
   name: string;
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+const LOCKED: PeriodStatus[] = ['FROZEN', 'READY_FOR_PAYROLL'];
+const PERIOD_LABEL: Record<PeriodStatus, string> = {
+  OPEN: 'Open',
+  FINALIZED: 'Finalised',
+  FROZEN: 'Frozen',
+  READY_FOR_PAYROLL: 'Ready for payroll',
+};
+
+/**
+ * Cell look per dayStatus bucket. Tones come from the shared StatusBadge
+ * mapping so a status reads the same colour here as on Daily/Overview.
+ * Problems (absent, LOP, missing punch) are drawn solid so they stand out;
+ * overtime and permission are a present day with a corner mark, not a
+ * separate letter.
+ */
+const CELL: Record<DayStatusBucket, { short: string; label: string; tone: BadgeTone | null; solid?: boolean }> = {
+  present: { short: 'P', label: 'Present', tone: 'success' },
+  overtime: { short: 'P', label: 'Present', tone: 'success' },
+  permission: { short: 'P', label: 'Permission', tone: 'success' },
+  'early-out': { short: 'EO', label: 'Early out', tone: 'warning' },
+  'half-day': { short: 'HD', label: 'Half day', tone: 'warning' },
+  absent: { short: 'A', label: 'Absent', tone: 'danger', solid: true },
+  lop: { short: 'LOP', label: 'Loss of pay', tone: 'danger', solid: true },
+  'missing-punch': { short: 'MP', label: 'Missing punch', tone: 'danger', solid: true },
+  leave: { short: 'L', label: 'Leave', tone: 'neutral' },
+  'weekly-off': { short: 'WO', label: 'Weekly off', tone: null },
+  holiday: { short: 'HO', label: 'Holiday', tone: 'info' },
+  none: { short: '·', label: 'No record', tone: null },
+};
+
+const LEGEND: DayStatusBucket[] = ['present', 'early-out', 'half-day', 'absent', 'lop', 'missing-punch', 'leave', 'weekly-off', 'holiday', 'none'];
+
+const ISSUE_OPTIONS = [
+  { label: 'Has missing punches', value: 'missing-punch' },
+  { label: 'Has loss of pay', value: 'lop' },
+  { label: 'Has absences', value: 'absent' },
+  { label: 'Missing records', value: 'no-record' },
+];
+
+const TOTAL_COLS = [
+  { key: 'present', label: 'Present' },
+  { key: 'absent', label: 'Absent' },
+  { key: 'lop', label: 'LOP' },
+  { key: 'leave', label: 'Leave' },
+  { key: 'mp', label: 'MP' },
+  { key: 'ot', label: 'OT hrs' },
+] as const;
+
+const EMP_W = 250;
+const DAY_W = 38;
+const TOT_W = 60;
+const VER_W = 128;
+const totalRight = (i: number) => VER_W + (TOTAL_COLS.length - 1 - i) * TOT_W;
+
 function daysInMonth(year: number, month: number) {
   return new Date(year, month, 0).getDate();
 }
@@ -68,8 +129,9 @@ function isoDate(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** Wall-clock time stored via setUTCHours — read back in UTC, never the viewer's timezone. */
 function formatTime(iso: string | null): string {
-  if (!iso) return '--:--';
+  if (!iso) return '—';
   const d = new Date(iso);
   const hour = d.getUTCHours();
   const minute = d.getUTCMinutes();
@@ -78,250 +140,222 @@ function formatTime(iso: string | null): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
-/**
- * Same tone tokens as the shared StatusBadge system (attendanceStatusTone),
- * so a status never reads as a different colour depending which Attendance
- * page you're on. 'overtime' has no direct Daily Attendance counterpart
- * (it's a day characteristic Monthly derives from OT minutes, not a raw
- * status value) so it gets the one tone the daily mapping doesn't use.
- */
-const DAY_TONE: Record<string, BadgeTone> = {
-  present: 'success',
-  absent: 'danger',
-  lop: 'danger',
-  leave: 'neutral',
-  overtime: 'accent',
-  'early-out': 'warning',
-  'weekly-off': 'info',
-  holiday: 'info',
-  permission: 'warning',
-  'half-day': 'warning',
-  'missing-punch': 'danger',
-};
-
-const statusConfig: Record<string, { label: string; icon: string }> = {
-  present: { label: 'Present', icon: '✓' },
-  absent: { label: 'Absent', icon: '✕' },
-  lop: { label: 'LOP', icon: 'LP' },
-  leave: { label: 'Leave', icon: 'L' },
-  overtime: { label: 'Overtime', icon: 'OT' },
-  'early-out': { label: 'Early Out', icon: 'EO' },
-  'weekly-off': { label: 'Weekly Off', icon: 'WO' },
-  holiday: { label: 'Holiday', icon: 'HO' },
-  permission: { label: 'Permission', icon: 'P' },
-  'half-day': { label: 'Half Day', icon: 'HD' },
-  'missing-punch': { label: 'Missing Punch', icon: 'MP' },
-  none: { label: '—', icon: '' },
-};
-
-function cellContent(status: ReturnType<typeof dayStatus>): { bg: string; fg: string; text: string } {
-  const tone = DAY_TONE[status];
-  const { bg, fg } = tone ? toneColors(tone) : { bg: 'transparent', fg: 'var(--text-secondary)' };
-  return { bg, fg, text: dayShort(status) };
+function hm(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
-function dayShort(status: string): string {
-  switch (status) {
-    case 'present':
-      return 'P';
-    case 'absent':
-      return 'A';
-    case 'lop':
-      return 'LP';
-    case 'half-day':
-      return 'HD';
-    case 'leave':
-      return 'L';
-    case 'overtime':
-      return 'OT';
-    case 'early-out':
-      return 'EO';
-    case 'weekly-off':
-      return 'WO';
-    case 'holiday':
-      return 'HO';
-    case 'permission':
-      return 'P';
-    case 'missing-punch':
-      return 'MP';
-    default:
-      return '';
-  }
+function otMinutes(d: DayRecord): number {
+  return d.otMinutesApproved ?? d.otMinutesCalculated ?? 0;
 }
 
-function cellTooltip(day: DayRecord | undefined, dateLabel: string): string {
-  if (!day) return dateLabel;
-  return [
-    dateLabel,
-    `Status: ${day.status}`,
-    `In: ${formatTime(day.inTime)}  Out: ${formatTime(day.outTime)}`,
-    `Late: ${day.lateMinutes}m  Early-Out: ${day.earlyOutMinutes}m`,
-    `OT: ${day.otMinutesApproved ?? day.otMinutesCalculated}m`,
-    day.source ? `Source: ${day.source === 'biometric+app' ? 'Biometric + App' : day.source === 'app' ? 'App' : day.source}` : '',
-    day.remarks ? `Remarks: ${day.remarks}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+function initials(name: string): string {
+  return name.split(/\s+/).filter((w) => w.length > 1).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 }
 
-function classNames(...c: (string | false | undefined)[]) {
-  return c.filter(Boolean).join(' ');
+function sourceLabel(s: string | null): string | null {
+  if (!s) return null;
+  if (s === 'biometric+app') return 'Biometric + App';
+  if (s === 'app') return 'App';
+  if (s === 'biometric') return 'Biometric';
+  if (s === 'SYSTEM_AUTO') return 'Auto (finalise)';
+  return s;
 }
 
-/**
- * Identity columns stay pinned while day 1-31 scrolls — this grid is easily
- * 2,000px+ wide against a normal viewport, so without this, reading a day
- * far to the right meant losing track of whose row it was. Same technique as
- * the OT & Other Incentive register's STICKY_COLS/stickyStyle.
- */
-const STICKY_COLS: Record<string, { left: number; width: number }> = {
-  sNo: { left: 0, width: 50 },
-  employeeCode: { left: 50, width: 90 },
-  refCode: { left: 140, width: 90 },
-  employeeName: { left: 230, width: 160 },
-  department: { left: 390, width: 130 },
-};
-const STICKY_TOTAL = 520;
+const noSubscribe = () => () => {};
+const localTodayIso = () => new Date().toLocaleDateString('en-CA');
 
-function stickyStyle(key: string, bg: string, isHeader: boolean): CSSProperties {
-  const s = STICKY_COLS[key];
-  if (!s) return {};
-  return {
-    position: 'sticky',
-    left: s.left,
-    minWidth: s.width,
-    maxWidth: s.width,
-    // Without this, content wider than the column (a long department or
-    // employee name) doesn't wrap — whiteSpace: nowrap on these cells means
-    // it just overflows the box and paints over the sticky cell's neighbours,
-    // which for a `position: sticky` element renders above the day-grid cells
-    // regardless of DOM order.
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    zIndex: isHeader ? 3 : 1,
-    backgroundColor: bg,
-    boxShadow: s.left + s.width === STICKY_TOTAL ? '1px 0 0 var(--border-main)' : undefined,
-  };
+const inputStyle: CSSProperties ={ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
+
+interface Totals {
+  present: number;
+  absent: number;
+  lop: number;
+  leave: number;
+  mp: number;
+  ot: number;
+  noRecord: number;
 }
-
-const now = new Date();
 
 export default function MonthlyAttendancePage() {
   const toast = useToast();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+
+  // null during server render so server and client markup agree.
+  const todayIso = useSyncExternalStore(noSubscribe, localTodayIso, () => null);
+
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [month, setMonth] = useState(() => new Date().getMonth() + 1);
   const [data, setData] = useState<EmployeeMonth[]>([]);
+  const [holidays, setHolidays] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [reopenModalOpen, setReopenModalOpen] = useState(false);
-  // Phase 18 — grid filters.
+
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [designationFilter, setDesignationFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  // Independent of `statusFilter` (OPEN/FINALIZED/FROZEN) — verification is
-  // its own dimension, same as it was on the old Daily Attendance page.
+  const [issueFilter, setIssueFilter] = useState('');
   const [verifiedFilter, setVerifiedFilter] = useState<'' | 'verified' | 'unverified'>('');
-  const [verifyingEmployeeId, setVerifyingEmployeeId] = useState<number | null>(null);
   const [departments, setDepartments] = useState<MasterOption[]>([]);
   const [designations, setDesignations] = useState<MasterOption[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<MasterOption[]>([]);
 
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [verifyingId, setVerifyingId] = useState<number | null>(null);
+  const [finaliseOpen, setFinaliseOpen] = useState(false);
+  const [reopenModalOpen, setReopenModalOpen] = useState(false);
+
   const numDays = daysInMonth(year, month);
   const dayList = useMemo(() => Array.from({ length: numDays }, (_, i) => i + 1), [numDays]);
+  const monthLabel = `${MONTHS[month - 1]} ${year}`;
+  const monthAbbr = MONTHS[month - 1].slice(0, 3);
 
+  const today = todayIso ? { y: Number(todayIso.slice(0, 4)), m: Number(todayIso.slice(5, 7)), d: Number(todayIso.slice(8, 10)) } : null;
+  const isCurrentMonth = !!today && today.y === year && today.m === month;
+  const isFutureMonth = !!today && (year > today.y || (year === today.y && month > today.m));
+  /** Last day that has already happened in this month (0 for a future month). */
+  const elapsedDays = !today ? numDays : isFutureMonth ? 0 : isCurrentMonth ? today.d : numDays;
+  const atLatestMonth = !!today && year === today.y && month === today.m;
+
+  /** Display-only guess; finalise resolves each employee's real weekly off server-side. */
+  const isSunday = useCallback((d: number) => new Date(year, month - 1, d).getDay() === 0, [year, month]);
+  const isOffDay = useCallback((d: number) => isSunday(d) || holidays.has(isoDate(year, month, d)), [isSunday, holidays, year, month]);
+
+  const fetchSeqRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const res = await fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: GridResponse = await res.json();
+      if (seq !== fetchSeqRef.current) return;
       setData(json.data);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [year, month, toast]);
 
-  const fetchMasters = useCallback(async () => {
-    try {
-      const [dRes, des, tRes] = await Promise.all([
-        fetch('/api/masters/departments?limit=500'),
-        fetch('/api/masters/designations?limit=500'),
-        fetch('/api/masters/employee-types?limit=500'),
-      ]);
-      if (dRes.ok) {
-        const dJson = await dRes.json();
-        setDepartments((dJson.data ?? dJson.items ?? dJson ?? []).map((x: { id: number; name: string }) => ({ id: x.id, name: x.name })));
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    const load = async (url: string, set: (o: MasterOption[]) => void) => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const json = await res.json();
+        set((json.data ?? json.items ?? json ?? []).map((x: { id: number; name: string }) => ({ id: x.id, name: x.name })));
+      } catch {
+        // master filters are optional
       }
-      if (des.ok) {
-        const desJson = await des.json();
-        setDesignations((desJson.data ?? desJson.items ?? desJson ?? []).map((x: { id: number; name: string }) => ({ id: x.id, name: x.name })));
-      }
-      if (tRes.ok) {
-        const tJson = await tRes.json();
-        setEmployeeTypes((tJson.data ?? tJson.items ?? tJson ?? []).map((x: { id: number; name: string }) => ({ id: x.id, name: x.name })));
-      }
-    } catch {
-      // master filters are optional
-    }
+    };
+    load('/api/masters/departments?limit=500', setDepartments);
+    load('/api/masters/designations?limit=500', setDesignations);
+    load('/api/masters/employee-types?limit=500', setEmployeeTypes);
   }, []);
 
   useEffect(() => {
-    fetchData();
-    fetchMasters();
-  }, [fetchData, fetchMasters]);
+    fetch('/api/masters/holidays?limit=500')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((json: { data?: { date: string; isActive?: boolean }[] }) =>
+        setHolidays(new Set((json.data ?? []).filter((h) => h.isActive !== false).map((h) => h.date.slice(0, 10))))
+      )
+      .catch(() => {});
+  }, []);
 
-  const filteredData = useMemo(() => {
-    return data.filter((emp) => {
-      const term = search.trim().toLowerCase();
+  const goMonth = (delta: number) => {
+    const d = new Date(year, month - 1 + delta, 1);
+    setYear(d.getFullYear());
+    setMonth(d.getMonth() + 1);
+    setSelected(new Set());
+  };
+
+  // ── Per-employee derived rows ──────────────────────────────────────────
+  const rows = useMemo(() => {
+    return data.map((emp) => {
+      const byDay = new Map<number, DayRecord>();
+      for (const d of emp.days) byDay.set(Number(d.date.slice(8, 10)), d);
+      const t: Totals = { present: 0, absent: 0, lop: 0, leave: 0, mp: 0, ot: 0, noRecord: 0 };
+      let lastRecordDay = 0;
+      for (let d = 1; d <= numDays; d++) {
+        const rec = byDay.get(d);
+        if (!rec) {
+          if (d <= elapsedDays && !isOffDay(d)) t.noRecord++;
+          continue;
+        }
+        const b = dayStatus(rec);
+        const live = isCurrentMonth && d === today?.d && !!rec.inTime && !rec.outTime;
+        if (b !== 'weekly-off' && b !== 'holiday') lastRecordDay = d;
+        if (live || b === 'present' || b === 'overtime' || b === 'early-out' || b === 'permission') t.present += 1;
+        else if (b === 'half-day') t.present += 0.5;
+        else if (b === 'absent') t.absent++;
+        else if (b === 'lop') t.lop++;
+        else if (b === 'leave') t.leave++;
+        else if (b === 'missing-punch') t.mp++;
+        t.ot += otMinutes(rec);
+      }
+      let flag: string | null = null;
+      if (elapsedDays > 0 && lastRecordDay === 0) flag = 'No records this month';
+      else if (lastRecordDay > 0 && lastRecordDay < elapsedDays - 7) flag = `No records since ${lastRecordDay + 1} ${monthAbbr}`;
+      return { emp, byDay, t, flag };
+    });
+  }, [data, numDays, elapsedDays, isOffDay, isCurrentMonth, today?.d, monthAbbr]);
+
+  const filteredRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return rows.filter(({ emp, t, flag }) => {
       if (term && !emp.employeeCode.toLowerCase().includes(term) && !emp.name.toLowerCase().includes(term) && !(emp.oldEmployeeCode ?? '').toLowerCase().includes(term)) return false;
-      if (departmentFilter && emp.department !== departmentFilter) return false;
+      if (departmentFilter && (departmentFilter === '__none' ? !!emp.department : emp.department !== departmentFilter)) return false;
       if (designationFilter && emp.designation !== designationFilter) return false;
       if (typeFilter && emp.employeeType !== typeFilter) return false;
-      if (statusFilter) {
-        const match = emp.days.some((d) => dayStatus(d) === statusFilter);
-        if (!match) return false;
-      }
+      if (issueFilter === 'missing-punch' && !t.mp) return false;
+      if (issueFilter === 'lop' && !t.lop) return false;
+      if (issueFilter === 'absent' && !t.absent) return false;
+      if (issueFilter === 'no-record' && !flag && !t.noRecord) return false;
       if (verifiedFilter === 'verified' && !emp.summary?.verifiedAt) return false;
       if (verifiedFilter === 'unverified' && emp.summary?.verifiedAt) return false;
       return true;
     });
-  }, [data, search, departmentFilter, designationFilter, typeFilter, statusFilter, verifiedFilter]);
+  }, [rows, search, departmentFilter, designationFilter, typeFilter, issueFilter, verifiedFilter]);
 
+  const filtering = !!(search.trim() || departmentFilter || designationFilter || typeFilter || issueFilter || verifiedFilter);
+  const clearFilters = () => {
+    setSearch('');
+    setDepartmentFilter('');
+    setDesignationFilter('');
+    setTypeFilter('');
+    setIssueFilter('');
+    setVerifiedFilter('');
+  };
+
+  // ── Month summary (whole month, not the filtered view) ─────────────────
   const stats = useMemo(() => {
-    let present = 0;
-    let absent = 0;
-    let lop = 0;
-    let earlyOut = 0;
-    let overtime = 0;
-    let leave = 0;
-    for (const emp of filteredData) {
-      for (const d of emp.days) {
-        const s = dayStatus(d);
-        if (s === 'present') present++;
-        else if (s === 'absent') absent++;
-        else if (s === 'lop') lop++;
-        else if (s === 'early-out') earlyOut++;
-        else if (s === 'overtime') overtime++;
-        else if (s === 'leave') leave++;
-      }
-    }
+    const sum = (k: keyof Totals) => rows.reduce((a, r) => a + r.t[k], 0);
+    const workingDays = Array.from({ length: elapsedDays }, (_, i) => i + 1).filter((d) => !isOffDay(d)).length;
+    const expected = rows.length * workingDays;
+    const presentDays = sum('present');
     return {
-      totalEmployees: filteredData.length,
-      present,
-      absent,
-      lop,
-      earlyOut,
-      overtime,
-      leave,
-      verified: filteredData.filter((e) => e.summary?.verifiedAt).length,
+      employees: rows.length,
+      presentDays,
+      rate: expected ? Math.round((presentDays / expected) * 100) : null,
+      lop: sum('lop'),
+      absent: sum('absent'),
+      ot: sum('ot'),
+      mp: sum('mp'),
+      mpEmployees: rows.filter((r) => r.t.mp).length,
+      noRecordDays: sum('noRecord'),
+      noRecordEmployees: rows.filter((r) => r.flag || r.t.noRecord).length,
+      verified: rows.filter((r) => r.emp.summary?.verifiedAt).length,
+      withSummary: rows.filter((r) => r.emp.summary).length,
     };
-  }, [filteredData]);
+  }, [rows, elapsedDays, isOffDay]);
 
-  const monthStatus = data[0]?.summary?.status ?? 'OPEN';
+  const monthStatus: PeriodStatus = data.find((e) => e.summary)?.summary?.status ?? 'OPEN';
+  const locked = LOCKED.includes(monthStatus);
   const reopenInfo = data.find((e) => e.summary?.reopenedAt)?.summary ?? null;
 
   const runAction = async (url: string, body: Record<string, unknown>, successMsg: string) => {
@@ -339,368 +373,680 @@ export default function MonthlyAttendancePage() {
     }
   };
 
-  const reopenFields: FieldDef[] = [{ name: 'reason', label: 'Reopen Reason', type: 'textarea', required: true }];
-
-  /** Per-row toggle — same one-click, no-confirm-modal treatment the old Daily Attendance verify button had. */
+  // ── Verification ───────────────────────────────────────────────────────
+  // The verify/unverify endpoints only stamp an existing monthly summary, so
+  // an employee with none (month not finalised, nothing synced yet) can't be
+  // verified — the control is disabled for them rather than silently no-op.
   const toggleEmployeeVerified = async (emp: EmployeeMonth) => {
-    const url = emp.summary?.verifiedAt
-      ? '/api/workforce/attendance/monthly/unverify'
-      : '/api/workforce/attendance/monthly/verify';
-    setVerifyingEmployeeId(emp.employeeId);
+    const on = !emp.summary?.verifiedAt;
+    setVerifyingId(emp.employeeId);
     try {
-      const res = await fetch(url, {
+      const res = await fetch(`/api/workforce/attendance/monthly/${on ? 'verify' : 'unverify'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ year, month, employeeId: emp.employeeId }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Action failed');
-      toast.success(emp.summary?.verifiedAt ? `${emp.employeeCode} marked unverified.` : `${emp.employeeCode} marked verified.`);
+      toast.success(`${emp.name} ${on ? 'verified' : 'marked unverified'}.`);
       fetchData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setVerifyingEmployeeId(null);
+      setVerifyingId(null);
     }
   };
 
-  const handleExport = () => {
-    downloadUrl(`/api/biometric/export?year=${year}&month=${month}`);
+  const selectedRows = filteredRows.filter((r) => selected.has(r.emp.employeeId));
+  const verifiable = selectedRows.filter((r) => r.emp.summary);
+
+  const bulkVerify = async (on: boolean) => {
+    const targets = verifiable.filter((r) => !!r.emp.summary?.verifiedAt !== on);
+    if (!targets.length) {
+      toast.success(on ? 'Everyone selected is already verified.' : 'No one selected is verified.');
+      setSelected(new Set());
+      return;
+    }
+    setBusy(true);
+    const results = await Promise.allSettled(
+      targets.map((r) =>
+        fetch(`/api/workforce/attendance/monthly/${on ? 'verify' : 'unverify'}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ year, month, employeeId: r.emp.employeeId }),
+        }).then(async (res) => {
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(`${r.emp.employeeCode} — ${err.error ?? 'failed'}`);
+          }
+        })
+      )
+    );
+    setBusy(false);
+    const failed = results.filter((x): x is PromiseRejectedResult => x.status === 'rejected');
+    const skipped = selectedRows.length - verifiable.length;
+    const done = targets.length - failed.length;
+    const skippedNote = skipped ? ` ${skipped} skipped — no monthly summary yet.` : '';
+    if (failed.length) {
+      const first = failed[0].reason instanceof Error ? failed[0].reason.message : 'failed';
+      toast.error(`${done} updated, ${failed.length} failed. ${first}${skippedNote}`);
+    } else {
+      toast.success(`${done} employee${done === 1 ? '' : 's'} ${on ? 'verified' : 'marked unverified'}.${skippedNote}`);
+    }
+    setSelected(new Set());
+    fetchData();
   };
 
+  const allVisibleSelected = filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.emp.employeeId));
+  const someVisibleSelected = !allVisibleSelected && filteredRows.some((r) => selected.has(r.emp.employeeId));
+  const toggleAll = (checked: boolean) => setSelected(checked ? new Set(filteredRows.map((r) => r.emp.employeeId)) : new Set());
+  const toggleOne = (id: number) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // ── Day popover ────────────────────────────────────────────────────────
+  const [pop, setPop] = useState<{ empId: number; day: number; left: number; top: number; above: boolean } | null>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pop) return;
+    const onDown = (e: MouseEvent) => {
+      if (popRef.current?.contains(e.target as Node)) return;
+      if ((e.target as HTMLElement).closest('[data-daycell]')) return;
+      setPop(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPop(null);
+    const onScroll = () => setPop(null);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [pop]);
+
+  const openPop = (empId: number, day: number, el: HTMLElement) => {
+    if (pop?.empId === empId && pop.day === day) return setPop(null);
+    const r = el.getBoundingClientRect();
+    const width = 260;
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - width / 2, window.innerWidth - width - 8));
+    const above = r.bottom + 280 > window.innerHeight;
+    setPop({ empId, day, left, top: above ? r.top - 6 : r.bottom + 6, above });
+  };
+
+  const popRow = pop ? rows.find((r) => r.emp.employeeId === pop.empId) : null;
+  const popRec = pop && popRow ? popRow.byDay.get(pop.day) : undefined;
+
+  // ── Finalise pre-flight ────────────────────────────────────────────────
+  const remainingDays = isCurrentMonth && today ? Array.from({ length: numDays - today.d }, (_, i) => today.d + 1 + i).filter((d) => !isOffDay(d)).length : 0;
+  const checks = [
+    {
+      ok: stats.mp === 0,
+      text: stats.mp ? `${stats.mp} missing punch${stats.mp === 1 ? '' : 'es'} across ${stats.mpEmployees} employee${stats.mpEmployees === 1 ? '' : 's'} — any without punches become Loss of pay` : 'No missing punches',
+    },
+    {
+      ok: stats.noRecordDays === 0,
+      text: stats.noRecordDays
+        ? `About ${stats.noRecordDays} working day${stats.noRecordDays === 1 ? '' : 's'} with no record will be marked Loss of pay`
+        : 'Every past working day has a record',
+    },
+    ...(remainingDays > 0
+      ? [{ ok: false, text: `${MONTHS[month - 1]} isn't over — the remaining ${remainingDays} working day${remainingDays === 1 ? '' : 's'} will be marked Loss of pay too` }]
+      : []),
+    {
+      ok: stats.withSummary > 0 && stats.verified === stats.employees,
+      text: stats.verified === stats.employees && stats.employees ? 'All employees verified' : `${stats.employees - stats.verified} of ${stats.employees} employees not verified`,
+    },
+  ];
+  const allClear = checks.every((c) => c.ok);
+
+  const reopenFields: FieldDef[] = [{ name: 'reason', label: 'Reopen Reason', type: 'textarea', required: true }];
+
+  const optionList = (opts: MasterOption[]) => opts.map((o) => ({ label: o.name, value: o.name }));
+
+  const cellVisual = (bucket: DayStatusBucket, muted: boolean): { bg: string; fg: string; solid: boolean } => {
+    const c = CELL[bucket];
+    if (muted || !c.tone) return { bg: bucket === 'none' ? 'transparent' : 'var(--bg-subtle)', fg: 'var(--text-muted)', solid: false };
+    const fg = toneColors(c.tone).fg;
+    return { bg: `color-mix(in srgb, ${fg} ${c.solid ? 17 : 10}%, transparent)`, fg, solid: !!c.solid };
+  };
+
+  // Pin the right-hand columns only when the grid is wide enough to still
+  // show some days between them and the pinned employee column.
+  const [gridWidth, setGridWidth] = useState(0);
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setGridWidth(entry.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const pinVerification = gridWidth >= EMP_W + VER_W + 8 * DAY_W;
+  const pinTotals = pinVerification && gridWidth >= EMP_W + VER_W + TOTAL_COLS.length * TOT_W + 10 * DAY_W;
+  const totalCell = (i: number): CSSProperties => (pinTotals ? totalCellBase(i) : { ...totalCellBase(i), position: 'static', boxShadow: undefined });
+  const verCell: CSSProperties = { minWidth: VER_W, width: VER_W, ...(pinVerification ? { position: 'sticky', right: 0 } : {}) };
+
+  const stickyEmp: CSSProperties ={ position: 'sticky', left: 0, minWidth: EMP_W, maxWidth: EMP_W, boxShadow: '8px 0 10px -8px rgba(0,0,0,.18)' };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
       <PageHeader
         eyebrow="Attendance"
         title="Monthly Attendance"
-        description="Track and manage employee attendance records"
+        description={
+          <span className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: toneColors(periodStatusTone(monthStatus)).fg }} aria-hidden />
+              {PERIOD_LABEL[monthStatus] ?? monthStatus}
+            </span>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              {reopenInfo?.reopenedAt ? (
+                <>
+                  Reopened by {reopenInfo.reopenedByName ?? 'Unknown'},{' '}
+                  {new Date(reopenInfo.reopenedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                  {reopenInfo.reopenReason ? <>. Reason: &ldquo;{reopenInfo.reopenReason}&rdquo;</> : null}
+                </>
+              ) : monthStatus === 'OPEN' ? (
+                'Not finalised yet'
+              ) : null}
+            </span>
+          </span>
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="w-36">
-              <SearchableSelect
-                value={month}
-                onChange={(v) => setMonth(Number(v))}
-                options={Array.from({ length: 12 }, (_, i) => ({
-                  label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
-                  value: i + 1,
-                }))}
-              />
-            </div>
-            <input
-              type="number"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="w-24 rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-            />
-            <StatusBadge tone={periodStatusTone(monthStatus)} size="sm">
-              {monthStatus === 'FROZEN' ? '🔒 Frozen' : monthStatus}
-            </StatusBadge>
-            {/* Phase 18 — filter and export controls */}
-            <input
-              type="text"
-              placeholder="Search employee…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-40 rounded-lg border px-3 py-2 text-sm"
-              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-            />
-            <div className="w-40">
-              <SearchableSelect
-                value={statusFilter}
-                onChange={(v) => setStatusFilter(String(v))}
-                placeholder="All Statuses"
-                options={[
-                  { label: 'Open', value: 'OPEN' },
-                  { label: 'Finalized', value: 'FINALIZED' },
-                  { label: 'Frozen', value: 'FROZEN' },
-                  { label: 'Ready for Payroll', value: 'READY_FOR_PAYROLL' },
-                ]}
-              />
-            </div>
-            <Button variant="primary" onClick={handleExport}>Export CSV</Button>
-            {monthStatus === 'OPEN' && (
-              <Button
-                variant="primary"
-                disabled={busy}
-                onClick={() => runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalized')}
+            <div
+              role="group"
+              aria-label="Month"
+              className="flex items-center overflow-hidden rounded-lg border"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+            >
+              <button type="button" aria-label="Previous month" onClick={() => goMonth(-1)} className="px-2.5 py-2 transition-colors hover:bg-[var(--bg-hover)]" style={{ color: 'var(--text-secondary)' }}>
+                <ChevronLeft size={16} />
+              </button>
+              <span className="min-w-[150px] border-x px-3 py-1.5 text-center text-sm font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                {monthLabel}
+              </span>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => goMonth(1)}
+                disabled={atLatestMonth}
+                className="px-2.5 py-2 transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                Finalize
+                <ChevronRight size={16} />
+              </button>
+            </div>
+            <Button onClick={() => downloadUrl(`/api/biometric/export?year=${year}&month=${month}`)}>Export CSV</Button>
+            {monthStatus === 'OPEN' && (
+              <Button variant="primary" disabled={busy || loading || !data.length} onClick={() => setFinaliseOpen(true)}>
+                Finalise month
               </Button>
             )}
             {monthStatus === 'FINALIZED' && (
-              <Button
-                variant="danger"
-                disabled={busy}
-                onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}
-              >
-                Freeze
+              <Button variant="danger" disabled={busy} onClick={() => runAction('/api/workforce/attendance/monthly/freeze', { year, month }, 'Frozen')}>
+                Freeze month
               </Button>
             )}
-            {monthStatus === 'FROZEN' && (
-              <Button variant="secondary" disabled={busy} onClick={() => setReopenModalOpen(true)}>
-                Reopen
+            {locked && (
+              <Button disabled={busy} onClick={() => setReopenModalOpen(true)}>
+                Reopen month
               </Button>
             )}
-            <span className="h-6 w-px" style={{ backgroundColor: 'var(--border-main)' }} />
-            <Button
-              variant="success"
-              disabled={busy}
-              onClick={() => runAction('/api/workforce/attendance/monthly/verify', { year, month }, 'Verified')}
-            >
-              Verify Month
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => runAction('/api/workforce/attendance/monthly/unverify', { year, month }, 'Unverified')}
-            >
-              Unverify Month
-            </Button>
           </div>
         }
       />
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-8">
-        <KPICard label="Total Employees" value={stats.totalEmployees} tone="info" icon={<Users />} />
-        <KPICard label="Present" value={stats.present} tone="success" icon={<CircleCheck />} />
-        <KPICard label="Absent" value={stats.absent} tone="danger" icon={<CircleX />} />
-        <KPICard label="LOP" value={stats.lop} tone="danger" icon={<AlertTriangle />} />
-        <KPICard label="Early Out" value={stats.earlyOut} tone="warning" icon={<Clock />} />
-        <KPICard label="Overtime" value={stats.overtime} tone="info" icon={<Briefcase />} />
-        {/* Leave isn't a failure state — 'danger' read as a red X for something routine. KPICard has no neutral tone, so 'accent' is the closest non-alarming option. */}
-        <KPICard label="Leave" value={stats.leave} tone="accent" icon={<CalendarDays />} />
-        <KPICard label="Verified" value={stats.verified} tone="success" icon={<ShieldCheck />} />
-      </div>
-
-      {reopenInfo?.reopenedAt && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', border: '1px solid var(--color-warning)' }}>
-          Reopened by <strong>{reopenInfo.reopenedByName ?? 'Unknown'}</strong> on {new Date(reopenInfo.reopenedAt).toLocaleString()}
-          {reopenInfo.reopenReason ? <> — {reopenInfo.reopenReason}</> : null}
-        </div>
+      {!loading && data.length > 0 && (
+        <section aria-label="Month summary" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 min-[1800px]:grid-cols-6">
+          <KPICard
+            label="Employees"
+            value={stats.employees}
+            tone="info"
+            icon={<Users />}
+            subtitle={`Active in ${monthAbbr} ${year}`}
+          />
+          <KPICard
+            label="Attendance rate"
+            value={stats.rate === null ? '—' : stats.rate}
+            count={stats.rate ?? undefined}
+            format={(n) => `${Math.round(n)}%`}
+            tone="success"
+            icon={<CircleCheck />}
+            subtitle={`${stats.presentDays} present days`}
+          />
+          <KPICard
+            label="LOP + absent"
+            value={stats.lop + stats.absent}
+            suffix="days"
+            tone="danger"
+            icon={<CircleX />}
+            subtitle={`${stats.lop} loss of pay · ${stats.absent} absent`}
+          />
+          <KPICard
+            label="Overtime"
+            value={stats.ot}
+            count={stats.ot}
+            format={(n) => `${Math.floor(Math.round(n) / 60)}h ${Math.round(n) % 60}m`}
+            tone="accent"
+            icon={<Clock />}
+            subtitle={stats.employees ? `≈ ${hm(Math.round(stats.ot / stats.employees))} hrs per employee` : undefined}
+          />
+          <KPICard
+            label="Missing punches"
+            value={stats.mp}
+            tone={stats.mp ? 'warning' : 'success'}
+            icon={<TriangleAlert />}
+            highlight={stats.mp > 0}
+            subtitle={stats.mp ? `${stats.mpEmployees} employee${stats.mpEmployees === 1 ? '' : 's'}` : 'None this month'}
+            action={stats.mp ? { label: issueFilter === 'missing-punch' ? 'Show all' : 'Show them', onClick: () => setIssueFilter(issueFilter === 'missing-punch' ? '' : 'missing-punch') } : undefined}
+          />
+          <KPICard
+            label="Verified"
+            value={stats.verified}
+            tone="success"
+            icon={<ShieldCheck />}
+            progress={{ max: stats.employees, label: 'employees' }}
+          />
+        </section>
       )}
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <div className="flex-1 min-w-[200px]">
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Search by code or name…
-          </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative min-w-[220px] max-w-[320px] flex-1">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} aria-hidden />
           <input
-            type="text"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search"
-            className="w-full rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            placeholder="Search by name or code"
+            aria-label="Search employees"
+            className="w-full rounded-lg border py-2 pl-9 pr-3 text-sm"
+            style={inputStyle}
           />
-        </div>
-        <FilterSelect label="Department" value={departmentFilter} onChange={setDepartmentFilter} options={departments} />
-        <FilterSelect label="Designation" value={designationFilter} onChange={setDesignationFilter} options={designations} />
-        <FilterSelect label="Type" value={typeFilter} onChange={setTypeFilter} options={employeeTypes} />
-        <div className="w-40">
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Status
-          </label>
-          <SearchableSelect
-            value={statusFilter}
-            onChange={(v) => setStatusFilter(String(v))}
-            placeholder="All Status"
-            options={[
-              { label: 'Present', value: 'present' },
-              { label: 'Absent', value: 'absent' },
-              { label: 'LOP', value: 'lop' },
-              { label: 'Leave', value: 'leave' },
-              { label: 'Overtime', value: 'overtime' },
-              { label: 'Early Out', value: 'early-out' },
-            ]}
-          />
+        </label>
+        <div className="w-44">
+          <SearchableSelect value={departmentFilter} onChange={(v) => setDepartmentFilter(String(v))} placeholder="All departments" options={[...optionList(departments), { label: 'Not assigned', value: '__none' }]} />
         </div>
         <div className="w-44">
-          <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Verification
-          </label>
+          <SearchableSelect value={designationFilter} onChange={(v) => setDesignationFilter(String(v))} placeholder="All designations" options={optionList(designations)} />
+        </div>
+        <div className="w-36">
+          <SearchableSelect value={typeFilter} onChange={(v) => setTypeFilter(String(v))} placeholder="All types" options={optionList(employeeTypes)} />
+        </div>
+        <div className="w-48">
+          <SearchableSelect value={issueFilter} onChange={(v) => setIssueFilter(String(v))} placeholder="All statuses" options={ISSUE_OPTIONS} />
+        </div>
+        <div className="w-52">
           <SearchableSelect
             value={verifiedFilter}
             onChange={(v) => setVerifiedFilter(v as typeof verifiedFilter)}
-            placeholder="Verified & Unverified"
+            placeholder="Verified and unverified"
             options={[
-              { label: 'Verified only', value: 'verified' },
-              { label: 'Unverified only', value: 'unverified' },
+              { label: 'Verified', value: 'verified' },
+              { label: 'Unverified', value: 'unverified' },
             ]}
           />
         </div>
+        <span className="ml-auto text-[13px]" style={{ color: 'var(--text-secondary)' }}>
+          {filtering ? (
+            <>
+              Showing {filteredRows.length} of {rows.length} ·{' '}
+              <button type="button" onClick={clearFilters} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+                Clear filters
+              </button>
+            </>
+          ) : (
+            `${rows.length} employees`
+          )}
+        </span>
       </div>
 
-      {/* Grid */}
-      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <table className="text-xs">
-          <thead>
-            <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('sNo', 'var(--bg-hover)', true) }}>
-                S.No
-              </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('employeeCode', 'var(--bg-hover)', true) }}>
-                Employee Code
-              </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', 'var(--bg-hover)', true) }}>
-                Ref Code
-              </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('employeeName', 'var(--bg-hover)', true) }}>
-                Employee Name
-              </th>
-              <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)', ...stickyStyle('department', 'var(--bg-hover)', true) }}>
-                Department
-              </th>
-              {dayList.map((d) => (
-                <th key={d} className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)', minWidth: 34 }}>
-                  {d}
-                </th>
-              ))}
-              <th
-                className="px-3 py-2 text-center font-medium"
-                style={{
-                  color: 'var(--text-secondary)',
-                  position: 'sticky',
-                  right: 0,
-                  minWidth: 110,
-                  zIndex: 3,
-                  backgroundColor: 'var(--bg-hover)',
-                  boxShadow: '-1px 0 0 var(--border-main)',
-                }}
-              >
-                Verify
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={numDays + 6} className="px-4 py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
-                  Loading...
-                </td>
-              </tr>
-            ) : data.length === 0 ? (
-              <tr>
-                <td colSpan={numDays + 6}>
-                  <EmptyState title="No attendance data for this month" description="Nothing has been recorded yet for this period." />
-                </td>
-              </tr>
-            ) : filteredData.length === 0 ? (
-              <tr>
-                <td colSpan={numDays + 6}>
-                  <EmptyState
-                    title="No employees match the current filters"
-                    description="Try clearing the search, department, designation, type, or status filter."
-                  />
-                </td>
-              </tr>
-            ) : (
-              filteredData.map((emp, idx) => {
-                const byDate = new Map(emp.days.map((d) => [d.date.slice(0, 10), d]));
-                const rowBg = idx % 2 === 1 ? 'var(--bg-subtle)' : 'var(--bg-card)';
-                return (
-                  <tr
-                    key={emp.employeeId}
-                    style={{ borderTop: '1px solid var(--border-main)', backgroundColor: rowBg }}
-                    className="transition-colors"
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = rowBg)}
-                  >
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('sNo', rowBg, false) }}>
-                      {idx + 1}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeCode', rowBg, false) }}>
-                      {emp.oldEmployeeCode ?? '—'}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('refCode', rowBg, false) }}>
-                      {emp.employeeCode}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)', ...stickyStyle('employeeName', rowBg, false) }}>
-                      <Link
-                        href={`/workforce/attendance/overview?employeeId=${emp.employeeId}&year=${year}&month=${month}`}
-                        title={emp.name.length > 18 ? `${emp.name} — open day-by-day overview` : 'Open day-by-day overview'}
-                        className="hover:underline"
-                      >
-                        {emp.name}
-                      </Link>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-secondary)', ...stickyStyle('department', rowBg, false) }} title={emp.department ?? undefined}>
-                      {emp.department ?? '—'}
-                    </td>
-                    {dayList.map((d) => {
-                      const iso = isoDate(year, month, d);
-                      const day = byDate.get(iso);
-                      const status = dayStatus(day);
-                      const { bg, fg, text } = cellContent(status);
-                      return (
-                        <td
-                          key={d}
-                          title={cellTooltip(day, iso)}
-                          className="px-1 py-1.5 text-center"
-                          style={{ backgroundColor: bg, color: fg, minWidth: 34 }}
-                        >
-                          {text}
-                        </td>
-                      );
-                    })}
-                    <td
-                      className="px-2 py-1.5 text-center"
-                      style={{
-                        position: 'sticky',
-                        right: 0,
-                        minWidth: 110,
-                        zIndex: 1,
-                        backgroundColor: rowBg,
-                        boxShadow: '-1px 0 0 var(--border-main)',
-                      }}
-                    >
-                      <div className="flex items-center justify-center gap-1.5">
-                        <StatusBadge tone={emp.summary?.verifiedAt ? 'success' : 'neutral'} dot size="sm">
-                          {emp.summary?.verifiedAt ? 'Verified' : 'Unverified'}
-                        </StatusBadge>
-                        <button
-                          onClick={() => toggleEmployeeVerified(emp)}
-                          disabled={verifyingEmployeeId === emp.employeeId}
-                          title={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
-                          aria-label={emp.summary?.verifiedAt ? 'Mark unverified' : 'Mark verified'}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40"
-                          style={{ color: emp.summary?.verifiedAt ? 'var(--text-secondary)' : 'var(--color-success)' }}
-                        >
-                          {emp.summary?.verifiedAt ? <RotateCcw size={13} /> : <CircleCheck size={15} />}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Legend */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>Legend:</span>
-        {Object.entries(statusConfig)
-          .filter(([key]) => key !== 'none')
-          .map(([key, cfg]) => {
-            const { bg, fg } = toneColors(DAY_TONE[key]);
+      <div className="overflow-hidden rounded-2xl border shadow-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-b px-4 py-2.5 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+          {LEGEND.map((b) => {
+            const v = cellVisual(b, false);
             return (
-              <div key={key} className="flex items-center gap-1.5">
-                <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-semibold" style={{ backgroundColor: bg, color: fg }}>
-                  {cfg.icon}
+              <span key={b} className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-grid h-[22px] w-7 place-items-center rounded-[3px] text-[10px] font-semibold"
+                  style={{ backgroundColor: v.bg, color: v.fg, boxShadow: v.solid ? `inset 0 -3px 0 ${v.fg}` : b === 'none' ? 'inset 0 0 0 1px var(--border-main)' : undefined }}
+                >
+                  {CELL[b].short}
                 </span>
-                <span style={{ color: 'var(--text-secondary)' }}>{cfg.label}</span>
-              </div>
+                {CELL[b].label}
+              </span>
             );
           })}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="relative inline-block h-[22px] w-7 overflow-hidden rounded-[3px]" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <OtMark />
+            </span>
+            Overtime
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="relative inline-block h-[22px] w-7 overflow-hidden rounded-[3px]" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+              <PermissionMark />
+            </span>
+            Permission
+          </span>
+        </div>
+
+        <div ref={gridRef} className="max-h-[calc(100vh-150px)] overflow-auto">
+          <table className="min-w-full border-separate border-spacing-0 text-xs">
+            <thead>
+              <tr>
+                <th className="border-b border-r px-3 text-left font-medium" style={{ ...stickyEmp, ...headCell, top: 0, zIndex: 5 }}>
+                  <span className="flex items-center gap-2.5">
+                    <Checkbox
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      onChange={toggleAll}
+                      disabled={locked || !filteredRows.length}
+                      aria-label="Select all"
+                    />
+                    Employee
+                  </span>
+                </th>
+                {dayList.map((d) => {
+                  const isToday = isCurrentMonth && d === today?.d;
+                  return (
+                    <th
+                      key={d}
+                      className="border-b border-r px-0 py-1 text-center font-medium leading-tight"
+                      style={{
+                        ...headCell,
+                        position: 'sticky',
+                        top: 0,
+                        zIndex: 3,
+                        minWidth: DAY_W,
+                        width: DAY_W,
+                        color: isSunday(d) ? 'var(--text-muted)' : 'var(--text-secondary)',
+                        boxShadow: isToday ? 'inset 0 -2px 0 var(--primary)' : undefined,
+                      }}
+                    >
+                      <b className="block text-[13px] font-medium" style={{ color: isToday ? 'var(--primary)' : isSunday(d) ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+                        {d}
+                      </b>
+                      {WEEKDAY_LETTER[new Date(year, month - 1, d).getDay()]}
+                    </th>
+                  );
+                })}
+                {TOTAL_COLS.map((c, i) => (
+                  <th
+                    key={c.key}
+                    className="border-b px-2 text-right font-medium"
+                    style={{ ...headCell, ...totalCellBase(i), top: 0, zIndex: 4, ...(pinTotals ? {} : { right: "auto", boxShadow: undefined }) }}
+                  >
+                    {c.label}
+                  </th>
+                ))}
+                <th className="border-b border-l px-3 text-left font-medium" style={{ ...headCell, position: "sticky", top: 0, zIndex: 4, minWidth: VER_W, width: VER_W, right: pinVerification ? 0 : "auto" }}>
+                  Verification
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={numDays + 8} className="px-4 py-10 text-center" style={{ color: 'var(--text-secondary)' }}>
+                    Loading…
+                  </td>
+                </tr>
+              ) : data.length === 0 ? (
+                <tr>
+                  <td colSpan={numDays + 8}>
+                    <EmptyState title={`No attendance data for ${monthLabel}`} description="Nothing has been recorded yet for this period." />
+                  </td>
+                </tr>
+              ) : filteredRows.length === 0 ? (
+                <tr>
+                  <td colSpan={numDays + 8}>
+                    <EmptyState title="No employees match these filters" description="Try a different search or clear the filters." />
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map(({ emp, byDay, t, flag }) => {
+                  const isSel = selected.has(emp.employeeId);
+                  const rowBg: CSSProperties = isSel
+                    ? { backgroundColor: 'var(--bg-card)', backgroundImage: 'linear-gradient(color-mix(in srgb, var(--primary) 8%, transparent), color-mix(in srgb, var(--primary) 8%, transparent))' }
+                    : { backgroundColor: 'var(--bg-card)' };
+                  const verified = !!emp.summary?.verifiedAt;
+                  return (
+                    <tr key={emp.employeeId} className="group">
+                      <td className="border-b border-r px-3 py-2 group-hover:!bg-[var(--bg-hover)]" style={{ ...stickyEmp, zIndex: 2, ...rowBg, borderColor: 'var(--border-main)' }}>
+                        <div className="flex items-center gap-2.5">
+                          <Checkbox checked={isSel} onChange={() => toggleOne(emp.employeeId)} disabled={locked} aria-label={`Select ${emp.name}`} />
+                          <span
+                            className="grid h-[30px] w-[30px] flex-none place-items-center rounded-full text-[11px] font-semibold"
+                            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+                            aria-hidden
+                          >
+                            {initials(emp.name)}
+                          </span>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/workforce/attendance/overview?employeeId=${emp.employeeId}&year=${year}&month=${month}`}
+                              title={`${emp.name} — open day-by-day overview`}
+                              className="block max-w-[170px] truncate text-[13px] font-medium capitalize hover:underline"
+                              style={{ color: 'var(--text-primary)' }}
+                            >
+                              {emp.name.toLowerCase()}
+                            </Link>
+                            <span className="block max-w-[170px] truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+                              {emp.employeeCode}
+                              {emp.oldEmployeeCode ? ` · ${emp.oldEmployeeCode}` : ''}
+                              {emp.department ? ` · ${emp.department}` : ''}
+                            </span>
+                            {flag && (
+                              <span className="block text-[11.5px]" style={{ color: 'var(--color-warning)' }}>
+                                {flag}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      {dayList.map((d) => {
+                        const rec = byDay.get(d);
+                        const future = d > elapsedDays;
+                        const sunday = isSunday(d);
+                        let bucket: DayStatusBucket;
+                        let muted = false;
+                        if (rec) bucket = dayStatus(rec);
+                        else if (sunday) { bucket = 'weekly-off'; muted = true; }
+                        else if (holidays.has(isoDate(year, month, d))) { bucket = 'holiday'; muted = true; }
+                        else bucket = 'none';
+                        const live = !!rec && isCurrentMonth && d === today?.d && !!rec.inTime && !rec.outTime;
+                        const v = cellVisual(bucket, muted);
+                        const ot = rec ? otMinutes(rec) : 0;
+                        const perm = bucket === 'permission';
+                        const blank = !rec && future;
+                        return (
+                          <td key={d} className="border-b border-r p-0" style={{ borderColor: 'var(--border-main)', minWidth: DAY_W, width: DAY_W }}>
+                            {blank ? (
+                              <span className="block h-10" />
+                            ) : (
+                              <button
+                                type="button"
+                                data-daycell
+                                onClick={(e) => openPop(emp.employeeId, d, e.currentTarget)}
+                                aria-label={`${d} ${monthAbbr}: ${live ? 'At work' : CELL[bucket].label}${ot ? `, overtime ${hm(ot)}` : ''}`}
+                                className="relative grid h-10 w-full place-items-center text-[11px] font-semibold tracking-wide transition-[filter,box-shadow] hover:saturate-150"
+                                style={{
+                                  // Own layer at 0 so a cell never paints over the pinned columns (z 2+).
+                                  zIndex: 0,
+                                  backgroundColor: live ? 'transparent' : v.bg,
+                                  color: v.fg,
+                                  fontWeight: v.solid ? 700 : bucket === 'none' || muted ? 400 : 600,
+                                  boxShadow: live
+                                    ? `inset 0 0 0 1.5px ${v.fg}`
+                                    : v.solid
+                                      ? `inset 0 -3px 0 ${v.fg}`
+                                      : pop?.empId === emp.employeeId && pop.day === d
+                                        ? `inset 0 0 0 1.5px ${v.fg}`
+                                        : undefined,
+                                }}
+                              >
+                                {live ? 'P' : CELL[bucket].short}
+                                {ot > 0 && <OtMark />}
+                                {perm && <PermissionMark />}
+                              </button>
+                            )}
+                          </td>
+                        );
+                      })}
+                      {TOTAL_COLS.map((c, i) => {
+                        const raw = c.key === 'ot' ? t.ot : t[c.key];
+                        const shown = c.key === 'ot' ? (raw ? hm(raw) : 0) : raw;
+                        const alarm = raw > 0 && (c.key === 'absent' || c.key === 'lop' || c.key === 'mp');
+                        return (
+                          <td
+                            key={c.key}
+                            className="border-b px-2 text-right text-[13px] font-medium tabular-nums group-hover:!bg-[var(--bg-hover)]"
+                            style={{ ...totalCell(i), zIndex: pinTotals ? 2 : undefined, ...rowBg, borderColor: 'var(--border-main)', color: raw ? (alarm ? 'var(--color-danger)' : 'var(--text-primary)') : 'var(--text-muted)', fontWeight: raw ? 500 : 400 }}
+                          >
+                            {shown}
+                          </td>
+                        );
+                      })}
+                      <td className="border-b border-l px-3 group-hover:!bg-[var(--bg-hover)]" style={{ ...rowBg, ...verCell, zIndex: pinVerification ? 2 : undefined, borderColor: "var(--border-main)" }}>
+                        <button
+                          type="button"
+                          onClick={() => toggleEmployeeVerified(emp)}
+                          disabled={locked || !emp.summary || verifyingId === emp.employeeId}
+                          title={
+                            !emp.summary
+                              ? 'No monthly summary yet — finalise the month first'
+                              : verified
+                                ? `Verified by ${emp.summary?.verifiedByName ?? 'unknown'}, ${new Date(emp.summary!.verifiedAt!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} — click to unverify`
+                                : 'Mark as verified'
+                          }
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                          style={
+                            verified
+                              ? { borderColor: 'color-mix(in srgb, var(--color-success) 45%, transparent)', backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }
+                              : { borderColor: 'color-mix(in srgb, var(--primary) 45%, var(--border-main))', color: 'var(--primary)' }
+                          }
+                        >
+                          {verified && <Check size={12} strokeWidth={3} aria-hidden />}
+                          {verified ? 'Verified' : 'Verify'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
+      {pop && popRow && (
+        <div
+          ref={popRef}
+          role="dialog"
+          aria-label="Day details"
+          className="fixed z-50 w-[260px] rounded-xl border p-4 text-[13px] shadow-xl"
+          style={{
+            left: pop.left,
+            top: pop.top,
+            transform: pop.above ? 'translateY(-100%)' : undefined,
+            borderColor: 'var(--border-main)',
+            backgroundColor: 'var(--bg-card)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <h3 className="text-sm font-semibold capitalize">{popRow.emp.name.toLowerCase()}</h3>
+          <p className="mb-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            {new Date(year, month - 1, pop.day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </p>
+          <PopBody rec={popRec} isSunday={isSunday(pop.day)} isHoliday={holidays.has(isoDate(year, month, pop.day))} future={pop.day > elapsedDays} live={!!popRec && isCurrentMonth && pop.day === today?.d && !!popRec.inTime && !popRec.outTime} />
+          <Link
+            href={`/workforce/attendance/daily?date=${isoDate(year, month, pop.day)}`}
+            className="inline-flex rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+          >
+            Open in daily attendance
+          </Link>
+        </div>
+      )}
+
+      {selected.size > 0 && !locked && (
+        <div
+          role="region"
+          aria-label="Bulk actions"
+          className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl border py-2 pl-4 pr-2 shadow-xl"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+        >
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            {selectedRows.length} selected
+          </span>
+          <Button variant="primary" size="sm" disabled={busy || !verifiable.length} onClick={() => bulkVerify(true)}>
+            Verify
+          </Button>
+          <Button size="sm" disabled={busy || !verifiable.length} onClick={() => bulkVerify(false)}>
+            Unverify
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+            Clear
+          </Button>
+        </div>
+      )}
+
+      <OverlayModal
+        open={finaliseOpen}
+        onClose={() => !busy && setFinaliseOpen(false)}
+        title={`Finalise ${monthLabel}`}
+        subtitle="Finalised attendance is used for payroll. Freeze it afterwards to lock it."
+        size="md"
+      >
+        <div className="space-y-4 pb-4">
+          <ul className="space-y-2.5">
+            {checks.map((c) => (
+              <li key={c.text} className="flex gap-2.5 text-sm" style={{ color: 'var(--text-primary)' }}>
+                <span
+                  className="grid h-5 w-5 flex-none place-items-center rounded-full"
+                  style={{ backgroundColor: c.ok ? 'var(--color-success)' : 'var(--color-warning)', color: 'var(--bg-card)' }}
+                  aria-hidden
+                >
+                  {c.ok ? <Check size={12} strokeWidth={3} /> : <TriangleAlert size={11} strokeWidth={3} />}
+                </span>
+                {c.text}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>
+            Day counts are an estimate that treats Sundays as the weekly off; finalise uses each employee&apos;s own weekly-off pattern and joining date.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setFinaliseOpen(false)} disabled={busy}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={busy}
+              onClick={async () => {
+                await runAction('/api/workforce/attendance/monthly/finalize', { year, month }, 'Finalised');
+                setFinaliseOpen(false);
+                setSelected(new Set());
+              }}
+            >
+              {allClear ? 'Finalise month' : 'Finalise anyway'}
+            </Button>
+          </div>
+        </div>
+      </OverlayModal>
+
       <FormModal
-        title="Reopen Month"
+        title={`Reopen ${monthLabel}`}
         fields={reopenFields}
         initialValues={{}}
         isOpen={reopenModalOpen}
@@ -714,28 +1060,91 @@ export default function MonthlyAttendancePage() {
   );
 }
 
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: MasterOption[];
-}) {
+const headCell: CSSProperties = { backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-secondary)', height: 46 };
+
+function totalCellBase(i: number): CSSProperties {
+  return {
+    position: 'sticky',
+    right: totalRight(i),
+    minWidth: TOT_W,
+    maxWidth: TOT_W,
+    width: TOT_W,
+    whiteSpace: 'nowrap',
+    ...(i === 0 ? { borderLeft: '1px solid var(--border-main)', boxShadow: '-8px 0 10px -8px rgba(0,0,0,.25)' } : {}),
+  };
+}
+
+function OtMark() {
   return (
-    <div className="w-40">
-      <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-        {label}
-      </label>
-      <SearchableSelect
-        value={value}
-        onChange={(v) => onChange(String(v))}
-        placeholder={`All ${label}s`}
-        options={options.map((o) => ({ label: o.name, value: o.name }))}
-      />
-    </div>
+    <i
+      className="absolute right-0 top-0 h-0 w-0"
+      style={{ borderTop: '8px solid var(--color-info)', borderLeft: '8px solid transparent' }}
+      aria-hidden
+    />
+  );
+}
+
+function PermissionMark() {
+  return (
+    <i
+      className="absolute bottom-0 left-0 h-0 w-0"
+      style={{ borderBottom: '8px solid var(--color-warning)', borderRight: '8px solid transparent' }}
+      aria-hidden
+    />
+  );
+}
+
+function PopBody({ rec, isSunday, isHoliday, future, live }: { rec: DayRecord | undefined; isSunday: boolean; isHoliday: boolean; future: boolean; live: boolean }) {
+  if (!rec) {
+    const msg = isSunday
+      ? 'Weekly off.'
+      : isHoliday
+        ? 'Holiday.'
+        : future
+          ? 'This day hasn’t happened yet.'
+          : 'No punches or leave found for this day. Finalising marks it Loss of pay.';
+    return <p className="mb-3" style={{ color: 'var(--text-secondary)' }}>{msg}</p>;
+  }
+  const bucket = dayStatus(rec);
+  const c = CELL[bucket];
+  const fg = c.tone ? toneColors(c.tone).fg : 'var(--text-muted)';
+  const ot = otMinutes(rec);
+  const hasPunch = !!(rec.inTime || rec.outTime);
+  return (
+    <>
+      <div className="mb-2 inline-flex items-center gap-1.5 font-semibold" style={{ color: fg }}>
+        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fg }} aria-hidden />
+        {live ? 'At work' : c.label}
+      </div>
+      {hasPunch ? (
+        <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1">
+          <Row k="In" v={formatTime(rec.inTime)} />
+          <Row
+            k="Out"
+            v={rec.outTime ? formatTime(rec.outTime) : live ? 'At work' : <span style={{ color: 'var(--color-warning)' }}>Missing</span>}
+          />
+          <Row k="Late" v={`${rec.lateMinutes}m`} />
+          <Row k="Early out" v={`${rec.earlyOutMinutes}m`} />
+          <Row k="Overtime" v={ot ? `${hm(ot)} hrs${rec.otMinutesApproved !== null ? '' : ' (not approved)'}` : '0'} />
+          {sourceLabel(rec.source) && <Row k="Source" v={sourceLabel(rec.source)} />}
+        </dl>
+      ) : (
+        <p className="mb-3" style={{ color: 'var(--text-secondary)' }}>No punches recorded.</p>
+      )}
+      {rec.remarks && (
+        <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {rec.remarks}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Row({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <>
+      <dt style={{ color: 'var(--text-secondary)' }}>{k}</dt>
+      <dd className="text-right font-medium">{v}</dd>
+    </>
   );
 }

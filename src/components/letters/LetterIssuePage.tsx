@@ -37,6 +37,26 @@ const EXTRA: Record<string, Array<{ name: string; label: string; type?: string }
   BONAFIDE: [{ name: 'purpose', label: 'Purpose (e.g. housing loan)' }],
   SERVICE_LETTER: [{ name: 'lastWorkingDay', label: 'Relieved on (blank if still serving)', type: 'date' }],
   COMPANY_RELIEVING: [{ name: 'lastWorkingDay', label: 'Last working day', type: 'date' }],
+  CONFIRMATION: [{ name: 'effectiveDate', label: 'Confirmation effective date', type: 'date' }],
+  PROMOTION: [
+    { name: 'effectiveDate', label: 'Effective date', type: 'date' },
+    { name: 'previousDesignation', label: 'Previous designation' },
+    { name: 'ctcText', label: 'Revised compensation text' },
+  ],
+  DESIGNATION_CHANGE: [
+    { name: 'effectiveDate', label: 'Effective date', type: 'date' },
+    { name: 'previousDesignation', label: 'Previous designation' },
+  ],
+  INTERNAL_TRANSFER: [
+    { name: 'effectiveDate', label: 'Effective date', type: 'date' },
+    { name: 'transferLocation', label: 'Transfer to (location/unit)' },
+    { name: 'previousDepartment', label: 'Previous department' },
+  ],
+  INTERNSHIP_ACCEPTANCE: [
+    { name: 'joinDate', label: 'Proposed start date', type: 'date' },
+    { name: 'internshipPeriod', label: 'Internship period (e.g. 3 months)' },
+  ],
+  INTERNSHIP_COMPLETION: [{ name: 'internshipPeriod', label: 'Internship period (e.g. Jan–Mar 2026)' }],
 };
 
 export default function LetterIssuePage({

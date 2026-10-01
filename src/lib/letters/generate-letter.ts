@@ -27,10 +27,16 @@ export const LETTER_TYPES = [
   'SERVICE_LETTER',
   'BONAFIDE',
   'COMPANY_RELIEVING',
+  'CONFIRMATION',
+  'PROMOTION',
+  'DESIGNATION_CHANGE',
+  'INTERNAL_TRANSFER',
+  'INTERNSHIP_ACCEPTANCE',
+  'INTERNSHIP_COMPLETION',
 ] as const;
 export type LetterType = (typeof LETTER_TYPES)[number];
 
-const SPECS: Record<LetterType, { title: string; prefix: string; owner: 'EMPLOYEE' | 'CANDIDATE'; category: string; businessCategory: string }> = {
+export const SPECS: Record<LetterType, { title: string; prefix: string; owner: 'EMPLOYEE' | 'CANDIDATE'; category: string; businessCategory: string }> = {
   OFFER_LETTER: { title: 'OFFER LETTER', prefix: 'HRM/OFL', owner: 'CANDIDATE', category: 'EMPLOYMENT', businessCategory: 'RECRUITMENT' },
   APPOINTMENT_LETTER: { title: 'APPOINTMENT ORDER', prefix: 'KAPLHR/Appt', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'RECRUITMENT' },
   WARNING_LETTER: { title: 'WARNING LETTER', prefix: 'KAPLHR/Warn', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
@@ -38,6 +44,12 @@ const SPECS: Record<LetterType, { title: string; prefix: string; owner: 'EMPLOYE
   SERVICE_LETTER: { title: 'SERVICE CERTIFICATE', prefix: 'KAPLHR/SL', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   BONAFIDE: { title: 'BONAFIDE CERTIFICATE', prefix: 'KAPLHR/BC', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   COMPANY_RELIEVING: { title: 'RELIEVING LETTER', prefix: 'KAPLHR/RL', owner: 'EMPLOYEE', category: 'EXIT', businessCategory: 'LETTERS_CERTIFICATES' },
+  CONFIRMATION: { title: 'CONFIRMATION LETTER', prefix: 'KAPLHR/Conf', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
+  PROMOTION: { title: 'PROMOTION LETTER', prefix: 'KAPLHR/Promo', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
+  DESIGNATION_CHANGE: { title: 'DESIGNATION CHANGE LETTER', prefix: 'KAPLHR/Desig', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
+  INTERNAL_TRANSFER: { title: 'INTERNAL JOB TRANSFER LETTER', prefix: 'KAPLHR/Trans', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
+  INTERNSHIP_ACCEPTANCE: { title: 'INTERNSHIP ACCEPTANCE LETTER', prefix: 'KAPLHR/IntA', owner: 'CANDIDATE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
+  INTERNSHIP_COMPLETION: { title: 'INTERNSHIP COMPLETION CERTIFICATE', prefix: 'KAPLHR/IntC', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
 };
 
 function formatDate(d: Date): string {
@@ -62,6 +74,10 @@ export type LetterFields = {
   misconduct?: string;
   absencePeriod?: string;
   explanationDeadline?: Date;
+  previousDesignation?: string;
+  previousDepartment?: string;
+  transferLocation?: string;
+  internshipPeriod?: string;
   extraLines?: string[];
 };
 
@@ -182,6 +198,50 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
       `This is to certify that ${f.personName}${f.employeeCode ? ` (Employee Code ${f.employeeCode})` : ''} is a bona fide employee of ${f.companyName}, working as ${desig} in ${dept}.`,
       f.joinDate ? `Date of joining: ${formatDate(f.joinDate)}.` : '',
       f.purpose ? `This certificate is issued for the purpose of ${f.purpose}.` : 'This certificate is issued at the employee’s request.',
+    ];
+  }
+  if (is('CONFIRMATION', 'CONFIRMATION')) {
+    return [
+      `We are pleased to confirm your services with ${f.companyName} with effect from ${formatDate(f.effectiveDate ?? new Date())}.`,
+      `You continue as ${desig} in ${dept}.`,
+      'All other terms and conditions of your appointment remain unchanged.',
+      'We look forward to your continued contribution.',
+    ];
+  }
+  if (is('PROMOTION', 'PROMOTION')) {
+    return [
+      `We are pleased to inform you that you have been promoted to the position of ${desig}${f.previousDesignation ? ` from ${f.previousDesignation}` : ''} with effect from ${formatDate(f.effectiveDate ?? new Date())}.`,
+      f.ctcText ? `Your revised compensation is ${f.ctcText}.` : '',
+      'Your commitment and performance have earned this recognition. We are confident you will excel in your new role.',
+    ];
+  }
+  if (is('DESIGNATION_CHANGE', 'DESIGNATION CHANGE')) {
+    return [
+      `This is to inform you that your designation stands changed to ${desig}${f.previousDesignation ? ` from ${f.previousDesignation}` : ''} with effect from ${formatDate(f.effectiveDate ?? new Date())}.`,
+      'All other terms of employment remain unchanged.',
+    ];
+  }
+  if (is('INTERNAL_TRANSFER', 'INTERNAL') || is('INTERNAL_TRANSFER', 'TRANSFER')) {
+    return [
+      `You are hereby transferred${f.transferLocation ? ` to ${f.transferLocation}` : ''}${f.previousDepartment ? ` from ${f.previousDepartment}` : ''} with effect from ${formatDate(f.effectiveDate ?? new Date())}.`,
+      `You will continue as ${desig} in ${dept}.`,
+      'Please report to your new reporting manager on the effective date.',
+    ];
+  }
+  if (is('INTERNSHIP_ACCEPTANCE', 'INTERNSHIP ACCEPTANCE')) {
+    return [
+      `We are pleased to offer you an internship with ${f.companyName} in ${dept}.`,
+      f.internshipPeriod ? `Internship period: ${f.internshipPeriod}.` : '',
+      f.joinDate ? `Proposed start date: ${formatDate(f.joinDate)}.` : '',
+      'This internship does not constitute an offer of employment.',
+    ];
+  }
+  if (is('INTERNSHIP_COMPLETION', 'INTERNSHIP COMPLETION')) {
+    return [
+      `This is to certify that ${f.personName} has successfully completed an internship with ${f.companyName} in ${dept}.`,
+      f.internshipPeriod ? `Internship period: ${f.internshipPeriod}.` : '',
+      'During the internship the candidate demonstrated sincere effort and willingness to learn.',
+      'We wish them success in their future endeavours.',
     ];
   }
   return [

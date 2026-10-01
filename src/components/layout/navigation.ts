@@ -299,6 +299,12 @@ export const navigation: NavModule[] = [
           { label: "Bonafide Certificate", href: "/employees/letters/bonafide-certificate", ready: true },
           { label: "Warning Letter", href: "/employees/letters/warning-letter", ready: true },
           { label: "Show Cause Notice", href: "/employees/letters/show-cause-notice", ready: true },
+          { label: "Confirmation Letter", href: "/employees/letters/confirmation-letter", ready: true },
+          { label: "Promotion Letter", href: "/employees/letters/promotion-letter", ready: true },
+          { label: "Designation Change Letter", href: "/employees/letters/designation-change-letter", ready: true },
+          { label: "Internal Transfer Letter", href: "/employees/letters/internal-transfer-letter", ready: true },
+          { label: "Internship Acceptance", href: "/employees/letters/internship-acceptance", ready: true },
+          { label: "Internship Completion", href: "/employees/letters/internship-completion", ready: true },
         ],
       },
       {
