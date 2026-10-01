@@ -1,32 +1,40 @@
 /**
- * Compliance > Form 25C — Identity Card. Printable ID card for an employee
- * (name, code, designation, department, DOB, photo if on file) over the
- * existing employee detail API.
+ * Compliance > Form 25C — Photo Identity Card (Rule 103-C, TN Factories
+ * Rules). KUN layout: company/factory header, photo box, employee fields
+ * (name, code, dept, designation, DOJ, blood group, DOB, contact, address,
+ * father, emergency contact), signature row, company footer. Printable.
+ * GET /api/compliance/form-25c?employeeId=
  */
 
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { PageHeader, SearchableSelect, SectionCard, Spinner, useToast } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
 
-interface EmployeeDetail {
+interface CardEmployee {
   id: number;
-  firstName: string;
-  lastName: string;
-  oldEmployeeCode: string | null;
+  name: string;
   employeeCode: string;
+  department: string | null;
+  designation: string | null;
+  joinDate: string | null;
+  bloodGroup: string | null;
   dateOfBirth: string | null;
-  officeEmail: string | null;
-  jobInfos: { department?: { name: string } | null; designation?: { name: string } | null; joinDate?: string }[];
+  contactNo: string | null;
+  address: string | null;
+  fatherName: string | null;
+  emergencyContact: string | null;
+  photoUrl: string | null;
 }
+interface CardFactory { companyName: string | null; address: string | null; registrationNo: string | null; phone: string | null }
 
 export default function Form25CPage() {
   const toast = useToast();
   const [employees, setEmployees] = useState<EmployeeRef[]>([]);
   const [empId, setEmpId] = useState<number | ''>('');
-  const [detail, setDetail] = useState<EmployeeDetail | null>(null);
+  const [card, setCard] = useState<{ employee: CardEmployee; factory: CardFactory } | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -34,9 +42,10 @@ export default function Form25CPage() {
   }, []);
 
   useEffect(() => {
-    if (!empId) { setDetail(null); return; }
-    setLoading(true);
-    fetch(`/api/employees/${empId}`)
+    if (!empId) return;
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setLoading(true); });
+    fetch(`/api/compliance/form-25c?employeeId=${empId}`)
       .then(async (r) => {
         if (!r.ok) {
           const j = await r.json().catch(() => ({}));
@@ -44,27 +53,33 @@ export default function Form25CPage() {
         }
         return r.json();
       })
-      .then(setDetail)
+      .then(setCard)
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Failed to load'))
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [empId, toast]);
 
-  const job = detail?.jobInfos?.[0];
+  const e = card?.employee;
+  const f = card?.factory;
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Compliance"
-        title="Form 25C — Identity Card"
-        description="Printable employee identity card (name, code, designation, department, date of birth)."
+        title="Form 25C — Photo Identity Card"
+        description="Statutory photo identity card (Rule 103-C) — employee identity, contact and photo over the factory letterhead."
       />
 
       <SectionCard title="Employee" className="print:hidden">
         <div className="w-96">
           <SearchableSelect
-            options={employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id }))}
+            options={employees.map((x) => ({ label: `${x.firstName} ${x.lastName} (${x.employeeCode})`, value: x.id }))}
             value={empId}
-            onChange={(v) => setEmpId(v === '' ? '' : Number(v))}
+            onChange={(v) => {
+              const next = v === '' ? '' : Number(v);
+              if (next === '') setCard(null);
+              setEmpId(next);
+            }}
             placeholder="Select an employee…"
           />
         </div>
@@ -74,37 +89,72 @@ export default function Form25CPage() {
         <SectionCard title="Identity Card">
           {loading ? (
             <div className="flex justify-center py-10"><Spinner /></div>
-          ) : !detail ? null : (
-            <div className="mx-auto max-w-md rounded-xl border-2 p-6" style={{ borderColor: 'var(--border-main)' }}>
-              <div className="mb-4 border-b pb-2 text-center text-xs font-semibold uppercase tracking-wide" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
-                Identity Card — Form 25C
+          ) : !e ? null : (
+            <div className="mx-auto max-w-md rounded-xl border-2 p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+              {/* Factory header */}
+              <div className="border-b pb-2 text-center" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--text-primary)' }}>{f?.companyName ?? ''}</div>
+                {f?.address && <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>{f.address}</div>}
+                <div className="mt-1 text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Form-25C, Photo Identity Card <span className="font-normal">(Prescribed under Rule 103-C)</span>
+                </div>
+                {f?.registrationNo && (
+                  <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Factory Registration No. {f.registrationNo}</div>
+                )}
               </div>
-              <dl className="space-y-2 text-sm">
-                {[
-                  ['Name', `${detail.firstName} ${detail.lastName}`],
-                  ['Employee Code', detail.oldEmployeeCode ?? detail.employeeCode],
-                  ['Designation', job?.designation?.name ?? '—'],
-                  ['Department', job?.department?.name ?? '—'],
-                  ['Date of Birth', detail.dateOfBirth ? formatDate(detail.dateOfBirth) : '—'],
-                  ['Joined', job?.joinDate ? formatDate(job.joinDate) : '—'],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-4">
-                    <dt style={{ color: 'var(--text-muted)' }}>{k}</dt>
-                    <dd className="font-medium" style={{ color: 'var(--text-primary)' }}>{v}</dd>
+
+              {/* Photo + fields */}
+              <div className="mt-3 flex gap-4">
+                <dl className="flex-1 space-y-1.5 text-xs">
+                  {([
+                    ['Employee Name', e.name],
+                    ['Employee Code', e.employeeCode],
+                    ['Department', e.department],
+                    ['Designation', e.designation],
+                    ['DOJ', e.joinDate ? formatDate(e.joinDate) : null],
+                    ['Blood Group', e.bloodGroup],
+                    ['DOB', e.dateOfBirth ? formatDate(e.dateOfBirth) : null],
+                    ['Contact No.', e.contactNo],
+                    ['Father Name', e.fatherName],
+                    ['Emergency Cont No.', e.emergencyContact],
+                  ] as const).map(([k, v]) => (
+                    <div key={k} className="flex gap-2">
+                      <dt className="w-32 shrink-0" style={{ color: 'var(--text-muted)' }}>{k}</dt>
+                      <dd className="font-medium" style={{ color: 'var(--text-primary)' }}>{v ?? '—'}</dd>
+                    </div>
+                  ))}
+                  <div className="flex gap-2">
+                    <dt className="w-32 shrink-0 pt-0.5" style={{ color: 'var(--text-muted)' }}>Address</dt>
+                    <dd className="font-medium" style={{ color: 'var(--text-primary)' }}>{e.address ?? '—'}</dd>
                   </div>
-                ))}
-              </dl>
-              <div className="mt-6 flex justify-end">
-                <button
-                  className="rounded-lg border px-3 py-1 text-xs print:hidden"
-                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
-                  onClick={() => window.print()}
-                >
-                  Print Card
-                </button>
+                </dl>
+                <div className="flex h-32 w-28 shrink-0 items-center justify-center overflow-hidden rounded border text-[10px]" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
+                  {e.photoUrl
+                    // eslint-disable-next-line @next/next/no-img-element -- uploaded employee photo, arbitrary extension
+                    ? <img src={e.photoUrl} alt={e.name} className="h-full w-full object-cover" />
+                    : 'Photo'}
+                </div>
+              </div>
+
+              {/* Signatures */}
+              <div className="mt-6 flex justify-between text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                <div className="w-32 border-t pt-1 text-center" style={{ borderColor: 'var(--border-main)' }}>Signature of Employee</div>
+                <div className="w-32 border-t pt-1 text-center" style={{ borderColor: 'var(--border-main)' }}>Signature of Manager</div>
+              </div>
+              <div className="mt-3 text-right text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                For {f?.companyName ?? ''}
               </div>
             </div>
           )}
+          <div className="mt-4 flex justify-end print:hidden">
+            <button
+              className="rounded-lg border px-3 py-1 text-xs"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
+              onClick={() => window.print()}
+            >
+              Print Card
+            </button>
+          </div>
         </SectionCard>
       )}
     </div>

@@ -13,6 +13,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBadge, Tabs, useToast, SearchableSelect, OverlayModal, type BadgeTone, type FieldDef, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
 import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
@@ -474,9 +475,16 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
       title="CTC Details"
       icon={<SectionIcon.Wallet />}
       action={
-        <Button variant="primary" size="sm" onClick={handleRefresh} disabled={refreshing}>
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </Button>
+        <div className="flex items-center gap-2">
+          {hasCurrentRevision && (
+            <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/employees/${employeeId}/ctc?format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+              CTC Break-Up
+            </Button>
+          )}
+          <Button variant="primary" size="sm" onClick={handleRefresh} disabled={refreshing}>
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </Button>
+        </div>
       }
     >
       <div className="space-y-4">

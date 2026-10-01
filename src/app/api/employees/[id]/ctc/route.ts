@@ -1,5 +1,8 @@
 /**
- * GET  /api/employees/[id]/ctc   — full CTC revision history, newest first
+ * GET  /api/employees/[id]/ctc   — full CTC revision history, newest first.
+ *        ?format=csv[&revisionId=] — the KUN "Annexure-I CTC Break Up"
+ *        sheet for one revision (default: current) in the prescribed
+ *        A salary-breakup / B employer-contribution / C annual-CTC layout.
  * POST /api/employees/[id]/ctc   — add a new CTC revision, closing whatever
  *                                   revision was current. Same versioning
  *                                   approach as Salary Revisions — see that
@@ -14,6 +17,8 @@ import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { ctcSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
 
+const M = (v: unknown) => Number(v ?? 0);
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -21,11 +26,100 @@ export async function GET(
   const permErr = await checkEmployeePermission(request);
   if (permErr) return permErr;
   const { id } = await params;
-  const data = await prisma.employeeCtc.findMany({
-    where: { employeeId: parseInt(id) },
-    orderBy: { effectiveFrom: 'desc' },
+  const employeeId = parseInt(id);
+
+  if (request.nextUrl.searchParams.get('format') !== 'csv') {
+    const data = await prisma.employeeCtc.findMany({
+      where: { employeeId },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    return NextResponse.json({ data });
+  }
+
+  const revisionId = Number(request.nextUrl.searchParams.get('revisionId')) || null;
+  const ctc = revisionId
+    ? await prisma.employeeCtc.findFirst({ where: { id: revisionId, employeeId } })
+    : await prisma.employeeCtc.findFirst({ where: { employeeId, effectiveTo: null } });
+  if (!ctc) return NextResponse.json({ error: 'No CTC revision for this employee' }, { status: 404 });
+
+  const [employee, components, company] = await Promise.all([
+    prisma.employee.findFirst({
+      where: { id: employeeId, deletedAt: null },
+      select: {
+        firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true,
+        jobInfos: {
+          where: { effectiveTo: null }, take: 1,
+          select: { designation: { select: { name: true } }, department: { select: { name: true } }, joinDate: true },
+        },
+      },
+    }),
+    prisma.employeeCtcComponent.findMany({
+      where: { employeeCtcId: ctc.id },
+      include: { salaryComponent: { select: { name: true } } },
+    }),
+    prisma.company.findFirst({ select: { name: true }, orderBy: { id: 'asc' } }),
+  ]);
+
+  const fy = ctc.effectiveFrom.getUTCMonth() >= 3 ? ctc.effectiveFrom.getUTCFullYear() : ctc.effectiveFrom.getUTCFullYear() - 1;
+  const fmtD = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+
+  const earnings: [string, number][] = [
+    ['Basic', M(ctc.basic)],
+    ['House Rent Allowance', M(ctc.hra)],
+    ['Leave Travel Allowance', M(ctc.lta)],
+    ['Conveyance Allowance', M(ctc.conveyanceAllowance)],
+    ['Wash Allowance', M(ctc.washAllowance)],
+    ['Shift Allowance', M(ctc.shiftAllowance)],
+    ['Dislocation Allowance', M(ctc.dislocationAllowance)],
+    ['Attendance Bonus', M(ctc.attendanceBonus)],
+    ['Other Allowance', M(ctc.otherAllowance)],
+    ['Special Allowance', M(ctc.specialAllowance)],
+    ...components.map((c): [string, number] => [c.salaryComponent.name, M(c.amount)]),
+  ];
+  const gross = earnings.reduce((s, [, v]) => s + v, 0);
+  const ded = { pf: M(ctc.employeePf), esi: M(ctc.employeeEsi), canteen: M(ctc.canteen) };
+  const net = gross - ded.pf - ded.esi - ded.canteen;
+  const employer: [string, number][] = [
+    ['Provident Fund', M(ctc.employerPf)],
+    ['ESI', M(ctc.employerEsi)],
+    ['Gratuity***', M(ctc.gratuity)],
+    ['Bonus', M(ctc.bonus)],
+    ['Mediclaim Insurance', M(ctc.medicalClaim)],
+    ['Other Benefits', M(ctc.otherBenefits) + M(ctc.nonMonetaryBenefits)],
+  ];
+
+  const lines = [
+    'Annexure - I  CTC Break Up',
+    `Financial Year - ${fy} to ${fy + 1}`,
+    `"Name:","${(employee ? `${employee.firstName} ${employee.lastName}`.trim() : '')}"`,
+    `"Emp.Code","${employee?.oldEmployeeCode ?? employee?.employeeCode ?? ''}"`,
+    `"Designation:","${employee?.jobInfos[0]?.designation?.name ?? ''}","","","D.O.J","${employee?.jobInfos[0]?.joinDate ? fmtD(employee.jobInfos[0].joinDate) : ''}"`,
+    `"Department:","${employee?.jobInfos[0]?.department?.name ?? ''}"`,
+    `Effective From,"${fmtD(ctc.effectiveFrom)}"${ctc.effectiveTo ? `,"","Effective To","${fmtD(ctc.effectiveTo)}"` : ''}`,
+    '',
+    'A,Salary Break up,Component,Per Month,Per Annum',
+    ...earnings.filter(([, v]) => v > 0).map(([label, v]) => `,"${label}",${v},${Math.round(v * 12 * 100) / 100}`),
+    `,"Monthly Gross Salary",${gross},${Math.round(gross * 12 * 100) / 100}`,
+    `,"PF Deduction",${ded.pf},${ded.pf * 12}`,
+    `,"ESI Deduction",${ded.esi},${ded.esi * 12}`,
+    `,"Canteen Deduction",${ded.canteen},${ded.canteen * 12}`,
+    `,"Net Salary",${net},${Math.round(net * 12 * 100) / 100}`,
+    '',
+    'B,Employer Contribution,Component,Per Month,Per Annum',
+    ...employer.filter(([, v]) => v > 0).map(([label, v]) => `,"${label}",${v},${Math.round(v * 12 * 100) / 100}`),
+    '',
+    `C,"Monthly CTC",${M(ctc.monthlyCtc)},"Annual CTC",${M(ctc.annualCtc)}`,
+    '',
+    `For ${company?.name ?? 'the Company'},`,
+  ];
+
+  const code = employee?.employeeCode ?? String(employeeId);
+  return new NextResponse(lines.join('\n'), {
+    headers: {
+      'Content-Type': 'text/csv',
+      'Content-Disposition': `attachment; filename="ctc-breakup-${code}.csv"`,
+    },
   });
-  return NextResponse.json({ data });
 }
 
 export async function POST(
