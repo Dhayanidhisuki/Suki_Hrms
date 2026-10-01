@@ -13,8 +13,8 @@ const admin = await prisma.user.findFirst({ where: { companyId: 1 }, orderBy: { 
 const a = await prisma.announcement.create({
   data: {
     companyId: 1,
-    title: "Yahooo!",
-    body: "Your payroll contract is ready. Please review the new salary structure announced by HR.",
+    title: "Diwali Holiday Schedule",
+    body: "The office will remain closed on Monday, 20 October 2025 for Diwali. Wishing you and your family a safe and happy festival. Regular operations resume on Tuesday, 21 October 2025.",
     category: "GENERAL",
     priority: "NORMAL",
     status: "PUBLISHED",

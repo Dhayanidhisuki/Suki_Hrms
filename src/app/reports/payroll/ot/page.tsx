@@ -8,11 +8,12 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard,
   Spinner, StatusBadge, useToast,
 } from '@/components/ui';
+import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -164,6 +165,17 @@ export default function OtReportPage() {
     downloadUrl(`/api/reports/payroll/ot?${params.toString()}`);
   };
 
+  const topOtAmountChartData = useMemo(
+    () =>
+      (data?.rows ?? [])
+        .slice()
+        .sort((a, b) => b.otAmountComputed - a.otAmountComputed)
+        .filter((r) => r.otAmountComputed > 0)
+        .slice(0, 10)
+        .map((r) => ({ name: r.employeeCode, amount: r.otAmountComputed })),
+    [data]
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -249,6 +261,10 @@ export default function OtReportPage() {
             <KPICard label="Total OT Amount (Payroll)" value={money(data.totals.otAmountComputed)} tone="success" />
             <KPICard label="Total OT Incentive (Payroll)" value={money(data.totals.otIncentiveAmountComputed)} tone="success" />
           </KPIGrid>
+
+          <ReportChartCard title="Top 10 OT Amount (Payroll)" height={280}>
+            <ReportBarChart data={topOtAmountChartData} horizontal xKey="name" yKey="amount" seriesName="Amount" valueFormatter={(n) => money(n)} />
+          </ReportChartCard>
 
           {/* Monthly Summary Table */}
           <SectionCard

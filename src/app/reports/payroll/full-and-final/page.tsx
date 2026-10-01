@@ -8,13 +8,14 @@
 
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, Spinner,
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
+import { ReportChartCard, ReportDonutChart, ReportBarChart } from '@/components/ui/ReportCharts';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -137,6 +138,19 @@ export default function FullAndFinalRegisterPage() {
     XLSX.writeFile(wb, `fnf-register-${tag}.xlsx`);
   };
 
+  const compositionChartData = useMemo(
+    () => [
+      { name: 'Recovery', value: totals.totalRecovery },
+      { name: 'Net Payable', value: totals.netPayable },
+    ],
+    [totals]
+  );
+  const byStatusChartData = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(titleCase(r.status), (counts.get(titleCase(r.status)) ?? 0) + 1);
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [rows]);
+
   const columns: Column<Row>[] = [
     {
       key: 'employee',
@@ -198,6 +212,17 @@ export default function FullAndFinalRegisterPage() {
           </div>
         </div>
       </SectionCard>
+
+      {!loading && rows.length > 0 && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <ReportChartCard title="Payable Composition">
+            <ReportDonutChart data={compositionChartData} centerLabel={money(totals.totalPayable)} centerSubtext="total payable" />
+          </ReportChartCard>
+          <ReportChartCard title="Settlements by Status">
+            <ReportBarChart data={byStatusChartData} horizontal xKey="name" yKey="count" seriesName="Settlements" />
+          </ReportChartCard>
+        </div>
+      )}
 
       <SectionCard title="Settlements" count={loading ? undefined : totals.count} flush>
         {loading ? (

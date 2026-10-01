@@ -5,8 +5,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { ReportChartCard, ReportStackedBarChart, ReportBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -59,6 +60,22 @@ export default function PayrollSummaryReportPage() {
 
   const handleExport = () => { downloadUrl(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`); };
 
+  const deptCostChartData = useMemo(
+    () => (data?.byDepartment ?? []).map((d) => ({ department: d.department, Net: d.net, Deductions: Math.max(d.gross - d.net, 0) })),
+    [data]
+  );
+  const costCompositionData = useMemo(() => {
+    if (!data) return [];
+    const t = data.totals;
+    return [
+      { name: 'Net Salary', count: t.netSalary ?? 0 },
+      { name: 'PF (Empl+Emplr)', count: (t.pfEmployee ?? 0) + (t.pfEmployer ?? 0) },
+      { name: 'ESI (Empl+Emplr)', count: (t.esiEmployee ?? 0) + (t.esiEmployer ?? 0) },
+      { name: 'TDS', count: t.tds ?? 0 },
+      { name: 'Other Deductions', count: t.otherDeductions ?? 0 },
+    ];
+  }, [data]);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -93,6 +110,21 @@ export default function PayrollSummaryReportPage() {
             <KPICard label="OK" value={data.headcount.ok} tone="success" />
             <KPICard label="HOLD" value={data.headcount.hold} tone="danger" />
           </KPIGrid>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ReportChartCard title="Net vs Deductions by Department">
+              <ReportStackedBarChart
+                data={deptCostChartData}
+                xKey="department"
+                series={[
+                  { key: 'Net', name: 'Net Salary', color: '#10b981' },
+                  { key: 'Deductions', name: 'Deductions', color: '#f43f5e' },
+                ]}
+              />
+            </ReportChartCard>
+            <ReportChartCard title="Cost Composition">
+              <ReportBarChart data={costCompositionData} horizontal xKey="name" yKey="count" seriesName="Amount" />
+            </ReportChartCard>
+          </div>
           <SectionCard title="Totals" flush>
             <table className="w-full text-sm">
               <tbody>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast } from '@/components/ui';
 import FormModal from '@/components/ui/FormModal';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
@@ -8,6 +8,7 @@ import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-for
 import { formatStatus, statusTone, STATUS_OPTIONS } from '@/lib/visitor-form-fields';
 import GatePassFormModal from './GatePassFormModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { ReportChartCard, ReportLineChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 
 interface Pass {
   id: number;
@@ -53,6 +54,9 @@ interface GatePassListProps {
   // Gate-inward only: Security can register a walk-in visitor — the pass goes
   // straight to PENDING_APPROVAL and inward stays blocked until approved.
   allowWalkIn?: boolean;
+  /** Shows a daily-count trend and status-breakdown chart, backed by a separate
+   * stats fetch so counts reflect the full filtered set, not just the loaded page. */
+  showChart?: boolean;
 }
 
 const PAGE_SIZE = 15;
@@ -102,7 +106,7 @@ function toDateTimeLocal(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-export default function GatePassList({ title, subtitle, defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, allowWalkIn = false }: GatePassListProps) {
+export default function GatePassList({ title, subtitle, defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, allowWalkIn = false, showChart = false }: GatePassListProps) {
   const toast = useToast();
   const [passes, setPasses] = useState<Pass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -157,6 +161,37 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   }, [filterParams, toast]);
 
   useEffect(() => { fetchPasses(); }, [fetchPasses]);
+
+  const [stats, setStats] = useState<{ byStatus: { status: string; count: number }[]; byDay: { date: string; count: number }[] } | null>(null);
+
+  const statsParams = useCallback(() => {
+    const p = new URLSearchParams();
+    p.set('stats', '1');
+    if (search) p.set('search', search);
+    if (statusFilter) p.set('status', statusFilter);
+    if (passType) p.set('passType', passType);
+    if (personToMeetId) p.set('personToMeetId', personToMeetId);
+    if (dateFrom) p.set('dateFrom', dateFrom);
+    if (dateTo) p.set('dateTo', dateTo);
+    return p;
+  }, [search, statusFilter, passType, personToMeetId, dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (!showChart) return;
+    fetch(`/api/visitor/gate-passes?${statsParams()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, [showChart, statsParams]);
+
+  const dailyChartData = useMemo(
+    () => (stats?.byDay ?? []).map((d) => ({ label: d.date.slice(5), value: d.count })),
+    [stats]
+  );
+  const statusChartData = useMemo(
+    () => (stats?.byStatus ?? []).map((s) => ({ name: formatStatus(s.status), value: s.count })),
+    [stats]
+  );
 
   const withReset = (set: (v: string) => void) => (v: string) => {
     set(v);
@@ -340,6 +375,17 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
           )}
         </div>
       </div>
+
+      {showChart && stats && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <ReportChartCard title="Visitors per Day">
+            <ReportLineChart data={dailyChartData} xKey="label" yKey="value" seriesName="Visitors" />
+          </ReportChartCard>
+          <ReportChartCard title="By Status">
+            <ReportDonutChart data={statusChartData} centerSubtext="visitors" />
+          </ReportChartCard>
+        </div>
+      )}
 
       <DataTable
         variant="card"

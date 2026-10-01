@@ -27,6 +27,7 @@ export const LETTER_TYPES = [
   'SERVICE_LETTER',
   'BONAFIDE',
   'COMPANY_RELIEVING',
+  'INCREMENT_LETTER',
 ] as const;
 export type LetterType = (typeof LETTER_TYPES)[number];
 
@@ -38,6 +39,7 @@ const SPECS: Record<LetterType, { title: string; prefix: string; owner: 'EMPLOYE
   SERVICE_LETTER: { title: 'SERVICE CERTIFICATE', prefix: 'KAPLHR/SL', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   BONAFIDE: { title: 'BONAFIDE CERTIFICATE', prefix: 'KAPLHR/BC', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   COMPANY_RELIEVING: { title: 'RELIEVING LETTER', prefix: 'KAPLHR/RL', owner: 'EMPLOYEE', category: 'EXIT', businessCategory: 'LETTERS_CERTIFICATES' },
+  INCREMENT_LETTER: { title: 'INCREMENT LETTER', prefix: 'KAPLHR/Incr', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
 };
 
 function formatDate(d: Date): string {
@@ -58,6 +60,8 @@ export type LetterFields = {
   effectiveDate?: Date;
   lastWorkingDay?: Date;
   ctcText?: string;
+  previousCtcText?: string;
+  incrementPercentText?: string;
   purpose?: string;
   misconduct?: string;
   absencePeriod?: string;
@@ -182,6 +186,16 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
       `This is to certify that ${f.personName}${f.employeeCode ? ` (Employee Code ${f.employeeCode})` : ''} is a bona fide employee of ${f.companyName}, working as ${desig} in ${dept}.`,
       f.joinDate ? `Date of joining: ${formatDate(f.joinDate)}.` : '',
       f.purpose ? `This certificate is issued for the purpose of ${f.purpose}.` : 'This certificate is issued at the employee’s request.',
+    ];
+  }
+  if (is('INCREMENT_LETTER', 'INCREMENT')) {
+    return [
+      `We are pleased to inform you that your salary has been revised, effective ${formatDate(f.effectiveDate ?? new Date())}.`,
+      f.previousCtcText ? `Your previous compensation was ${f.previousCtcText}.` : '',
+      f.ctcText ? `Your revised compensation is ${f.ctcText}.` : '',
+      f.incrementPercentText ? `This reflects an increment of ${f.incrementPercentText}.` : '',
+      'All other terms of your employment remain unchanged.',
+      'We appreciate your contribution and look forward to your continued performance.',
     ];
   }
   return [

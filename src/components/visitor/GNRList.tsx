@@ -1,12 +1,13 @@
 'use client';
 
 import { Pencil, Trash2 } from 'lucide-react';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast, RowAction } from '@/components/ui';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import GNRFormModal from './GNRFormModal';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 
 interface LineItem {
   id?: number;
@@ -44,6 +45,7 @@ interface GNRListProps {
   showAdd?: boolean;
   showExport?: boolean;
   headerAction?: React.ReactNode;
+  showChart?: boolean;
 }
 
 const PAGE_SIZE = 15;
@@ -87,7 +89,7 @@ const GNR_STATUS_OPTIONS = [
   { label: 'Rejected', value: 'REJECTED' },
 ];
 
-export default function GNRList({ title, subtitle, defaultMovementType = '', defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction }: GNRListProps) {
+export default function GNRList({ title, subtitle, defaultMovementType = '', defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, showChart = false }: GNRListProps) {
   const toast = useToast();
   const [gnrs, setGnrs] = useState<GNR[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,6 +133,32 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
   }, [filterParams, toast]);
 
   useEffect(() => { fetchGnrs(); }, [fetchGnrs]);
+
+  const [statsData, setStatsData] = useState<{ byStatus: { status: string; count: number }[] } | null>(null);
+
+  const statsParams = useCallback(() => {
+    const p = new URLSearchParams();
+    p.set('stats', '1');
+    if (search) p.set('search', search);
+    if (movementType) p.set('movementType', movementType);
+    if (statusFilter) p.set('status', statusFilter);
+    if (dateFrom) p.set('dateFrom', dateFrom);
+    if (dateTo) p.set('dateTo', dateTo);
+    return p;
+  }, [search, movementType, statusFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (!showChart) return;
+    fetch(`/api/visitor/gnr?${statsParams()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(setStatsData)
+      .catch(() => setStatsData(null));
+  }, [showChart, statsParams]);
+
+  const statusChartData = useMemo(
+    () => (statsData?.byStatus ?? []).map((s) => ({ name: formatGnrStatus(s.status), value: s.count })),
+    [statsData]
+  );
 
   const withReset = (set: (v: string) => void) => (v: string) => {
     set(v);
@@ -269,6 +297,12 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
           )}
         </div>
       </div>
+
+      {showChart && statusChartData.length > 0 && (
+        <ReportChartCard title="GNR by Status">
+          <ReportDonutChart data={statusChartData} centerSubtext="records" />
+        </ReportChartCard>
+      )}
 
       <DataTable
         variant="card"

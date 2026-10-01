@@ -43,6 +43,13 @@ export async function GET(request: NextRequest) {
     ];
   }
 
+  if (searchParams.get('stats') === '1') {
+    const byStatus = await prisma.gateNumberRegister.groupBy({ by: ['status'], where, _count: { status: true } });
+    return NextResponse.json({
+      byStatus: byStatus.map((s) => ({ status: s.status, count: s._count.status })),
+    });
+  }
+
   const [data, total] = await Promise.all([
     prisma.gateNumberRegister.findMany({
       where,

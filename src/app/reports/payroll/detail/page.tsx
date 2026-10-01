@@ -9,11 +9,12 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, useToast,
 } from '@/components/ui';
+import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -167,6 +168,16 @@ export default function PayrollDetailReportPage() {
     downloadUrl(`/api/reports/payroll/detail?${params.toString()}`);
   };
 
+  const costChartData = useMemo(() => {
+    if (!data) return [];
+    const t = data.totals;
+    return [{
+      label: 'This Period',
+      Net: t.netSalary ?? 0,
+      Deductions: (t.pfEmployee ?? 0) + (t.esiEmployee ?? 0) + (t.professionalTax ?? 0) + (t.tds ?? 0) + (t.otherDeductionsTotal ?? 0),
+    }];
+  }, [data]);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -211,6 +222,17 @@ export default function PayrollDetailReportPage() {
             <KPICard label="OK" value={data.headcount.ok} tone="success" />
             <KPICard label="HOLD" value={data.headcount.hold} tone="danger" />
           </KPIGrid>
+
+          <ReportChartCard title="Net vs Deductions" subtitle="Company totals, OK lines only" height={200}>
+            <ReportStackedBarChart
+              data={costChartData}
+              xKey="label"
+              series={[
+                { key: 'Net', name: 'Net Salary', color: '#10b981' },
+                { key: 'Deductions', name: 'Deductions', color: '#f43f5e' },
+              ]}
+            />
+          </ReportChartCard>
 
           {/* Totals Summary */}
           <SectionCard title="Company Totals (OK lines only)">

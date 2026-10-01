@@ -7,8 +7,9 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
 
 interface EmployeeOption {
   id: number;
@@ -124,6 +125,11 @@ export default function ProfessionalTaxReportPage() {
     fetchData();
   }, [fetchData]);
 
+  const ptTrendChartData = useMemo(
+    () => (data?.monthly ?? []).map((m) => ({ label: m.monthLabel, value: m.ptAmount })),
+    [data]
+  );
+
   const monthlyColumns: Column<MonthlyRow>[] = [
     { key: 'sNo', label: 'S.No' },
     { key: 'monthLabel', label: 'Month' },
@@ -233,6 +239,10 @@ export default function ProfessionalTaxReportPage() {
             <KPICard label="Total Gross Salary" value={`₹${data.summary.totalGrossSalary}`} tone="info" />
             <KPICard label="Total Professional Tax" value={`₹${data.summary.totalPT}`} tone="accent" />
           </KPIGrid>
+
+          <ReportChartCard title="PT Liability Trend" subtitle="Half-year, month by month">
+            <ReportLineChart data={ptTrendChartData} xKey="label" yKey="value" seriesName="PT Amount" />
+          </ReportChartCard>
 
           <SectionCard title="A. Half-Yearly Professional Tax Summary" flush>
             <DataTable variant="card" columns={monthlyColumns} data={data.monthly.map((r) => ({ ...r, id: r.sNo }))} emptyMessage="No data." />

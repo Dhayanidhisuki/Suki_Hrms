@@ -9,11 +9,12 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, type BadgeTone,
 } from '@/components/ui';
+import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -150,6 +151,16 @@ export default function DoubleMachineReportPage() {
   };
 
   const sourceComputedDiff = data ? Math.abs(data.totals.totalApprovedIncentive - data.totals.computedDmIncentive) : 0;
+  const topIncentiveChartData = useMemo(
+    () =>
+      (data?.rows ?? [])
+        .slice()
+        .sort((a, b) => b.computedDmIncentive - a.computedDmIncentive)
+        .filter((r) => r.computedDmIncentive > 0)
+        .slice(0, 10)
+        .map((r) => ({ name: r.employeeCode, amount: r.computedDmIncentive })),
+    [data]
+  );
 
   return (
     <div className="space-y-4">
@@ -196,6 +207,10 @@ export default function DoubleMachineReportPage() {
             <KPICard label="Computed DM Incentive (Payroll)" value={money(data.totals.computedDmIncentive)} tone="accent" />
             <KPICard label="Source vs Computed Diff" value={money(sourceComputedDiff)} tone={sourceComputedDiff > 1 ? 'danger' : 'success'} />
           </KPIGrid>
+
+          <ReportChartCard title="Top 10 Computed DM Incentive (Payroll)" height={280}>
+            <ReportBarChart data={topIncentiveChartData} horizontal xKey="name" yKey="amount" seriesName="Amount" valueFormatter={(n) => money(n)} />
+          </ReportChartCard>
 
           {/* Monthly Summary Table */}
           <SectionCard

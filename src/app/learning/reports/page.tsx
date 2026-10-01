@@ -6,11 +6,12 @@
  * /api/training-reports and export to CSV.
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
+import { ReportChartCard, ReportLineChart, ReportBarChart, ReportDonutChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
 
 type Cell = string | number | null;
 interface ReportData { type: string; columns: string[]; rows: Cell[][] }
@@ -63,6 +64,58 @@ export default function TrainingReportsPage() {
       setLoading(false);
     }
   };
+
+  const chart = useMemo(() => {
+    if (!report || report.rows.length === 0) return null;
+    const idx = (label: string) => report.columns.indexOf(label);
+    const num = (v: Cell) => (typeof v === 'number' ? v : Number(v) || 0);
+
+    if (report.type === 'hours') {
+      const mi = idx('Month'), hi = idx('Training Hours');
+      if (mi < 0 || hi < 0) return null;
+      const data = report.rows.map((r) => ({ label: String(r[mi] ?? ''), value: num(r[hi]) }));
+      return <ReportLineChart data={data} xKey="label" yKey="value" seriesName="Training Hours" />;
+    }
+    if (report.type === 'department-wise') {
+      const di = idx('Department'), ni = idx('Nominations'), ai = idx('Approved');
+      if (di < 0 || ni < 0) return null;
+      const columns = report.rows.map((r) => String(r[di] ?? ''));
+      const series = [{ name: 'Nominations', values: report.rows.map((r) => num(r[ni])) }];
+      if (ai >= 0) series.push({ name: 'Approved', values: report.rows.map((r) => num(r[ai])) });
+      return <ReportGroupedBarChart columns={columns} series={series} />;
+    }
+    if (report.type === 'cost') {
+      const pi = idx('Program'), ci = idx('Estimated Cost');
+      if (pi < 0 || ci < 0) return null;
+      const totals = new Map<string, number>();
+      for (const r of report.rows) {
+        const program = String(r[pi] ?? '');
+        if (program === 'TOTAL' || program === '') continue;
+        totals.set(program, (totals.get(program) ?? 0) + num(r[ci]));
+      }
+      const data = Array.from(totals.entries()).map(([name, count]) => ({ name, count }));
+      return <ReportBarChart data={data} horizontal xKey="name" yKey="count" seriesName="Estimated Cost" />;
+    }
+    if (report.type === 'budget') {
+      const ui = idx('Utilized'), bi = idx('Balance');
+      if (ui < 0 || bi < 0) return null;
+      const utilized = report.rows.reduce((sum, r) => sum + num(r[ui]), 0);
+      const balance = report.rows.reduce((sum, r) => sum + num(r[bi]), 0);
+      return <ReportDonutChart data={[{ name: 'Utilized', value: utilized }, { name: 'Balance', value: Math.max(balance, 0) }]} centerSubtext="allocated" />;
+    }
+    if (report.type === 'effectiveness') {
+      const ri = idx('Rating');
+      if (ri < 0) return null;
+      const counts = new Map<string, number>();
+      for (const r of report.rows) {
+        const label = r[ri] === null || r[ri] === undefined || r[ri] === '' ? 'Unrated' : String(r[ri]);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      const data = Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
+      return <ReportDonutChart data={data} centerSubtext="evaluations" />;
+    }
+    return null;
+  }, [report]);
 
   interface RowObj { [key: string]: Cell; id: number }
   const tableData: RowObj[] = (report?.rows ?? []).map((r, i) => {
@@ -127,6 +180,12 @@ export default function TrainingReportsPage() {
       </SectionCard>
 
       {error && <Alert tone="danger">{error}</Alert>}
+
+      {report && chart && (
+        <ReportChartCard title={REPORTS.find((r) => r.value === type)?.label ?? 'Chart'}>
+          {chart}
+        </ReportChartCard>
+      )}
 
       {report && (
         <SectionCard title={REPORTS.find((r) => r.value === type)?.label} count={report.rows.length} flush>

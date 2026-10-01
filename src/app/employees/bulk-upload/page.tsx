@@ -1,27 +1,29 @@
 /**
  * Bulk Upload — segment-wise Excel import. One sheet per Employee-page tab
- * (Basic, Job Profile, Personal & Contact, CTC, Salary, Education,
- * Experience, Passport, Dependents, Emergency Contacts, Benefits, Assets,
- * Skills, KYC & Statutory), joined by an Employee Code column. See
- * docs/EMPLOYEE_EXCEL_IMPORT_PLAN_2026-09-18.md.
+ * (Basic, Job Profile, Personal & Contact, Education, Experience, Passport,
+ * Dependents, Emergency Contacts, Benefits, Assets, Skills, KYC &
+ * Statutory), joined by a Device ID (Biometric) column. See
+ * docs/EMPLOYEE_EXCEL_IMPORT_PLAN_2026-09-18.md. CTC and Salary are not
+ * part of bulk upload — both are entered afterward from the employee's own
+ * profile page (CTC tab, Salary Details tab).
  *
  * Flow: download template → upload → client-side validation report (no
  * writes yet) → download error file to fix and re-upload, or import the
  * employees that passed. Each employee is written with the same section
  * APIs the Employee page itself uses (POST/PUT /basic, PUT /job-profile,
- * PUT /personal, PUT /contact, POST /ctc, POST /salary, PUT /passport,
- * POST /education, /experience, /dependents, /emergency-contacts, /assets,
- * /skills, PUT /benefits, PUT /kyc) so it shares their validation and side
- * effects instead of duplicating them.
+ * PUT /personal, PUT /contact, PUT /passport, POST /education, /experience,
+ * /dependents, /emergency-contacts, /assets, /skills, PUT /benefits, PUT
+ * /kyc) so it shares their validation and side effects instead of
+ * duplicating them.
  *
  * These are many separate requests per employee, not one transaction — if
  * Basic succeeds but a later sheet fails, the employee record already
  * exists; it's reported as PARTIAL rather than silently lost, and can be
  * completed from the employee's own profile page or by re-running the
- * import with that person's real code. The four mandatory sheets (Basic,
- * Job Profile, CTC, Salary, KYC) are attempted in parallel after Basic
- * succeeds; the optional/repeatable sheets are then attempted the same way,
- * and a bad repeatable row never blocks its siblings.
+ * import with that person's Device ID. The mandatory sheets (Basic, Job
+ * Profile, KYC) are attempted in parallel after Basic succeeds; the
+ * optional/repeatable sheets are then attempted the same way, and a bad
+ * repeatable row never blocks its siblings.
  */
 
 'use client';
@@ -53,7 +55,7 @@ import {
   type EmployeeImportRow,
 } from '@/lib/employee-bulk-import';
 
-type Phase = 'basic' | 'jobProfile' | 'ctc' | 'salary' | 'kyc';
+type Phase = 'basic' | 'jobProfile' | 'kyc';
 type PhaseStatus = 'pending' | 'ok' | 'failed' | 'skipped';
 type RowState = 'blocked' | 'ready' | 'running' | 'imported' | 'partial' | 'failed';
 
@@ -67,16 +69,14 @@ interface RuntimeRow {
   extraErrors: string[]; // failures on optional/repeatable sheets during the actual write
 }
 
-const PHASES: Phase[] = ['basic', 'jobProfile', 'ctc', 'salary', 'kyc'];
-const PHASE_LABEL: Record<Phase, string> = { basic: 'Basic', jobProfile: 'Job Profile', ctc: 'CTC', salary: 'Salary', kyc: 'KYC' };
+const PHASES: Phase[] = ['basic', 'jobProfile', 'kyc'];
+const PHASE_LABEL: Record<Phase, string> = { basic: 'Basic', jobProfile: 'Job Profile', kyc: 'KYC' };
 
 /** Mirrors the "Read Me First" sheet built into the template — keep the two in sync. */
 const SHEET_GUIDE: { sheet: string; mandatory: boolean; rows: 'One' | 'Many'; covers: string }[] = [
   { sheet: 'Basic', mandatory: true, rows: 'One', covers: 'Name, company, department, designation, join date, reporting manager, probation/confirmation' },
   { sheet: 'Job Profile', mandatory: true, rows: 'One', covers: 'Wage type, payment mode, PF/ESI/bonus/LTA flags, overtime rules, leave allowance' },
   { sheet: 'Personal & Contact', mandatory: false, rows: 'One', covers: 'Date of birth, gender, marital status, permanent and present address' },
-  { sheet: 'CTC', mandatory: true, rows: 'One', covers: 'Fixed CTC breakup — Basic, HRA, allowances, Monthly/Annual CTC' },
-  { sheet: 'Salary', mandatory: true, rows: 'One', covers: 'Component-wise salary used by payroll — one column per active salary component' },
   { sheet: 'Education', mandatory: false, rows: 'Many', covers: 'Qualifications — one row per qualification' },
   { sheet: 'Experience', mandatory: false, rows: 'Many', covers: 'Previous employment — one row per past employer' },
   { sheet: 'Passport', mandatory: false, rows: 'One', covers: 'Passport number and validity, if applicable' },
@@ -92,7 +92,7 @@ function initRuntime(rows: EmployeeImportRow[]): RuntimeRow[] {
   return rows.map((data) => ({
     data,
     state: data.blocked ? 'blocked' : 'ready',
-    phase: { basic: 'pending', jobProfile: 'pending', ctc: 'pending', salary: 'pending', kyc: 'pending' },
+    phase: { basic: 'pending', jobProfile: 'pending', kyc: 'pending' },
     phaseError: {},
     extraErrors: [],
   }));
@@ -137,7 +137,7 @@ export default function BulkUploadEmployeesPage() {
     () => async (): Promise<{ masters: BulkImportMasters; employees: EmployeeRef[] }> => {
       const [
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,
-        salaryComponents, assetMasters, benefitRates, employees,
+        assetMasters, benefitRates, employees,
       ] = await Promise.all([
         fetchAllMaster('companies'),
         fetchAllMaster('units'),
@@ -148,14 +148,13 @@ export default function BulkUploadEmployeesPage() {
         fetchAllMaster('categories'),
         fetchAllMaster('grades'),
         fetchAllMaster('levels'),
-        fetchAllMaster('salary-components'),
         fetchAllMaster('asset-masters'),
         fetchAllMaster('benefit-rates'),
         fetchEmployeeRefs(),
       ]);
       const masters: BulkImportMasters = {
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,
-        salaryComponents, assetMasters, benefitRates, reportingManagers: employees,
+        assetMasters, benefitRates, reportingManagers: employees,
       };
       setMastersCache(masters);
       setAllEmployees(employees);
@@ -181,15 +180,17 @@ export default function BulkUploadEmployeesPage() {
     setParsing(true);
     try {
       const { masters, employees } = mastersCache && allEmployees.length ? { masters: mastersCache, employees: allEmployees } : await loadMasters();
+      // Device ID (Biometric) is the sole join key now — an employee is
+      // "existing" only if this Device ID is already stored as their
+      // oldEmployeeCode, never by matching the real employeeCode.
       const existingCodes = new Set<string>();
       for (const e of employees) {
-        existingCodes.add(e.employeeCode.toUpperCase());
         if (e.oldEmployeeCode) existingCodes.add(e.oldEmployeeCode.toUpperCase());
       }
       const buf = await file.arrayBuffer();
       const { rows: parsedRows, sheetsFound, blankCodeRows } = parseImportWorkbook(buf, masters, existingCodes);
       if (parsedRows.length === 0) {
-        setFileError('No rows found — check that the workbook still has the Basic, Job Profile, CTC, Salary and KYC & Statutory sheets with an Employee Code on every row.');
+        setFileError('No rows found — check that the workbook still has the Basic, Job Profile and KYC & Statutory sheets with a Device ID (Biometric) on every row.');
         return;
       }
       validateBatch(parsedRows);
@@ -206,7 +207,6 @@ export default function BulkUploadEmployeesPage() {
   const codeToExistingId = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of allEmployees) {
-      map.set(e.employeeCode.toUpperCase(), e.id);
       if (e.oldEmployeeCode) map.set(e.oldEmployeeCode.toUpperCase(), e.id);
     }
     return map;
@@ -295,7 +295,7 @@ export default function BulkUploadEmployeesPage() {
         const d = row.data;
         let employeeId: number | undefined;
         let employeeCode: string | undefined;
-        const phase: Record<Phase, PhaseStatus> = { basic: 'pending', jobProfile: 'pending', ctc: 'pending', salary: 'pending', kyc: 'pending' };
+        const phase: Record<Phase, PhaseStatus> = { basic: 'pending', jobProfile: 'pending', kyc: 'pending' };
         const phaseError: Partial<Record<Phase, string>> = {};
 
         // ── Basic (create or update) ──
@@ -307,11 +307,8 @@ export default function BulkUploadEmployeesPage() {
             employeeCode = data.employeeCode;
           } else {
             const existingId = codeToExistingId.get(d.code.toUpperCase());
-            if (!existingId) throw new Error('Employee Code not found among existing employees');
-            const { ok, data } = await callApi(`/api/employees/${existingId}/basic`, 'PUT', {
-              ...d.basic.payload,
-              employeeCode: d.code,
-            });
+            if (!existingId) throw new Error('Device ID not found among existing employees');
+            const { ok, data } = await callApi(`/api/employees/${existingId}/basic`, 'PUT', d.basic.payload);
             if (!ok) throw new Error(data.error ?? 'Failed to update employee');
             employeeId = existingId;
             employeeCode = d.code;
@@ -320,25 +317,18 @@ export default function BulkUploadEmployeesPage() {
         } catch (err) {
           phase.basic = 'failed';
           phaseError.basic = err instanceof Error ? err.message : 'Failed';
-          phase.jobProfile = phase.ctc = phase.salary = phase.kyc = 'skipped';
+          phase.jobProfile = phase.kyc = 'skipped';
           setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, state: 'failed', phase, phaseError } : r)));
           continue;
         }
 
-        // ── Job Profile, CTC, Salary, KYC — independent, all attempted even if one fails ──
+        // ── Job Profile, KYC — independent, both attempted even if one fails ──
         const results = await Promise.allSettled([
           callApi(`/api/employees/${employeeId}/job-profile`, 'PUT', d.jobProfile.payload),
-          callApi(`/api/employees/${employeeId}/ctc`, 'POST', d.ctc.payload),
-          callApi(`/api/employees/${employeeId}/salary`, 'POST', {
-            financialYear: d.salary.payload?.financialYear,
-            grossSalary: d.salary.payload?.grossSalary,
-            effectiveFrom: d.salary.payload?.effectiveFrom,
-            components: d.salary.payload?.components,
-          }),
           callApi(`/api/employees/${employeeId}/kyc`, 'PUT', d.kyc.payload),
         ]);
 
-        (['jobProfile', 'ctc', 'salary', 'kyc'] as Phase[]).forEach((p, idx) => {
+        (['jobProfile', 'kyc'] as Phase[]).forEach((p, idx) => {
           const settled = results[idx];
           if (settled.status === 'fulfilled' && settled.value.ok) {
             phase[p] = 'ok';
@@ -390,7 +380,7 @@ export default function BulkUploadEmployeesPage() {
   const phaseCell = (r: RuntimeRow, p: Phase): string => {
     if (r.state !== 'blocked') return r.phase[p];
     const presence: Record<Phase, { present: boolean; errors: string[] }> = {
-      basic: r.data.basic, jobProfile: r.data.jobProfile, ctc: r.data.ctc, salary: r.data.salary, kyc: r.data.kyc,
+      basic: r.data.basic, jobProfile: r.data.jobProfile, kyc: r.data.kyc,
     };
     return !presence[p].present ? 'missing' : presence[p].errors.length > 0 ? 'error' : 'ok';
   };
@@ -407,7 +397,7 @@ export default function BulkUploadEmployeesPage() {
 
   /** Result CSV from the finished run: one line per employee, which sheets failed, and why. */
   const downloadResultCsv = () => {
-    const header = ['Employee Code', 'Name', 'New?', 'Result', 'Failed sheets', 'Details'];
+    const header = ['Device ID (Biometric)', 'Name', 'New?', 'Result', 'Failed sheets', 'Details'];
     const esc = (v: unknown) => {
       const s = v == null ? '' : String(v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -433,7 +423,7 @@ export default function BulkUploadEmployeesPage() {
   const tableRows: TableRow[] = rows.map((r, id) => ({ ...r, id }));
 
   const columns: Column<TableRow>[] = [
-    { key: 'code', label: 'Employee Code', className: 'font-medium', stickyWidth: 150, render: (r) => r.resolvedEmployeeCode ?? r.data.code },
+    { key: 'code', label: 'Device ID (Biometric)', className: 'font-medium', stickyWidth: 150, render: (r) => r.resolvedEmployeeCode ?? r.data.code },
     { key: 'name', label: 'Name', render: (r) => r.data.displayName },
     { key: 'new', label: 'New?', render: (r) => (r.data.isNewEmployee ? 'Yes' : 'No') },
     {
@@ -477,7 +467,7 @@ export default function BulkUploadEmployeesPage() {
       <PageHeader
         eyebrow="Employees · Profile"
         title="Bulk Upload Employees"
-        description="Download the segment-wise template — one sheet per Employee page tab — fill one row per employee per sheet keyed by Employee Code, then upload it here. Basic, Job Profile, CTC, Salary and KYC & Statutory are mandatory for every employee; the rest are optional."
+        description="Download the segment-wise template — one sheet per Employee page tab — fill one row per employee per sheet keyed by Device ID (Biometric), then upload it here. Basic, Job Profile and KYC & Statutory are mandatory for every employee; the rest are optional. CTC and Salary are entered afterward from each employee's own profile page."
         actions={
           <Button variant="secondary" onClick={() => (window.location.href = '/employees')}>
             Back to Employee Master
@@ -498,15 +488,15 @@ export default function BulkUploadEmployeesPage() {
             <ol className="list-decimal list-inside space-y-1.5" style={{ color: 'var(--text-muted)' }}>
               <li>
                 Start with the <strong style={{ color: 'var(--text-primary)' }}>Basic</strong> sheet — every other sheet is
-                matched to it by the <strong style={{ color: 'var(--text-primary)' }}>Employee Code</strong> column.
+                matched to it by the <strong style={{ color: 'var(--text-primary)' }}>Device ID (Biometric)</strong> column.
               </li>
               <li>
-                Hiring someone new? Invent a short temporary code, e.g. <code>NEW-001</code>, <code>NEW-002</code> — and
-                use that exact same code on every sheet you fill in for that person.
+                Use the same Device ID on every sheet you fill in for that person — it works whether they&apos;re a brand-new
+                joiner or already in the system.
               </li>
-              <li>Updating someone already in the system? Use their real Employee Code (or Device ID) from the Employee Master — not a temporary code.</li>
-              <li>The 5 sheets marked <strong style={{ color: 'var(--color-danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported.</li>
-              <li>The rest are optional — leave a sheet blank for someone if it does not apply. Several can have more than one row per employee (add as many rows as needed, repeating the Employee Code).</li>
+              <li>A Device ID that matches an existing employee updates them; one that doesn&apos;t creates a new employee (their real Employee Code is generated by the system). Two Basic rows sharing a Device ID are rejected as a duplicate.</li>
+              <li>The 3 sheets marked <strong style={{ color: 'var(--color-danger)' }}>Mandatory</strong> below need one row per employee, or that employee is not imported. CTC and Salary are not part of this upload — enter those afterward from the employee&apos;s own profile page.</li>
+              <li>The rest are optional — leave a sheet blank for someone if it does not apply. Several can have more than one row per employee (add as many rows as needed, repeating the Device ID).</li>
               <li>
                 For Company / Department / Designation / Employee Type / Category / Grade / Level / Asset Type, type the
                 name exactly as it appears on the <strong style={{ color: 'var(--text-primary)' }}>Reference Lists</strong>{' '}
@@ -575,11 +565,11 @@ export default function BulkUploadEmployeesPage() {
           {fileError && <Alert tone="danger">{fileError}</Alert>}
           {blankCodeCount > 0 && (
             <Alert tone="warning">
-              {blankCodeCount} row{blankCodeCount !== 1 ? 's' : ''} across the workbook had a blank Employee Code and could not be
+              {blankCodeCount} row{blankCodeCount !== 1 ? 's' : ''} across the workbook had a blank Device ID (Biometric) and could not be
               matched to anyone — they were skipped.
             </Alert>
           )}
-          {rows.length > 0 && sheetsSeen.length < 5 && (
+          {rows.length > 0 && sheetsSeen.length < 3 && (
             <Alert tone="warning">
               Only found sheet(s): {sheetsSeen.join(', ') || 'none'}. Missing mandatory sheets are treated as missing for every
               employee.
@@ -648,7 +638,7 @@ export default function BulkUploadEmployeesPage() {
           <span className="block space-y-2">
             <span className="block">
               This creates <strong style={{ color: 'var(--text-primary)' }}>{newCount}</strong> new employee record{newCount === 1 ? '' : 's'} and
-              updates <strong style={{ color: 'var(--text-primary)' }}>{updateCount}</strong>, and writes their Job Profile, CTC, Salary and KYC
+              updates <strong style={{ color: 'var(--text-primary)' }}>{updateCount}</strong>, and writes their Job Profile and KYC
               (plus any optional sheets).
             </span>
             <span className="block" style={{ color: 'var(--color-danger-text)' }}>

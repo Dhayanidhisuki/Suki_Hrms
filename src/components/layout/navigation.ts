@@ -301,7 +301,7 @@ export const navigation: NavModule[] = [
           { label: "Transfer", href: "/employees/lifecycle/transfer" },
           { label: "Promotion", href: "/employees/lifecycle/promotion" },
           { label: "Designation Change", href: "/employees/lifecycle/designation-change" },
-          { label: "Increment", href: "/employees/lifecycle/increment" },
+          { label: "Increment", href: "/employees/lifecycle/increment", ready: true },
         ],
       },
       {
@@ -311,6 +311,7 @@ export const navigation: NavModule[] = [
           { label: "Bonafide Certificate", href: "/employees/letters/bonafide-certificate", ready: true },
           { label: "Warning Letter", href: "/employees/letters/warning-letter", ready: true },
           { label: "Show Cause Notice", href: "/employees/letters/show-cause-notice", ready: true },
+          { label: "Increment Letter", href: "/employees/letters/increment-letter", ready: true },
         ],
       },
       {

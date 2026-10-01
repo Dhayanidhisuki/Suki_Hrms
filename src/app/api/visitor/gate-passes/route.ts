@@ -53,6 +53,22 @@ export async function GET(request: NextRequest) {
     ];
   }
 
+  if (searchParams.get('stats') === '1') {
+    const [byStatus, rows] = await Promise.all([
+      prisma.visitorGatePass.groupBy({ by: ['status'], where, _count: { status: true } }),
+      prisma.visitorGatePass.findMany({ where, select: { visitDate: true } }),
+    ]);
+    const byDay = new Map<string, number>();
+    for (const r of rows) {
+      const key = r.visitDate.toISOString().slice(0, 10);
+      byDay.set(key, (byDay.get(key) ?? 0) + 1);
+    }
+    return NextResponse.json({
+      byStatus: byStatus.map((s) => ({ status: s.status, count: s._count.status })),
+      byDay: Array.from(byDay.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([date, count]) => ({ date, count })),
+    });
+  }
+
   const [data, total] = await Promise.all([
     prisma.visitorGatePass.findMany({
       where,

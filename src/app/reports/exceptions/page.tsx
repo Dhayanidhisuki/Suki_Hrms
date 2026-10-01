@@ -5,8 +5,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, EmptyState, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -47,6 +48,16 @@ export default function ExceptionReportPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
   const handleExport = () => { downloadUrl(`/api/reports/exceptions?year=${year}&month=${month}&format=csv`); };
 
+  const byTypeData = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of data?.exceptions ?? []) counts.set(e.exceptionType, (counts.get(e.exceptionType) ?? 0) + 1);
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [data]);
+  const severityData = useMemo(
+    () => (data ? [{ name: 'Errors', value: data.errorCount }, { name: 'Warnings', value: data.warningCount }] : []),
+    [data]
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -80,6 +91,16 @@ export default function ExceptionReportPage() {
             <KPICard label="Errors" value={data.errorCount} tone="danger" />
             <KPICard label="Warnings" value={data.warningCount} tone="warning" />
           </KPIGrid>
+          {data.exceptions.length > 0 && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <ReportChartCard title="Exceptions by Type">
+                <ReportBarChart data={byTypeData} horizontal xKey="name" yKey="count" seriesName="Count" />
+              </ReportChartCard>
+              <ReportChartCard title="Errors vs Warnings">
+                <ReportDonutChart data={severityData} centerSubtext="total" />
+              </ReportChartCard>
+            </div>
+          )}
           <SectionCard title="Exceptions" count={data.exceptions.length} flush={data.exceptions.length > 0}>
             {data.exceptions.length > 0 ? (
               <table className="w-full text-sm">

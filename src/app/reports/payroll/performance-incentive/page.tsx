@@ -17,6 +17,7 @@ import * as XLSX from 'xlsx';
 import {
   Alert, Button, Checkbox, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
 } from '@/components/ui';
+import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface Row {
@@ -131,6 +132,15 @@ export default function PerformanceIncentiveReportPage() {
 
   const total = displayRows.reduce((sum, r) => sum + r.finalAmount, 0);
 
+  const byDepartmentChartData = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const r of displayRows) {
+      const dept = r.department ?? 'Unknown';
+      totals.set(dept, (totals.get(dept) ?? 0) + r.finalAmount);
+    }
+    return Array.from(totals.entries()).map(([name, amount]) => ({ name, amount }));
+  }, [displayRows]);
+
   // Rows to actually export: the selection if any rows are checked,
   // otherwise everything currently displayed (view-filtered).
   const exportRows = useMemo(
@@ -241,6 +251,12 @@ export default function PerformanceIncentiveReportPage() {
           )}
         </div>
       </SectionCard>
+
+      {!loading && byDepartmentChartData.length > 0 && (
+        <ReportChartCard title="PMS Net Incentive by Department">
+          <ReportBarChart data={byDepartmentChartData} xKey="name" yKey="amount" seriesName="Amount" />
+        </ReportChartCard>
+      )}
 
       <SectionCard title="Register" count={loading ? undefined : displayRows.length} flush>
         <div className="overflow-x-auto">
