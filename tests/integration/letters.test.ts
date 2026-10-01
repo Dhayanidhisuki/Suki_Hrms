@@ -7,7 +7,6 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { prisma } from '@/lib/prisma';
 import { testTenant, req, createEmployee, purgeEmployee, type TestAuth } from './employee-helpers';
 import { letterBody, LETTER_TYPES, SPECS, generateLetterPdf } from '@/lib/letters/generate-letter';
 

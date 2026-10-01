@@ -84,7 +84,7 @@ export default function LetterIssuePage({
   }, [letterType]);
 
   useEffect(() => {
-    void load();
+    queueMicrotask(() => void load());
   }, [load]);
 
   useEffect(() => {
