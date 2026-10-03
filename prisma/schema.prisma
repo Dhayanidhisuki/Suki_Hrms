@@ -961,6 +961,7 @@ model User {
   company  Company?  @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   role     Role?     @relation(fields: [roleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   employee Employee?
+  passwordResetTokens PasswordResetToken[]
 
   jobDescriptionsCreated JobDescription[]        @relation("JdCreatedBy")
   jobDescriptionEdits    JobDescriptionVersion[] @relation("JdVersionEditedBy")
@@ -973,6 +974,27 @@ model User {
   @@index([roleId])
   @@index([companyId])
   @@map("User")
+}
+
+// Forgot-password flow. Only the SHA-256 hash of the raw token is ever
+// stored — the raw token exists only in the emailed link and in-memory
+// while the user holds it, same principle as a password itself. A short
+// expiry plus `usedAt` (set the moment the password is actually changed)
+// means a token is single-use and short-lived; requesting a new one doesn't
+// need to invalidate older ones explicitly, since the lookup always filters
+// on `usedAt IS NULL AND expiresAt > now()` regardless of how many exist.
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tokenHash String    @unique @db.NVarChar(64)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId])
+  @@map("PasswordResetToken")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6014,6 +6036,10 @@ model Announcement {
   // Optional end of relevance; past this the item drops off the ESS list but
   // stays readable in the HR archive.
   expiresAt   DateTime?
+  // When set on a DRAFT, the announcement scheduler auto-publishes it at this
+  // moment (cleared once published, whether by the scheduler or a manual
+  // Publish click). Null means "publish manually, whenever".
+  scheduledAt DateTime?
 
   // null = every active employee of the company (unchanged default behavior).
   // Otherwise one of DEPARTMENT | SUB_DEPARTMENT | DESIGNATION | EMPLOYEE_TYPE
@@ -6022,6 +6048,15 @@ model Announcement {
   // Comma list of the target master's `code` values; only meaningful when
   // audienceScopeType is set.
   audienceScopeValues String? @db.NVarChar(2000)
+
+  // Single optional attachment (image or PDF) — stored on disk via
+  // saveUploadedFile(), served back through /api/uploads/[...path].
+  // attachmentPath is the relative path saveUploadedFile() returned, e.g.
+  // "announcements/42/<uuid>.png"; null means no attachment.
+  attachmentFileName  String? @db.NVarChar(260)
+  attachmentPath      String? @db.NVarChar(500)
+  attachmentMimeType  String? @db.NVarChar(100)
+  attachmentSizeBytes Int?
 
   createdByUserId   Int?
   publishedByUserId Int?
@@ -6033,6 +6068,7 @@ model Announcement {
   reads AnnouncementRead[]
 
   @@index([companyId, status, publishedAt])
+  @@index([status, scheduledAt])
   @@map("Announcement")
 }
 

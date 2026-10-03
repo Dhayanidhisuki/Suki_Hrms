@@ -53,7 +53,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  if (pathname === "/login" || pathname.startsWith("/portal")) {
+  if (
+    pathname === "/login" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname.startsWith("/portal")
+  ) {
     return <>{children}</>;
   }
 

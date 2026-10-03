@@ -12,6 +12,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { Checkbox, useToast } from '@/components/ui';
 
@@ -161,14 +162,13 @@ export default function LoginPage() {
                   />
                   Remember for 30 days
                 </label>
-                <button
-                  type="button"
-                  onClick={() => toast.info('Ask your HR administrator to reset your password.')}
+                <Link
+                  href="/forgot-password"
                   className="text-[13px] font-semibold transition hover:underline"
                   style={{ color: BLUE }}
                 >
                   Forgot password
-                </button>
+                </Link>
               </div>
 
               <button

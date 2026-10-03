@@ -12,7 +12,6 @@ import SearchableSelect from '@/components/ui/SearchableSelect';
 
 interface OrgOption { id: number; name: string; code: string; }
 interface JobPostingOption { id: number; title: string; }
-interface ChannelOption { id: number; channelName: string; channelCode: string; }
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
@@ -24,12 +23,11 @@ export default function NewApplicantTab() {
   const [departments, setDepartments] = useState<OrgOption[]>([]);
   const [designations, setDesignations] = useState<OrgOption[]>([]);
   const [jobPostings, setJobPostings] = useState<JobPostingOption[]>([]);
-  const [channels, setChannels] = useState<ChannelOption[]>([]);
 
   const [form, setForm] = useState({
     title: '', firstName: '', lastName: '', mobile: '', email: '',
     dateOfBirth: '', aadhaar: '', departmentId: '', designationId: '',
-    jobPostingId: '', sourceChannelId: '', referenceComments: '',
+    jobPostingId: '', referenceComments: '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
@@ -40,19 +38,16 @@ export default function NewApplicantTab() {
       fetch('/api/org-options?table=Department').then((r) => r.json()),
       fetch('/api/org-options?table=Designation').then((r) => r.json()),
       fetch('/api/recruitment/job-postings?limit=100').then((r) => r.json()),
-      fetch('/api/masters/sourcing-channels?limit=100').then((r) => r.json()),
-    ]).then(([depts, desigs, postings, chans]) => {
+    ]).then(([depts, desigs, postings]) => {
       setDepartments(Array.isArray(depts) ? depts : []);
       setDesignations(Array.isArray(desigs) ? desigs : []);
       setJobPostings(postings?.data ?? []);
-      setChannels(chans?.data ?? []);
     });
   }, []);
 
   const deptOptions = departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id }));
   const desigOptions = designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id }));
   const postingOptions = jobPostings.map((p) => ({ label: p.title, value: p.id }));
-  const channelOptions = channels.map((c) => ({ label: c.channelName, value: c.id }));
 
   const set = (field: string, value: string) => {
     setForm((f) => ({ ...f, [field]: value }));
@@ -87,7 +82,6 @@ export default function NewApplicantTab() {
       if (form.departmentId) payload.departmentId = Number(form.departmentId);
       if (form.designationId) payload.designationId = Number(form.designationId);
       if (form.jobPostingId) payload.jobPostingId = Number(form.jobPostingId);
-      if (form.sourceChannelId) payload.sourceChannelId = Number(form.sourceChannelId);
       if (form.referenceComments) payload.referenceComments = form.referenceComments;
       if (acknowledge) payload.acknowledgeDuplicate = true;
 
@@ -103,7 +97,7 @@ export default function NewApplicantTab() {
       }
       if (!res.ok) throw new Error(json.error ?? 'Registration failed');
       toast.success(`Candidate ${json.applicationNo} registered successfully`);
-      setForm({ title: '', firstName: '', lastName: '', mobile: '', email: '', dateOfBirth: '', aadhaar: '', departmentId: '', designationId: '', jobPostingId: '', sourceChannelId: '', referenceComments: '' });
+      setForm({ title: '', firstName: '', lastName: '', mobile: '', email: '', dateOfBirth: '', aadhaar: '', departmentId: '', designationId: '', jobPostingId: '', referenceComments: '' });
       setTimeout(() => router.push(`/recruitment/applicants?tab=candidate-360&candidateId=${json.id}`), 1500);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Registration failed');
@@ -179,15 +173,9 @@ export default function NewApplicantTab() {
             <SearchableSelect value={form.designationId} options={desigOptions} onChange={(v) => set('designationId', String(v))} placeholder="Select designation" />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Job Posting</label>
-            <SearchableSelect value={form.jobPostingId} options={postingOptions} onChange={(v) => set('jobPostingId', String(v))} placeholder="Select posting" />
-          </div>
-          <div>
-            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Sourcing Channel</label>
-            <SearchableSelect value={form.sourceChannelId} options={channelOptions} onChange={(v) => set('sourceChannelId', String(v))} placeholder="Select channel" />
-          </div>
+        <div>
+          <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Job Posting</label>
+          <SearchableSelect value={form.jobPostingId} options={postingOptions} onChange={(v) => set('jobPostingId', String(v))} placeholder="Select posting" />
         </div>
         <div>
           <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Reference / Comments</label>

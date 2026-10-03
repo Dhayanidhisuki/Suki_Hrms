@@ -39,7 +39,6 @@ const QUICK_LINKS = [
   { label: 'Permissions', href: '/admin/permissions', description: 'Permission catalog', icon: Lock },
   { label: 'User Scopes', href: '/admin/user-scopes', description: 'Data visibility scopes', icon: Compass },
   { label: 'Organization Chart', href: '/admin/organization-chart', description: 'Reporting hierarchy', icon: Network },
-  { label: 'Announcements', href: '/admin/announcements', description: 'Circulars & notices', icon: Megaphone },
   { label: 'Company Profile', href: '/admin/company-profile', description: 'Company master details', icon: Building2 },
   { label: 'Branch Configuration', href: '/admin/branch-configuration', description: 'Branches & units', icon: KeyRound },
 ];

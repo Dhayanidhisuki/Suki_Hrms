@@ -1,6 +1,6 @@
 /**
  * Recruitment Reports — BRD §18.
- * Single page with tabs for 9 report types.
+ * Single page with tabs for 8 report types.
  */
 
 'use client';
@@ -13,7 +13,6 @@ const REPORT_TABS = [
   { key: 'pipeline', label: 'Applicant Pipeline' },
   { key: 'time-to-hire', label: 'Time-to-Hire' },
   { key: 'sla-breach', label: 'SLA Breach' },
-  { key: 'source-wise', label: 'Source-wise' },
   { key: 'offer-acceptance', label: 'Offer Acceptance' },
   { key: 'rejection', label: 'Rejection' },
   { key: 'interviewer-perf', label: 'Interviewer Performance' },
@@ -49,12 +48,6 @@ const COLUMNS: Record<ReportKey, Column[]> = {
     { key: 'stage', label: 'Stage' },
     { key: 'daysInStage', label: 'Days in Stage' },
     { key: 'slaDays', label: 'SLA (days)' },
-  ],
-  'source-wise': [
-    { key: 'channel', label: 'Channel' },
-    { key: 'total', label: 'Total' },
-    { key: 'joined', label: 'Joined' },
-    { key: 'conversionRate', label: 'Conversion %' },
   ],
   'offer-acceptance': [
     { key: 'offerNo', label: 'Offer No' },
@@ -111,7 +104,6 @@ const CHART_CONFIG: Partial<Record<ReportKey, ChartConfig>> = {
   pipeline: { type: 'bar', groupBy: 'status' },
   'time-to-hire': { type: 'avgBar', groupBy: 'department', valueKey: 'daysToHire' },
   'sla-breach': { type: 'bar', groupBy: 'stage', horizontal: true },
-  'source-wise': { type: 'grouped', xKey: 'channel', series: [{ key: 'total', name: 'Total' }, { key: 'joined', name: 'Joined' }] },
   'offer-acceptance': { type: 'donut', groupBy: 'status' },
   rejection: { type: 'donut', groupBy: 'reason' },
   'interviewer-perf': { type: 'avgBar', groupBy: 'interviewer', valueKey: 'totalScore', horizontal: true },
@@ -228,7 +220,7 @@ export default function RecruitmentReportsPage() {
       <PageHeader
         eyebrow="Recruitment"
         title="Recruitment Reports"
-        description="BRD §18 — 9 report types."
+        description="BRD §18 — 8 report types."
       />
 
       <div className="overflow-x-auto">

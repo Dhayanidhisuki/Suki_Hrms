@@ -204,7 +204,6 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Recruitment Status", short: "Status", href: "/masters/recruitment-status", ready: true },
           { label: "Document Types", short: "Doc Types", href: "/masters/document-types", ready: true },
-          { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels", ready: true },
           { label: "BGV Steps", short: "BGV", href: "/masters/bgv-steps", ready: true },
           { label: "SLA Config", short: "SLA", href: "/masters/sla-config", ready: true },
           { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master", ready: true },

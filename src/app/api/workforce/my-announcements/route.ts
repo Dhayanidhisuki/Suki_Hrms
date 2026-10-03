@@ -50,6 +50,9 @@ export async function GET(request: NextRequest) {
       expiresAt: true,
       audienceScopeType: true,
       audienceScopeValues: true,
+      attachmentFileName: true,
+      attachmentPath: true,
+      attachmentMimeType: true,
       // -1 never matches a real employee id, so a login without an employee
       // record simply comes back with no receipts rather than needing a
       // second query shape.
@@ -98,6 +101,8 @@ export async function GET(request: NextRequest) {
       publishedAt: r.publishedAt,
       expiresAt: r.expiresAt,
       readAt: r.reads[0]?.readAt ?? null,
+      attachmentUrl: r.attachmentPath ? `/api/uploads/${r.attachmentPath}` : null,
+      attachmentMimeType: r.attachmentMimeType,
     }));
 
   // IMPORTANT items sort above NORMAL ones; within a band the newest wins

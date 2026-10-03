@@ -25,4 +25,7 @@ export async function register() {
 
   const { startVisitorOverdueScheduler } = await import('./lib/visitorOverdue');
   startVisitorOverdueScheduler();
+
+  const { startAnnouncementScheduler } = await import('./lib/platform/announcement/scheduler');
+  startAnnouncementScheduler();
 }
