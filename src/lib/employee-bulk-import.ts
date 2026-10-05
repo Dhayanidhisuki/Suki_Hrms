@@ -69,12 +69,26 @@ function bool(v: unknown): boolean {
 }
 
 /** Excel may hand back a JS Date (if the cell was date-formatted) or a plain string. */
-function toIsoDate(v: unknown): string | null {
+export function toIsoDate(v: unknown): string | null {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   const s = str(v);
   if (!s) return null;
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) return s.slice(0, 10);
+  // Day-first text dates (21/01/2012, 21-01-2012, 21.01.2012) — how Indian HR
+  // teams type them. Must be handled before `new Date(s)`, which reads these
+  // month-first: it rejects any day above 12 and silently swaps the rest
+  // (05/02/2012 would be stored as 2 May).
+  const dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    // Rejects impossible dates (31/02/2012) rather than rolling them over.
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null;
+    return `${dmy[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
   const d = new Date(s);
   if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
   return null;
