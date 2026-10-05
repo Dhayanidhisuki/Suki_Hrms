@@ -34,6 +34,17 @@ function resolveClient(): PrismaClient {
   if (existing && isCurrentClient(existing)) {
     return existing;
   }
+  // A stale client is about to be replaced and abandoned — without this it
+  // keeps its pooled connections open indefinitely (nothing else references
+  // it to ever call $disconnect()). Across a long dev session with repeated
+  // hot-reloads this leaks connections one PrismaClient at a time until the
+  // DB's real connection ceiling is hit and every background scheduler
+  // (biometricScheduler, notification/dispatcher, announcement-scheduler)
+  // starts failing with "Timed out fetching a new connection from the
+  // connection pool". Closing it here is what was missing.
+  if (existing) {
+    void existing.$disconnect().catch(() => {});
+  }
   return createClient();
 }
 
