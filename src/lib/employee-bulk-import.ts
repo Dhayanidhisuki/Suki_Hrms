@@ -282,7 +282,9 @@ export const KYC_COLUMNS = [
 ] as const;
 type KycColumn = (typeof KYC_COLUMNS)[number];
 
-const KYC_REQUIRED: KycColumn[] = [DEVICE_ID_COL, 'PAN Number', 'Aadhaar Number', 'Bank Account Number', 'IFSC Code'];
+// PAN and Aadhaar are optional on upload — HR or the employee fills them in
+// later from the profile. When present they are still format-checked below.
+const KYC_REQUIRED: KycColumn[] = [DEVICE_ID_COL, 'Bank Account Number', 'IFSC Code'];
 
 const KYC_EXAMPLE_ROW = ['NEW-001', 'ABCDE1234F', '123456789012', 'State Bank of India', 'Main Branch', '00000012345678', 'SBIN0001234', 'savings', '', '', ''];
 
@@ -335,7 +337,7 @@ const READ_ME_STEPS: (string | number)[][] = [
   ['Benefits', 'No', 'Many', 'Benefit rates assigned to this employee — one row per benefit, by its code'],
   ['Assets', 'No', 'Many', 'Company assets issued to this employee — one row per asset'],
   ['Skills', 'No', 'Many', 'Skill / machine / operation proficiency — one row per skill'],
-  ['KYC & Statutory', 'Yes', 'One', 'PAN, Aadhaar, bank account, IFSC — required for payroll'],
+  ['KYC & Statutory', 'Yes', 'One', 'Bank account and IFSC (required for payroll); PAN and Aadhaar can be added later'],
 ];
 
 function buildReadMeSheet(): XLSX.WorkSheet {

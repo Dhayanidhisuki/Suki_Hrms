@@ -85,7 +85,7 @@ const SHEET_GUIDE: { sheet: string; mandatory: boolean; rows: 'One' | 'Many'; co
   { sheet: 'Benefits', mandatory: false, rows: 'Many', covers: 'Benefit rates assigned to this employee — one row per benefit, by its code' },
   { sheet: 'Assets', mandatory: false, rows: 'Many', covers: 'Company assets issued to this employee — one row per asset' },
   { sheet: 'Skills', mandatory: false, rows: 'Many', covers: 'Skill / machine / operation proficiency — one row per skill' },
-  { sheet: 'KYC & Statutory', mandatory: true, rows: 'One', covers: 'PAN, Aadhaar, bank account, IFSC — required for payroll' },
+  { sheet: 'KYC & Statutory', mandatory: true, rows: 'One', covers: 'Bank account and IFSC (required for payroll); PAN and Aadhaar can be added later' },
 ];
 
 function initRuntime(rows: EmployeeImportRow[]): RuntimeRow[] {
