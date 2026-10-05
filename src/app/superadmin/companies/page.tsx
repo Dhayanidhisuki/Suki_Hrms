@@ -412,7 +412,7 @@ export default function SuperadminCompaniesPage() {
                 <button
                   onClick={() => setExpandedCompany(null)}
                   className="flex h-7 w-7 items-center justify-center rounded-lg text-sm transition hover:opacity-70"
-                  style={{ color: 'var(--muted-foreground, #64748b)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 35%, transparent)' }}
+                  style={{ color: 'var(--text-muted)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 35%, transparent)' }}
                   title="Close"
                 >
                   ✕

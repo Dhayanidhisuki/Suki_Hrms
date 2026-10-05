@@ -298,7 +298,7 @@ export default function SalaryRegisterPage() {
             <Link
               href="/reports/payroll/detail"
               className="inline-flex items-center rounded-lg px-3 py-1.5 text-xs"
-              style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+              style={{ background: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
             >
               Component detail view
             </Link>
@@ -322,7 +322,7 @@ export default function SalaryRegisterPage() {
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Search employee</div>
             <input
               className="h-9 w-full rounded-md border px-3 text-sm"
-              style={{ background: 'var(--bg-main)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+              style={{ background: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               placeholder="Name or code…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -350,7 +350,7 @@ export default function SalaryRegisterPage() {
           <div className="overflow-x-auto rounded-md" style={{ border: '1px solid var(--border-main)' }}>
             <table className="min-w-full text-xs">
               <thead>
-                <tr style={{ background: 'var(--bg-secondary)' }}>
+                <tr style={{ background: 'var(--bg-subtle)' }}>
                   {VISIBLE_COLUMNS.map((c) => (
                     <th
                       key={String(c.key)}
@@ -389,7 +389,7 @@ export default function SalaryRegisterPage() {
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 font-semibold" style={{ background: 'var(--bg-secondary)', borderColor: 'var(--border-main)' }}>
+                <tr className="border-t-2 font-semibold" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }}>
                   {VISIBLE_COLUMNS.map((c) => (
                     <td
                       key={String(c.key)}

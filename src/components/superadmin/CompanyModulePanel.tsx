@@ -133,7 +133,7 @@ export function CompanyModulePanel({ companyId, companyName }: { companyId: numb
             <p className="truncate text-sm font-semibold leading-tight" style={{ color: 'var(--foreground)' }}>
               {companyName ? `${companyName} Variant Permissions` : 'Module Permissions'}
             </p>
-            <p className="text-[11px] leading-tight" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+            <p className="text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }}>
               Choose which modules this company can access
             </p>
           </div>
@@ -211,7 +211,7 @@ export function CompanyModulePanel({ companyId, companyName }: { companyId: numb
                       {m.enabled ? 'On' : 'Off'}
                     </span>
                   </span>
-                  <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--muted-foreground, #64748b)' }} title={m.description}>
+                  <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--text-muted)' }} title={m.description}>
                     {m.description}
                   </span>
                 </span>
@@ -238,7 +238,7 @@ export function CompanyModulePanel({ companyId, companyName }: { companyId: numb
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
         style={{ borderColor: 'var(--border, #e2e8f0)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 20%, transparent)' }}
       >
-        <p className="text-xs leading-relaxed" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
           Disabled modules are removed from the company&apos;s navigation and their routes return to the dashboard.
           ESS self-service modules (My Dashboard, Services, Profile) are unaffected.
         </p>

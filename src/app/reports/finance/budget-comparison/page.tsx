@@ -72,7 +72,7 @@ function BudgetEditor({ year, month, onSaved }: { year: number; month: number; o
                 <td className="py-1">
                   <input
                     type="number" min={0} step={1000}
-                    className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5"
+                    className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
                     value={r.amount ?? ''}
                     onChange={(e) => setRows((rs) => rs.map((x) => (x.departmentId === r.departmentId ? { ...x, amount: e.target.value === '' ? null : Number(e.target.value) } : x)))}
                   />

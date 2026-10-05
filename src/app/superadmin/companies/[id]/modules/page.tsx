@@ -45,7 +45,7 @@ export default function CompanyModulesPage() {
           <h1 className="text-xl font-semibold" style={{ color: 'var(--foreground)' }}>
             Module Management
           </h1>
-          <p className="text-xs" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             {company ? `${company.name} — per-company module access control` : 'Per-company module access control'}
           </p>
         </div>

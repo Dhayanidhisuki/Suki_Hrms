@@ -122,7 +122,7 @@ function AllocationModal({
               </td>
               <td className="py-1 pr-2">
                 <select
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5"
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
                   value={l.category}
                   onChange={(e) => setLine(i, { category: e.target.value as 'PRODUCTION' | 'FAI' })}
                 >
@@ -132,7 +132,7 @@ function AllocationModal({
               <td className="py-1 pr-2">
                 <input
                   type="number" min={0} max={100} step={0.01}
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5"
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
                   value={l.percentage}
                   onChange={(e) => setLine(i, { percentage: e.target.value })}
                 />
@@ -247,19 +247,19 @@ export default function ProjectAllocationsPage() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="block text-[var(--text-muted)]">Month</span>
-          <select className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5" value={month} onChange={(e) => { setMonth(Number(e.target.value)); setPage(1); }}>
+          <select className="rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5" value={month} onChange={(e) => { setMonth(Number(e.target.value)); setPage(1); }}>
             {MONTH_NAMES.slice(1).map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
           </select>
         </label>
         <label className="text-sm">
           <span className="block text-[var(--text-muted)]">Year</span>
           <input
-            type="number" className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5"
+            type="number" className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
             value={year} onChange={(e) => { setYear(Number(e.target.value)); setPage(1); }}
           />
         </label>
         <input
-          className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5"
+          className="rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
           placeholder="Search employee…"
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1); }}

@@ -215,7 +215,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
             <p className="truncate text-sm font-semibold leading-tight" style={{ color: 'var(--foreground)' }}>
               {roleName} Module Access
             </p>
-            <p className="text-[11px] leading-tight" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+            <p className="text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }}>
               Toggle a module to grant or revoke all of its permissions for this role
             </p>
           </div>
@@ -315,13 +315,13 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                         {on ? 'On' : partial ? 'Partial' : 'Off'}
                       </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--muted-foreground, #64748b)' }} title={g.description}>
+                    <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--text-muted)' }} title={g.description}>
                       {grantedCount}/{g.perms.length} granted · {g.description}
                     </span>
                   </span>
                   <span
                     className="text-[10px] transition-transform duration-200"
-                    style={{ color: 'var(--muted-foreground, #64748b)', transform: expanded ? 'rotate(180deg)' : 'none' }}
+                    style={{ color: 'var(--text-muted)', transform: expanded ? 'rotate(180deg)' : 'none' }}
                   >
                     ▼
                   </span>
@@ -363,7 +363,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                           style={{ color: accent }}
                         >
                           {sub ? titleize(sub) : 'General'}
-                          <span className="font-normal normal-case tracking-normal" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+                          <span className="font-normal normal-case tracking-normal" style={{ color: 'var(--text-muted)' }}>
                             {perms.filter((p) => grantedIds.has(p.id)).length}/{perms.length}
                           </span>
                         </p>
@@ -387,7 +387,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                                   <span className="block truncate text-xs font-medium" style={{ color: 'var(--foreground)' }}>
                                     {titleize(p.action)}
                                   </span>
-                                  <span className="block truncate text-[10px]" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+                                  <span className="block truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>
                                     {p.code}
                                   </span>
                                 </span>
@@ -421,7 +421,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
         style={{ borderColor: 'var(--border, #e2e8f0)', backgroundColor: 'color-mix(in srgb, var(--border, #e2e8f0) 20%, transparent)' }}
       >
-        <p className="text-xs leading-relaxed" style={{ color: 'var(--muted-foreground, #64748b)' }}>
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
           Turning a module on grants all of its permissions to this role; off revokes them.
           &quot;Partial&quot; means only some are granted — expand a module card to fine-tune individual permissions.
         </p>

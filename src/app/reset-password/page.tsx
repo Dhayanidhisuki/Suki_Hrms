@@ -38,6 +38,8 @@ function ResetPasswordForm() {
 
   useEffect(() => {
     if (!token) {
+      // A link with no token is invalid outright — nothing to verify.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTokenState('invalid');
       return;
     }

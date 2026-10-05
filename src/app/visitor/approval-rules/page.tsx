@@ -63,6 +63,8 @@ export default function VisitorApprovalRulesPage() {
     }
   }, [toast]);
 
+  // Same fetch-in-effect shape every list screen in this app uses.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const fields: FieldDef[] = [

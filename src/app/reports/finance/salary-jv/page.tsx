@@ -74,7 +74,7 @@ function GlMappingEditor({ onSaved }: { onSaved: () => void }) {
               <td className="py-1 pr-4">{r.label}</td>
               <td className="py-1 pr-2">
                 <input
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 font-mono text-xs"
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5 font-mono text-xs"
                   value={r.glCode}
                   onChange={(e) => setRow(r.key, { glCode: e.target.value })}
                   placeholder="e.g. 502010101001"
@@ -82,7 +82,7 @@ function GlMappingEditor({ onSaved }: { onSaved: () => void }) {
               </td>
               <td className="py-1">
                 <input
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5"
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
                   value={r.glName}
                   onChange={(e) => setRow(r.key, { glName: e.target.value })}
                   placeholder={r.label}

@@ -149,7 +149,7 @@ export default function HeadcountReportPage() {
                 </tr>
                 {g.rows.map((r) => (
                   <tr key={`${g.structure}-${r.department}`} style={{ borderTop: '1px solid var(--border-main)' }}>
-                    <td className="px-2 py-1.5 text-xs sticky left-0" style={{ backgroundColor: 'var(--bg-main)' }}>{g.structure}</td>
+                    <td className="px-2 py-1.5 text-xs sticky left-0" style={{ backgroundColor: 'var(--bg-card)' }}>{g.structure}</td>
                     <td className="px-2 py-1.5 text-xs" style={{ borderRight: '1px solid var(--border-main)' }}>{r.department}</td>
                     {cellRow(r.cells)}
                   </tr>
