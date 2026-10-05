@@ -6,7 +6,10 @@
  * employee record). A user with no scope rows sees SELF only. GLOBAL and
  * COMPANY mean "every employee of the company" (the caller has already
  * scoped the query to the company via getCompanyId). Superadmin bypasses
- * scope entirely — the caller checks `x-is-superadmin`.
+ * scope entirely — the caller checks `x-is-superadmin`. A Company Admin or
+ * HR Admin of the company is company-wide by role (COMPANY_WIDE_ROLE_CODES)
+ * and needs no scope row — otherwise a newly created company's own admin
+ * sees an empty employee list until someone seeds a scope for them.
  *
  * `visibleEmployeeWhere` returns a Prisma `where` fragment so the predicate
  * is applied in the database query, never by filtering after an unscoped
@@ -31,6 +34,25 @@ export function parseScopeValues(raw: string | null | undefined): string[] {
 
 export function isUnrestricted(scopes: ScopeRow[]): boolean {
   return scopes.some((s) => s.scopeType === 'GLOBAL' || s.scopeType === 'COMPANY');
+}
+
+/** Roles that see every employee of their own company without a UserScope row. */
+export const COMPANY_WIDE_ROLE_CODES: readonly string[] = ['company-admin', 'hr-admin'];
+
+export function isCompanyWideRole(roleCode: string | null | undefined): boolean {
+  return !!roleCode && COMPANY_WIDE_ROLE_CODES.includes(roleCode);
+}
+
+/** True when the user's active role, in THIS company, is company-wide by role. */
+async function hasCompanyWideRole(userId: number, companyId: number): Promise<boolean> {
+  if (!userId) return false;
+  const user = await prisma.user.findFirst({
+    where: { id: userId, companyId, isActive: true, deletedAt: null },
+    select: { role: { select: { code: true, companyId: true, isActive: true, deletedAt: true } } },
+  });
+  const role = user?.role;
+  if (!role || role.companyId !== companyId || !role.isActive || role.deletedAt) return false;
+  return isCompanyWideRole(role.code);
 }
 
 export async function loadUserScopes(userId: number, companyId: number): Promise<ScopeRow[]> {
@@ -122,6 +144,8 @@ export async function visibleEmployeeWhere(
   opts: { isSuperAdmin?: boolean } = {}
 ): Promise<Prisma.EmployeeWhereInput> {
   if (opts.isSuperAdmin) return {};
+
+  if (await hasCompanyWideRole(userId, companyId)) return {};
 
   const scopes = await loadUserScopes(userId, companyId);
   if (isUnrestricted(scopes)) return {};
