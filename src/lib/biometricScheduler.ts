@@ -12,7 +12,7 @@
  */
 
 import { biometricApiConfigured } from './biometricApi';
-import { defaultSyncRange, runBiometricSync } from './biometricSync';
+import { runBiometricSync, sinceLastRunSyncRange } from './biometricSync';
 import { appSyncEnabled } from './appAttendanceDb';
 import { runAppSync } from './appAttendanceSync';
 
@@ -45,13 +45,14 @@ async function appTick(state: SchedulerState) {
   if (!appSyncEnabled()) return;
   state.running = true;
   try {
-    const { rangeStart, rangeEnd } = defaultSyncRange();
     const companyId = Number(process.env.BIOMETRIC_COMPANY_ID ?? 1);
+    const { rangeStart, rangeEnd } = await sinceLastRunSyncRange(companyId, 'app');
     const outcome = await runAppSync({
       companyId,
       rangeStart,
       rangeEnd,
       trigger: 'scheduled',
+      biometricSource: 'auto',
     });
     if (outcome.status !== 'success' || outcome.daysCreated + outcome.daysUpdated > 0 || outcome.needsReview > 0) {
       console.log(
@@ -70,32 +71,21 @@ async function tick(state: SchedulerState) {
   state.running = true;
   state.lastStartedAt = new Date();
   try {
-    const { rangeStart, rangeEnd } = defaultSyncRange();
     const companyId = Number(process.env.BIOMETRIC_COMPANY_ID ?? 1);
 
-    if (biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false') {
-      const outcome = await runBiometricSync({
-        companyId,
-        rangeStart,
-        rangeEnd,
-        trigger: 'scheduled',
-      });
-      console.log(
-        `[biometric-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, unmatched ${outcome.unmatched.length}`
-      );
-    }
-
-    // App-database sync runs on the same tick AFTER biometric, inside the
-    // same `running` guard, so scheduled runs of the two feeds can never
-    // overlap in this process. A failed app run is logged, never fatal to
-    // the biometric side (which has already completed above).
+    // Merge on: one combined run covers biometric (device API, falling back
+    // to ESSL_ATTENDANCE_LOG when unreachable) + app on every tick. Merge
+    // off: the original HTTP-only path, byte-identical to before. Both catch
+    // up from their last successful run rather than a fixed lookback window.
     if (appSyncEnabled()) {
       try {
+        const app = await sinceLastRunSyncRange(companyId, 'app');
         const outcome = await runAppSync({
           companyId,
-          rangeStart,
-          rangeEnd,
+          rangeStart: app.rangeStart,
+          rangeEnd: app.rangeEnd,
           trigger: 'scheduled',
+          biometricSource: 'auto',
         });
         console.log(
           `[app-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
@@ -103,6 +93,17 @@ async function tick(state: SchedulerState) {
       } catch (err) {
         console.error('[app-sync] scheduled run crashed', err);
       }
+    } else if (biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false') {
+      const bio = await sinceLastRunSyncRange(companyId, 'biometric');
+      const outcome = await runBiometricSync({
+        companyId,
+        rangeStart: bio.rangeStart,
+        rangeEnd: bio.rangeEnd,
+        trigger: 'scheduled',
+      });
+      console.log(
+        `[biometric-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, unmatched ${outcome.unmatched.length}`
+      );
     }
   } catch (err) {
     console.error('[biometric-sync] scheduled run crashed', err);
@@ -124,8 +125,11 @@ export function startBiometricScheduler(): void {
     return;
   }
 
+  // BIOMETRIC_SYNC_INTERVAL_MINUTES wins over the older _HOURS setting.
+  const minutes = Number(process.env.BIOMETRIC_SYNC_INTERVAL_MINUTES);
   const hours = Number(process.env.BIOMETRIC_SYNC_INTERVAL_HOURS ?? 8);
-  const intervalMs = Math.max(5 * 60 * 1000, (Number.isFinite(hours) && hours > 0 ? hours : 8) * 60 * 60 * 1000);
+  const configuredMs = Number.isFinite(minutes) && minutes > 0 ? minutes * 60 * 1000 : (Number.isFinite(hours) && hours > 0 ? hours : 8) * 60 * 60 * 1000;
+  const intervalMs = Math.max(5 * 60 * 1000, configuredMs);
   // App sync has its own cadence — default 1 minute, never faster.
   const appMinutes = Number(process.env.ESSL_SYNC_INTERVAL_MINUTES ?? 1);
   const appIntervalMs = Math.max(60 * 1000, (Number.isFinite(appMinutes) && appMinutes > 0 ? appMinutes : 1) * 60 * 1000);
@@ -160,5 +164,5 @@ export function startBiometricScheduler(): void {
     console.log(`[app-sync] scheduler started: every ${Math.round(appIntervalMs / 60000)}min`);
   }
 
-  console.log(`[biometric-sync] scheduler started: every ${intervalMs / 3600000}h, first run in ${Math.round(initialDelayMs / 1000)}s`);
+  console.log(`[biometric-sync] scheduler started: every ${Math.round(intervalMs / 60000)}min, first run in ${Math.round(initialDelayMs / 1000)}s`);
 }

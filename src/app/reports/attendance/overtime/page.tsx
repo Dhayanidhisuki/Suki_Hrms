@@ -6,11 +6,12 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, useToast, type BadgeTone,
 } from '@/components/ui';
+import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -172,6 +173,27 @@ export default function AttendanceOtReportPage() {
     downloadUrl(`/api/reports/attendance/overtime?${params.toString()}`);
   };
 
+  const dispositionChartData = useMemo(() => {
+    if (!data) return [];
+    return [
+      { name: 'Approved Cash', value: data.totals.approvedCashDays },
+      { name: 'Comp-Off', value: data.totals.compOffDays },
+      { name: 'Pending', value: data.totals.pendingDays },
+      { name: 'Rejected', value: data.totals.rejectedDays },
+      { name: 'No Workflow', value: data.totals.noWorkflowDays },
+    ];
+  }, [data]);
+  const topOtChartData = useMemo(
+    () =>
+      (data?.rows ?? [])
+        .slice()
+        .sort((a, b) => b.totalPayableOtHours - a.totalPayableOtHours)
+        .filter((r) => r.totalPayableOtHours > 0)
+        .slice(0, 10)
+        .map((r) => ({ name: r.employeeCode, hours: r.totalPayableOtHours })),
+    [data]
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -235,6 +257,15 @@ export default function AttendanceOtReportPage() {
             <KPICard label="Rejected OT Days" value={data.totals.rejectedDays} tone="danger" />
             <KPICard label="No Workflow Days" value={data.totals.noWorkflowDays} tone="info" />
           </KPIGrid>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ReportChartCard title="OT Days by Disposition">
+              <ReportDonutChart data={dispositionChartData} centerSubtext="days" />
+            </ReportChartCard>
+            <ReportChartCard title="Top 10 Payable OT Hours">
+              <ReportBarChart data={topOtChartData} horizontal xKey="name" yKey="hours" seriesName="Hours" />
+            </ReportChartCard>
+          </div>
 
           {/* Summary Table */}
           <SectionCard

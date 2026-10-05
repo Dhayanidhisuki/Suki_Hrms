@@ -1,27 +1,32 @@
 /**
  * Segment-wise Excel import for Employees — one sheet per Employee-page tab
- * (Basic, Job Profile, Personal & Contact, CTC, Salary, Education,
- * Experience, Passport, Dependents, Emergency Contacts, Benefits, Assets,
- * Skills, KYC & Statutory), joined by an "Employee Code" column present on
- * every sheet. See docs/EMPLOYEE_EXCEL_IMPORT_PLAN_2026-09-18.md for the
- * agreed design. Activity is system-generated and out of scope.
+ * (Basic, Job Profile, Personal & Contact, Education, Experience, Passport,
+ * Dependents, Emergency Contacts, Benefits, Assets, Skills, KYC &
+ * Statutory), joined by a "Device ID (Biometric)" column present on every
+ * sheet. See docs/EMPLOYEE_EXCEL_IMPORT_PLAN_2026-09-18.md for the agreed
+ * design. Activity is system-generated and out of scope. CTC and Salary are
+ * not part of bulk upload — both continue to be entered afterward via the
+ * Employee page's own CTC and Salary Details tabs.
  *
- * Mandatory sheets: Basic, Job Profile, CTC, Salary, KYC & Statutory. An
- * employee missing a row on any of these is rejected as a whole
- * (validateBatch). Everyone else still imports.
+ * Mandatory sheets: Basic, Job Profile, KYC & Statutory. An employee missing
+ * a row on any of these is rejected as a whole (validateBatch). Everyone
+ * else still imports.
  *
  * Repeatable sheets (Education, Experience, Dependents, Emergency Contacts,
  * Benefits, Assets, Skills) take zero or more rows per employee. A bad row
  * on one of these never blocks the employee — it's skipped and reported on
  * its own, the rest of that employee still imports.
  *
- * New employees don't have a real code yet: HR writes a temporary code
- * (e.g. NEW-001) on every sheet for that person. The import page resolves it
- * to the system-generated employeeCode once Basic is created and keeps using
- * it as the report's display key throughout.
- *
- * Existing employees use their real Employee Code (or Device ID) — the
- * Basic sheet row then *updates* rather than creates.
+ * The Device ID (Biometric) is the sole identifier used to join a person's
+ * rows across sheets, for both new and existing employees — HR always has
+ * it on hand at upload time, unlike the real employeeCode, which for a new
+ * joiner doesn't exist until the system generates it on creation. An
+ * uploaded Device ID matching an existing employee's stored biometric code
+ * (oldEmployeeCode) *updates* that employee; otherwise a new one is
+ * created. Two Basic rows sharing one Device ID are rejected as duplicates
+ * (see the "Duplicate Biometric Code" check in parseImportWorkbook) — the
+ * same Device ID appearing on a person's other sheets is normal and not a
+ * duplicate.
  */
 
 import * as XLSX from 'xlsx';
@@ -37,13 +42,12 @@ export interface BulkImportMasters {
   categories: OptionList;
   grades: OptionList;
   levels: OptionList;
-  salaryComponents: OptionList; // active, company-scoped
   assetMasters: OptionList;
   benefitRates: OptionList; // { id, code, name }
   reportingManagers: EmployeeRef[];
 }
 
-const CODE_COL = 'Employee Code (temp code like NEW-001 for a new joiner)';
+const DEVICE_ID_COL = 'Device ID (Biometric)';
 
 // ── shared cell helpers ─────────────────────────────────────────────────────
 
@@ -65,12 +69,26 @@ function bool(v: unknown): boolean {
 }
 
 /** Excel may hand back a JS Date (if the cell was date-formatted) or a plain string. */
-function toIsoDate(v: unknown): string | null {
+export function toIsoDate(v: unknown): string | null {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   const s = str(v);
   if (!s) return null;
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) return s.slice(0, 10);
+  // Day-first text dates (21/01/2012, 21-01-2012, 21.01.2012) — how Indian HR
+  // teams type them. Must be handled before `new Date(s)`, which reads these
+  // month-first: it rejects any day above 12 and silently swaps the rest
+  // (05/02/2012 would be stored as 2 May).
+  const dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    // Rejects impossible dates (31/02/2012) rather than rolling them over.
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null;
+    return `${dmy[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
   const d = new Date(s);
   if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
   return null;
@@ -89,8 +107,7 @@ function byCode(list: OptionList, code: string): number | undefined {
 // ─── Basic (identity + current JobInfo classification) sheet ───────────────
 
 export const BASIC_COLUMNS = [
-  CODE_COL,
-  'Device ID (Biometric)',
+  DEVICE_ID_COL,
   'Title',
   'First Name',
   'Last Name',
@@ -109,23 +126,22 @@ export const BASIC_COLUMNS = [
   'Probation Period (Months)',
   'Confirmation Date (YYYY-MM-DD, leave blank if still on probation)',
   'Reporting Manager Employee Code',
+  'Second Reporting Manager Employee Code',
   'Shift Assignment Type (GENERAL/ROTATIONAL)',
-  'Production Line',
   'Additional Role',
-  'Team Group',
 ] as const;
 type BasicColumn = (typeof BASIC_COLUMNS)[number];
 
 const BASIC_EXAMPLE_ROW = [
-  'NEW-001', '105', 'Mr', 'Ravi', 'Kumar', 'Suresh Kumar', 'KUN Aerospace Private Limited', 'Main Unit',
+  '105', 'Mr', 'Ravi', 'Kumar', 'Suresh Kumar', 'KUN Aerospace Private Limited', 'Main Unit',
   'Production', '', 'Machine Operator', 'Permanent', 'Workmen', '', '', '',
-  '2025-01-15', '6', '', '', 'GENERAL', '', '', '',
+  '2025-01-15', '6', '', '', '', 'GENERAL', '',
 ];
 
 // ─── Job Profile sheet ───────────────────────────────────────────────────────
 
 export const JOB_PROFILE_COLUMNS = [
-  CODE_COL,
+  DEVICE_ID_COL,
   'Wage Type',
   'Payment Mode',
   'Official Email',
@@ -152,7 +168,7 @@ const JOB_PROFILE_EXAMPLE_ROW = ['NEW-001', 'Monthly', 'Bank Transfer', '', 'No'
 // ─── Personal & Contact sheet ────────────────────────────────────────────────
 
 export const PERSONAL_COLUMNS = [
-  CODE_COL,
+  DEVICE_ID_COL,
   'Date of Birth (YYYY-MM-DD)',
   'Gender',
   'Blood Group',
@@ -190,109 +206,69 @@ const PERSONAL_EXAMPLE_ROW = [
   '12 Main Street', '', 'Chennai', 'Tamil Nadu', '600001', '9840000000', 'Yes', '', '', '', '', '', '',
 ];
 
-// ─── CTC sheet ──────────────────────────────────────────────────────────────
-
-export const CTC_COLUMNS = [
-  CODE_COL,
-  'Effective From (YYYY-MM-DD)',
-  'Basic',
-  'HRA',
-  'Special Allowance',
-  'Conveyance Allowance',
-  'Wash Allowance',
-  'Canteen',
-  'Dislocation Allowance',
-  'Other Allowance',
-  'Shift Allowance',
-  'Attendance Bonus',
-  'Bonus',
-  'LTA',
-  'Medical Claim',
-  'Employee PF',
-  'Employee ESI',
-  'Employer PF',
-  'Employer ESI',
-  'Gratuity',
-  'Other Benefits',
-  'Non-Monetary Benefits',
-  'Monthly CTC',
-  'Annual CTC',
-] as const;
-type CtcColumn = (typeof CTC_COLUMNS)[number];
-
-const CTC_REQUIRED: CtcColumn[] = [CODE_COL, 'Effective From (YYYY-MM-DD)', 'Basic', 'Monthly CTC', 'Annual CTC'];
-
-const CTC_EXAMPLE_ROW = [
-  'NEW-001', '2025-01-15', '15000', '6000', '2000', '1000', '', '', '', '', '', '', '', '', '', '900', '', '1800', '', '', '', '', '25700', '308400',
-];
-
-// ─── Salary (component) sheet — component columns are generated per company ─
-
-export const SALARY_FIXED_COLUMNS = [CODE_COL, 'Effective From (YYYY-MM-DD)', 'Financial Year (e.g. 2025-26)'] as const;
-
 // ─── Education sheet (repeatable) ───────────────────────────────────────────
 
-export const EDUCATION_COLUMNS = [CODE_COL, 'Qualification', 'Institution', 'University', 'Year of Passing', 'Percentage'] as const;
+export const EDUCATION_COLUMNS = [DEVICE_ID_COL, 'Qualification', 'Institution', 'University', 'Year of Passing', 'Percentage'] as const;
 type EducationColumn = (typeof EDUCATION_COLUMNS)[number];
-const EDUCATION_EXAMPLE_ROW = ['NEW-001', 'B.Tech', 'ABC Engineering College', 'Anna University', '2016', '72'];
+const EDUCATION_EXAMPLE_ROW = ['105', 'B.Tech', 'ABC Engineering College', 'Anna University', '2016', '72'];
 
 // ─── Experience sheet (repeatable) ──────────────────────────────────────────
 
 export const EXPERIENCE_COLUMNS = [
-  CODE_COL, 'Company Name', 'Previous Designation', 'From Date (YYYY-MM-DD)', 'To Date (YYYY-MM-DD)', 'Reason for Leaving', 'Last Drawn Salary',
+  DEVICE_ID_COL, 'Company Name', 'Previous Designation', 'From Date (YYYY-MM-DD)', 'To Date (YYYY-MM-DD)', 'Reason for Leaving', 'Last Drawn Salary',
 ] as const;
 type ExperienceColumn = (typeof EXPERIENCE_COLUMNS)[number];
-const EXPERIENCE_EXAMPLE_ROW = ['NEW-001', 'Previous Co Pvt Ltd', 'Operator', '2020-01-01', '2024-12-31', 'Better opportunity', '18000'];
+const EXPERIENCE_EXAMPLE_ROW = ['105', 'Previous Co Pvt Ltd', 'Operator', '2020-01-01', '2024-12-31', 'Better opportunity', '18000'];
 
 // ─── Passport sheet ──────────────────────────────────────────────────────────
 
 export const PASSPORT_COLUMNS = [
-  CODE_COL, 'Passport Number', 'Place of Issue', 'Country of Issue', 'Issue Date (YYYY-MM-DD)', 'Expiry Date (YYYY-MM-DD)', 'Verification Status',
+  DEVICE_ID_COL, 'Passport Number', 'Place of Issue', 'Country of Issue', 'Issue Date (YYYY-MM-DD)', 'Expiry Date (YYYY-MM-DD)', 'Verification Status',
 ] as const;
 type PassportColumn = (typeof PASSPORT_COLUMNS)[number];
-const PASSPORT_EXAMPLE_ROW = ['NEW-001', '', '', '', '', '', ''];
+const PASSPORT_EXAMPLE_ROW = ['105', '', '', '', '', '', ''];
 
 // ─── Dependents sheet (repeatable) ──────────────────────────────────────────
 
-export const DEPENDENTS_COLUMNS = [CODE_COL, 'Dependent Name', 'Relationship', 'Date of Birth (YYYY-MM-DD)', 'Is Dependent (Yes/No)'] as const;
+export const DEPENDENTS_COLUMNS = [DEVICE_ID_COL, 'Dependent Name', 'Relationship', 'Date of Birth (YYYY-MM-DD)', 'Is Dependent (Yes/No)'] as const;
 type DependentColumn = (typeof DEPENDENTS_COLUMNS)[number];
-const DEPENDENTS_EXAMPLE_ROW = ['NEW-001', 'Priya Kumar', 'Spouse', '1997-03-10', 'Yes'];
+const DEPENDENTS_EXAMPLE_ROW = ['105', 'Priya Kumar', 'Spouse', '1997-03-10', 'Yes'];
 
 // ─── Emergency Contacts sheet (repeatable) ──────────────────────────────────
 
 export const EMERGENCY_CONTACTS_COLUMNS = [
-  CODE_COL, 'Contact Name', 'Relationship', 'Address', 'Home Phone', 'Mobile', 'Alternate Phone', 'Email', 'Is Primary (Yes/No)', 'Remarks',
+  DEVICE_ID_COL, 'Contact Name', 'Relationship', 'Address', 'Home Phone', 'Mobile', 'Alternate Phone', 'Email', 'Is Primary (Yes/No)', 'Remarks',
 ] as const;
 type EmergencyContactColumn = (typeof EMERGENCY_CONTACTS_COLUMNS)[number];
-const EMERGENCY_CONTACTS_EXAMPLE_ROW = ['NEW-001', 'Suresh Kumar', 'Father', '', '', '9840000001', '', '', 'Yes', ''];
+const EMERGENCY_CONTACTS_EXAMPLE_ROW = ['105', 'Suresh Kumar', 'Father', '', '', '9840000001', '', '', 'Yes', ''];
 
 // ─── Benefits sheet (repeatable — one row per benefit rate assigned) ───────
 
-export const BENEFITS_COLUMNS = [CODE_COL, 'Benefit Rate Code (see Reference Lists)'] as const;
+export const BENEFITS_COLUMNS = [DEVICE_ID_COL, 'Benefit Rate Code (see Reference Lists)'] as const;
 type BenefitsColumn = (typeof BENEFITS_COLUMNS)[number];
-const BENEFITS_EXAMPLE_ROW = ['NEW-001', ''];
+const BENEFITS_EXAMPLE_ROW = ['105', ''];
 
 // ─── Assets sheet (repeatable) ──────────────────────────────────────────────
 
 export const ASSETS_COLUMNS = [
-  CODE_COL, 'Asset Type (see Reference Lists)', 'Serial Number', 'Model', 'Asset Value', 'Issue Date (YYYY-MM-DD)', 'Expected Return Date (YYYY-MM-DD)', 'Notes',
+  DEVICE_ID_COL, 'Asset Type (see Reference Lists)', 'Serial Number', 'Model', 'Asset Value', 'Issue Date (YYYY-MM-DD)', 'Expected Return Date (YYYY-MM-DD)', 'Notes',
 ] as const;
 type AssetColumn = (typeof ASSETS_COLUMNS)[number];
-const ASSETS_EXAMPLE_ROW = ['NEW-001', '', '', '', '', '', '', ''];
+const ASSETS_EXAMPLE_ROW = ['105', '', '', '', '', '', '', ''];
 
 // ─── Skills sheet (repeatable) ──────────────────────────────────────────────
 
 export const SKILLS_COLUMNS = [
-  CODE_COL, 'Skill Category', 'Skill / Machine / Operation', 'Proficiency Level', 'Level %', 'Certified (Yes/No)', 'Certificate Number',
+  DEVICE_ID_COL, 'Skill Category', 'Skill / Machine / Operation', 'Proficiency Level', 'Level %', 'Certified (Yes/No)', 'Certificate Number',
   'Certified Date (YYYY-MM-DD)', 'Expiry Date (YYYY-MM-DD)', 'Evaluated By', 'Remarks',
 ] as const;
 type SkillColumn = (typeof SKILLS_COLUMNS)[number];
-const SKILLS_EXAMPLE_ROW = ['NEW-001', '', '', '', '', 'No', '', '', '', '', ''];
+const SKILLS_EXAMPLE_ROW = ['105', '', '', '', '', 'No', '', '', '', '', ''];
 
 // ─── KYC & Statutory sheet ──────────────────────────────────────────────────
 
 export const KYC_COLUMNS = [
-  CODE_COL,
+  DEVICE_ID_COL,
   'PAN Number',
   'Aadhaar Number',
   'Bank Name',
@@ -306,11 +282,13 @@ export const KYC_COLUMNS = [
 ] as const;
 type KycColumn = (typeof KYC_COLUMNS)[number];
 
-const KYC_REQUIRED: KycColumn[] = [CODE_COL, 'PAN Number', 'Aadhaar Number', 'Bank Account Number', 'IFSC Code'];
+// PAN and Aadhaar are optional on upload — HR or the employee fills them in
+// later from the profile. When present they are still format-checked below.
+const KYC_REQUIRED: KycColumn[] = [DEVICE_ID_COL, 'Bank Account Number', 'IFSC Code'];
 
 const KYC_EXAMPLE_ROW = ['NEW-001', 'ABCDE1234F', '123456789012', 'State Bank of India', 'Main Branch', '00000012345678', 'SBIN0001234', 'savings', '', '', ''];
 
-export const MANDATORY_SHEETS = ['Basic', 'Job Profile', 'CTC', 'Salary', 'KYC & Statutory'] as const;
+export const MANDATORY_SHEETS = ['Basic', 'Job Profile', 'KYC & Statutory'] as const;
 
 // ─── Template workbook ──────────────────────────────────────────────────────
 
@@ -332,25 +310,25 @@ function sheetFrom(header: readonly string[], example: readonly (string | number
  */
 const READ_ME_STEPS: (string | number)[][] = [
   ['STEP', 'WHAT TO DO'],
-  [1, 'Start with the Basic sheet — every other sheet is matched to it by the Employee Code column.'],
-  [2, 'Hiring someone new? Invent a short temporary code for them, e.g. NEW-001, NEW-002 — and use that exact same code on every sheet you fill in for that person.'],
-  [3, 'Updating someone already in the system? Use their real Employee Code (or Device ID) from the Employee Master export — not a temporary code.'],
-  [4, 'Basic, Job Profile, CTC, Salary and KYC & Statutory are mandatory. Every employee needs one row on each of these five sheets, or they will not be imported.'],
+  [1, 'Start with the Basic sheet — every other sheet is matched to it by the Device ID (Biometric) column.'],
+  [2, 'Use the same Device ID (Biometric) on every sheet you fill in for that person — it works for both a brand-new joiner and someone already in the system.'],
+  [3, 'A Device ID matching an existing employee updates that employee; a Device ID that does not match anyone creates a new employee (their real Employee Code is generated by the system).'],
+  [4, 'Basic, Job Profile and KYC & Statutory are mandatory. Every employee needs one row on each of these three sheets, or they will not be imported.'],
   [5, 'Personal & Contact, Education, Experience, Passport, Dependents, Emergency Contacts, Benefits, Assets and Skills are optional — leave a sheet blank for someone if it does not apply.'],
-  [6, 'Education, Experience, Dependents, Emergency Contacts, Benefits, Assets and Skills can each have more than one row per employee — add as many rows as needed, repeating the same Employee Code on each.'],
+  [6, 'Education, Experience, Dependents, Emergency Contacts, Benefits, Assets and Skills can each have more than one row per employee — add as many rows as needed, repeating the same Device ID on each.'],
   [7, 'For Company / Department / Designation / Employee Type / Category / Grade / Level / Asset Type, type the name exactly as it appears on the Reference Lists sheet — copy-paste from there is safest.'],
   [8, 'Dates go in YYYY-MM-DD (e.g. 2025-01-15). Yes/No columns take the word "Yes" or "No".'],
   [9, 'Save the file, then upload it on the Bulk Upload Employees page. Nothing is saved to the system yet — you get a report first, sheet by sheet, per employee.'],
   [10, 'Employees marked "Blocked" have not been imported. Click Download Error File — it is this same template with only the blocked/failed people, showing exactly what to fix. Fix those cells and upload it again.'],
   [11, 'Employees marked "Ready" or already "Imported" are unaffected by a re-upload of the error file — only the people still needing fixes are in it.'],
-  [12, ''],
+  [12, 'Two Basic rows sharing the same Device ID are rejected as a duplicate — every person needs their own, distinct Device ID.'],
+  [13, 'CTC and Salary are not part of this upload — enter those afterward from each employee\'s own profile page (CTC tab, Salary Details tab).'],
+  [14, ''],
   ['', 'Sheet-by-sheet reference:'],
   ['SHEET', 'MANDATORY?', 'ROWS PER EMPLOYEE', 'WHAT IT COVERS'],
   ['Basic', 'Yes', 'One', 'Name, company, department, designation, join date, reporting manager, probation/confirmation'],
   ['Job Profile', 'Yes', 'One', 'Wage type, payment mode, PF/ESI/bonus/LTA flags, overtime rules, leave allowance'],
   ['Personal & Contact', 'No', 'One', 'Date of birth, gender, marital status, permanent and present address'],
-  ['CTC', 'Yes', 'One', 'Fixed CTC breakup — Basic, HRA, allowances, Monthly/Annual CTC'],
-  ['Salary', 'Yes', 'One', 'Component-wise salary used by payroll — one column per active salary component'],
   ['Education', 'No', 'Many', 'Qualifications — one row per qualification'],
   ['Experience', 'No', 'Many', 'Previous employment — one row per past employer'],
   ['Passport', 'No', 'One', 'Passport number and validity, if applicable'],
@@ -359,7 +337,7 @@ const READ_ME_STEPS: (string | number)[][] = [
   ['Benefits', 'No', 'Many', 'Benefit rates assigned to this employee — one row per benefit, by its code'],
   ['Assets', 'No', 'Many', 'Company assets issued to this employee — one row per asset'],
   ['Skills', 'No', 'Many', 'Skill / machine / operation proficiency — one row per skill'],
-  ['KYC & Statutory', 'Yes', 'One', 'PAN, Aadhaar, bank account, IFSC — required for payroll'],
+  ['KYC & Statutory', 'Yes', 'One', 'Bank account and IFSC (required for payroll); PAN and Aadhaar can be added later'],
 ];
 
 function buildReadMeSheet(): XLSX.WorkSheet {
@@ -375,15 +353,6 @@ export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook
   XLSX.utils.book_append_sheet(wb, sheetFrom(BASIC_COLUMNS, BASIC_EXAMPLE_ROW), 'Basic');
   XLSX.utils.book_append_sheet(wb, sheetFrom(JOB_PROFILE_COLUMNS, JOB_PROFILE_EXAMPLE_ROW), 'Job Profile');
   XLSX.utils.book_append_sheet(wb, sheetFrom(PERSONAL_COLUMNS, PERSONAL_EXAMPLE_ROW), 'Personal & Contact');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(CTC_COLUMNS, CTC_EXAMPLE_ROW), 'CTC');
-
-  const salaryColumns = [...SALARY_FIXED_COLUMNS, ...masters.salaryComponents.map((c) => c.name)];
-  const salaryExample = [
-    'NEW-001', '2025-01-15', '2025-26',
-    ...masters.salaryComponents.map((c) => (c.name.toUpperCase().includes('BASIC') ? '15000' : '')),
-  ];
-  XLSX.utils.book_append_sheet(wb, sheetFrom(salaryColumns, salaryExample), 'Salary');
-
   XLSX.utils.book_append_sheet(wb, sheetFrom(EDUCATION_COLUMNS, EDUCATION_EXAMPLE_ROW), 'Education');
   XLSX.utils.book_append_sheet(wb, sheetFrom(EXPERIENCE_COLUMNS, EXPERIENCE_EXAMPLE_ROW), 'Experience');
   XLSX.utils.book_append_sheet(wb, sheetFrom(PASSPORT_COLUMNS, PASSPORT_EXAMPLE_ROW), 'Passport');
@@ -404,7 +373,6 @@ export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook
     refSheetColumn('Category', masters.categories, (o) => o.name),
     refSheetColumn('Grade', masters.grades, (o) => o.name),
     refSheetColumn('Level', masters.levels, (o) => o.name),
-    refSheetColumn('Salary Component (Salary sheet column names)', masters.salaryComponents, (o) => o.name),
     refSheetColumn('Asset Type', masters.assetMasters, (o) => o.name),
     refSheetColumn('Benefit Rate Code', masters.benefitRates, (o: OptionList[number]) => `${(o as unknown as { code: string }).code} — ${o.name}`),
     refSheetColumn(
@@ -437,6 +405,7 @@ export interface BasicPayload {
   oldEmployeeCode?: string;
   status: 'active';
   reportingManagerId?: number;
+  secondReportingManagerId?: number;
   departmentId: number;
   subDepartmentId?: number;
   designationId: number;
@@ -446,9 +415,7 @@ export interface BasicPayload {
   gradeId?: number;
   levelId?: number;
   unitId?: number;
-  productionLine?: string;
   additionalRole?: string;
-  teamGroup?: string;
   joinDate: string;
   probationPeriodMonths?: number;
   shiftAssignmentType?: string;
@@ -509,39 +476,6 @@ export interface PersonalPayload {
     presentPincode?: string;
     presentMobile?: string;
   };
-}
-
-export interface CtcPayload {
-  effectiveFrom: string;
-  basic: number;
-  hra: number;
-  specialAllowance: number;
-  conveyanceAllowance: number;
-  washAllowance: number;
-  canteen: number;
-  dislocationAllowance: number;
-  otherAllowance: number;
-  shiftAllowance: number;
-  attendanceBonus: number;
-  bonus: number;
-  lta: number;
-  medicalClaim: number;
-  employeePf: number;
-  employeeEsi: number;
-  employerPf: number;
-  employerEsi: number;
-  gratuity: number;
-  otherBenefits: number;
-  nonMonetaryBenefits: number;
-  monthlyCtc: number;
-  annualCtc: number;
-}
-
-export interface SalaryPayload {
-  effectiveFrom: string;
-  financialYear?: string;
-  grossSalary: number;
-  components: { salaryComponentId: number; amount: number }[];
 }
 
 export interface EducationPayload {
@@ -644,15 +578,13 @@ export interface RepeatableOutcome<T> {
 }
 
 export interface EmployeeImportRow {
-  code: string; // the code/temp-code that joins the sheets, as typed by HR
+  code: string; // the Device ID (Biometric) that joins the sheets, as typed by HR
   displayName: string;
-  isNewEmployee: boolean; // code not found among existing employees
+  isNewEmployee: boolean; // Device ID not found among existing employees
 
   // mandatory, single row
   basic: SheetOutcome<BasicPayload>;
   jobProfile: SheetOutcome<JobProfilePayload>;
-  ctc: SheetOutcome<CtcPayload>;
-  salary: SheetOutcome<SalaryPayload>;
   kyc: SheetOutcome<KycPayload>;
 
   // optional, single row
@@ -737,6 +669,7 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
   const gradeName = get('Grade');
   const levelName = get('Level');
   const mgrCode = get('Reporting Manager Employee Code');
+  const secondMgrCode = get('Second Reporting Manager Employee Code');
 
   if (subDepartmentName && !byName(masters.subDepartments, subDepartmentName)) errors.push(`Sub Department "${subDepartmentName}" not found`);
   if (unitName && !byName(masters.units, unitName)) errors.push(`Unit / Branch "${unitName}" not found`);
@@ -748,6 +681,12 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
   if (mgrCode) {
     reportingManagerId = masters.reportingManagers.find((e) => e.oldEmployeeCode === mgrCode || e.employeeCode === mgrCode)?.id;
     if (!reportingManagerId) errors.push(`Reporting Manager "${mgrCode}" not found (must already be an existing employee)`);
+  }
+
+  let secondReportingManagerId: number | undefined;
+  if (secondMgrCode) {
+    secondReportingManagerId = masters.reportingManagers.find((e) => e.oldEmployeeCode === secondMgrCode || e.employeeCode === secondMgrCode)?.id;
+    if (!secondReportingManagerId) errors.push(`Second Reporting Manager "${secondMgrCode}" not found (must already be an existing employee)`);
   }
 
   if (errors.length > 0 || !companyId || !departmentId || !designationId || !employeeTypeId || !joinDate) {
@@ -766,21 +705,20 @@ function parseBasicRow(row: Record<string, unknown>, masters: BulkImportMasters)
     title: get('Title') || undefined,
     fatherName: get("Father's Name") || undefined,
     middleName: undefined,
-    oldEmployeeCode: get('Device ID (Biometric)') || undefined,
+    oldEmployeeCode: get(DEVICE_ID_COL) || undefined,
     subDepartmentId: subDepartmentName ? byName(masters.subDepartments, subDepartmentName) : undefined,
     unitId: unitName ? byName(masters.units, unitName) : undefined,
     categoryId: categoryName ? byName(masters.categories, categoryName) : undefined,
     subCategory: get('Subcategory') || undefined,
     gradeId: gradeName ? byName(masters.grades, gradeName) : undefined,
     levelId: levelName ? byName(masters.levels, levelName) : undefined,
-    productionLine: get('Production Line') || undefined,
     additionalRole: get('Additional Role') || undefined,
-    teamGroup: get('Team Group') || undefined,
     // alreadyConfirmed → no probation period sent, so the create chain lands
     // straight on CONFIRMED (see creationChain in lib/employee/lifecycle.ts).
     probationPeriodMonths: alreadyConfirmed ? undefined : probationRaw ? Number(probationRaw) : undefined,
     shiftAssignmentType: get('Shift Assignment Type (GENERAL/ROTATIONAL)') || undefined,
     reportingManagerId,
+    secondReportingManagerId,
   };
 
   return { payload, errors: [] };
@@ -850,76 +788,6 @@ function parsePersonalRow(row: Record<string, unknown>): { payload?: PersonalPay
         presentPincode: str(g('Present Pincode')) || undefined,
         presentMobile: str(g('Present Mobile')) || undefined,
       },
-    },
-    errors: [],
-  };
-}
-
-function parseCtcRow(row: Record<string, unknown>): { payload?: CtcPayload; errors: string[] } {
-  const errors: string[] = [];
-  for (const col of CTC_REQUIRED) {
-    if (!str(row[col])) errors.push(`${col} is required`);
-  }
-  const effectiveFrom = toIsoDate(row['Effective From (YYYY-MM-DD)']);
-  if (str(row['Effective From (YYYY-MM-DD)']) && !effectiveFrom) errors.push('Effective From is not a valid date');
-  if (errors.length > 0 || !effectiveFrom) return { errors };
-
-  const n = (c: CtcColumn) => num(row[c]) ?? 0;
-  const payload: CtcPayload = {
-    effectiveFrom,
-    basic: n('Basic'),
-    hra: n('HRA'),
-    specialAllowance: n('Special Allowance'),
-    conveyanceAllowance: n('Conveyance Allowance'),
-    washAllowance: n('Wash Allowance'),
-    canteen: n('Canteen'),
-    dislocationAllowance: n('Dislocation Allowance'),
-    otherAllowance: n('Other Allowance'),
-    shiftAllowance: n('Shift Allowance'),
-    attendanceBonus: n('Attendance Bonus'),
-    bonus: n('Bonus'),
-    lta: n('LTA'),
-    medicalClaim: n('Medical Claim'),
-    employeePf: n('Employee PF'),
-    employeeEsi: n('Employee ESI'),
-    employerPf: n('Employer PF'),
-    employerEsi: n('Employer ESI'),
-    gratuity: n('Gratuity'),
-    otherBenefits: n('Other Benefits'),
-    nonMonetaryBenefits: n('Non-Monetary Benefits'),
-    monthlyCtc: n('Monthly CTC'),
-    annualCtc: n('Annual CTC'),
-  };
-  if (payload.monthlyCtc < payload.basic) errors.push('Monthly CTC cannot be less than Basic');
-  if (errors.length > 0) return { errors };
-  return { payload, errors: [] };
-}
-
-function parseSalaryRow(row: Record<string, unknown>, masters: BulkImportMasters): { payload?: SalaryPayload; errors: string[] } {
-  const errors: string[] = [];
-  const effectiveFrom = toIsoDate(row['Effective From (YYYY-MM-DD)']);
-  if (!str(row['Effective From (YYYY-MM-DD)'])) errors.push('Effective From is required');
-  else if (!effectiveFrom) errors.push('Effective From is not a valid date');
-
-  const components: { salaryComponentId: number; amount: number }[] = [];
-  let grossSalary = 0;
-  for (const comp of masters.salaryComponents) {
-    const amount = num(row[comp.name]);
-    if (amount !== undefined && amount > 0) {
-      components.push({ salaryComponentId: comp.id, amount });
-      grossSalary += amount;
-    }
-  }
-  if (components.length === 0) errors.push('At least one salary component amount is required');
-
-  if (errors.length > 0 || !effectiveFrom) return { errors };
-
-  return {
-    payload: {
-      effectiveFrom,
-      financialYear: str(row['Financial Year (e.g. 2025-26)']) || undefined,
-      grossSalary,
-      components,
     },
     errors: [],
   };
@@ -1120,9 +988,9 @@ function parseSkillRow(row: Record<string, unknown>): { payload?: SkillPayload; 
 }
 
 /**
- * Reads all sheets and groups rows by the Employee Code column. Rows whose
- * code cell is blank are skipped (reported separately, not silently
- * dropped) — a blank code can't be joined to anything.
+ * Reads all sheets and groups rows by the Device ID (Biometric) column.
+ * Rows whose Device ID cell is blank are skipped (reported separately, not
+ * silently dropped) — a blank Device ID can't be joined to anything.
  */
 export function parseImportWorkbook(
   file: ArrayBuffer,
@@ -1143,8 +1011,6 @@ export function parseImportWorkbook(
         isNewEmployee: !existingCodes.has(code.toUpperCase()),
         basic: { present: false, errors: [] },
         jobProfile: { present: false, errors: [] },
-        ctc: { present: false, errors: [] },
-        salary: { present: false, errors: [] },
         kyc: { present: false, errors: [] },
         personal: { present: false, errors: [] },
         passport: { present: false, errors: [] },
@@ -1169,7 +1035,7 @@ export function parseImportWorkbook(
     if (!rows) return;
     rows.forEach((row, i) => {
       const rowNum = i + 2;
-      const code = str(row[CODE_COL]);
+      const code = str(row[DEVICE_ID_COL]);
       if (!code) {
         blankCodeRows.push({ sheet: sheetName, row: rowNum });
         return;
@@ -1178,10 +1044,20 @@ export function parseImportWorkbook(
     });
   }
 
-  forEachRow('Basic', (code, row) => {
+  // Tracks how many Basic rows each Device ID has seen so far, purely to
+  // detect a duplicate — two different people can't legitimately share one
+  // Device ID. A Device ID repeating across OTHER sheets (Job Profile, KYC,
+  // ...) for the same person is normal and untouched by this.
+  const basicRowsSeen = new Map<string, number>();
+  forEachRow('Basic', (code, row, rowNum) => {
     const entry = ensure(code);
     const { payload, errors } = parseBasicRow(row, masters);
-    entry.basic = { present: true, payload, errors };
+    const seenCount = (basicRowsSeen.get(code) ?? 0) + 1;
+    basicRowsSeen.set(code, seenCount);
+    const allErrors = seenCount > 1
+      ? [...errors, `Duplicate Biometric Code "${code}" — appears on more than one Basic sheet row (row ${rowNum})`]
+      : errors;
+    entry.basic = { present: true, payload, errors: allErrors };
     if (payload) entry.displayName = `${payload.firstName} ${payload.lastName}`.trim();
   });
   forEachRow('Job Profile', (code, row) => {
@@ -1191,14 +1067,6 @@ export function parseImportWorkbook(
   forEachRow('Personal & Contact', (code, row) => {
     const { payload, errors } = parsePersonalRow(row);
     ensure(code).personal = { present: true, payload, errors };
-  });
-  forEachRow('CTC', (code, row) => {
-    const { payload, errors } = parseCtcRow(row);
-    ensure(code).ctc = { present: true, payload, errors };
-  });
-  forEachRow('Salary', (code, row) => {
-    const { payload, errors } = parseSalaryRow(row, masters);
-    ensure(code).salary = { present: true, payload, errors };
   });
   forEachRow('Passport', (code, row) => {
     const { payload, errors } = parsePassportRow(row);
@@ -1256,12 +1124,6 @@ export function validateBatch(rows: EmployeeImportRow[]): void {
     if (!r.jobProfile.present) reasons.push('Missing on Job Profile sheet (mandatory)');
     else if (r.jobProfile.errors.length) reasons.push(...r.jobProfile.errors.map((e) => `Job Profile: ${e}`));
 
-    if (!r.ctc.present) reasons.push('Missing on CTC sheet (mandatory)');
-    else if (r.ctc.errors.length) reasons.push(...r.ctc.errors.map((e) => `CTC: ${e}`));
-
-    if (!r.salary.present) reasons.push('Missing on Salary sheet (mandatory)');
-    else if (r.salary.errors.length) reasons.push(...r.salary.errors.map((e) => `Salary: ${e}`));
-
     if (!r.kyc.present) reasons.push('Missing on KYC & Statutory sheet (mandatory)');
     else if (r.kyc.errors.length) reasons.push(...r.kyc.errors.map((e) => `KYC: ${e}`));
 
@@ -1287,7 +1149,6 @@ export function validateBatch(rows: EmployeeImportRow[]): void {
 /** Builds a workbook containing only the given rows' sheets, with Status/Error columns appended. */
 export function buildErrorWorkbook(rows: EmployeeImportRow[], masters: BulkImportMasters): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
-  const salaryColumns = [...SALARY_FIXED_COLUMNS, ...masters.salaryComponents.map((c) => c.name)];
 
   function addSingleSheet(name: string, columns: readonly string[], pick: (r: EmployeeImportRow) => { present: boolean; errors: string[] }) {
     const header = [...columns, 'Status', 'Error'];
@@ -1295,8 +1156,8 @@ export function buildErrorWorkbook(rows: EmployeeImportRow[], masters: BulkImpor
     for (const r of rows) {
       const outcome = pick(r);
       const status = !outcome.present ? 'MISSING' : outcome.errors.length ? 'ERROR' : 'OK';
-      const errorText = !outcome.present ? 'No row on this sheet for this Employee Code' : outcome.errors.join('; ');
-      const cells = columns.map((c) => (c === CODE_COL ? r.code : ''));
+      const errorText = !outcome.present ? 'No row on this sheet for this Device ID' : outcome.errors.join('; ');
+      const cells = columns.map((c) => (c === DEVICE_ID_COL ? r.code : ''));
       body.push([...cells, status, errorText]);
     }
     const sheet = XLSX.utils.aoa_to_sheet([header, ...body]);
@@ -1306,12 +1167,10 @@ export function buildErrorWorkbook(rows: EmployeeImportRow[], masters: BulkImpor
 
   addSingleSheet('Basic', BASIC_COLUMNS, (r) => r.basic);
   addSingleSheet('Job Profile', JOB_PROFILE_COLUMNS, (r) => r.jobProfile);
-  addSingleSheet('CTC', CTC_COLUMNS, (r) => r.ctc);
-  addSingleSheet('Salary', salaryColumns, (r) => r.salary);
   addSingleSheet('KYC & Statutory', KYC_COLUMNS, (r) => r.kyc);
 
   const summary: (string | number)[][] = [
-    ['Employee Code', 'Name', 'Status', 'Blocking Reasons', 'Warnings (repeatable rows skipped)'],
+    ['Device ID (Biometric)', 'Name', 'Status', 'Blocking Reasons', 'Warnings (repeatable rows skipped)'],
     ...rows.map((r) => [r.code, r.displayName, r.blocked ? 'BLOCKED' : 'OK', r.blockReasons.join('; '), r.warnings.join('; ')]),
   ];
   const summarySheet = XLSX.utils.aoa_to_sheet(summary);

@@ -5,8 +5,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast } from '@/components/ui';
+import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -62,6 +63,19 @@ export default function AttendanceSummaryReportPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
   const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`); };
 
+  const deptChartData = useMemo(
+    () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, count: d.count })),
+    [data]
+  );
+  const compositionData = useMemo(() => {
+    if (!data) return [];
+    return [
+      { name: 'Payable Days', value: data.totals.payableDays ?? 0 },
+      { name: 'LOP Days', value: data.totals.lopDays ?? 0 },
+      { name: 'Holiday Worked', value: data.totals.holidayWorkedDays ?? 0 },
+    ];
+  }, [data]);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -89,6 +103,14 @@ export default function AttendanceSummaryReportPage() {
       />
       {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : data ? (
         <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ReportChartCard title="Headcount by Department" subtitle="Employees with attendance records this period">
+              <ReportBarChart data={deptChartData} xKey="name" yKey="count" seriesName="Employees" />
+            </ReportChartCard>
+            <ReportChartCard title="Days Composition" subtitle="Payable vs LOP vs holiday-worked days">
+              <ReportDonutChart data={compositionData} centerSubtext="days" />
+            </ReportChartCard>
+          </div>
           <SectionCard title="Totals" flush>
             <table className="w-full text-sm">
               <tbody>

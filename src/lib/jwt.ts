@@ -10,9 +10,13 @@
 
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 
-const secret = new TextEncoder().encode(
-  process.env.JWT_SECRET ?? 'suki-hrms-super-secret-jwt-key'
-);
+if (!process.env.JWT_SECRET) {
+  throw new Error(
+    'JWT_SECRET is not set. Refusing to start — every install must set its own secret; there is no shared default.'
+  );
+}
+
+const secret = new TextEncoder().encode(process.env.JWT_SECRET);
 
 const expiresIn = '24h';
 
@@ -50,7 +54,7 @@ export async function verifyTokenJose(token: string): Promise<TokenPayload | nul
 
 import jwt from 'jsonwebtoken';
 
-const nodeSecret = process.env.JWT_SECRET ?? 'suki-hrms-super-secret-jwt-key';
+const nodeSecret = process.env.JWT_SECRET as string;
 
 /** Sign a JWT using jsonwebtoken (Node-only). Use in API routes / server actions. */
 export function signTokenNode(

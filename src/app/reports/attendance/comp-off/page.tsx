@@ -6,12 +6,13 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, type BadgeTone,
 } from '@/components/ui';
+import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -209,6 +210,25 @@ export default function CompOffReportPage() {
 
   const hasRows = (data?.rows.length ?? 0) > 0;
 
+  const movementChartData = useMemo(() => {
+    if (!data) return [];
+    return [
+      { name: 'Credits', value: data.totals.creditsThisMonth },
+      { name: 'Debits', value: data.totals.debitsThisMonth },
+      { name: 'Expired', value: data.totals.expiredThisMonth },
+      { name: 'Encashed', value: data.totals.encashedThisMonth },
+    ];
+  }, [data]);
+  const topBalanceChartData = useMemo(
+    () =>
+      (data?.rows ?? [])
+        .slice()
+        .sort((a, b) => b.currentBalance - a.currentBalance)
+        .slice(0, 10)
+        .map((r) => ({ name: r.employeeCode, balance: r.currentBalance })),
+    [data]
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -276,6 +296,15 @@ export default function CompOffReportPage() {
             <KPICard label="Debits (This Month)" value={data.totals.debitsThisMonth.toFixed(2)} tone="danger" />
             <KPICard label="OT Comp-Off Days" value={data.totals.otCompOffCount} tone="accent" />
           </KPIGrid>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ReportChartCard title="Balance Movement (This Month)">
+              <ReportBarChart data={movementChartData} xKey="name" yKey="value" seriesName="Days" />
+            </ReportChartCard>
+            <ReportChartCard title="Top 10 Current Balances">
+              <ReportBarChart data={topBalanceChartData} horizontal xKey="name" yKey="balance" seriesName="Balance" />
+            </ReportChartCard>
+          </div>
 
           {/* Summary Table */}
           <SectionCard

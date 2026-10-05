@@ -185,7 +185,8 @@ export default function SlabPage<T extends SlabRecord>({
     const res = await fetch(`${apiPath}/${id}`, { method: 'DELETE' });
     if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Deactivate failed'); return; }
     fetchData();
-    toast.success('Deactivated successfully.');
+    const body = await res.json().catch(() => null);
+    toast.success(`${body?.message ?? 'Deactivated'} successfully.`);
   };
 
   // Add standard columns: effectiveFrom, effectiveTo, status

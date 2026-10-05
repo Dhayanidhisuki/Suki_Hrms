@@ -6,12 +6,13 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, leaveStatusTone, useToast,
 } from '@/components/ui';
+import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -161,6 +162,21 @@ export default function LeaveReportPage() {
 
   const hasRows = (data?.applications.length ?? 0) > 0 || (data?.balances.length ?? 0) > 0;
 
+  const statusChartData = useMemo(() => {
+    if (!data) return [];
+    return [
+      { name: 'Approved', value: data.statusSummary.approved },
+      { name: 'Pending Manager', value: data.statusSummary.pendingManager },
+      { name: 'Pending HR', value: data.statusSummary.pendingHr },
+      { name: 'Rejected', value: data.statusSummary.rejected },
+      { name: 'Cancelled', value: data.statusSummary.cancelled },
+    ];
+  }, [data]);
+  const byTypeChartData = useMemo(
+    () => (data?.byLeaveType ?? []).map((t) => ({ name: t.leaveType, days: t.days })),
+    [data]
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -209,6 +225,15 @@ export default function LeaveReportPage() {
             <KPICard label="Rejected" value={data.statusSummary.rejected} tone="danger" />
             <KPICard label="Cancelled" value={data.statusSummary.cancelled} tone="info" />
           </KPIGrid>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <ReportChartCard title="Applications by Status">
+              <ReportDonutChart data={statusChartData} centerSubtext="applications" />
+            </ReportChartCard>
+            <ReportChartCard title="Days by Leave Type">
+              <ReportBarChart data={byTypeChartData} xKey="name" yKey="days" seriesName="Days" />
+            </ReportChartCard>
+          </div>
 
           {/* By Leave Type */}
           {data.byLeaveType.length > 0 && (

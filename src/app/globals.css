@@ -158,6 +158,16 @@ table td {
   overflow: visible;
 }
 
+/* The login page is always blue, so its loader must not follow the user's theme.
+   Pinned either by the login route's own loader (data-loader-blue) or, for the
+   navigation overlay, whenever the login page is on screen (data-login-page). */
+[data-loader-blue],
+html:has([data-login-page]) [data-page-loader] {
+  --logo-grad-1: #071c58;
+  --logo-grad-2: #208bf8;
+  --logo-grad-3: #bfecff;
+}
+
 .h-puzzle-stop-top {
   stop-color: var(--logo-grad-3, #bfecff);
 }

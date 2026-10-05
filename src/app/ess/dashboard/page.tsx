@@ -7,7 +7,9 @@ import { Button, KPICard, PageHeader, SearchableSelect, SectionCard, StatusBadge
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
-import { AnnouncementPopup } from '@/components/ess/AnnouncementPopup';
+import { Pin, Megaphone } from 'lucide-react';
+import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
+import { CelebrationsCard } from '@/components/ess/CelebrationsCard';
 
 // ── Types matching /api/workforce/my-dashboard ────────────────────────────────
 
@@ -392,10 +394,8 @@ export default function EssDashboardPage() {
 
   return (
     <div className="space-y-5">
-      {/* Celebratory unread-announcement card — queues every unread item
-          and posts a read receipt on Confirm. Renders nothing when the
-          employee is caught up. */}
-      <AnnouncementPopup />
+      {/* AnnouncementPopup lives in AppShell now — it pops on every
+          authenticated page, not just this dashboard. */}
       {/* Tabs + greeting header */}
       <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
         <span
@@ -1004,15 +1004,15 @@ export default function EssDashboardPage() {
       <SectionCard
         title={
           <span className="flex items-center gap-2">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-info)" strokeWidth="2" strokeLinecap="round"><path d="M3 11v3a1 1 0 0 0 1 1h1l3 4v-4h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v0" /></svg>
+            <Megaphone size={15} strokeWidth={2} style={{ color: 'var(--text-primary)' }} />
             Announcements
             {announcementsUnread > 0 && (
-              <StatusBadge tone="danger">{announcementsUnread} unread</StatusBadge>
+              <AnnouncementBadge strong>{announcementsUnread} unread</AnnouncementBadge>
             )}
           </span>
         }
         actions={
-          <Link href="/ess/announcements" className="text-xs font-semibold" style={{ color: 'var(--color-info)' }}>
+          <Link href="/ess/announcements" className="text-xs font-semibold underline" style={{ color: 'var(--text-primary)' }}>
             View all
           </Link>
         }
@@ -1025,21 +1025,27 @@ export default function EssDashboardPage() {
               <Link
                 key={a.id}
                 href={`/ess/announcements?id=${a.id}`}
-                className="flex items-center gap-3 rounded-xl border px-3 py-2.5 transition hover:border-[color:var(--color-info)]"
+                className="flex items-center gap-3 rounded-xl border px-3 py-2.5 transition hover:border-[color:var(--text-primary)]"
                 style={{ borderColor: 'var(--border-main)' }}
               >
-                {!a.readAt && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: 'var(--color-info)' }} />}
-                <span className="min-w-0 flex-1 truncate text-[13px]" style={fg}>{a.title}</span>
-                {a.priority === 'IMPORTANT' && (
-                  <StatusBadge tone="danger">IMPORTANT</StatusBadge>
+                {!a.readAt ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: 'var(--text-primary)' }} />
+                ) : (
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ border: '1.5px solid var(--border-main)' }} />
                 )}
-                <StatusBadge tone="neutral">{a.category}</StatusBadge>
+                <span className={`min-w-0 flex-1 truncate text-[13px] ${a.readAt ? 'font-normal' : 'font-semibold'}`} style={fg}>{a.title}</span>
+                {a.priority === 'IMPORTANT' && (
+                  <AnnouncementBadge strong icon={<Pin size={11} strokeWidth={2.5} />}>IMPORTANT</AnnouncementBadge>
+                )}
+                <AnnouncementBadge icon={<CategoryIcon category={a.category} />}>{a.category}</AnnouncementBadge>
                 <span className="shrink-0 text-[11px]" style={muted}>{fmtDate(a.publishedAt)}</span>
               </Link>
             ))
           )}
         </div>
       </SectionCard>
+
+      <CelebrationsCard />
     </div>
   );
 }

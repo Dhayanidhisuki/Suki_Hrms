@@ -35,12 +35,19 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const existing = await getGnrInScope(id, scope.companyId);
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const blocked = ['INWARD_RECORDED', 'OUTWARD_RECORDED', 'COMPLETED', 'CANCELLED', 'REJECTED'];
-  if (blocked.includes(existing.status)) {
-    return NextResponse.json({ error: 'Cannot edit after transaction is completed/cancelled' }, { status: 400 });
-  }
-
   const body = await request.json();
+
+  // BRD §6: post-completion changes are allowed only as a controlled
+  // correction — a reason is mandatory and the edit is audited.
+  const terminal = ['COMPLETED', 'CANCELLED', 'REJECTED'];
+  if (terminal.includes(existing.status)) {
+    return NextResponse.json({ error: 'Cannot edit a completed/cancelled/rejected GNR' }, { status: 400 });
+  }
+  const recorded = ['INWARD_RECORDED', 'OUTWARD_RECORDED', 'ACKNOWLEDGED'];
+  const isCorrection = recorded.includes(existing.status);
+  if (isCorrection && !body?.correctionReason?.trim()) {
+    return NextResponse.json({ error: 'A correction reason is required after the movement is recorded' }, { status: 400 });
+  }
   const parsed = gnrSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
@@ -93,6 +100,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         include: { lineItems: true },
       });
     });
+
+    const { logVisitorAudit } = await import('@/lib/visitor-audit');
+    logVisitorAudit(
+      scope.companyId, 'GNR', updated.id,
+      isCorrection ? 'CORRECTION' : 'UPDATED', userId,
+      isCorrection ? `Correction: ${body.correctionReason}` : `GNR ${updated.gnrNo} updated`
+    );
 
     return NextResponse.json(updated);
   } catch (err) {

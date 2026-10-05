@@ -11,12 +11,13 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, Spinner,
   type BadgeTone, type Column,
 } from '@/components/ui';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 
 interface Row {
   // DataTable keys rows by `id`; coverage is per employee, and an employee
@@ -177,6 +178,11 @@ export default function GoalCoverageReportPage() {
     XLSX.writeFile(wb, `goal-coverage-${cycle?.code ?? cycleId}.xlsx`);
   };
 
+  const byStatusChartData = useMemo(
+    () => Object.entries(summary.byStatus).map(([name, value]) => ({ name: titleCase(name), value })),
+    [summary]
+  );
+
   const columns: Column<Row>[] = [
     {
       key: 'employee',
@@ -301,6 +307,12 @@ export default function GoalCoverageReportPage() {
             <KPICard label="Accepted" value={`${summary.acceptedPct}%`} tone={summary.acceptedPct >= 100 ? 'success' : 'warning'} subtitle={`${summary.accepted} of ${summary.eligible}`} />
             <KPICard label="Not assigned" value={summary.notAssigned} tone={summary.notAssigned > 0 ? 'danger' : 'success'} subtitle={summary.notAssigned > 0 ? 'No goal set for this cycle' : 'Everyone has goals'} />
           </KPIGrid>
+
+          {byStatusChartData.length > 0 && (
+            <ReportChartCard title="Goal Status Breakdown">
+              <ReportDonutChart data={byStatusChartData} centerSubtext="employees" />
+            </ReportChartCard>
+          )}
 
           <SectionCard title="Coverage" count={loading ? undefined : summary.shown} flush>
             {loading ? (

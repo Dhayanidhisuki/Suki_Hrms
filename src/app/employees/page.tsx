@@ -223,14 +223,14 @@ function EmployeeListPageInner() {
   const exportHref = `/api/employees/export${exportQuery ? `?${exportQuery}` : ''}`;
 
   const columns: Column<EmployeeListItem>[] = [
+    // Reference Code (the system-generated EMP001, EMP002, …) leads; the
+    // company's own Employee Code follows.
+    { key: 'employeeCode', label: 'Reference Code', className: 'font-medium', stickyWidth: 140, sortable: true },
     {
       key: 'oldEmployeeCode',
       label: 'Employee Code',
-      className: 'font-medium',
-      stickyWidth: 140,
       render: (row) => row.oldEmployeeCode ?? '—',
     },
-    { key: 'employeeCode', label: 'Reference Code', sortable: true },
     {
       key: 'name',
       label: 'Name',

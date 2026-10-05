@@ -2,7 +2,7 @@
 export default function HeadcountCell({ current, sanctioned }: { current: number; sanctioned: number | null }) {
   if (sanctioned == null) {
     return (
-      <span style={{ color: 'var(--text-primary)' }}>
+      <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>
         {current} / —
       </span>
     );
@@ -27,7 +27,8 @@ export default function HeadcountCell({ current, sanctioned }: { current: number
 
   return (
     <div className="flex items-center gap-2">
-      <span style={{ color: 'var(--text-primary)' }}>
+      {/* Fixed-width, equal-width digits so the badge starts at the same x on every row. */}
+      <span className="inline-block min-w-[5rem] whitespace-nowrap tabular-nums" style={{ color: 'var(--text-primary)' }}>
         {current} / {sanctioned}
       </span>
       <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: badge.bg, color: badge.fg }} title={badge.title}>

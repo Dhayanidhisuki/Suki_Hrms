@@ -23,6 +23,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+  // BRD §7: pass downloads are auditable events.
+  const { logVisitorAudit } = await import('@/lib/visitor-audit');
+  logVisitorAudit(scope.companyId, 'VISITOR', pass.id, 'PASS_DOWNLOADED',
+    Number(request.headers.get('x-user-id')) || null, `Visitor pass PDF ${pass.gatePassNo}`);
+
   const pdf = await generateVisitorPassPdf(pass);
   return new NextResponse(Buffer.from(pdf), {
     headers: {

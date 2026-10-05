@@ -1,18 +1,18 @@
 /**
  * Recruitment Reports — BRD §18.
- * Single page with tabs for 9 report types.
+ * Single page with tabs for 8 report types.
  */
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, PageHeader, StatusBadge, statusTone, Tabs, useToast, type Column as TableColumn } from '@/components/ui';
+import { ReportChartCard, ReportBarChart, ReportDonutChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
 
 const REPORT_TABS = [
   { key: 'pipeline', label: 'Applicant Pipeline' },
   { key: 'time-to-hire', label: 'Time-to-Hire' },
   { key: 'sla-breach', label: 'SLA Breach' },
-  { key: 'source-wise', label: 'Source-wise' },
   { key: 'offer-acceptance', label: 'Offer Acceptance' },
   { key: 'rejection', label: 'Rejection' },
   { key: 'interviewer-perf', label: 'Interviewer Performance' },
@@ -48,12 +48,6 @@ const COLUMNS: Record<ReportKey, Column[]> = {
     { key: 'stage', label: 'Stage' },
     { key: 'daysInStage', label: 'Days in Stage' },
     { key: 'slaDays', label: 'SLA (days)' },
-  ],
-  'source-wise': [
-    { key: 'channel', label: 'Channel' },
-    { key: 'total', label: 'Total' },
-    { key: 'joined', label: 'Joined' },
-    { key: 'conversionRate', label: 'Conversion %' },
   ],
   'offer-acceptance': [
     { key: 'offerNo', label: 'Offer No' },
@@ -92,6 +86,30 @@ const COLUMNS: Record<ReportKey, Column[]> = {
 /** Status-shaped report columns render as pills; counts/scores/sums right-align. */
 const STATUS_KEYS = new Set(['status', 'joiningStatus', 'result']);
 const NUMERIC_KEYS = new Set(['daysToHire', 'daysInStage', 'slaDays', 'total', 'joined', 'conversionRate', 'proposedSalary', 'totalScore']);
+
+function groupLabel(row: Record<string, unknown>, key: string): string {
+  const v = row[key];
+  if (v === null || v === undefined || v === '') return 'Unknown';
+  if (typeof v === 'object' && 'name' in (v as Record<string, unknown>)) return String((v as Record<string, unknown>).name);
+  return String(v);
+}
+
+type ChartConfig =
+  | { type: 'bar'; groupBy: string; horizontal?: boolean }
+  | { type: 'avgBar'; groupBy: string; valueKey: string; horizontal?: boolean }
+  | { type: 'donut'; groupBy: string }
+  | { type: 'grouped'; xKey: string; series: { key: string; name: string }[] };
+
+const CHART_CONFIG: Partial<Record<ReportKey, ChartConfig>> = {
+  pipeline: { type: 'bar', groupBy: 'status' },
+  'time-to-hire': { type: 'avgBar', groupBy: 'department', valueKey: 'daysToHire' },
+  'sla-breach': { type: 'bar', groupBy: 'stage', horizontal: true },
+  'offer-acceptance': { type: 'donut', groupBy: 'status' },
+  rejection: { type: 'donut', groupBy: 'reason' },
+  'interviewer-perf': { type: 'avgBar', groupBy: 'interviewer', valueKey: 'totalScore', horizontal: true },
+  joining: { type: 'donut', groupBy: 'joiningStatus' },
+  bgv: { type: 'donut', groupBy: 'status' },
+};
 
 function formatValue(row: Record<string, unknown>, key: string): string {
   const v = row[key];
@@ -136,6 +154,55 @@ export default function RecruitmentReportsPage() {
   }, [activeReport, fetchData]);
 
   const columns = COLUMNS[activeReport];
+  const chartConfig = CHART_CONFIG[activeReport];
+
+  const chart = useMemo(() => {
+    if (!chartConfig || data.length === 0) return null;
+    if (chartConfig.type === 'grouped') {
+      const xKey = chartConfig.xKey;
+      const labels = data.map((r) => groupLabel(r, xKey));
+      return (
+        <ReportGroupedBarChart
+          columns={labels}
+          series={chartConfig.series.map((s) => ({
+            name: s.name,
+            values: data.map((r) => Number(r[s.key]) || 0),
+          }))}
+        />
+      );
+    }
+    if (chartConfig.type === 'bar') {
+      const counts = new Map<string, number>();
+      for (const r of data) {
+        const label = groupLabel(r, chartConfig.groupBy);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      const chartData = Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+      return <ReportBarChart data={chartData} horizontal={chartConfig.horizontal} xKey="name" yKey="count" seriesName="Count" />;
+    }
+    if (chartConfig.type === 'avgBar') {
+      const sums = new Map<string, { total: number; n: number }>();
+      for (const r of data) {
+        const label = groupLabel(r, chartConfig.groupBy);
+        const v = Number(r[chartConfig.valueKey]) || 0;
+        const cur = sums.get(label) ?? { total: 0, n: 0 };
+        cur.total += v; cur.n += 1;
+        sums.set(label, cur);
+      }
+      const chartData = Array.from(sums.entries()).map(([name, { total, n }]) => ({ name, avg: n ? total / n : 0 }));
+      return <ReportBarChart data={chartData} horizontal={chartConfig.horizontal} xKey="name" yKey="avg" seriesName="Average" />;
+    }
+    if (chartConfig.type === 'donut') {
+      const counts = new Map<string, number>();
+      for (const r of data) {
+        const label = groupLabel(r, chartConfig.groupBy);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      const chartData = Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
+      return <ReportDonutChart data={chartData} centerSubtext="records" />;
+    }
+    return null;
+  }, [chartConfig, data]);
 
   const tableColumns: TableColumn<ReportRow>[] = columns.map((c) => ({
     key: c.key,
@@ -153,7 +220,7 @@ export default function RecruitmentReportsPage() {
       <PageHeader
         eyebrow="Recruitment"
         title="Recruitment Reports"
-        description="BRD §18 — 9 report types."
+        description="BRD §18 — 8 report types."
       />
 
       <div className="overflow-x-auto">
@@ -167,6 +234,12 @@ export default function RecruitmentReportsPage() {
         loading={loading}
         emptyMessage="No data for this report."
       />
+
+      {chart && (
+        <ReportChartCard title={REPORT_TABS.find((t) => t.key === activeReport)?.label ?? 'Chart'}>
+          {chart}
+        </ReportChartCard>
+      )}
 
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         Showing {data.length} record{data.length !== 1 ? 's' : ''}.

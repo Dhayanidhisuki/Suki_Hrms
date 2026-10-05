@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,6 +42,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     hostName: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`,
     reason: undefined,
   });
+
+  logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'CANCELLED', userId, `Pass ${updated.gatePassNo} cancelled`);
 
   return NextResponse.json(updated);
 }

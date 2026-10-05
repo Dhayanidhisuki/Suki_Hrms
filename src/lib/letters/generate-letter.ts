@@ -33,6 +33,7 @@ export const LETTER_TYPES = [
   'INTERNAL_TRANSFER',
   'INTERNSHIP_ACCEPTANCE',
   'INTERNSHIP_COMPLETION',
+  'INCREMENT_LETTER',
 ] as const;
 export type LetterType = (typeof LETTER_TYPES)[number];
 
@@ -50,6 +51,7 @@ export const SPECS: Record<LetterType, { title: string; prefix: string; owner: '
   INTERNAL_TRANSFER: { title: 'INTERNAL JOB TRANSFER LETTER', prefix: 'KAPLHR/Trans', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   INTERNSHIP_ACCEPTANCE: { title: 'INTERNSHIP ACCEPTANCE LETTER', prefix: 'KAPLHR/IntA', owner: 'CANDIDATE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   INTERNSHIP_COMPLETION: { title: 'INTERNSHIP COMPLETION CERTIFICATE', prefix: 'KAPLHR/IntC', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
+  INCREMENT_LETTER: { title: 'INCREMENT LETTER', prefix: 'KAPLHR/Incr', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
 };
 
 function formatDate(d: Date): string {
@@ -70,6 +72,8 @@ export type LetterFields = {
   effectiveDate?: Date;
   lastWorkingDay?: Date;
   ctcText?: string;
+  previousCtcText?: string;
+  incrementPercentText?: string;
   purpose?: string;
   misconduct?: string;
   absencePeriod?: string;
@@ -242,6 +246,16 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
       f.internshipPeriod ? `Internship period: ${f.internshipPeriod}.` : '',
       'During the internship the candidate demonstrated sincere effort and willingness to learn.',
       'We wish them success in their future endeavours.',
+    ];
+  }
+  if (is('INCREMENT_LETTER', 'INCREMENT')) {
+    return [
+      `We are pleased to inform you that your salary has been revised, effective ${formatDate(f.effectiveDate ?? new Date())}.`,
+      f.previousCtcText ? `Your previous compensation was ${f.previousCtcText}.` : '',
+      f.ctcText ? `Your revised compensation is ${f.ctcText}.` : '',
+      f.incrementPercentText ? `This reflects an increment of ${f.incrementPercentText}.` : '',
+      'All other terms of your employment remain unchanged.',
+      'We appreciate your contribution and look forward to your continued performance.',
     ];
   }
   return [

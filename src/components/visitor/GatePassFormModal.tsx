@@ -19,6 +19,9 @@ interface GatePassFormModalProps {
   initialValues?: Record<string, string | number | boolean | undefined>;
   title?: string;
   submitLabel?: string;
+  // Walk-in exception (BRD §4): status pins to PENDING_APPROVAL and a reason
+  // is mandatory — the server refuses the pass without it.
+  walkIn?: boolean;
 }
 
 const toFieldOptions = (opts: VisitorOption[]): FieldOption[] =>
@@ -31,6 +34,7 @@ export default function GatePassFormModal({
   initialValues,
   title = 'Visitor Details',
   submitLabel = 'Save',
+  walkIn = false,
 }: GatePassFormModalProps) {
   const toast = useToast();
   const [values, setValues] = useState<Record<string, string | number | boolean | undefined>>({});
@@ -74,6 +78,7 @@ export default function GatePassFormModal({
     if (!values.validFrom) errs.validFrom = 'Valid from is required';
     if (!values.validTo) errs.validTo = 'Valid to is required';
     if (values.qrValidHours === undefined || values.qrValidHours === '') errs.qrValidHours = 'QR validity is required';
+    if (walkIn && !String(values.walkInReason ?? '').trim()) errs.walkInReason = 'Walk-in reason is required';
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -84,6 +89,10 @@ export default function GatePassFormModal({
     setSubmitting(true);
     try {
       const payload = { ...values };
+      if (walkIn) {
+        payload.isWalkIn = true;
+        payload.status = 'PENDING_APPROVAL';
+      }
       const hours = typeof payload.qrValidHours === 'number' ? payload.qrValidHours : Number(payload.qrValidHours);
       payload.qrValidMinutes = Math.round(hours * 60);
       delete payload.qrValidHours;
@@ -129,7 +138,7 @@ export default function GatePassFormModal({
                 <label className={labelClass}>Status</label>
                 <input
                   readOnly
-                  value={values.status ? String(values.status) : 'DRAFT'}
+                  value={walkIn ? 'PENDING_APPROVAL' : values.status ? String(values.status) : 'DRAFT'}
                   className={inputClass}
                   style={{ ...baseStyle, backgroundColor: 'var(--bg-subtle)', opacity: 0.7 }}
                 />
@@ -392,6 +401,24 @@ export default function GatePassFormModal({
               </div>
             </div>
           </div>
+
+          {walkIn && (
+            <div className="mt-4">
+              <label className={labelClass}>Walk-In Reason *</label>
+              <textarea
+                value={String(values.walkInReason ?? '')}
+                onChange={(e) => handleChange('walkInReason', e.target.value)}
+                rows={2}
+                placeholder="Why is this visitor entering without a pre-approved request?"
+                className={`${inputClass} mt-1`}
+                style={baseStyle}
+              />
+              {errors.walkInReason && <p className="text-xs mt-1" style={{ color: 'var(--color-danger)' }}>{errors.walkInReason}</p>}
+              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                The visit is sent for approval immediately — the visitor cannot check in until approved.
+              </p>
+            </div>
+          )}
 
           <div className="mt-6 flex justify-end gap-2 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
             <button

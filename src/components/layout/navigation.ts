@@ -35,6 +35,12 @@ export type NavGroup = {
 export type NavModule = {
   /** Full BRD module name. */
   label: string;
+  /**
+   * Stable catalog key for superadmin per-company module access
+   * (src/lib/moduleCatalog.ts). Set only on company-facing modules —
+   * Superadmin and ESS modules are not toggleable and carry no key.
+   */
+  key?: string;
   /** Compact name shown in the sidebar rail. Falls back to `label`. */
   short?: string;
   icon: IconName;
@@ -57,6 +63,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Dashboard",
+    key: "dashboard",
     icon: "home",
     href: "/",
     groups: [
@@ -92,6 +99,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Masters",
+    key: "masters",
     icon: "masters",
     href: "/masters",
     groups: [
@@ -102,6 +110,7 @@ export const navigation: NavModule[] = [
           { label: "Sub Departments", href: "/masters/sub-departments", ready: true },
           { label: "Branch / Unit", href: "/masters/units", ready: true },
           { label: "Site Master", href: "/masters/sites", ready: true },
+          { label: "Gate Locations", href: "/masters/gate-locations", ready: true },
           // Employee Master BRD §5 also defines Business Unit and Location,
           // but Unit already serves that role in this app — kept out of the
           // menu to avoid two masters for the same concept (2026-09-15).
@@ -194,7 +203,6 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Recruitment Status", short: "Status", href: "/masters/recruitment-status", ready: true },
           { label: "Document Types", short: "Doc Types", href: "/masters/document-types", ready: true },
-          { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels", ready: true },
           { label: "BGV Steps", short: "BGV", href: "/masters/bgv-steps", ready: true },
           { label: "SLA Config", short: "SLA", href: "/masters/sla-config", ready: true },
           { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master", ready: true },
@@ -244,6 +252,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Recruitment",
+    key: "recruitment",
     icon: "recruitment",
     href: "/recruitment",
     groups: [
@@ -272,6 +281,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Employees",
+    key: "employees",
     icon: "employee",
     href: "/employees",
     groups: [
@@ -305,6 +315,7 @@ export const navigation: NavModule[] = [
           { label: "Internal Transfer Letter", href: "/employees/letters/internal-transfer-letter", ready: true },
           { label: "Internship Acceptance", href: "/employees/letters/internship-acceptance", ready: true },
           { label: "Internship Completion", href: "/employees/letters/internship-completion", ready: true },
+          { label: "Increment Letter", href: "/employees/letters/increment-letter", ready: true },
         ],
       },
       {
@@ -321,6 +332,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Workforce",
+    key: "workforce",
     icon: "workforce",
     href: "/workforce",
     groups: [
@@ -377,6 +389,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Payroll",
+    key: "payroll",
     icon: "payroll",
     href: "/payroll",
     groups: [
@@ -440,6 +453,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Learning & Development",
+    key: "learning",
     icon: "learning",
     short: "Learning",
     href: "/learning",
@@ -470,6 +484,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Visitor",
+    key: "visitor",
     icon: "visitor",
     href: "/visitor",
     groups: [
@@ -493,11 +508,21 @@ export const navigation: NavModule[] = [
           { label: "Visitor Pass", href: "/visitor/pass", ready: true },
         ],
       },
+      {
+        label: "Configuration",
+        items: [
+          { label: "Watchlist", href: "/visitor/watchlist", requiredRole: "company-admin", ready: true },
+          { label: "Approval Rules", href: "/visitor/approval-rules", requiredRole: "company-admin", ready: true },
+          { label: "GNR Routing", href: "/visitor/gnr-routing", requiredRole: "company-admin", ready: true },
+          { label: "Settings", href: "/visitor/settings", requiredRole: "company-admin", ready: true },
+        ],
+      },
     ],
   },
 
   {
     label: "Document Management",
+    key: "documents",
     icon: "document",
     short: "Documents",
     href: "/documents",
@@ -519,6 +544,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Approval Center",
+    key: "approval-center",
     icon: "approval",
     short: "Approvals",
     href: "/approvals",
@@ -641,7 +667,6 @@ export const navigation: NavModule[] = [
           { label: "Document Download", short: "Documents", href: "/ess/documents", ready: true },
           { label: "Payslip Download", short: "Payslip", href: "/ess/payslip", ready: true },
           { label: "OT Slip", short: "OT Slip", href: "/ess/ot-slip", ready: true },
-          { label: "Income Tax", short: "Income Tax", href: "/ess/income-tax", ready: true },
           { label: "My Loans", short: "Loans", href: "/ess/loans", ready: true },
           { label: "My Benefits", short: "Benefits", href: "/ess/benefits", ready: true },
           { label: "Full & Final Statement", short: "F&F", href: "/ess/fnf", ready: true },
@@ -667,6 +692,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Compliance",
+    key: "compliance",
     icon: "compliance",
     href: "/compliance",
     groups: [
@@ -687,6 +713,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Reports",
+    key: "reports",
     icon: "reports",
     href: "/reports",
     groups: [
@@ -719,6 +746,8 @@ export const navigation: NavModule[] = [
           { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true },
           { label: "OT Justification Comparison", short: "OT Justification", href: "/reports/attendance/ot-justification", ready: true },
           { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation", ready: true },
+          { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison" },
+          { label: "Salary Reconciliation", href: "/reports/payroll/reconciliation" },
           { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true },
           { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true },
           { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true },
@@ -749,6 +778,7 @@ export const navigation: NavModule[] = [
           { label: "Visitor Register", short: "Visitor Register", href: "/reports/visitor/visitor-register", ready: true },
           { label: "Current Inside", short: "Current Inside", href: "/reports/visitor/current-inside", ready: true },
           { label: "GNR Register", short: "GNR Register", href: "/reports/visitor/gnr-register", ready: true },
+          { label: "Gate Audit Trail", short: "Gate Audit", href: "/reports/visitor/gate-audit", ready: true },
         ],
       },
       {
@@ -783,6 +813,7 @@ export const navigation: NavModule[] = [
 
   {
     label: "Administration",
+    key: "administration",
     icon: "admin",
     short: "Admin",
     href: "/admin",

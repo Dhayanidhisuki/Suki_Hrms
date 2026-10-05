@@ -8,7 +8,7 @@ import type { Prisma } from '@prisma/client';
  * mobile, visitor name, visitor type, party, email, address, visit date,
  * planned in/out time, person to meet, no of persons, food, gadgets, purpose.
  */
-const VISITOR_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED'] as const;
+const VISITOR_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'RETURNED'] as const;
 
 export const gatePassSchema = z.object({
   passType: z.enum(['GATE_PASS', 'WORK_PERMIT']),
@@ -39,7 +39,13 @@ export const gatePassSchema = z.object({
   foodCategory: z.string().max(50).optional().or(z.literal('')),
   foodType: z.string().max(50).optional().or(z.literal('')),
   gadgets: z.string().max(50).optional().or(z.literal('')),
-  qrValidMinutes: z.coerce.number().int().min(1).default(1440),
+  // No schema default — a missing value falls back to VisitorGateConfig.
+  qrValidMinutes: z.coerce.number().int().min(1).optional(),
+  qrMaxScans: z.coerce.number().int().min(1).max(100).optional(),
+  // Walk-in exception (BRD §4): security-created, skips DRAFT, must carry a
+  // reason; inward stays blocked until approval through the normal status flow.
+  isWalkIn: z.union([z.boolean(), z.enum(['true', 'false'])]).transform((v) => v === true || v === 'true').optional(),
+  walkInReason: z.string().max(500).optional().or(z.literal('')),
 });
 
 export type GatePassInput = z.infer<typeof gatePassSchema>;

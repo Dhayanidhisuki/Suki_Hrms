@@ -27,13 +27,13 @@ export async function PUT(
   const parsed = gradeSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const existing = await prisma.grade.findFirst({ where: { code: parsed.data.code, NOT: { id: parseInt(id), deletedAt: null } } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
-
   const designation = await prisma.designation.findFirst({ where: { id: parsed.data.designationId, deletedAt: null }, select: { id: true } });
   if (!designation) return NextResponse.json({ error: 'Designation not found' }, { status: 400 });
 
-  const record = await prisma.grade.update({ where: { id: parseInt(id) }, data: parsed.data, include: designationSelect });
+  // Code is generated at create time and immutable — ignore what the form
+  // echoes back rather than writing or dup-checking it.
+  const { code: _ignored, ...data } = parsed.data;
+  const record = await prisma.grade.update({ where: { id: parseInt(id) }, data, include: designationSelect });
   return NextResponse.json(record);
 }
 

@@ -5,6 +5,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { checkGNRPermission } from '@/lib/rbac-gnr';
 import { gnrSchema, generateGnrNo } from '@/lib/gnr-helpers';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
+import { logVisitorAudit } from '@/lib/visitor-audit';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkGNRPermission(request, 'view');
@@ -40,6 +41,13 @@ export async function GET(request: NextRequest) {
       { counterpartyName: { contains: search } },
       { vehicleNumber: { contains: search } },
     ];
+  }
+
+  if (searchParams.get('stats') === '1') {
+    const byStatus = await prisma.gateNumberRegister.groupBy({ by: ['status'], where, _count: { status: true } });
+    return NextResponse.json({
+      byStatus: byStatus.map((s) => ({ status: s.status, count: s._count.status })),
+    });
   }
 
   const [data, total] = await Promise.all([
@@ -141,6 +149,8 @@ export async function POST(request: NextRequest) {
       body: `A GNR (${gnr.gnrNo}) has been created against DC ${gnr.dcNo} for ${gnr.movementType}.`,
       gnrId: gnr.id,
     });
+
+    logVisitorAudit(companyId, 'GNR', gnr.id, 'GNR_CREATED', userId, `GNR ${gnr.gnrNo} / DC ${gnr.dcNo}`);
 
     return NextResponse.json(gnr, { status: 201 });
   } catch (err) {

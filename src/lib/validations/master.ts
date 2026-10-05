@@ -58,15 +58,21 @@ export const siteSchema = z.object({
 export const employeeTypeSchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
 export const categorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
 // Grade is defined under a Designation (migration 000022).
+// Code is server-generated (GRD001…) like employee-types/categories.
 export const gradeSchema = simpleMasterSchema.extend({
+  code: z.string().max(20).optional(),
   designationId: z.coerce.number().int().positive(),
 });
 // Level is defined under a Grade (migration 000023).
+// Code is server-generated (LVL001…).
 export const levelSchema = simpleMasterSchema.extend({
+  code: z.string().max(20).optional(),
   gradeId: z.coerce.number().int().positive(),
 });
 // KUN BRD review (2026-09-10): sanctionable min/max amount.
 export const loanTypeSchema = simpleMasterSchema.extend({
+  // Code is server-generated (LN001…) like employee-types/categories.
+  code: z.string().max(20).optional(),
   minAmount: optionalNumber(z.coerce.number().min(0)),
   maxAmount: optionalNumber(z.coerce.number().min(0)),
 }).refine((v) => v.minAmount == null || v.maxAmount == null || v.minAmount <= v.maxAmount, {
@@ -540,6 +546,7 @@ export const attendanceBonusConfigSchema = z.object({
   requiresZeroLop: z.boolean().default(true),
   requiresZeroLate: z.boolean().default(false),
   requiresZeroEarlyOut: z.boolean().default(false),
+  requiresZeroCl: z.boolean().default(false),
   prorateByPayableDays: z.boolean().default(false),
   minPayableDaysPercent: z.coerce.number().min(0).max(100).default(100),
   isActive: z.boolean().default(true),

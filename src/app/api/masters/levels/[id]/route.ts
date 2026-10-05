@@ -30,14 +30,10 @@ export async function PUT(
   const grade = await prisma.grade.findFirst({ where: { id: parsed.data.gradeId, deletedAt: null }, select: { id: true } });
   if (!grade) return NextResponse.json({ error: 'Grade not found' }, { status: 400 });
 
-  // Code is unique per grade — "L1" may exist under several grades.
-  const existing = await prisma.level.findFirst({
-    where: { code: parsed.data.code, gradeId: parsed.data.gradeId, deletedAt: null, NOT: { id: parseInt(id) } },
-    select: { id: true },
-  });
-  if (existing) return NextResponse.json({ error: 'Code already exists under this grade' }, { status: 409 });
-
-  const record = await prisma.level.update({ where: { id: parseInt(id) }, data: parsed.data, include: gradeSelect });
+  // Code is generated at create time and immutable — ignore what the form
+  // echoes back rather than writing or dup-checking it.
+  const { code: _ignored, ...data } = parsed.data;
+  const record = await prisma.level.update({ where: { id: parseInt(id) }, data, include: gradeSelect });
   return NextResponse.json(record);
 }
 

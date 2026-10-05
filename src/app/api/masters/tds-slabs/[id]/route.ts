@@ -39,6 +39,11 @@ export async function DELETE(
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const { id } = await params;
-  await prisma.tDSSlab.update({ where: { id: parseInt(id) }, data: { isActive: false } });
-  return NextResponse.json({ message: 'Deactivated' });
+  // Hard delete — nothing FK-references a slab row; payroll stores the
+  // computed TDS on the payslip, not a slab pointer. To retire a slab
+  // version without deleting it, set its Effective To date instead.
+  const existing = await prisma.tDSSlab.findUnique({ where: { id: parseInt(id) } });
+  if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  await prisma.tDSSlab.delete({ where: { id: parseInt(id) } });
+  return NextResponse.json({ message: 'Deleted' });
 }

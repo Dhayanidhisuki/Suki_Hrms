@@ -29,6 +29,7 @@ import {
   SectionCard,
   Spinner,
 } from '@/components/ui';
+import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 
 type OcSource = 'payroll' | 'manual' | 'none';
@@ -541,6 +542,19 @@ export default function OtOtherIncentiveReportPage() {
     </tr>
   );
 
+  const incentiveChartData = useMemo(
+    () =>
+      filteredDepartments.map((d) => ({
+        department: d.department,
+        OT: d.otAmount,
+        Monthly: d.otMonthlyIncentive,
+        Weekly: d.otWeeklyIncentive,
+        DM: d.doubleMachineIncentive,
+        Attendance: d.attendanceBonus,
+      })),
+    [filteredDepartments]
+  );
+
   const noRun = view !== 'trend' && !loading && !error && data !== null && data.run === null;
   const exportDisabled = loading || !!error || (view === 'trend' ? !trend : noRun || filteredRows.length === 0);
 
@@ -733,6 +747,22 @@ export default function OtOtherIncentiveReportPage() {
           matches the amount stored on their payroll line — attendance changed after this run was calculated.
           Those rows are marked <em>STALE</em>. Recalculate the run before paying from this register.
         </Alert>
+      )}
+
+      {!loading && !error && view !== 'trend' && data?.run && incentiveChartData.length > 0 && (
+        <ReportChartCard title="Incentive Composition by Department">
+          <ReportStackedBarChart
+            data={incentiveChartData}
+            xKey="department"
+            series={[
+              { key: 'OT', name: 'OT Amount', color: '#38bdf8' },
+              { key: 'Monthly', name: 'OT Monthly Incentive', color: '#10b981' },
+              { key: 'Weekly', name: 'OT Weekly Incentive', color: '#f59e0b' },
+              { key: 'DM', name: 'Double Machine', color: '#a78bfa' },
+              { key: 'Attendance', name: 'Attendance Bonus', color: '#f43f5e' },
+            ]}
+          />
+        </ReportChartCard>
       )}
 
       {/* ── Register ── */}

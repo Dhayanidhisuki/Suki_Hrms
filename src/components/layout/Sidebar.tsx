@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, LogOut, Search, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { navIcon } from "./navIconMap";
 import { navigation, allNavLeaves, type NavModule, type NavLeaf } from "./navigation";
-import { fetchCurrentUser } from "@/lib/currentUser";
+import { clearCurrentUser, fetchCurrentUser } from "@/lib/currentUser";
 
 interface SidebarProps {
   open: boolean;
@@ -26,6 +26,8 @@ interface CurrentUser {
   isManager: boolean;
   name?: string | null;
   roleName?: string | null;
+  /** Catalog keys the superadmin disabled for this company. */
+  disabledModules: string[];
 }
 
 /**
@@ -86,6 +88,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             isManager: !!data.isManager,
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
+            disabledModules: data.disabledModules ?? [],
           });
       })
       .catch(() => {});
@@ -128,11 +131,17 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       return navigation.filter((mod) => mod.label === "Superadmin");
     }
 
+    // Modules the superadmin switched off for this company — hidden from
+    // the rail and the module search; proxy.ts independently blocks their
+    // routes, so hiding here is the UX half of the same rule.
+    const disabled = new Set(me?.disabledModules ?? []);
+    const moduleOff = (mod: NavModule) => mod.key !== undefined && disabled.has(mod.key);
+
     if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
       const employeeNav = navigation.filter(isEmployeeModule);
       // A plain employee who manages someone still has approval queues to
       // work — the manager stage is gated on the org chart, not on RBAC.
-      if (me.isManager) {
+      if (me.isManager && !disabled.has("approval-center")) {
         const approvals = navigation.find((mod) => mod.label === "Approval Center");
         const managerView = approvals ? managerApprovalModule(approvals) : null;
         if (managerView) employeeNav.splice(1, 0, managerView);
@@ -143,6 +152,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     return navigation
       .filter((mod) => {
         if (mod.label === "Superadmin") return false;
+        if (moduleOff(mod)) return false;
         if (mod.label === "Administration") return me ? me.hasAdminAccess : false;
         // An HR user with no employee record has no self-service data to show,
         // so those modules stay hidden for them and only for them.
@@ -314,6 +324,14 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     );
   };
 
+  const signOut = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      clearCurrentUser();
+      window.location.href = "/login";
+    }
+  };
   const userName = me?.name || "Not signed in";
   const userRole = me?.isSuperAdmin
     ? "Superadmin"
@@ -346,6 +364,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
           >
             <BrandLogo
               variant={collapsed ? "mark" : "full"}
+              gradient
               className={collapsed ? "text-white" : "w-full justify-center text-white"}
             />
           </Link>
@@ -436,7 +455,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         <div className="mt-auto shrink-0 px-2.5 pb-3 pt-4">
           <div
             className={`flex items-center gap-3 rounded-2xl bg-white/5 ${
-              collapsed ? "justify-center p-2" : "px-2.5 py-2.5"
+              collapsed ? "flex-col justify-center gap-2 p-2" : "px-2.5 py-2.5"
             }`}
           >
             <div className="group/tip relative">
@@ -451,6 +470,18 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
                 <p className="truncate text-[10px] leading-tight text-slate-400">{userRole}</p>
               </div>
             )}
+            <div className="group/tip relative shrink-0">
+              <button
+                type="button"
+                onClick={signOut}
+                aria-label="Sign out"
+                title={collapsed ? undefined : "Sign out"}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-500/15 hover:text-rose-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
+              >
+                <LogOut size={16} />
+              </button>
+              {collapsed && <CollapsedTooltip label="Sign out" />}
+            </div>
           </div>
         </div>
       </aside>

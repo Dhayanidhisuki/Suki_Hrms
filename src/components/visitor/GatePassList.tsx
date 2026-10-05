@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast } from '@/components/ui';
+import FormModal from '@/components/ui/FormModal';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import { formatStatus, statusTone, STATUS_OPTIONS } from '@/lib/visitor-form-fields';
 import GatePassFormModal from './GatePassFormModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { ReportChartCard, ReportLineChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 
 interface Pass {
   id: number;
@@ -49,6 +51,12 @@ interface GatePassListProps {
   showAdd?: boolean;
   showExport?: boolean;
   headerAction?: React.ReactNode;
+  // Gate-inward only: Security can register a walk-in visitor — the pass goes
+  // straight to PENDING_APPROVAL and inward stays blocked until approved.
+  allowWalkIn?: boolean;
+  /** Shows a daily-count trend and status-breakdown chart, backed by a separate
+   * stats fetch so counts reflect the full filtered set, not just the loaded page. */
+  showChart?: boolean;
 }
 
 const PAGE_SIZE = 15;
@@ -98,7 +106,7 @@ function toDateTimeLocal(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-export default function GatePassList({ title, subtitle, defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction }: GatePassListProps) {
+export default function GatePassList({ title, subtitle, defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, allowWalkIn = false, showChart = false }: GatePassListProps) {
   const toast = useToast();
   const [passes, setPasses] = useState<Pass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,6 +123,8 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [walkInMode, setWalkInMode] = useState(false);
+  const [returnId, setReturnId] = useState<number | null>(null);
 
   useEffect(() => {
     fetchEmployeeRefs().then((list) => {
@@ -152,6 +162,37 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
 
   useEffect(() => { fetchPasses(); }, [fetchPasses]);
 
+  const [stats, setStats] = useState<{ byStatus: { status: string; count: number }[]; byDay: { date: string; count: number }[] } | null>(null);
+
+  const statsParams = useCallback(() => {
+    const p = new URLSearchParams();
+    p.set('stats', '1');
+    if (search) p.set('search', search);
+    if (statusFilter) p.set('status', statusFilter);
+    if (passType) p.set('passType', passType);
+    if (personToMeetId) p.set('personToMeetId', personToMeetId);
+    if (dateFrom) p.set('dateFrom', dateFrom);
+    if (dateTo) p.set('dateTo', dateTo);
+    return p;
+  }, [search, statusFilter, passType, personToMeetId, dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (!showChart) return;
+    fetch(`/api/visitor/gate-passes?${statsParams()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, [showChart, statsParams]);
+
+  const dailyChartData = useMemo(
+    () => (stats?.byDay ?? []).map((d) => ({ label: d.date.slice(5), value: d.count })),
+    [stats]
+  );
+  const statusChartData = useMemo(
+    () => (stats?.byStatus ?? []).map((s) => ({ name: formatStatus(s.status), value: s.count })),
+    [stats]
+  );
+
   const withReset = (set: (v: string) => void) => (v: string) => {
     set(v);
     setPagination((p) => ({ ...p, page: 1 }));
@@ -159,12 +200,34 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
 
   const handleAdd = () => {
     setEditingId(null);
+    setWalkInMode(false);
     setInitialValues({
       status: 'DRAFT',
       passType: 'GATE_PASS',
       mobilePrefix: '+91',
       noOfPersons: 1,
       qrValidHours: 24,
+    });
+    setModalOpen(true);
+  };
+
+  // Walk-in: pre-fill today / now → +8h so Security only types the visitor.
+  const handleWalkIn = () => {
+    setEditingId(null);
+    setWalkInMode(true);
+    const now = new Date();
+    const out = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+    const local = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    setInitialValues({
+      status: 'PENDING_APPROVAL',
+      passType: 'GATE_PASS',
+      mobilePrefix: '+91',
+      noOfPersons: 1,
+      visitDate: toDateInput(now.toISOString()),
+      validFrom: local(now),
+      validTo: local(out),
+      qrValidHours: 8,
     });
     setModalOpen(true);
   };
@@ -208,7 +271,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     fetchPasses();
   };
 
-  const performAction = async (id: number, action: 'submit' | 'approve' | 'reject' | 'check-in' | 'check-out' | 'cancel', body?: Record<string, unknown>) => {
+  const performAction = async (id: number, action: 'submit' | 'approve' | 'reject' | 'check-in' | 'check-out' | 'cancel' | 'return', body?: Record<string, unknown>) => {
     const res = await fetch(`/api/visitor/gate-passes/${id}/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -300,6 +363,11 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
               Export CSV
             </button>
           )}
+          {allowWalkIn && !readOnly && (
+            <button onClick={handleWalkIn} className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+              <Icon.Plus /> Walk-In
+            </button>
+          )}
           {showAdd && !readOnly && (
             <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
               <Icon.Plus /> Add
@@ -307,6 +375,17 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
           )}
         </div>
       </div>
+
+      {showChart && stats && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <ReportChartCard title="Visitors per Day">
+            <ReportLineChart data={dailyChartData} xKey="label" yKey="value" seriesName="Visitors" />
+          </ReportChartCard>
+          <ReportChartCard title="By Status">
+            <ReportDonutChart data={statusChartData} centerSubtext="visitors" />
+          </ReportChartCard>
+        </div>
+      )}
 
       <DataTable
         variant="card"
@@ -367,16 +446,17 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
                 </a>
               </>
             )}
-            {row.status === 'DRAFT' && (
+            {(row.status === 'DRAFT' || row.status === 'RETURNED') && (
               <>
                 <button onClick={() => handleEdit(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Edit</button>
-                <button onClick={() => performAction(row.id, 'submit')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Submit</button>
+                <button onClick={() => performAction(row.id, 'submit')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>{row.status === 'RETURNED' ? 'Resubmit' : 'Submit'}</button>
                 <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Delete</button>
               </>
             )}
             {row.status === 'PENDING_APPROVAL' && (
               <>
                 <button onClick={() => performAction(row.id, 'approve')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Approve</button>
+                <button onClick={() => setReturnId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-warning, var(--text-muted))' }}>Return</button>
                 <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Reject</button>
               </>
             )}
@@ -399,8 +479,22 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         initialValues={initialValues}
-        title={editingId ? 'Edit Visitor Details' : 'Add Visitor Details'}
-        submitLabel={editingId ? 'Update' : 'Save'}
+        title={walkInMode ? 'Walk-In Visitor' : editingId ? 'Edit Visitor Details' : 'Add Visitor Details'}
+        submitLabel={walkInMode ? 'Send for Approval' : editingId ? 'Update' : 'Save'}
+        walkIn={walkInMode}
+      />
+
+      <FormModal
+        isOpen={returnId !== null}
+        onClose={() => setReturnId(null)}
+        onSubmit={async (values) => {
+          if (!returnId) return;
+          await performAction(returnId, 'return', { reason: values.reason });
+          setReturnId(null);
+        }}
+        fields={[{ name: 'reason', label: 'Return Reason', type: 'textarea', required: true, placeholder: 'What needs to be corrected?' }]}
+        title="Return for Correction"
+        submitLabel="Return"
       />
 
       <ConfirmDialog

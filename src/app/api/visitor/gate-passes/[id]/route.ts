@@ -37,8 +37,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   const existing = await getPassInScope(id, scope.companyId);
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (!['DRAFT', 'PENDING_APPROVAL'].includes(existing.status)) {
-    return NextResponse.json({ error: 'Can only edit DRAFT or PENDING_APPROVAL requests' }, { status: 400 });
+  // RETURNED = sent back for correction — the requester fixes + resubmits.
+  if (!['DRAFT', 'PENDING_APPROVAL', 'RETURNED'].includes(existing.status)) {
+    return NextResponse.json({ error: 'Can only edit DRAFT, PENDING_APPROVAL or RETURNED requests' }, { status: 400 });
   }
 
   const body = await request.json();

@@ -49,11 +49,7 @@ function buildFields(isEditing: boolean, existing: PfRateRecord[], componentOpti
     { name: 'employeeContributionRate', label: 'Employee Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100, span: 'half' },
     { name: 'employerContributionRate', label: 'Employer Rate %', type: 'number', required: true, step: '0.01', min: 0, max: 100, span: 'half' },
     { name: 'pensionContributionRate', label: 'Pension Rate %', type: 'number', step: '0.01', min: 0, max: 100, helpText: 'EPS share, e.g. 8.33' },
-    // PF no longer applies a wage ceiling (calculated as Actual Gross × the
-    // rate above, on whichever Salary Components are attached below) — the
-    // DB column stays NOT NULL for now, so a harmless large default is sent
-    // silently rather than asking for a value nothing reads anymore.
-    { name: 'wageCeilingMonthly', label: 'Wage Ceiling (Monthly)', type: 'number', required: true, step: '0.01', min: 0, defaultValue: 999999999, hidden: true },
+    { name: 'wageCeilingMonthly', label: 'Wage Ceiling (Monthly)', type: 'number', required: true, step: '0.01', min: 0, span: 'half', defaultValue: 15000, helpText: 'PF wage is capped at this amount (statutory ceiling ₹15,000). Payroll caps at min(ceiling, employee PF Restriction).' },
     { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true, span: 'half' },
     { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active', span: 'half' },
     {
@@ -129,13 +125,13 @@ export default function PfRatesPage() {
       apiPath="/api/masters/pf-rates"
       mastersGroup="statutory"
       itemLabel="PF Rate"
+      deleteDialog={{
+        title: 'Delete PF Rate',
+        message: 'Are you sure you want to permanently delete this PF rate? This cannot be undone — to retire a rate version without deleting it, set its Effective To date instead.',
+        confirmLabel: 'Delete',
+      }}
       fields={(isEditing, records) => buildFields(isEditing, records, componentOptions)}
       columns={columns}
-      deleteDialog={{
-        title: 'Deactivate PF Rate',
-        message: 'Are you sure you want to deactivate this PF rate? This will set it as inactive.',
-        confirmLabel: 'Deactivate',
-      }}
     />
   );
 }

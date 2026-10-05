@@ -36,6 +36,13 @@ const fields: FieldDef[] = [
     helpText: 'Employee must have zero early-out minutes to qualify',
   },
   {
+    name: 'requiresZeroCl',
+    label: 'Requires Zero CL (Casual Leave)',
+    type: 'checkbox',
+    defaultValue: false,
+    helpText: 'Employee must have zero Casual Leave days to qualify',
+  },
+  {
     name: 'prorateByPayableDays',
     label: 'Prorate by Payable Days',
     type: 'checkbox',

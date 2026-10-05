@@ -56,6 +56,8 @@ export async function DELETE(
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const { id } = await params;
-  await prisma.pfRate.update({ where: { id: parseInt(id) }, data: { isActive: false } });
-  return NextResponse.json({ message: 'Deactivated' });
+  // Hard delete — nothing FK-references PfRate, and payroll only reads the
+  // currently-active rate at calc time. PfRateComponent cascades.
+  await prisma.pfRate.delete({ where: { id: parseInt(id) } });
+  return NextResponse.json({ message: 'Deleted successfully.' });
 }

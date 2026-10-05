@@ -93,12 +93,13 @@ export async function PUT(
     );
   }
 
-  const { expiresAt, audienceScopeValues, ...rest } = parsed.data;
+  const { expiresAt, scheduledAt, audienceScopeValues, ...rest } = parsed.data;
   const updated = await prisma.announcement.update({
     where: { id },
     data: {
       ...rest,
       ...(expiresAt !== undefined ? { expiresAt: expiresAt ? new Date(expiresAt) : null } : {}),
+      ...(scheduledAt !== undefined ? { scheduledAt: scheduledAt ? new Date(scheduledAt) : null } : {}),
       ...(audienceScopeValues !== undefined
         ? { audienceScopeValues: audienceScopeValues.length ? audienceScopeValues.join(',') : null }
         : {}),

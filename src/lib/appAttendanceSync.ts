@@ -1,22 +1,28 @@
 /**
- * Mobile-app attendance sync: reads the app database's punch tables
- * (src/lib/appAttendanceDb.ts) for a date range, records each day's app
- * contribution in AttendanceSourceDay, and re-runs the shared merge
- * (src/lib/attendanceMerge.ts) so the final DailyAttendance row always
- * reflects BOTH feeds — earliest in / latest out.
+ * ERP-database attendance sync: reads BOTH feeds off the same read-only
+ * connection (src/lib/appAttendanceDb.ts) —
  *
- * Mirrors runBiometricSync deliberately: same run-log shape, same employee
- * matching (Employee.oldEmployeeCode via normaliseDeviceUserId), same
- * unmatched-ID reporting. Runs on the combined scheduler tick and on
- * demand from POST /api/workforce/attendance/app-sync.
+ *   dbo.ESSL_ATTENDANCE_LOG  → 'biometric' contribution (the eSSL device
+ *                              rollup; punches only, its day-status and
+ *                              precomputed minutes are ignored)
+ *   dbo.OD_ATTENDANCE_ENTRY  → 'app' contribution (mobile punches + GPS)
+ *
+ * Each day's contribution lands in AttendanceSourceDay, then the shared
+ * merge (src/lib/attendanceMerge.ts) re-derives the final DailyAttendance
+ * row — earliest in / latest out. Mirrors runBiometricSync deliberately:
+ * same run-log shape, same employee matching (Employee.oldEmployeeCode
+ * via normaliseDeviceUserId), same unmatched-ID reporting. Runs on the
+ * app-sync scheduler cadence and on demand from
+ * POST /api/workforce/attendance/app-sync.
  *
  * A failed connection or query marks the run 'failed' and touches NO
- * attendance rows — an unreachable app database is never treated as "the
- * app had no punches".
+ * attendance rows — an unreachable ERP database is never treated as "no
+ * punches today".
  */
 
 import { prisma } from './prisma';
-import { fetchAppAttendance } from './appAttendanceDb';
+import { fetchAppAttendance, fetchDeviceAttendance, type AppDayRow } from './appAttendanceDb';
+import { biometricApiConfigured, fetchDeviceDailyAttendance, type ParsedDeviceDay } from './biometricApi';
 import { buildEmployeeLookup, resolveDeviceUser } from './biometricSync';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { refreshMonthlySummary, type EmployeeShiftConfig, resolveEmployeeShiftConfig } from './biometricConversion';
@@ -28,10 +34,56 @@ export interface AppSyncOptions {
   rangeEnd: Date; // UTC midnight, inclusive
   trigger: 'scheduled' | 'manual';
   triggeredByUserId?: number | null;
+  /**
+   * Where the 'biometric' contribution comes from:
+   *   'api'  — the device controller's HTTP API only (BIOMETRIC_API_URL)
+   *   'essl' — the ERP's ESSL_ATTENDANCE_LOG rollup only
+   *   'auto' — API when configured+enabled, ESSL table when the API is not
+   *            configured or the fetch fails (default)
+   *   'none' — app feed only
+   */
+  biometricSource?: 'api' | 'essl' | 'auto' | 'none';
 }
 
 function utcMidnight(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+function apiDayToRow(d: ParsedDeviceDay): AppDayRow {
+  return {
+    empCd: d.userid,
+    date: d.date,
+    inTime: d.firstIn?.at ?? null,
+    outTime: d.lastOut?.at ?? null,
+    inLatitude: null,
+    inLongitude: null,
+    outLatitude: null,
+    outLongitude: null,
+    rowId: null,
+    attendanceType: 'API',
+    refreshDate: null,
+    username: d.username,
+  };
+}
+
+/** Device punches: prefer the controller's HTTP API, fall back to the ESSL DB rollup. */
+async function fetchDeviceDays(mode: AppSyncOptions['biometricSource'], rangeStart: Date, rangeEnd: Date): Promise<AppDayRow[]> {
+  const source = mode ?? 'auto';
+  if (source === 'none') return [];
+  const apiOn = source !== 'essl' && biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false';
+  if (apiOn) {
+    try {
+      return (await fetchDeviceDailyAttendance(rangeStart, rangeEnd))
+        .map(apiDayToRow)
+        .filter((r) => r.inTime || r.outTime); // rows with no punches contribute nothing
+    } catch (err) {
+      if (source === 'api') throw err;
+      console.warn('[app-sync] device API unreachable — falling back to ESSL_ATTENDANCE_LOG:', err instanceof Error ? err.message : err);
+    }
+  } else if (source === 'api') {
+    return [];
+  }
+  return fetchDeviceAttendance(rangeStart, rangeEnd);
 }
 
 export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { skippedProtected: number; needsReview: number }> {
@@ -41,7 +93,7 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
   const run = await prisma.attendanceSyncRun.create({
     data: {
       companyId: opts.companyId,
-      source: 'app',
+      source: 'erp-db',
       trigger: opts.trigger,
       rangeStart,
       rangeEnd,
@@ -82,31 +134,32 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
   }
 
   try {
-    const days = await fetchAppAttendance(rangeStart, rangeEnd);
-    counts.rowsFetched = days.length;
+    // Biometric feed: device HTTP API when reachable, else the ERP's
+    // ESSL_ATTENDANCE_LOG rollup. App feed: OD_ATTENDANCE_ENTRY.
+    const deviceDays = await fetchDeviceDays(opts.biometricSource, rangeStart, rangeEnd);
+    const appDays = await fetchAppAttendance(rangeStart, rangeEnd);
+    counts.rowsFetched = deviceDays.length + appDays.length;
 
     const lookup = await buildEmployeeLookup(opts.companyId);
     const shiftConfigs = new Map<number, EmployeeShiftConfig>();
+    const touchedDays = new Map<string, { employeeId: number; date: Date }>();
     const touchedMonths = new Set<string>();
 
-    for (const day of days) {
+    const feeds: Array<{ day: AppDayRow; source: 'biometric' | 'app' }> = [
+      ...deviceDays.map((day) => ({ day, source: 'biometric' as const })),
+      ...appDays.map((day) => ({ day, source: 'app' as const })),
+    ];
+
+    for (const { day, source } of feeds) {
       const employeeId = resolveDeviceUser(lookup, day.empCd);
       if (!employeeId) {
-        const u = unmatched.get(day.empCd) ?? { userid: day.empCd, username: '', days: 0 };
+        const u = unmatched.get(day.empCd) ?? { userid: day.empCd, username: day.username ?? '', days: 0 };
         u.days += 1;
         unmatched.set(day.empCd, u);
         continue;
       }
 
-      let config = shiftConfigs.get(employeeId);
-      if (!config) {
-        config = await resolveEmployeeShiftConfig(employeeId);
-        shiftConfigs.set(employeeId, config);
-      }
-
-      // Record the app source's contribution, then re-run the merge — the
-      // merge decides what the final row becomes from BOTH sources.
-      await recordSourceContribution(prisma, employeeId, day.date, 'app', {
+      await recordSourceContribution(prisma, employeeId, day.date, source, {
         inTime: day.inTime,
         outTime: day.outTime,
         inLatitude: day.inLatitude,
@@ -116,7 +169,19 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
         sourceRowId: day.rowId,
       });
 
-      const outcome = await reconcileAttendanceDay(prisma, employeeId, day.date, {
+      touchedDays.set(`${employeeId}:${day.date.toISOString().slice(0, 10)}`, { employeeId, date: day.date });
+      touchedMonths.add(`${employeeId}:${day.date.getUTCFullYear()}-${day.date.getUTCMonth() + 1}`);
+    }
+
+    // Merge each touched day once — the final row reflects BOTH feeds.
+    for (const { employeeId, date } of touchedDays.values()) {
+      let config = shiftConfigs.get(employeeId);
+      if (!config) {
+        config = await resolveEmployeeShiftConfig(employeeId);
+        shiftConfigs.set(employeeId, config);
+      }
+
+      const outcome = await reconcileAttendanceDay(prisma, employeeId, date, {
         companyId: opts.companyId,
         userId: opts.triggeredByUserId ?? null,
         shiftConfig: config,
@@ -127,8 +192,6 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
       else if (outcome === 'unchanged') counts.daysUnchanged += 1;
       else if (outcome === 'skipped_locked_month') counts.skippedFrozen += 1;
       else if (outcome === 'needs_review') counts.needsReview += 1;
-
-      touchedMonths.add(`${employeeId}:${day.date.getUTCFullYear()}-${day.date.getUTCMonth() + 1}`);
     }
 
     for (const key of touchedMonths) {
@@ -147,7 +210,7 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     // so the log keeps one row per state change (latest timestamp wins).
     if (opts.trigger === 'scheduled') {
       const prev = await prisma.attendanceSyncRun.findFirst({
-        where: { id: { not: run.id }, source: 'app', trigger: 'scheduled', status: 'success' },
+        where: { id: { not: run.id }, source: 'erp-db', trigger: 'scheduled', status: 'success' },
         orderBy: { id: 'desc' },
       });
       if (

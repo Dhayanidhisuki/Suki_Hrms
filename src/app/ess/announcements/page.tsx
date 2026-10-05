@@ -10,7 +10,10 @@
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, EmptyState, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
+import { Alert, EmptyState, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
+import { Pin } from 'lucide-react';
+import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
+import { AnnouncementViewModal } from '@/components/ess/AnnouncementPopup';
 
 interface Announcement {
   id: number;
@@ -21,13 +24,9 @@ interface Announcement {
   publishedAt: string | null;
   expiresAt: string | null;
   readAt: string | null;
+  attachmentUrl: string | null;
+  attachmentMimeType: string | null;
 }
-
-const CATEGORY_TONE: Record<string, BadgeTone> = {
-  POLICY: 'info',
-  CIRCULAR: 'warning',
-  GENERAL: 'neutral',
-};
 
 function fullDate(iso: string | null) {
   if (!iso) return '—';
@@ -84,30 +83,37 @@ function AnnouncementsList() {
   }, [fetchData]);
 
   /**
-   * Opening an unread item posts the receipt and updates this row locally —
-   * no full refetch, so the list does not jump under the reader's cursor.
+   * Posts the read receipt and updates this row locally — no full refetch,
+   * so the list does not jump under the reader's cursor. A no-op once the
+   * item is already read.
    */
-  const open = useCallback(async (item: Announcement) => {
-    const next = openId === item.id ? null : item.id;
-    setOpenId(next);
-    if (next === null || item.readAt || !canMarkRead) return;
-
+  const markRead = useCallback(async (item: Announcement) => {
+    if (item.readAt || !canMarkRead) return;
     const res = await fetch(`/api/workforce/my-announcements/${item.id}/read`, { method: 'POST' });
     if (!res.ok) return;
     const json = await res.json();
     setItems((prev) => prev.map((a) => (a.id === item.id ? { ...a, readAt: json.readAt } : a)));
     setUnreadCount((n) => Math.max(0, n - 1));
-  }, [openId, canMarkRead]);
+  }, [canMarkRead]);
+
+  // Clicking a row re-opens it in the same popup card it first appeared in,
+  // whether or not it's already been read.
+  const open = useCallback((item: Announcement) => {
+    setOpenId(item.id);
+    void markRead(item);
+  }, [markRead]);
 
   // A deep-linked item should count as read even though the user never clicked
   // its header — they arrived on it directly from the bell.
   useEffect(() => {
     if (!linkedId || loading) return;
     const target = items.find((a) => a.id === linkedId);
-    if (target && !target.readAt) void open(target);
+    if (target) void markRead(target);
     // Intentionally runs only once per load of a deep link.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedId, loading]);
+
+  const openItem = items.find((a) => a.id === openId) ?? null;
 
   return (
     <div className="space-y-6">
@@ -117,9 +123,7 @@ function AnnouncementsList() {
         description="Policy updates and internal circulars from HR."
         actions={
           unreadCount > 0 ? (
-            <StatusBadge tone="info" size="sm" dot>
-              {unreadCount} unread
-            </StatusBadge>
+            <AnnouncementBadge strong>{unreadCount} unread</AnnouncementBadge>
           ) : undefined
         }
       />
@@ -143,63 +147,56 @@ function AnnouncementsList() {
       ) : (
         <div className="space-y-3">
           {items.map((a) => {
-            const tone = CATEGORY_TONE[a.category] ?? 'neutral';
-            const isOpen = openId === a.id;
+            const isUnread = canMarkRead && !a.readAt;
             return (
               <div
                 key={a.id}
                 className="rounded-xl border"
                 style={{
                   backgroundColor: 'var(--bg-card)',
-                  borderColor: a.priority === 'IMPORTANT' ? 'var(--color-warning)' : 'var(--border-main)',
+                  borderColor: a.priority === 'IMPORTANT' ? 'var(--text-primary)' : 'var(--border-main)',
+                  borderWidth: a.priority === 'IMPORTANT' ? '2px' : '1px',
                 }}
               >
                 <button
                   type="button"
-                  onClick={() => void open(a)}
+                  onClick={() => open(a)}
                   className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left"
                 >
                   {/* Unread marker — the dot is the only cue on a narrow screen,
-                      so it comes first rather than trailing the row. */}
+                      so it comes first rather than trailing the row. Filled when
+                      unread, an outline ring when read (not invisible). */}
                   <span
                     className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: !canMarkRead || a.readAt ? 'transparent' : 'var(--color-info)' }}
+                    style={
+                      isUnread
+                        ? { background: 'var(--text-primary)' }
+                        : { background: 'transparent', border: '1.5px solid var(--border-main)' }
+                    }
                   />
                   <span
-                    className="text-sm font-semibold"
+                    className={isUnread ? 'text-sm font-semibold' : 'text-sm font-normal'}
                     style={{ color: 'var(--text-primary)' }}
                   >
                     {a.title}
                   </span>
-                  <StatusBadge tone={tone}>{a.category}</StatusBadge>
+                  <AnnouncementBadge icon={<CategoryIcon category={a.category} />}>{a.category}</AnnouncementBadge>
                   {a.priority === 'IMPORTANT' && (
-                    <StatusBadge tone="danger">IMPORTANT</StatusBadge>
+                    <AnnouncementBadge strong icon={<Pin size={11} strokeWidth={2.5} />}>
+                      IMPORTANT
+                    </AnnouncementBadge>
                   )}
                   <span className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
                     {fullDate(a.publishedAt)}
                   </span>
                 </button>
-
-                {isOpen && (
-                  <div className="border-t px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-                    <p
-                      className="whitespace-pre-wrap text-sm"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {a.body}
-                    </p>
-                    {a.expiresAt && (
-                      <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                        Valid until {fullDate(a.expiresAt)}
-                      </p>
-                    )}
-                  </div>
-                )}
               </div>
             );
           })}
         </div>
       )}
+
+      {openItem && <AnnouncementViewModal item={openItem} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

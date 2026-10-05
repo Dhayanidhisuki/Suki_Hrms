@@ -11,16 +11,34 @@
  * this can't be used to mint extra superadmin accounts once one is set up —
  * do that from Admin/Superadmin UI instead once one exists. Safe to call
  * repeatedly before that point.
+ *
+ * Gated by SUPERADMIN_SETUP_TOKEN: unset that env var (the default) and this
+ * route is disabled outright — a new install's first deploy must not expose
+ * an unauthenticated "whoever calls this first owns the app" endpoint. When
+ * set, the caller must send it back as the `x-setup-token` header. The
+ * password is generated per call, never hard-coded, and is only ever
+ * returned once, in this response.
  */
 
-import { NextResponse } from 'next/server';
+import { randomBytes } from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 
 const SUPERADMIN_EMAIL = 'superadmin@suki.hrms';
-const SUPERADMIN_DEFAULT_PASSWORD = 'superadmin123';
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  const setupToken = process.env.SUPERADMIN_SETUP_TOKEN;
+  if (!setupToken) {
+    return NextResponse.json(
+      { error: 'Superadmin bootstrap is disabled on this install (SUPERADMIN_SETUP_TOKEN is not set).' },
+      { status: 404 }
+    );
+  }
+  if (request.headers.get('x-setup-token') !== setupToken) {
+    return NextResponse.json({ error: 'Invalid or missing setup token.' }, { status: 403 });
+  }
+
   const existing = await prisma.user.findFirst({ where: { isSuperAdmin: true } });
   if (existing) {
     return NextResponse.json(
@@ -32,10 +50,12 @@ export async function POST() {
     );
   }
 
+  const password = randomBytes(18).toString('base64url');
+
   const user = await prisma.user.create({
     data: {
       email: SUPERADMIN_EMAIL,
-      passwordHash: await bcrypt.hash(SUPERADMIN_DEFAULT_PASSWORD, 10),
+      passwordHash: await bcrypt.hash(password, 10),
       isSuperAdmin: true,
       isActive: true,
     },
@@ -43,8 +63,8 @@ export async function POST() {
   });
 
   return NextResponse.json({
-    message: 'Superadmin created.',
+    message: 'Superadmin created. Save this password now — it is not stored or shown again.',
     user,
-    credentials: { email: SUPERADMIN_EMAIL, password: SUPERADMIN_DEFAULT_PASSWORD },
+    credentials: { email: SUPERADMIN_EMAIL, password },
   });
 }

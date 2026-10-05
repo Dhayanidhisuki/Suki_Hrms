@@ -149,7 +149,7 @@ export default function SearchableSelect({
 
       {open && !disabled && (
         <div
-          className={`absolute z-20 w-full overflow-hidden rounded-xl border shadow-xl ${dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          className={`absolute left-0 z-20 w-max min-w-full max-w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border shadow-xl ${dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}`}
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
           onKeyDown={handleKeyDown}
         >

@@ -9,7 +9,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Button,
   DataTable,
@@ -25,6 +25,11 @@ import {
   type BadgeTone,
   type Column,
 } from '@/components/ui';
+import { Paperclip, X } from 'lucide-react';
+import { Pin } from 'lucide-react';
+import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
+import { ANNOUNCEMENT_CATEGORIES } from '@/lib/validations/platform-announcement';
+import FilePicker from '@/components/ui/FilePicker';
 
 interface Announcement {
   id: number;
@@ -35,11 +40,15 @@ interface Announcement {
   status: string;
   publishedAt: string | null;
   expiresAt: string | null;
+  scheduledAt: string | null;
   createdAt: string;
   readCount: number;
   audienceSize: number;
   audienceScopeType: string | null;
   audienceScopeValues: string | null;
+  attachmentFileName: string | null;
+  attachmentPath: string | null;
+  attachmentMimeType: string | null;
 }
 
 interface ApiResponse {
@@ -50,7 +59,7 @@ interface ApiResponse {
 interface ReadReceipt { employeeId: number; employeeCode: string; name: string; readAt?: string }
 interface AnnouncementDetail { reads: ReadReceipt[]; notRead: ReadReceipt[] }
 
-const CATEGORIES = ['GENERAL', 'POLICY', 'CIRCULAR'] as const;
+const CATEGORIES = ANNOUNCEMENT_CATEGORIES;
 const PRIORITIES = ['NORMAL', 'IMPORTANT'] as const;
 
 const AUDIENCE_SCOPES: Array<{ value: string; label: string; endpoint: string }> = [
@@ -74,6 +83,7 @@ const EMPTY_FORM = {
   category: 'GENERAL',
   priority: 'NORMAL',
   expiresAt: '',
+  scheduledAt: '',
   audienceScopeType: '',
   audienceScopeValues: [] as string[],
 };
@@ -81,6 +91,19 @@ const EMPTY_FORM = {
 function fullDate(iso: string | null) {
   if (!iso) return '—';
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function fullDateTime(iso: string | null) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** ISO (UTC) -> the local "YYYY-MM-DDTHH:mm" a <input type="datetime-local"> needs. */
+function toDateTimeLocalValue(iso: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export default function AdminAnnouncementsPage() {
@@ -102,6 +125,19 @@ export default function AdminAnnouncementsPage() {
   // Options for whichever audience scope type is currently selected in the form.
   const [audienceOptions, setAudienceOptions] = useState<Array<{ code: string; name: string }>>([]);
   const [audienceOptionsLoading, setAudienceOptionsLoading] = useState(false);
+
+  // The draft currently being edited's attachment — null means none.
+  const [attachment, setAttachment] = useState<{ fileName: string; mimeType: string; path: string } | null>(null);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
+  // Chosen on a brand-new (unsaved) draft, before there's an id to upload against —
+  // uploaded right after the draft is created in save().
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const pendingFileUrl = useMemo(() => (pendingFile ? URL.createObjectURL(pendingFile) : null), [pendingFile]);
+  useEffect(() => {
+    return () => {
+      if (pendingFileUrl) URL.revokeObjectURL(pendingFileUrl);
+    };
+  }, [pendingFileUrl]);
 
   const [readsFor, setReadsFor] = useState<Announcement | null>(null);
   const [readsDetail, setReadsDetail] = useState<AnnouncementDetail | null>(null);
@@ -158,8 +194,55 @@ export default function AdminAnnouncementsPage() {
   const resetForm = () => {
     setForm({ ...EMPTY_FORM });
     setAudienceOptions([]);
+    setAttachment(null);
+    setPendingFile(null);
     setEditingId(null);
     setShowForm(false);
+  };
+
+  const uploadAttachment = async (file: File | null, id: number | null = editingId) => {
+    if (!file || !id) return;
+    setAttachmentBusy(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const res = await fetch(`/api/platform/announcement/${id}/attachment`, { method: 'POST', body });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error ?? 'Attachment upload failed');
+      }
+      const updated: Announcement = await res.json();
+      setAttachment(
+        updated.attachmentFileName && updated.attachmentPath
+          ? { fileName: updated.attachmentFileName, mimeType: updated.attachmentMimeType ?? '', path: updated.attachmentPath }
+          : null
+      );
+      await fetchData();
+      toast.success('Attachment uploaded.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Attachment upload failed');
+    } finally {
+      setAttachmentBusy(false);
+    }
+  };
+
+  const removeAttachment = async () => {
+    if (!editingId) return;
+    setAttachmentBusy(true);
+    try {
+      const res = await fetch(`/api/platform/announcement/${editingId}/attachment`, { method: 'DELETE' });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error ?? 'Failed to remove attachment');
+      }
+      setAttachment(null);
+      await fetchData();
+      toast.success('Attachment removed.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to remove attachment');
+    } finally {
+      setAttachmentBusy(false);
+    }
   };
 
   const save = async () => {
@@ -172,6 +255,8 @@ export default function AdminAnnouncementsPage() {
         priority: form.priority,
         // A blank date field means "no expiry", which the API models as null.
         expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        // A blank field means "publish manually" — no auto-publish scheduled.
+        scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
         audienceScopeType: form.audienceScopeType || null,
         audienceScopeValues: form.audienceScopeType ? form.audienceScopeValues : [],
       };
@@ -186,6 +271,10 @@ export default function AdminAnnouncementsPage() {
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Save failed');
+      }
+      if (!editingId && pendingFile) {
+        const created: Announcement = await res.json();
+        await uploadAttachment(pendingFile, created.id);
       }
       resetForm();
       await fetchData();
@@ -295,9 +384,15 @@ export default function AdminAnnouncementsPage() {
       category: a.category,
       priority: a.priority,
       expiresAt: a.expiresAt ? a.expiresAt.slice(0, 10) : '',
+      scheduledAt: toDateTimeLocalValue(a.scheduledAt),
       audienceScopeType: a.audienceScopeType ?? '',
       audienceScopeValues: a.audienceScopeValues ? a.audienceScopeValues.split(',').filter(Boolean) : [],
     });
+    setAttachment(
+      a.attachmentFileName && a.attachmentPath
+        ? { fileName: a.attachmentFileName, mimeType: a.attachmentMimeType ?? '', path: a.attachmentPath }
+        : null
+    );
     setShowForm(true);
     if (a.audienceScopeType) await loadAudienceOptions(a.audienceScopeType);
   };
@@ -311,11 +406,20 @@ export default function AdminAnnouncementsPage() {
       render: (a) => (
         <span className="inline-flex items-center gap-2 font-medium">
           {a.title}
-          {a.priority === 'IMPORTANT' && <StatusBadge tone="danger">IMPORTANT</StatusBadge>}
+          {a.attachmentFileName && <Paperclip size={12} style={{ color: 'var(--text-muted)' }} />}
+          {a.priority === 'IMPORTANT' && (
+            <AnnouncementBadge strong icon={<Pin size={11} strokeWidth={2.5} />}>
+              IMPORTANT
+            </AnnouncementBadge>
+          )}
         </span>
       ),
     },
-    { key: 'category', label: 'Category' },
+    {
+      key: 'category',
+      label: 'Category',
+      render: (a) => <AnnouncementBadge icon={<CategoryIcon category={a.category} />}>{a.category}</AnnouncementBadge>,
+    },
     {
       key: 'audience',
       label: 'Audience',
@@ -324,9 +428,21 @@ export default function AdminAnnouncementsPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (a) => <StatusBadge tone={STATUS_TONE[a.status] ?? 'neutral'}>{a.status}</StatusBadge>,
+      render: (a) => {
+        const isScheduled = a.status === 'DRAFT' && !!a.scheduledAt;
+        return (
+          <StatusBadge tone={STATUS_TONE[a.status] ?? 'neutral'}>
+            {isScheduled ? 'SCHEDULED' : a.status}
+          </StatusBadge>
+        );
+      },
     },
-    { key: 'publishedAt', label: 'Published', render: (a) => fullDate(a.publishedAt) },
+    {
+      key: 'publishedAt',
+      label: 'Published',
+      render: (a) =>
+        a.status === 'DRAFT' && a.scheduledAt ? `Scheduled: ${fullDateTime(a.scheduledAt)}` : fullDate(a.publishedAt),
+    },
     {
       key: 'read',
       label: 'Read',
@@ -410,6 +526,31 @@ export default function AdminAnnouncementsPage() {
 
             <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
               <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                Schedule
+              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="datetime-local"
+                  value={form.scheduledAt}
+                  min={toDateTimeLocalValue(new Date().toISOString())}
+                  onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })}
+                  className="form-control max-w-[240px]"
+                />
+                {form.scheduledAt && (
+                  <Button size="xs" variant="ghost" onClick={() => setForm({ ...form, scheduledAt: '' })} style={{ color: 'var(--text-muted)' }}>
+                    <X size={14} />
+                  </Button>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                {form.scheduledAt
+                  ? `Publishes automatically at ${fullDateTime(new Date(form.scheduledAt).toISOString())} — no need to click Publish.`
+                  : 'Leave blank to save as a draft you publish yourself, whenever you\'re ready.'}
+              </p>
+            </div>
+
+            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+              <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
                 Send to
               </span>
               <SearchableSelect
@@ -439,6 +580,51 @@ export default function AdminAnnouncementsPage() {
                     placeholder={`Choose ${AUDIENCE_LABEL[form.audienceScopeType]?.toLowerCase()}(s)…`}
                   />
                 </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+              <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
+                Attachment
+              </span>
+              {attachment ? (
+                <div className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                  <Paperclip size={14} style={{ color: 'var(--text-muted)' }} />
+                  <a
+                    href={`/api/uploads/${attachment.path}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 truncate text-sm underline"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {attachment.fileName}
+                  </a>
+                  <Button size="xs" variant="ghost" disabled={attachmentBusy} onClick={() => void removeAttachment()} style={{ color: 'var(--color-danger)' }}>
+                    <X size={14} />
+                  </Button>
+                </div>
+              ) : pendingFile ? (
+                <div className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                  <Paperclip size={14} style={{ color: 'var(--text-muted)' }} />
+                  <a
+                    href={pendingFileUrl ?? '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 truncate text-sm underline"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {pendingFile.name}
+                  </a>
+                  <Button size="xs" variant="ghost" onClick={() => setPendingFile(null)} style={{ color: 'var(--color-danger)' }}>
+                    <X size={14} />
+                  </Button>
+                </div>
+              ) : (
+                <FilePicker
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  hint="JPG, PNG, WEBP or PDF, up to 5MB"
+                  onChange={(f) => (editingId ? void uploadAttachment(f) : setPendingFile(f))}
+                />
               )}
             </div>
 

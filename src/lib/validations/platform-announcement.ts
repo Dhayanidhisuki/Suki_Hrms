@@ -8,7 +8,18 @@
 
 import { z } from 'zod';
 
-export const ANNOUNCEMENT_CATEGORIES = ['POLICY', 'CIRCULAR', 'GENERAL'] as const;
+export const ANNOUNCEMENT_CATEGORIES = [
+  'POLICY',
+  'CIRCULAR',
+  'GENERAL',
+  'BIRTHDAY',
+  'ASSET',
+  'CAMPAIGN',
+  'ANNIVERSARY',
+  'HOLIDAY',
+  'WELCOME',
+  'URGENT',
+] as const;
 export const ANNOUNCEMENT_PRIORITIES = ['NORMAL', 'IMPORTANT'] as const;
 export const ANNOUNCEMENT_AUDIENCE_SCOPES = ['DEPARTMENT', 'SUB_DEPARTMENT', 'DESIGNATION', 'EMPLOYEE_TYPE', 'UNIT'] as const;
 
@@ -19,6 +30,10 @@ const announcementBaseObject = z.object({
   priority: z.enum(ANNOUNCEMENT_PRIORITIES).default('NORMAL'),
   // ISO date-time; null clears an existing expiry.
   expiresAt: z.string().datetime().nullable().optional(),
+  // ISO date-time; when set, the announcement scheduler auto-publishes this
+  // DRAFT at that moment instead of waiting for a manual Publish click.
+  // null/omitted clears scheduling (publish manually, whenever).
+  scheduledAt: z.string().datetime().nullable().optional(),
   // null/omitted = every active employee of the company (today's behavior).
   audienceScopeType: z.enum(ANNOUNCEMENT_AUDIENCE_SCOPES).nullable().optional(),
   // Master `code` values the scope targets; required (non-empty) whenever
@@ -33,5 +48,17 @@ const audienceRefineOpts = {
   path: ['audienceScopeValues'] as PropertyKey[],
 };
 
-export const announcementCreateSchema = announcementBaseObject.refine(audienceRefine, audienceRefineOpts);
-export const announcementUpdateSchema = announcementBaseObject.partial().refine(audienceRefine, audienceRefineOpts);
+const scheduledAtRefine = (data: { scheduledAt?: string | null }) =>
+  !data.scheduledAt || new Date(data.scheduledAt).getTime() > Date.now();
+const scheduledAtRefineOpts = {
+  message: 'Schedule a time in the future',
+  path: ['scheduledAt'] as PropertyKey[],
+};
+
+export const announcementCreateSchema = announcementBaseObject
+  .refine(audienceRefine, audienceRefineOpts)
+  .refine(scheduledAtRefine, scheduledAtRefineOpts);
+export const announcementUpdateSchema = announcementBaseObject
+  .partial()
+  .refine(audienceRefine, audienceRefineOpts)
+  .refine(scheduledAtRefine, scheduledAtRefineOpts);

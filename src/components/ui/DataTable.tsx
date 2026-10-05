@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useMemo, useState, type CSSProperties } from 'react';
+import { Fragment, ReactNode, useMemo, useState, type CSSProperties } from 'react';
 import Icon from '@/components/layout/NavIcons';
 import EmptyState from './EmptyState';
 import Checkbox from './Checkbox';
@@ -60,6 +60,12 @@ interface DataTableProps<T> {
    * carries its own button/link should stopPropagation itself.
    */
   onRowClick?: (row: T) => void;
+  /**
+   * Optional expandable-row content: return non-null to render a full-width
+   * row directly beneath that data row (accordion style). Callers that
+   * don't pass it get exactly the old single-row rendering.
+   */
+  renderExpandedRow?: (row: T) => ReactNode;
   /**
    * React key per row. Defaults to row.id, which is unique within a single
    * table — but not across a merged dataset, where two modules can both
@@ -227,6 +233,7 @@ export default function DataTable<T extends { id?: number | string }>({
   onRowClick,
   rowKey,
   renderRowActions,
+  renderExpandedRow,
   emptyMessage = 'No records found.',
   variant = 'default',
   zebra = false,
@@ -451,9 +458,10 @@ export default function DataTable<T extends { id?: number | string }>({
         ) : (
           displayedData.map((row, idx) => {
             const zebraBg = zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
+            const expanded = renderExpandedRow?.(row);
             return (
+            <Fragment key={keyOf(row, idx)}>
             <tr
-              key={keyOf(row, idx)}
               className={`transition-colors hover:bg-[var(--bg-hover)] ${onRowClick ? 'cursor-pointer' : ''}`}
               style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
@@ -567,6 +575,14 @@ export default function DataTable<T extends { id?: number | string }>({
                 </td>
               )}
             </tr>
+            {expanded != null && (
+              <tr style={{ borderTop: '1px solid var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                <td colSpan={colSpan} className="px-4 py-4">
+                  {expanded}
+                </td>
+              </tr>
+            )}
+            </Fragment>
             );
           })
         )}

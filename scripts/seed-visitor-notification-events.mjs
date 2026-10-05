@@ -42,7 +42,7 @@ const SIGN = '\n\nRegards,\n{{Company.Name}}\nSupport: {{System.SupportEmail}}';
 
 const ctx = {
   Visitor: {},
-  optional: ['Visitor.Name', 'Visitor.PassNo', 'Visitor.Host', 'Visitor.Date', 'Visitor.Purpose', 'Visitor.Reason'],
+  optional: ['Visitor.Name', 'Visitor.PassNo', 'Visitor.Host', 'Visitor.Date', 'Visitor.Purpose', 'Visitor.Reason', 'Visitor.QrToken', 'Visitor.ValidFrom', 'Visitor.ValidTo'],
 };
 
 const DETAILS = 'Visitor : {{Visitor.Name|default:—}}\nPass No : {{Visitor.PassNo|default:—}}\nTo meet : {{Visitor.Host|default:—}}\nDate    : {{Visitor.Date|default:—}}\nPurpose : {{Visitor.Purpose|default:—}}';
@@ -89,6 +89,17 @@ const EVENTS = [
     subject: 'Visitor pass {{Visitor.PassNo|default:—}} cancelled',
     body: `Dear {{Recipient.FirstName|default:Colleague}},\n\nThe visitor pass below has been cancelled — the visit is no longer expected.\n\n${DETAILS}\n\nDetails: {{Link.RequestDetail}}` + SIGN,
   },
+  {
+    // Goes to the VISITOR (external person) via ctx EXTERNAL:<email> —
+    // no defaultRecipients, the caller supplies the address per pass.
+    code: 'VISITOR_QR_PASS',
+    name: 'Visitor QR pass issued to visitor',
+    defaultPriority: 'HIGH',
+    defaultRecipients: '',
+    inApp: false, // external visitor has no in-app inbox
+    subject: 'Your visit is approved — {{Visitor.PassNo|default:pass}}',
+    body: `Dear {{Visitor.Name|default:Visitor}},\n\nYour visit has been approved. Present the QR pass (or this pass number) at the gate.\n\n${DETAILS}\nQR Code : {{Visitor.QrToken|default:—}}\nValid   : {{Visitor.ValidFrom|default:—}} to {{Visitor.ValidTo|default:—}}` + SIGN,
+  },
 ];
 
 function toHtml(text) {
@@ -110,7 +121,7 @@ try {
         defaultPriority: e.defaultPriority,
         defaultRecipients: e.defaultRecipients,
         contextSchemaJson: JSON.stringify(ctx),
-        inAppEnabled: true,
+        inAppEnabled: e.inApp !== false,
         emailEnabled: true,
         smsEnabled: false,
         pushEnabled: false,
@@ -126,7 +137,7 @@ try {
       });
       events++;
 
-      for (const channel of ['INAPP', 'EMAIL']) {
+      for (const channel of e.inApp === false ? ['EMAIL'] : ['INAPP', 'EMAIL']) {
         const code = `${e.code}_${channel}`;
         const tplData = {
           name: `${e.name} (${channel === 'INAPP' ? 'in-app' : 'email'})`,

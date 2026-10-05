@@ -30,6 +30,8 @@ export default function GradesPage() {
         title="Grades"
         apiPath="/api/masters/grades"
         mastersGroup="org"
+        autoCode
+        nameLabel="Grade Name"
         extraFields={[{ name: 'designationId', label: 'Designation', type: 'select', required: true, options: designationOptions }]}
         extraColumns={[
           {

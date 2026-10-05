@@ -1,12 +1,13 @@
 'use client';
 
 import { Pencil, Trash2 } from 'lucide-react';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast, RowAction } from '@/components/ui';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import GNRFormModal from './GNRFormModal';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 
 interface LineItem {
   id?: number;
@@ -23,6 +24,7 @@ interface GNR {
   id: number;
   gnrNo: string;
   dcNo: string;
+  dcDocumentUrl: string | null;
   dcDate: string | null;
   movementType: string;
   status: string;
@@ -43,6 +45,7 @@ interface GNRListProps {
   showAdd?: boolean;
   showExport?: boolean;
   headerAction?: React.ReactNode;
+  showChart?: boolean;
 }
 
 const PAGE_SIZE = 15;
@@ -79,13 +82,14 @@ const GNR_STATUS_OPTIONS = [
   { label: 'Awaiting Authorization', value: 'AWAITING_AUTHORIZATION' },
   { label: 'Authorized', value: 'AUTHORIZED' },
   { label: 'Inward Recorded', value: 'INWARD_RECORDED' },
+  { label: 'Acknowledged', value: 'ACKNOWLEDGED' },
   { label: 'Outward Recorded', value: 'OUTWARD_RECORDED' },
   { label: 'Completed', value: 'COMPLETED' },
   { label: 'Cancelled', value: 'CANCELLED' },
   { label: 'Rejected', value: 'REJECTED' },
 ];
 
-export default function GNRList({ title, subtitle, defaultMovementType = '', defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction }: GNRListProps) {
+export default function GNRList({ title, subtitle, defaultMovementType = '', defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, showChart = false }: GNRListProps) {
   const toast = useToast();
   const [gnrs, setGnrs] = useState<GNR[]>([]);
   const [loading, setLoading] = useState(true);
@@ -130,6 +134,32 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
 
   useEffect(() => { fetchGnrs(); }, [fetchGnrs]);
 
+  const [statsData, setStatsData] = useState<{ byStatus: { status: string; count: number }[] } | null>(null);
+
+  const statsParams = useCallback(() => {
+    const p = new URLSearchParams();
+    p.set('stats', '1');
+    if (search) p.set('search', search);
+    if (movementType) p.set('movementType', movementType);
+    if (statusFilter) p.set('status', statusFilter);
+    if (dateFrom) p.set('dateFrom', dateFrom);
+    if (dateTo) p.set('dateTo', dateTo);
+    return p;
+  }, [search, movementType, statusFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (!showChart) return;
+    fetch(`/api/visitor/gnr?${statsParams()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(setStatsData)
+      .catch(() => setStatsData(null));
+  }, [showChart, statsParams]);
+
+  const statusChartData = useMemo(
+    () => (statsData?.byStatus ?? []).map((s) => ({ name: formatGnrStatus(s.status), value: s.count })),
+    [statsData]
+  );
+
   const withReset = (set: (v: string) => void) => (v: string) => {
     set(v);
     setPagination((p) => ({ ...p, page: 1 }));
@@ -166,7 +196,24 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
     fetchGnrs();
   };
 
-  const performAction = async (id: number, action: 'authorize' | 'inward' | 'outward' | 'reject', body?: Record<string, unknown>) => {
+  // DC / supporting document upload (BRD §5 step 4) — straight multipart.
+  const uploadDc = async (gnrId: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`/api/visitor/gnr/${gnrId}/document?which=dc`, { method: 'POST', body: fd });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(json.error ?? 'Upload failed');
+      return;
+    }
+    toast.success('DC document attached');
+    fetchGnrs();
+  };
+
+  const performAction = async (id: number, action: 'authorize' | 'inward' | 'outward' | 'reject' | 'acknowledge', body?: Record<string, unknown>) => {
     const res = await fetch(`/api/visitor/gnr/${id}/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -251,6 +298,12 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
         </div>
       </div>
 
+      {showChart && statusChartData.length > 0 && (
+        <ReportChartCard title="GNR by Status">
+          <ReportDonutChart data={statusChartData} centerSubtext="records" />
+        </ReportChartCard>
+      )}
+
       <DataTable
         variant="card"
         columns={columns}
@@ -279,6 +332,23 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
             )}
             {row.movementType === 'MATERIAL_OUTWARD' && row.status === 'AUTHORIZED' && primaryAction === 'outward' && (
               <button onClick={() => performAction(row.id, 'outward')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>Record Outward</button>
+            )}
+            {!['COMPLETED', 'CANCELLED', 'REJECTED'].includes(row.status) && !row.dcDocumentUrl && (
+              <label className="rounded-md px-2 py-1 text-xs font-medium cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                Attach DC
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.pdf"
+                  className="hidden"
+                  onChange={(e) => void uploadDc(row.id, e)}
+                />
+              </label>
+            )}
+            {row.dcDocumentUrl && (
+              <a href={row.dcDocumentUrl} target="_blank" rel="noopener noreferrer" title="View DC document" className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--primary)' }}>DC Doc</a>
+            )}
+            {row.status === 'INWARD_RECORDED' && (
+              <button onClick={() => performAction(row.id, 'acknowledge')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Acknowledge</button>
             )}
             {['GNR_CREATED', 'AWAITING_AUTHORIZATION'].includes(row.status) && (
               <RowAction label="Edit" onClick={() => handleEdit(row)}>

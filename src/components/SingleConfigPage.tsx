@@ -55,7 +55,8 @@ export default function SingleConfigPage({
       const res = await fetch(apiPath);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
-      setValues(json);
+      // API returns null when no config row exists yet — render defaults.
+      setValues(json ?? {});
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -80,7 +81,7 @@ export default function SingleConfigPage({
         throw new Error(json?.error ?? 'Failed to save');
       }
       const json = await res.json();
-      setValues(json);
+      setValues(json ?? {});
       toast.success('Saved successfully.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');

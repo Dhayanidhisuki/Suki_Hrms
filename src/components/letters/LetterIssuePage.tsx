@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Button, PageHeader } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -57,9 +58,30 @@ const EXTRA: Record<string, Array<{ name: string; label: string; type?: string }
     { name: 'internshipPeriod', label: 'Internship period (e.g. 3 months)' },
   ],
   INTERNSHIP_COMPLETION: [{ name: 'internshipPeriod', label: 'Internship period (e.g. Jan–Mar 2026)' }],
+  INCREMENT_LETTER: [
+    { name: 'effectiveDate', label: 'Effective date', type: 'date' },
+    { name: 'previousCtcText', label: 'Previous compensation (e.g. Rs 6,00,000 / Annum)' },
+    { name: 'ctcText', label: 'Revised compensation (e.g. Rs 6,60,000 / Annum)' },
+    { name: 'incrementPercentText', label: 'Increment (e.g. 10%)' },
+  ],
 };
 
-export default function LetterIssuePage({
+export default function LetterIssuePage(props: {
+  letterType: LetterType;
+  title: string;
+  description: string;
+  ownerKind: 'EMPLOYEE' | 'CANDIDATE';
+}) {
+  // useSearchParams requires a Suspense boundary during static generation;
+  // kept internal so every call site stays a plain `<LetterIssuePage ... />`.
+  return (
+    <Suspense fallback={null}>
+      <LetterIssuePageInner {...props} />
+    </Suspense>
+  );
+}
+
+function LetterIssuePageInner({
   letterType,
   title,
   description,
@@ -70,6 +92,9 @@ export default function LetterIssuePage({
   description: string;
   ownerKind: 'EMPLOYEE' | 'CANDIDATE';
 }) {
+  const searchParams = useSearchParams();
+  const prefillId = ownerKind === 'EMPLOYEE' ? searchParams.get('employeeId') : searchParams.get('applicantId');
+
   const [rows, setRows] = useState<LetterRow[]>([]);
   const [ownerId, setOwnerId] = useState('');
   const [query, setQuery] = useState('');
@@ -77,6 +102,25 @@ export default function LetterIssuePage({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // A link into this page (e.g. from the Increment list) can preselect the
+  // person by id — fetched on its own since the debounced search below only
+  // covers the default/typed list, which this id may not be part of.
+  useEffect(() => {
+    if (!prefillId) return;
+    const url = ownerKind === 'EMPLOYEE' ? `/api/employees/${prefillId}` : `/api/recruitment/applicants/${prefillId}`;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((person) => {
+        if (!person) return;
+        const label = ownerKind === 'EMPLOYEE'
+          ? `${person.employeeCode} — ${person.firstName} ${person.lastName}`
+          : `${person.applicationNo} — ${person.firstName} ${person.lastName}`;
+        setOptions((prev) => (prev.some((o) => o.id === person.id) ? prev : [{ id: person.id, label }, ...prev]));
+        setOwnerId(String(person.id));
+      })
+      .catch(() => {});
+  }, [prefillId, ownerKind]);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/letters?letterType=${letterType}`);
@@ -93,7 +137,11 @@ export default function LetterIssuePage({
       if (ownerKind === 'EMPLOYEE') {
         const url = q ? `/api/employees?search=${encodeURIComponent(q)}&limit=15` : '/api/employees?limit=15';
         fetch(url)
-          .then((r) => r.json())
+          .then(async (r) => {
+            const json = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(json.error ?? `Failed to search employees (${r.status})`);
+            return json;
+          })
           .then((json) =>
             setOptions(
               (json.data ?? []).map((e: { id: number; employeeCode: string; firstName: string; lastName: string }) => ({
@@ -102,11 +150,18 @@ export default function LetterIssuePage({
               })),
             ),
           )
-          .catch(() => setOptions([]));
+          .catch((err) => {
+            setOptions([]);
+            setError(err instanceof Error ? err.message : 'Failed to search employees');
+          });
       } else {
         const url = q ? `/api/recruitment/applicants?search=${encodeURIComponent(q)}` : '/api/recruitment/applicants';
         fetch(url)
-          .then((r) => r.json())
+          .then(async (r) => {
+            const json = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(json.error ?? `Failed to search applicants (${r.status})`);
+            return json;
+          })
           .then((json) =>
             setOptions(
               (json.data ?? []).map((a: { id: number; applicationNo: string; firstName: string; lastName: string }) => ({
@@ -115,7 +170,10 @@ export default function LetterIssuePage({
               })),
             ),
           )
-          .catch(() => setOptions([]));
+          .catch((err) => {
+            setOptions([]);
+            setError(err instanceof Error ? err.message : 'Failed to search applicants');
+          });
       }
     }, 200);
     return () => clearTimeout(t);

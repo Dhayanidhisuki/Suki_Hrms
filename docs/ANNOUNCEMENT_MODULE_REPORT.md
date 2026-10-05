@@ -1,8 +1,8 @@
 # Announcement Module — Analysis & Development Report
 
-**Date:** 2026-09-26
+**Date:** 2026-09-26 (updated post-merge)
 **Repository:** `/Users/sukimacbook01/CascadeProjects/HRMS`
-**Scope:** Announcement feature end-to-end — data model, APIs, HR admin UI, ESS read UI, notification fan-out, and the new celebratory unread-announcement popup.
+**Scope:** Announcement feature end-to-end — data model, APIs, HR admin UI, ESS read UI, notification fan-out, and the unread-announcement popup.
 
 ---
 
@@ -15,7 +15,7 @@ It is split into two halves:
 | Side | Entry point | Audience |
 |------|-------------|----------|
 | Authoring | `/admin/announcements` | HR / platform admin |
-| Consumption | `/ess/announcements`, ESS dashboard, notification bell | Employees |
+| Consumption | `/ess/announcements`, ESS dashboard (panel + popup), notification bell | Employees |
 
 ### Data model (Prisma)
 
@@ -35,8 +35,8 @@ It is split into two halves:
 | `deletedAt` | Soft delete |
 
 **`AnnouncementRead`** — per-employee receipt: `announcementId + employeeId`
-(unique together), `readAt` timestamp. This is what powers the "who has
-actually read the policy update" view for HR.
+(unique together), `readAt` timestamp. Powers the "who has actually read the
+policy update" view for HR.
 
 ### API surface
 
@@ -45,35 +45,36 @@ actually read the policy update" view for HR.
 | `/api/platform/announcement` | GET, POST | List + create draft (HR, `platform.announcement.admin` permission) |
 | `/api/platform/announcement/[id]` | GET, PUT, DELETE | Read / edit draft / archive |
 | `/api/platform/announcement/[id]/publish` | POST | DRAFT → PUBLISHED + fans out `ANNOUNCEMENT_PUBLISHED` notification to the audience |
-| `/api/platform/announcement/[id]/clone` | POST | Copy an item back into DRAFT |
+| `/api/platform/announcement/[id]/clone` | POST | Copy an item back into DRAFT (title prefixed "Copy of ") |
 | `/api/workforce/my-announcements` | GET | Employee's published announcements with own `readAt`, `unreadCount`, `canMarkRead` |
 | `/api/workforce/my-announcements/[id]/read` | POST | Upsert read receipt (idempotent via unique index) |
 
-### Employee consumption surfaces (pre-popup)
+### Employee consumption surfaces
 
 1. **`/ess/announcements`** — full list, expandable rows; opening an unread
    row posts the receipt; supports deep-link `?id=` from the bell.
 2. **ESS dashboard panel** — top 5 announcements + "N unread" badge.
-3. **NotificationDropdown (bell)** — `ANNOUNCEMENT_PUBLISHED` notification
+3. **ESS dashboard popup** — interruptive card for unread items (see §3).
+4. **NotificationDropdown (bell)** — `ANNOUNCEMENT_PUBLISHED` notification
    deep-links into `/ess/announcements?id=N`.
 
 ---
 
-## 2. Gap Identified
+## 2. Gap Addressed
 
-Everything above is **pull-based**: the employee must visit the announcements
-page or click the bell. Nothing actively surfaces an unread item on login.
-
-Requirement: an interruptive, celebratory popup card — matching a provided
-reference (warm orange overlay, white rounded card, scroll illustration,
-large heading, pill-shaped Confirm button) — shown when the employee lands
-on the dashboard with unread announcements.
+Everything above was **pull-based**: the employee had to visit the
+announcements page or click the bell. Nothing actively surfaced an unread
+item on login. The popup closes that gap — the ESS dashboard is the
+employee's landing page, so an unread announcement now greets them on entry.
 
 ---
 
-## 3. Development Done (2026-09-26)
+## 3. Popup: `src/components/ess/AnnouncementPopup.tsx`
 
-### 3.1 New component: `src/components/ess/AnnouncementPopup.tsx`
+Mounted at the top of `src/app/ess/dashboard/page.tsx` (not the global
+AppShell — admin pages stay clean, and the dashboard is the first ESS stop).
+
+### Behaviour
 
 - **Fetch on mount**: `GET /api/workforce/my-announcements`; keeps only rows
   where `readAt === null`. If `canMarkRead === false` (login with no linked
@@ -82,73 +83,99 @@ on the dashboard with unread announcements.
   appears when more than one is pending. Button label is `Next` until the
   last item, then `Confirm`.
 - **Confirm**: `POST /api/workforce/my-announcements/[id]/read` — posts the
-  read receipt (idempotent server-side) then advances the queue. The module's
-  existing read-tracking contract is preserved exactly.
-- **Visuals** (matching the reference image):
-  - Full-screen warm-orange gradient overlay (`z-80`, above the app shell)
-  - Centered white card: `rounded-[28px]`, max-width `sm`, pop-in animation
-  - Inline SVG illustration: parchment scroll in a smiling tray + checkmark
-    badge + sparkles — no image asset needed, theme-independent
-  - Large amber bold heading (announcement title), gray body text
-  - Full-width pill button with orange gradient + soft shadow
-- **Fails safe**: any fetch error silently skips the popup — the
-  announcements page remains the fallback.
+  read receipt (idempotent server-side) then advances the queue.
+- **Fail-safe**: any fetch error silently skips the popup — `!res.ok` →
+  early return, exception → empty catch, `canMarkRead === false` → no queue.
+  The announcements page remains the fallback. Verified by code inspection;
+  live forced-error curl test deferred.
 
-### 3.2 Mount point: `src/app/ess/dashboard/page.tsx`
+### Overlay (final, after Phase-2 fix)
 
-- `<AnnouncementPopup />` rendered at the top of the ESS dashboard — the
-  employee's landing page — so an unread announcement greets them on entry.
-- Not mounted in the global `AppShell`: keeps admin pages free of it, and
-  ESS dashboard is the natural first stop after login.
+```jsx
+<div
+  className="fixed inset-0 z-[80] flex items-center justify-center p-4 backdrop-blur-sm"
+  style={{ background: "rgba(120, 72, 10, 0.42)" }}
+  role="dialog" aria-modal="true" ...>
+```
 
-### 3.3 Test fixtures created
+- 42% warm-brown tint + `backdrop-blur-sm` — the dashboard stays dimly
+  visible behind the card instead of being hidden by an opaque gradient.
+- The card itself is fully opaque, centered, unchanged (`rounded-[28px]`
+  white card, pop-in animation, inline SVG scroll illustration, pill button
+  with orange gradient).
+
+### z-index audit (verified against every overlay in the codebase)
+
+| Layer | z-index |
+|-------|---------|
+| Topbar / sidebar / dropdowns | 30–50 |
+| OverlayModal (base / nested) | 60 / 70 |
+| **AnnouncementPopup** | **80** |
+| Toasts | 100 |
+| SearchSelect portal | 1000 |
+| PageLoader | 9999 |
+| ConfirmProvider | 10000 |
+
+z-80 sits deliberately above app modals but below system chrome — toasts,
+page loader and ConfirmProvider still outrank it. No clash.
+
+---
+
+## 4. Development History (2026-09-26)
+
+| Step | Detail |
+|------|--------|
+| Popup created | `AnnouncementPopup.tsx` + dashboard mount |
+| Phase-1 audit | overlay JSX documented; z-index inventory; seed-data provenance traced |
+| Phase-2 fix | opaque orange gradient → `rgba(120,72,10,0.42)` + `backdrop-blur-sm` |
+| Phase-3 cleanup | seed script copy → realistic "Diwali Holiday Schedule" text; DB row id 10 updated to match |
+| Merge | local commits merged with origin's ESS/comp-off/attendance work (8 conflicts resolved); popup untouched by merge |
+| Pushed | `21fb0e9` on GitLab (`origin`) + GitHub (`github`) |
+
+### Bug fixed during verification
+
+- **`demoemployee@gmail.com` (user 276) had no Employee record** — every
+  `/api/workforce/my-*` route resolved `ownEmployeeId = null`, so ESS showed
+  placeholders and the popup correctly stayed hidden (`canMarkRead: false`).
+  Fixed by creating `ADMIN-EMP` employee + JobInfo, linked to user 276.
+
+### Test fixtures
 
 | Item | Detail |
 |------|--------|
-| `scripts/seed-test-announcement.mjs` | Seeds a PUBLISHED announcement ("Yahooo!") in company 1 |
-| `scripts/create-admin-employee.mjs` | Creates `ADMIN-EMP` employee + JobInfo, linked to `demoemployee@gmail.com` (user 276) |
-| `scripts/check-demo-user.mjs` | Diagnoses user↔employee linkage |
-| `scripts/cleanup-verify-companies.mjs` | Removes throwaway verify companies |
-
-### 3.4 Bug fixed during verification
-
-- **`demoemployee@gmail.com` (user 276) had no Employee record** — every
-  `/api/workforce/my-*` route resolved `ownEmployeeId = null`, so the ESS
-  dashboard rendered placeholders ("Employee") and the popup was correctly
-  suppressed (`canMarkRead: false`). Fixed by creating `ADMIN-EMP` and
-  setting `employee.userId = 276`.
+| `scripts/seed-test-announcement.mjs` | Dev-only manual script (not referenced by package.json / prisma seeds / migrations); seeds one PUBLISHED announcement |
+| `scripts/check-*.mjs`, `create-admin-employee.mjs` | Diagnostic helpers |
+| Live junk rows (id 7 "sdfgh", id 9 "Copy of sdfgh", drafts 8/11) | Manual admin-UI testing — left untouched |
 
 ---
 
-## 4. Verification
+## 5. Verification
 
 | Check | Result |
 |-------|--------|
-| `npx tsc --noEmit` | Clean |
-| Popup appears for unread announcement | Pending user confirmation — test announcement id 10 seeded |
-| Confirm posts read receipt | Reuses existing `POST .../read` route (idempotent) |
+| `npx tsc --noEmit` (post-merge) | Clean |
+| Popup appears for unread announcement | Pending manual browser check |
+| Confirm posts read receipt | Reuses existing idempotent `POST .../read` |
 | Read item does not re-show | Filtered client-side by `readAt === null` |
 | Multiple unreads queue | "x of N" counter + Next/Confirm |
-| HR/admin login without Employee | Popup skipped via `canMarkRead` |
-| Type safety / build | `tsc --noEmit` passes |
+| HR/admin login without Employee | Skipped via `canMarkRead` |
+| Overlay dims dashboard (Phase-2) | `rgba` tint + `backdrop-blur-sm` |
 
----
+## 6. How to Test Manually
 
-## 5. How to Test Manually
+1. Log in as `demoemployee@gmail.com` → `http://localhost:3000/ess/dashboard`
+2. Popup shows the first unread item (dashboard dimmed/blurred behind)
+3. Click **Next/Confirm** through the queue → receipts post → card closes
+4. Hard-refresh — popup does **not** reappear (already read)
+5. Re-test: publish a new announcement from `/admin/announcements`, or delete
+   the `AnnouncementRead` rows for the employee
 
-1. Log in as `demoemployee@gmail.com` → open `http://localhost:3000/ess/dashboard`
-2. The orange card pops with title **"Yahooo!"** and the seeded body text
-3. Click **Confirm** → receipt posts → card closes → dashboard shows
-4. Hard-refresh — the popup does **not** reappear (already read)
-5. To re-test: publish another announcement from `/admin/announcements`,
-   or delete the `AnnouncementRead` row for the employee
+## 7. Known Limitations / Open Decisions
 
-## 6. Known Limitations / Future Work
-
-- Popup triggers on the ESS dashboard only — employees who land elsewhere
-  (e.g. direct link to `/ess/payslip`) won't see it until they open the
-  dashboard. If needed, mount it in an ESS-level layout instead.
-- The illustration is a fixed SVG; if the design team supplies branded
-  artwork, swap `ScrollIllustration()` for an `<img>` import.
-- No "snooze/dismiss without reading" — by design, Confirm = read receipt.
-- Announcements with `priority: IMPORTANT` already sort first in the queue.
+- Popup triggers on the ESS dashboard only — employees landing elsewhere
+  (direct link to `/ess/payslip`) won't see it until they open the
+  dashboard. ESS-layout-level mounting is a product decision.
+- No "dismiss without reading" — by design, Confirm = read receipt.
+- The illustration is a fixed inline SVG; brand artwork can replace it.
+- IMPORTANT announcements already sort first in the queue (API ordering).
+- Live browser screenshot + forced-error runtime test still pending.

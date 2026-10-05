@@ -11,16 +11,25 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { Checkbox, useToast } from '@/components/ui';
-import { clearCurrentUser } from '@/lib/currentUser';
 
 const BLUE = '#1d6fbf';
 const BLUE_DEEP = '#0c4ea3';
 const INK = '#1f2a37';
 const MUTED = '#6b7280';
+// The login page is always blue, whatever theme the user last picked, so the
+// logo's gradient is pinned to the blue theme's palette instead of following it.
+const LOGIN_LOGO_GRADIENT = {
+  '--logo-grad-1': '#071c58',
+  '--logo-grad-2': '#208bf8',
+  '--logo-grad-3': '#bfecff',
+} as React.CSSProperties;
 
 export default function LoginPage() {
+  const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,11 +60,8 @@ export default function LoginPage() {
         throw new Error(message);
       }
 
-      // Drop any pre-login /api/auth/me cache (often null → "Not signed in")
-      // and hard-navigate so the shell remounts with the new cookie.
-      clearCurrentUser();
-      window.location.assign('/');
-      return;
+      router.push('/');
+      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -67,12 +73,17 @@ export default function LoginPage() {
     'flex h-12 w-full items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 transition focus-within:border-[#1d6fbf] focus-within:ring-2 focus-within:ring-[#1d6fbf]/15';
 
   return (
-    <div className="min-h-screen bg-[#e8edf2] p-3 sm:p-4">
+    <div data-login-page className="min-h-screen bg-[#e8edf2] p-3 sm:p-4">
       <div className="mx-auto flex min-h-[calc(100vh-1.5rem)] overflow-hidden rounded-[28px] bg-white shadow-[0_20px_60px_-30px_rgba(15,23,42,0.35)] sm:min-h-[calc(100vh-2rem)]">
         {/* ── Left: form ───────────────────────────────────────────── */}
         <section className="relative flex w-full flex-col justify-center px-6 py-8 sm:px-10 md:w-[44%] md:px-12 lg:px-14">
           <div className="mx-auto flex w-full max-w-[400px] flex-col">
-            <SukiHrmsWordmark accent="#2090FF" className="mb-8 h-16 w-auto self-start text-[#2090FF]" />
+            <SukiHrmsWordmark
+              accent="#2090FF"
+              gradient="light"
+              style={LOGIN_LOGO_GRADIENT}
+              className="mb-8 h-16 w-auto self-start text-[#2090FF]"
+            />
             <h1 className="text-[26px] font-bold tracking-tight" style={{ color: INK }}>
               Log in to your account
             </h1>
@@ -151,14 +162,13 @@ export default function LoginPage() {
                   />
                   Remember for 30 days
                 </label>
-                <button
-                  type="button"
-                  onClick={() => toast.info('Ask your HR administrator to reset your password.')}
+                <Link
+                  href="/forgot-password"
                   className="text-[13px] font-semibold transition hover:underline"
                   style={{ color: BLUE }}
                 >
                   Forgot password
-                </button>
+                </Link>
               </div>
 
               <button
@@ -265,7 +275,7 @@ function HrmsTablet() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute bottom-[-6%] right-[-6%] w-[92%] max-w-[860px] xl:bottom-[-4%] xl:right-[-2%]"
+      className="pointer-events-none absolute bottom-[-22%] right-[-12%] w-[85%] max-w-[860px] xl:bottom-[-14%] xl:right-[-6%]"
       style={{ transform: 'perspective(1400px) rotateY(-18deg) rotateX(6deg) rotateZ(-2deg)', transformOrigin: '70% 60%' }}
     >
       <div className="rounded-[28px] bg-[#111827] p-2.5 shadow-[0_50px_90px_-24px_rgba(4,20,50,0.7)]">

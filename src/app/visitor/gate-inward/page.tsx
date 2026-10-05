@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Tabs } from '@/components/ui';
 import GatePassList from '@/components/visitor/GatePassList';
 import GNRList from '@/components/visitor/GNRList';
+import GateScanBox from '@/components/visitor/GateScanBox';
 
 export default function GateInwardPage() {
   const [tab, setTab] = useState<'visitor' | 'material'>('visitor');
@@ -22,14 +23,18 @@ export default function GateInwardPage() {
   return (
     <div className="space-y-4">
       {tab === 'visitor' ? (
-        <GatePassList
-          title="Gate Inward"
-          subtitle="Approved visitors awaiting entry"
-          defaultStatus="APPROVED"
-          primaryAction="check-in"
-          showAdd={false}
-          headerAction={toggle}
-        />
+        <>
+          <GateScanBox mode="check-in" />
+          <GatePassList
+            title="Gate Inward"
+            subtitle="Approved visitors awaiting entry"
+            defaultStatus="APPROVED"
+            primaryAction="check-in"
+            showAdd={false}
+            allowWalkIn
+            headerAction={toggle}
+          />
+        </>
       ) : (
         <GNRList
           title="Material Inward"

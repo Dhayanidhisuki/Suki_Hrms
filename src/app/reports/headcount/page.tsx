@@ -7,8 +7,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, Fragment } from 'react';
+import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
 import { Button, KPICard, KPIGrid, PageHeader, SectionCard, SearchableSelect, useToast } from '@/components/ui';
+import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -75,6 +76,19 @@ export default function HeadcountReportPage() {
   useEffect(() => { queueMicrotask(() => void fetchMis(fy)); }, [fy, fetchMis]);
 
   const handleExport = () => { downloadUrl('/api/reports/headcount?format=csv'); };
+
+  const deptChartData = useMemo(
+    () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, count: d.count })),
+    [data]
+  );
+  const genderDonutData = useMemo(
+    () => (data?.byGender ?? []).map((g) => ({ name: g.gender, value: g.count })),
+    [data]
+  );
+  const employeeTypeChartData = useMemo(
+    () => (data?.byEmployeeType ?? []).map((t) => ({ name: t.employeeType, count: t.count })),
+    [data]
+  );
 
   const renderBreakdown = (title: string, data: Array<{ [key: string]: string | number }>, labelKey: string) => (
     <SectionCard title={title} count={data.length} flush>
@@ -175,6 +189,17 @@ export default function HeadcountReportPage() {
           <KPIGrid columns={4}>
             <KPICard label="Total Headcount" value={data.totalHeadcount} subtitle={`As of ${data.asOfDate}`} tone="accent" icon={<Icon name="employee" />} />
           </KPIGrid>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ReportChartCard title="Headcount by Department">
+              <ReportBarChart data={deptChartData} horizontal xKey="name" yKey="count" seriesName="Employees" />
+            </ReportChartCard>
+            <ReportChartCard title="Headcount by Gender">
+              <ReportDonutChart data={genderDonutData} centerSubtext="employees" />
+            </ReportChartCard>
+          </div>
+          <ReportChartCard title="Headcount by Employee Type" height={220}>
+            <ReportBarChart data={employeeTypeChartData} xKey="name" yKey="count" seriesName="Employees" />
+          </ReportChartCard>
           {renderBreakdown('By Department', data.byDepartment as Array<{ [key: string]: string | number }>, 'Department')}
           {renderBreakdown('By Employee Type', data.byEmployeeType as Array<{ [key: string]: string | number }>, 'EmployeeType')}
           {renderBreakdown('By Designation', data.byDesignation as Array<{ [key: string]: string | number }>, 'Designation')}
