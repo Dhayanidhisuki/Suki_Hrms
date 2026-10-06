@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, type ReactNode } from 'react';
-import { Alert, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge, statusTone } from '@/components/ui';
+import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge, statusTone } from '@/components/ui';
 import type { Column } from '@/components/ui';
 
 interface Nomination {
@@ -91,20 +91,22 @@ export default function NominationApprovalsPage() {
     {
       key: 'actions', label: 'Action',
       render: (r) => r.status === 'PENDING' ? (
-        <div className="flex gap-2">
-          <Button
-            variant="success"
-            size="xs"
-            onClick={() => setConfirm({
+        <div className="flex items-center gap-2">
+          <ApprovalActions
+            onApprove={() => setConfirm({
               title: 'Approve Nomination',
               message: `Approve ${empName(r.employeeId)}'s nomination for ${schedName(r.trainingScheduleId)}?`,
               confirmLabel: 'Approve',
               run: () => act(r.id, 'APPROVE'),
             })}
+            onReject={() => setConfirm({
+              title: 'Reject Nomination',
+              message: `Reject ${empName(r.employeeId)}'s nomination for ${schedName(r.trainingScheduleId)}?`,
+              confirmLabel: 'Reject',
+              run: () => act(r.id, 'REJECT'),
+            })}
             disabled={acting === r.id}
-          >
-            Approve
-          </Button>
+          />
           <Button
             variant="secondary"
             size="xs"
@@ -118,19 +120,6 @@ export default function NominationApprovalsPage() {
             style={{ color: 'var(--color-warning)' }}
           >
             Return
-          </Button>
-          <Button
-            variant="danger"
-            size="xs"
-            onClick={() => setConfirm({
-              title: 'Reject Nomination',
-              message: `Reject ${empName(r.employeeId)}'s nomination for ${schedName(r.trainingScheduleId)}?`,
-              confirmLabel: 'Reject',
-              run: () => act(r.id, 'REJECT'),
-            })}
-            disabled={acting === r.id}
-          >
-            Reject
           </Button>
         </div>
       ) : r.status === 'RETURNED' ? (

@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface SalaryRevision {
   id: number;
@@ -134,24 +134,12 @@ export default function SalaryRevisionApprovalPage() {
         loading={loading}
         emptyMessage="No pending salary revision requests."
         renderRowActions={(row) => (
-          <>
-            <button
-              onClick={() => setApproveId(row.id)}
-              disabled={approving}
-              className="mr-3 text-xs font-medium hover:underline disabled:opacity-50"
-              style={{ color: 'var(--color-success)' }}
-            >
-              Approve
-            </button>
-            <button
-              onClick={() => setRejectId(row.id)}
-              disabled={rejecting}
-              className="text-xs font-medium hover:underline disabled:opacity-50"
-              style={{ color: 'var(--color-danger)' }}
-            >
-              Reject
-            </button>
-          </>
+          <ApprovalActions
+            onApprove={() => setApproveId(row.id)}
+            onReject={() => setRejectId(row.id)}
+            approving={approving}
+            rejecting={rejecting}
+          />
         )}
       />
 

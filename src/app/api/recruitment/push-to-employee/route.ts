@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
     include: {
       department: true,
       designation: true,
+      detail: true,
       joining: { include: { offerLetter: true } },
     },
   });
@@ -46,6 +47,28 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Employee code ${employeeCode} already exists` }, { status: 400 });
   }
 
+  // JobInfo.employeeTypeId is required but nothing in the recruitment flow
+  // captures it directly — match the offer's free-text employmentType
+  // against the EmployeeType master by name, falling back to the first
+  // active type so the handoff doesn't fail outright. Either way, flag it
+  // for HR to confirm since a fallback match may be wrong.
+  let employeeTypeId: number | null = null;
+  let employeeTypeWasGuessed = false;
+  const offerEmploymentType = joining.offerLetter?.employmentType;
+  if (offerEmploymentType) {
+    const matched = await prisma.employeeType.findFirst({
+      where: { isActive: true, deletedAt: null, name: { equals: offerEmploymentType } },
+    });
+    if (matched) employeeTypeId = matched.id;
+  }
+  if (employeeTypeId == null) {
+    const fallback = await prisma.employeeType.findFirst({ where: { isActive: true, deletedAt: null }, orderBy: { id: 'asc' } });
+    if (fallback) {
+      employeeTypeId = fallback.id;
+      employeeTypeWasGuessed = true;
+    }
+  }
+
   // Create Employee record with mapped fields
   const employee = await prisma.$transaction(async (tx) => {
     const emp = await tx.employee.create({
@@ -68,13 +91,75 @@ export async function POST(request: NextRequest) {
     });
 
     // Update joining status to Joined
+    const joinDate = joining.actualJoiningDate ?? joining.joiningDate ?? new Date();
     await tx.candidateJoining.update({
       where: { id: joining.id },
       data: {
         joiningStatus: 'Joined',
-        actualJoiningDate: joining.actualJoiningDate ?? new Date(),
+        actualJoiningDate: joinDate,
       },
     });
+
+    // Job Info — only when the candidate actually has a department and
+    // designation (both required on JobInfo); skip silently otherwise
+    // rather than failing the whole conversion over missing recruitment data.
+    const jobInfoNotes: string[] = [];
+    if (candidate.departmentId && candidate.designationId && employeeTypeId != null) {
+      await tx.jobInfo.create({
+        data: {
+          employeeId: emp.id,
+          departmentId: candidate.departmentId,
+          designationId: candidate.designationId,
+          employeeTypeId,
+          locationId: joining.offerLetter?.locationId ?? null,
+          joinDate,
+          effectiveFrom: joinDate,
+        },
+      });
+      jobInfoNotes.push(`department/designation carried over from the application${employeeTypeWasGuessed ? '; employee type defaulted — please confirm' : ''}`);
+    } else {
+      jobInfoNotes.push('department/designation NOT set — missing on the candidate record, complete in Employee Master');
+    }
+
+    // Personal details — from the candidate's own detail form, not guessed.
+    if (candidate.dateOfBirth || candidate.detail) {
+      await tx.personalDetails.create({
+        data: {
+          employeeId: emp.id,
+          dateOfBirth: candidate.dateOfBirth ?? null,
+          gender: candidate.detail?.gender ?? null,
+          bloodGroup: candidate.detail?.bloodGroup ?? null,
+          maritalStatus: candidate.detail?.maritalStatus ?? null,
+          nationality: candidate.detail?.nationality ?? null,
+          religion: candidate.detail?.religion ?? null,
+        },
+      });
+      jobInfoNotes.push('personal details (DOB/gender/etc.) carried over');
+    }
+
+    // Contact details — the candidate's address is free text (NVarChar(Max)),
+    // not structured line1/city/state/pincode, so it's dropped into line1 as
+    // a best effort and truncated to the column limit; HR should re-split it.
+    if (candidate.detail?.permanentAddress || candidate.detail?.communicationAddress) {
+      await tx.employeeContactDetails.create({
+        data: {
+          employeeId: emp.id,
+          permanentAddressLine1: candidate.detail?.permanentAddress?.slice(0, 200) ?? null,
+          presentAddressLine1: candidate.detail?.communicationAddress?.slice(0, 200) ?? null,
+        },
+      });
+      jobInfoNotes.push('address copied as free text — re-split into line1/city/state/pincode in Employee Master');
+    }
+
+    // CTC is NOT auto-created here: EmployeeCtc requires a full
+    // basic/HRA/allowance breakdown, and the offer only carries a lump-sum
+    // figure — synthesizing a breakdown would be a guess that payroll could
+    // silently run with. The offered figure is preserved in the activity
+    // log below for whoever sets up the real salary structure.
+    const offeredCtc = joining.offerLetter?.ctc ?? joining.offerLetter?.proposedSalary ?? null;
+    if (offeredCtc != null) {
+      jobInfoNotes.push(`offered CTC ₹${offeredCtc.toString()} — salary structure still needs to be configured manually in Payroll`);
+    }
 
     // BRD §7.8 — Copy Other Joining Documents to EmployeeDocument (KYC & Statutory → Document Upload)
     const otherDocs = await tx.candidateOtherDocument.findMany({
@@ -91,6 +176,7 @@ export async function POST(request: NextRequest) {
           isVerified: d.verificationStatus === 'Verified',
         })),
       });
+      jobInfoNotes.push(`${otherDocs.length} other document(s) copied to Employee Master`);
     }
 
     // Log activity
@@ -98,7 +184,7 @@ export async function POST(request: NextRequest) {
       data: {
         candidateId: candidate.id,
         action: `Converted to Employee — ${employeeCode}`,
-        remarks: `Employee ID: ${emp.id}${otherDocs.length > 0 ? `, ${otherDocs.length} other documents copied to Employee Master` : ''}`,
+        remarks: `Employee ID: ${emp.id}. ${jobInfoNotes.join('; ')}.`,
       },
     });
 

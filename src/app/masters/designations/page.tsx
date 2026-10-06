@@ -1,7 +1,32 @@
 'use client';
 
-import SimpleMasterPage from '@/components/SimpleMasterPage';
+import SimpleMasterPage, { type MasterKpi, type SimpleMaster } from '@/components/SimpleMasterPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import HeadcountCell from '@/components/masters/HeadcountCell';
+import { Briefcase } from 'lucide-react';
+
+function designationKpis(rows: SimpleMaster[]): MasterKpi[] {
+  let totalSanctioned = 0;
+  let activeFilled = 0;
+  let deficit = 0;
+  let overAllocated = 0;
+  for (const row of rows) {
+    const sanctioned = row.sanctionedHeadcount as number | null;
+    const current = (row.currentHeadcount as number | undefined) ?? 0;
+    activeFilled += current;
+    if (sanctioned == null) continue;
+    totalSanctioned += sanctioned;
+    const shortBy = sanctioned - current;
+    if (shortBy > 0) deficit += shortBy;
+    else if (shortBy < 0) overAllocated += 1;
+  }
+  return [
+    { label: 'Total Sanctioned', value: totalSanctioned, tone: 'default', icon: 'employee' },
+    { label: 'Active Filled', value: activeFilled, tone: 'success', icon: 'check' },
+    { label: 'Staffing Deficit', value: deficit, suffix: 'short', tone: deficit > 0 ? 'warning' : 'default', icon: 'alert-circle' },
+    { label: 'Over-allocated', value: overAllocated, suffix: overAllocated === 1 ? 'role' : 'roles', tone: overAllocated > 0 ? 'danger' : 'default', icon: 'alert-circle' },
+  ];
+}
 
 export default function DesignationsPage() {
   return (
@@ -9,9 +34,12 @@ export default function DesignationsPage() {
       <MasterGroupTabs groupLabel="Designation" />
       <SimpleMasterPage
       title="Designations"
+      subtitle="Configure company-wide job titles, sanctioned headcount, and role descriptions."
+      icon={<Briefcase />}
       apiPath="/api/masters/designations"
       mastersGroup="org"
       autoCode
+      kpis={designationKpis}
       extraFields={[
         { name: 'qualification', label: 'Qualification', type: 'text', placeholder: 'e.g. B.E / B.Tech' },
         { name: 'experienceYears', label: 'Experience (years)', type: 'number', min: 0, max: 60, step: '0.5', placeholder: 'e.g. 2' },
@@ -24,38 +52,7 @@ export default function DesignationsPage() {
           label: 'Headcount (Current / Sanctioned)',
           render: (row) => {
             const { sanctionedHeadcount: sanctioned, currentHeadcount: current } = row as unknown as { sanctionedHeadcount: number | null; currentHeadcount: number };
-            if (sanctioned == null) {
-              return <span style={{ color: 'var(--text-primary)' }}>{current} / —</span>;
-            }
-            const shortBy = sanctioned - current;
-            return (
-              <div className="flex items-center gap-2">
-                <span style={{ color: 'var(--text-primary)' }}>
-                  {current} / {sanctioned}
-                </span>
-                {shortBy > 0 ? (
-                  <span
-                    className="rounded-full px-2 py-0.5 text-xs font-medium"
-                    style={{ backgroundColor: '#fef3c7', color: '#92400e' }}
-                    title={`${shortBy} position${shortBy === 1 ? '' : 's'} still open against the sanctioned headcount`}
-                  >
-                    {shortBy} short
-                  </span>
-                ) : shortBy < 0 ? (
-                  <span
-                    className="rounded-full px-2 py-0.5 text-xs font-medium"
-                    style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}
-                    title="Currently staffed above the sanctioned headcount"
-                  >
-                    {-shortBy} over
-                  </span>
-                ) : (
-                  <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>
-                    Full
-                  </span>
-                )}
-              </div>
-            );
+            return <HeadcountCell current={current} sanctioned={sanctioned} />;
           },
         },
         {
@@ -77,6 +74,13 @@ export default function DesignationsPage() {
         budget: (row.budget as number | null | undefined) ?? '',
         sanctionedHeadcount: (row.sanctionedHeadcount as number | null | undefined) ?? '',
       })}
+      exportColumns={[
+        { label: 'Code', value: (row) => row.code },
+        { label: 'Name', value: (row) => row.name },
+        { label: 'Current Headcount', value: (row) => (row.currentHeadcount as number | undefined) ?? 0 },
+        { label: 'Sanctioned Headcount', value: (row) => (row.sanctionedHeadcount as number | null | undefined) ?? '' },
+        { label: 'Status', value: (row) => (row.isActive ? 'Active' : 'Inactive') },
+      ]}
       />
     </div>
   );

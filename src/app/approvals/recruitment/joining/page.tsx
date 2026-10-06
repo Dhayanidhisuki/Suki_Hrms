@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, FormModal, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface JoiningRow {
   id: number;
@@ -85,11 +85,13 @@ export default function EmployeeJoiningApprovalPage() {
         loading={loading}
         emptyMessage="No joinings pending approval."
         renderRowActions={(row) => (
-          <>
-            <button onClick={() => setActionRow({ row, action: 'Approved' })} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Approve</button>
-            <button onClick={() => setActionRow({ row, action: 'Hold' })} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-warning)' }}>Hold</button>
-            <button onClick={() => setActionRow({ row, action: 'Rejected' })} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Reject</button>
-          </>
+          <div className="inline-flex items-center gap-2">
+            <ApprovalActions
+              onApprove={() => setActionRow({ row, action: 'Approved' })}
+              onReject={() => setActionRow({ row, action: 'Rejected' })}
+            />
+            <button onClick={() => setActionRow({ row, action: 'Hold' })} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-warning)' }}>Hold</button>
+          </div>
         )}
       />
 

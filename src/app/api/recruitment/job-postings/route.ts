@@ -13,6 +13,8 @@ const postingInclude = {
   designation: { select: { id: true, name: true, code: true } },
   jobDescription: { select: { id: true, jdCode: true, title: true, status: true } },
   createdBy: { select: { id: true, email: true } },
+  location: { select: { id: true, name: true, city: true } },
+  _count: { select: { candidates: true } },
 };
 
 export async function GET(request: NextRequest) {

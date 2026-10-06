@@ -52,6 +52,13 @@ import {
   Check,
   Download,
   ChevronDown,
+  Mail,
+  Phone,
+  MapPin,
+  Hash,
+  IndianRupee,
+  Paperclip,
+  Link2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -111,7 +118,14 @@ export type IconName =
   | "clock"
   | "download"
   | "chevron-down"
-  | "upload";
+  | "upload"
+  | "mail"
+  | "phone"
+  | "map-pin"
+  | "hash"
+  | "currency"
+  | "attachment"
+  | "link";
 
 // Backed by lucide-react — picked for the closest conceptual match to the
 // hand-drawn glyphs this replaced, not a pixel match. attendance/leave/payroll
@@ -172,6 +186,13 @@ const ICONS: Record<IconName, LucideIcon> = {
   check: Check,
   clock: Clock,
   download: Download,
+  mail: Mail,
+  phone: Phone,
+  "map-pin": MapPin,
+  hash: Hash,
+  currency: IndianRupee,
+  attachment: Paperclip,
+  link: Link2,
   "chevron-down": ChevronDown,
   upload: Upload,
 };

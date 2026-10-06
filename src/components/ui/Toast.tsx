@@ -22,9 +22,14 @@ const ToastContext = createContext<ToastApi | null>(null);
 const DEFAULT_DURATION = 4500;
 const ERROR_DURATION = 6000;
 
+// Toasts float over arbitrary page content (including the fixed topbar), so
+// they use an opaque tint mixed onto the card surface instead of the shared
+// `--color-*-bg` tokens — those are translucent in dark mode (by design, for
+// badges sitting inside a card) and let whatever's underneath bleed through
+// when the toast overlaps something like the topbar user menu.
 const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
   success: {
-    bg: 'var(--color-success-bg)',
+    bg: 'color-mix(in srgb, var(--color-success) 16%, var(--bg-card))',
     fg: 'var(--color-success)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
@@ -33,7 +38,7 @@ const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
     ),
   },
   warning: {
-    bg: 'var(--color-warning-bg)',
+    bg: 'color-mix(in srgb, var(--color-warning) 16%, var(--bg-card))',
     fg: 'var(--color-warning)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
@@ -43,7 +48,7 @@ const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
     ),
   },
   danger: {
-    bg: 'var(--color-danger-bg)',
+    bg: 'color-mix(in srgb, var(--color-danger) 16%, var(--bg-card))',
     fg: 'var(--color-danger)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
@@ -53,7 +58,7 @@ const tones: Record<ToastTone, { bg: string; fg: string; icon: ReactNode }> = {
     ),
   },
   info: {
-    bg: 'var(--color-info-bg)',
+    bg: 'color-mix(in srgb, var(--color-info) 16%, var(--bg-card))',
     fg: 'var(--color-info)',
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">

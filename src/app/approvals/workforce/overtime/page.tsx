@@ -19,7 +19,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OtRow {
   id: number;
@@ -314,21 +314,13 @@ function OtQueueSection({
         emptyMessage="Nothing pending here."
         variant="card"
         renderRowActions={(row) => (
-          <div className="inline-flex items-center gap-1.5">
-            <Button
-              variant="success"
-              size="xs"
-              onClick={() => {
-                setApproveRow(row);
-                setSettlementType('OT');
-              }}
-            >
-              Approve
-            </Button>
-            <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>
-              Reject
-            </Button>
-          </div>
+          <ApprovalActions
+            onApprove={() => {
+              setApproveRow(row);
+              setSettlementType('OT');
+            }}
+            onReject={() => setRejectId(row.id)}
+          />
         )}
       />
 
