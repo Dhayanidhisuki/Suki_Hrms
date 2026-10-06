@@ -886,6 +886,20 @@ textarea.form-control {
   animation: fade-in 0.15s ease-out;
 }
 
+/* Entry animation for the right-side Drawer panel (profile, etc). */
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 0.22s ease-out;
+}
+
 /* Assistant launcher: the circle stays put; only the inner mark turns. */
 @keyframes assistant-logo-rotate {
   from {
