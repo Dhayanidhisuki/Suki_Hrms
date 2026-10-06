@@ -7,6 +7,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const FULL_INCLUDE = {
   cycle: true,
+  ratingScale: true,
   kras: {
     include: {
       kra: { select: { id: true, code: true, name: true, category: true } },

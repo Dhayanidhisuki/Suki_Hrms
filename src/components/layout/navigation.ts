@@ -433,8 +433,9 @@ export const navigation: NavModule[] = [
   },
 
   {
-    // KPI/KRA Performance Management — BRD §17 goal setting. Assessment and
-    // scoring are later phases; the masters live under Masters > HR Masters.
+    // KPI/KRA Performance Management — BRD §17 goal setting plus §18-§27
+    // assessment (docs/PERFORMANCE_ASSESSMENT_SCOPE_2026-09-22.md). Masters
+    // live under Masters > HR Masters.
     label: "Performance",
     icon: "award",
     href: "/performance",
@@ -446,6 +447,15 @@ export const navigation: NavModule[] = [
           { label: "Goal Templates", href: "/performance/goal-templates", ready: true },
           { label: "Goal Assignment", href: "/performance/goal-assignment", ready: true },
           { label: "My Goals", href: "/performance/my-goals", ready: true },
+        ],
+      },
+      {
+        label: "Assessment",
+        items: [
+          { label: "My Assessment", href: "/performance/my-assessment", ready: true },
+          { label: "My Performance", href: "/performance/my-performance", ready: true },
+          { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true },
+          { label: "HR Finalisation", short: "Finalisation", href: "/performance/hr-finalization", ready: true },
         ],
       },
     ],

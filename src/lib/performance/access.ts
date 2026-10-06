@@ -62,6 +62,33 @@ export function isGoalOwner(actor: GoalActor, employeeId: number): boolean {
 }
 
 /**
+ * Assessment-stage actors (BRD §20 two-level appraisal): the Manager stage
+ * is the employee's direct (Level 1) reporting manager or HR; the Reviewer
+ * stage — only reached on the SELF_MANAGER_REVIEWER_HR chain — is
+ * specifically the Level 2 manager, not "any manager", so the same person
+ * cannot rate a report twice under two different hats.
+ */
+export async function isLevel1ManagerFor(actor: GoalActor, companyId: number, employeeId: number): Promise<boolean> {
+  if (actor.isHr) return true;
+  if (actor.employeeId == null) return false;
+  const report = await prisma.employee.findFirst({
+    where: { id: employeeId, companyId, reportingManagerId: actor.employeeId },
+    select: { id: true },
+  });
+  return report != null;
+}
+
+export async function isLevel2ManagerFor(actor: GoalActor, companyId: number, employeeId: number): Promise<boolean> {
+  if (actor.isHr) return true;
+  if (actor.employeeId == null) return false;
+  const report = await prisma.employee.findFirst({
+    where: { id: employeeId, companyId, secondReportingManagerId: actor.employeeId },
+    select: { id: true },
+  });
+  return report != null;
+}
+
+/**
  * Employee ids a non-HR actor may see goal data for: themselves plus anyone
  * reporting to them on either line. `null` means no filter is needed — HR
  * sees the whole company. Shared by every route that lists or summarizes
