@@ -5992,6 +5992,12 @@ model RecruitmentApplicant {
   status            String    @default("REGISTERED") @db.NVarChar(24)
   employeeId        Int?
   recruiterRemarks  String?   @db.NVarChar(1000)
+  // Resume file — stored via src/lib/file-storage.ts under uploads/applicants/<id>/,
+  // served by GET /api/recruitment/applicants/[id]/resume (not the shared
+  // /api/uploads route, which is gated on employee.view — applicants are
+  // checked against the recruitment "org" master permission instead).
+  resumePath        String?   @db.NVarChar(255)
+  resumeFileName    String?   @db.NVarChar(255)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
