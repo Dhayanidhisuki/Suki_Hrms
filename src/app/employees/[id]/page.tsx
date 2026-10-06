@@ -355,6 +355,13 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
   const [currentSalaryRevision, setCurrentSalaryRevision] = useState<SalaryRevisionRow | null>(null);
   const [currentDeductionContext, setCurrentDeductionContext] = useState<DeductionContext | null>(null);
   const [currentNonPayrollComponents, setCurrentNonPayrollComponents] = useState<CtcComponentRow[]>([]);
+  // Employer's PF/ESI cost — a real part of Total CTC (see the View dialog),
+  // but missing from monthlyCtc/annualCtc below until now: this is what gets
+  // written to the stored CtcRow on Refresh/+New Revision, so the CTC Details
+  // table's own Monthly/Annual CTC columns were undercounting by this amount
+  // even right after a Refresh.
+  const [currentEmployerPf, setCurrentEmployerPf] = useState(0);
+  const [currentEmployerEsi, setCurrentEmployerEsi] = useState(0);
 
   const fetchData = useCallback(() => {
     setLoading(true);
@@ -378,9 +385,24 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
         const basicRow = current.components.find((c) => c.salaryComponent.code === 'BASIC');
         setCurrentActualGross(actualGross);
         setCurrentBasic(basicRow ? Number(basicRow.amount) : 0);
+
+        const fixedGross = round2(
+          current.components.filter((c) => c.salaryComponent.grossTier === 'FIXED').reduce((s, c) => s + Number(c.amount), 0)
+        );
+        const rowRows = current.components.map((c) => ({
+          salaryComponentId: String(c.salaryComponentId),
+          amount: c.amount,
+          source: (c.salaryComponent.grossTier === 'FIXED' ? 'fixed' : 'manual') as 'fixed' | 'manual',
+          type: c.salaryComponent.type,
+        }));
+        const d = computeDeductionsShared(String(fixedGross), rowRows, salaryJson.deductionContext ?? null);
+        setCurrentEmployerPf(d.pfEmployer);
+        setCurrentEmployerEsi(d.esiEmployer);
       } else {
         setCurrentActualGross(0);
         setCurrentBasic(0);
+        setCurrentEmployerPf(0);
+        setCurrentEmployerEsi(0);
       }
       const nonPayrollRows: CtcComponentRow[] = ctcCompJson.data ?? [];
       setCurrentNonPayrollComponents(nonPayrollRows);
@@ -394,7 +416,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
     fetchLiveFigures();
   }, [fetchData, fetchLiveFigures]);
 
-  const monthlyCtc = round2(currentActualGross + currentNonPayrollTotal);
+  const monthlyCtc = round2(currentActualGross + currentNonPayrollTotal + currentEmployerPf + currentEmployerEsi);
   // Bonus is a once-a-year figure — added on top of Monthly CTC × 12, not
   // folded into the monthly number itself. CTC uses the projected formula,
   // not the real earned-history sum shown in Salary Details.
@@ -411,7 +433,9 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
     { name: 'basic', label: 'Basic', type: 'number', required: true, hidden: true, compute: () => currentBasic },
     { name: 'monthlyCtc', label: 'Monthly CTC', type: 'number', required: true, hidden: true, compute: () => monthlyCtc },
     { name: 'annualCtc', label: 'Annual CTC', type: 'number', required: true, hidden: true, compute: () => annualCtc },
-    ...(['hra', 'specialAllowance', 'conveyanceAllowance', 'washAllowance', 'canteen', 'dislocationAllowance', 'otherAllowance', 'shiftAllowance', 'attendanceBonus', 'bonus', 'lta', 'medicalClaim', 'employeePf', 'employeeEsi', 'employerPf', 'employerEsi', 'gratuity', 'otherBenefits', 'nonMonetaryBenefits'] as const).map(
+    { name: 'employerPf', label: 'employerPf', type: 'number', hidden: true, compute: () => currentEmployerPf },
+    { name: 'employerEsi', label: 'employerEsi', type: 'number', hidden: true, compute: () => currentEmployerEsi },
+    ...(['hra', 'specialAllowance', 'conveyanceAllowance', 'washAllowance', 'canteen', 'dislocationAllowance', 'otherAllowance', 'shiftAllowance', 'attendanceBonus', 'bonus', 'lta', 'medicalClaim', 'employeePf', 'employeeEsi', 'gratuity', 'otherBenefits', 'nonMonetaryBenefits'] as const).map(
       (name) => ({ name, label: name, type: 'number' as const, defaultValue: 0, hidden: true })
     ),
   ];
@@ -510,7 +534,11 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
         const d = computeDeductionsShared(String(fixedGross), revCompRows, currentDeductionContext);
         const bonusPreview = computeBonusProjection(currentBasic, currentDeductionContext);
         const monthlyBonus = round2(bonusPreview / 12);
-        const monthlyCtc = round2(actualGross + currentNonPayrollTotal + monthlyBonus);
+        // Employer's PF/ESI contribution is a real cost to the company, so it
+        // belongs in Total CTC alongside Gross/Bonus/CTC-only components —
+        // it was missing from this total before, even though the employee
+        // side (Deductions) was already accounted for.
+        const monthlyCtc = round2(actualGross + currentNonPayrollTotal + monthlyBonus + d.employerTotal);
         const annualCtc = round2(monthlyCtc * 12);
 
         return (
@@ -604,9 +632,13 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                           </tr>
 
                           <SectionRows
-                            title="Employee Contribution"
-                            accent="#a855f7"
-                            rows={currentNonPayrollComponents.map((c) => ({ key: String(c.id), label: c.salaryComponent.name, monthly: Number(c.amount) }))}
+                            title="Employer Contribution"
+                            accent="#f59e0b"
+                            rows={[
+                              ...(d.pfEmployer > 0 ? [{ key: 'pf-employer', label: 'PF (Employer)', monthly: d.pfEmployer }] : []),
+                              ...(d.esiEmployer > 0 ? [{ key: 'esi-employer', label: 'ESI (Employer)', monthly: d.esiEmployer }] : []),
+                              ...currentNonPayrollComponents.map((c) => ({ key: String(c.id), label: c.salaryComponent.name, monthly: Number(c.amount) })),
+                            ]}
                           />
 
                           {bonusPreview > 0 && (
@@ -783,8 +815,8 @@ interface DeductionContext {
   bonusApplicable: boolean;
   pfRestrictionAmount: number | null;
   pfRateComponentIds: number[];
-  pfRate: { employeeContributionRate: number; wageCeilingMonthly: number } | null;
-  esiRate: { employeeContributionRate: number; wageCeilingMonthly: number } | null;
+  pfRate: { employeeContributionRate: number; employerContributionRate: number; wageCeilingMonthly: number } | null;
+  esiRate: { employeeContributionRate: number; employerContributionRate: number; wageCeilingMonthly: number } | null;
   bonusRate: { ratePercent: number; calculationWageCeiling: number } | null;
   // Average of this employee's actual monthly Earned Basic (already
   // prorated by real attendance/LOP) across every processed payroll month
@@ -845,14 +877,23 @@ function computeDeductionsShared(
   const pfComponentIds = new Set((deductionContext?.pfRateComponentIds ?? []).map(String));
   const pfComponentSum = rowsIn.reduce((sum, r) => (pfComponentIds.has(r.salaryComponentId) ? sum + (Number(r.amount) || 0) : sum), 0);
   const pfWageBase = deductionContext?.pfRestrictionAmount ?? pfComponentSum;
-  const pfEmployee = deductionContext?.pfApplicable && deductionContext?.pfRate && pfWageBase > 0
-    ? round2(pfWageBase * (deductionContext.pfRate.employeeContributionRate / 100))
+  const pfApplies = Boolean(deductionContext?.pfApplicable && deductionContext?.pfRate && pfWageBase > 0);
+  const pfEmployee = pfApplies
+    ? round2(pfWageBase * (deductionContext!.pfRate!.employeeContributionRate / 100))
+    : 0;
+  // Employer's PF cost — same wage base as the employee side above, so the
+  // two always agree on what "PF wage" means for this employee. This is a
+  // cost line, not a deduction — it's never subtracted from Net Pay, only
+  // added into Total CTC.
+  const pfEmployer = pfApplies
+    ? round2(pfWageBase * (deductionContext!.pfRate!.employerContributionRate / 100))
     : 0;
 
   const esiEligible = Boolean(
     deductionContext?.esiApplicable && deductionContext?.esiRate && actual > 0 && actual <= deductionContext.esiRate.wageCeilingMonthly
   );
   const esiEmployee = esiEligible ? round2(actual * (deductionContext!.esiRate!.employeeContributionRate / 100)) : 0;
+  const esiEmployer = esiEligible ? round2(actual * (deductionContext!.esiRate!.employerContributionRate / 100)) : 0;
 
   const otherDeductions = (deductionContext?.deductionRates ?? []).map((dr) => ({
     code: dr.code,
@@ -863,7 +904,8 @@ function computeDeductionsShared(
   }));
 
   const total = round2(pfEmployee + esiEmployee + otherDeductions.reduce((s, d) => s + d.amount, 0));
-  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, otherDeductions, total };
+  const employerTotal = round2(pfEmployer + esiEmployer);
+  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, otherDeductions, total, pfEmployer, esiEmployer, employerTotal };
 }
 
 function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; onDirtyChange?: (dirty: boolean) => void }) {
@@ -1098,7 +1140,32 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
     { key: 'effectiveTo', label: 'Effective To', render: (r) => (r.effectiveTo ? r.effectiveTo.slice(0, 10) : <span style={{ color: 'var(--primary)' }}>Current</span>) },
     { key: 'financialYear', label: 'FY', render: (r) => r.financialYear ?? '—' },
     { key: 'grossSalary', label: 'Gross Salary' },
-    { key: 'netSalary', label: 'Net Salary', render: (r) => r.netSalary ?? '—' },
+    {
+      key: 'netSalary',
+      label: 'Net Salary',
+      render: (r) => {
+        // The current revision's Net Salary is recomputed live against
+        // today's PF/ESI/deduction settings — same formula the View dialog
+        // uses — instead of showing the figure stored when this revision
+        // was first saved, which goes stale the moment something like
+        // Job Profile's PF Applicable changes afterward. Past (closed)
+        // revisions keep their stored figure: that's what was actually
+        // structured at the time, not something to recompute with today's
+        // settings.
+        if (r.effectiveTo !== null) return r.netSalary ?? '—';
+        const fixedGross = round2(
+          r.components.filter((c) => c.salaryComponent.grossTier === 'FIXED').reduce((s, c) => s + Number(c.amount), 0)
+        );
+        const rowRows = r.components.map((c) => ({
+          salaryComponentId: String(c.salaryComponentId),
+          amount: c.amount,
+          source: (c.salaryComponent.grossTier === 'FIXED' ? 'fixed' : 'manual') as 'fixed' | 'manual',
+          type: c.salaryComponent.type,
+        }));
+        const d = computeDeductionsShared(String(fixedGross), rowRows, deductionContext);
+        return String(round2(d.actual - d.total));
+      },
+    },
     {
       key: 'components',
       label: 'Components',

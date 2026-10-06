@@ -122,8 +122,23 @@ export async function GET(
           ? Number(employee.jobInfos[0].pfRestrictionAmount)
           : null,
       pfRateComponentIds,
-      pfRate: pfRate ? { employeeContributionRate: Number(pfRate.employeeContributionRate), wageCeilingMonthly: Number(pfRate.wageCeilingMonthly) } : null,
-      esiRate: esiRate ? { employeeContributionRate: Number(esiRate.employeeContributionRate), wageCeilingMonthly: Number(esiRate.wageCeilingMonthly) } : null,
+      pfRate: pfRate
+        ? {
+            employeeContributionRate: Number(pfRate.employeeContributionRate),
+            // Employer's PF cost — same rate payrollCalculation.ts uses to
+            // split EPF + EPS for a real run; here it's kept as one combined
+            // rate since the CTC preview only needs the total employer cost.
+            employerContributionRate: Number(pfRate.employerContributionRate),
+            wageCeilingMonthly: Number(pfRate.wageCeilingMonthly),
+          }
+        : null,
+      esiRate: esiRate
+        ? {
+            employeeContributionRate: Number(esiRate.employeeContributionRate),
+            employerContributionRate: Number(esiRate.employerContributionRate),
+            wageCeilingMonthly: Number(esiRate.wageCeilingMonthly),
+          }
+        : null,
       // Bonus (report) = avgMonthlyEarnedBasic × 12 × Rate %. Null
       // avgMonthlyEarnedBasic (no processed payroll months this FY yet)
       // means no figure to show, not a fabricated projection.
