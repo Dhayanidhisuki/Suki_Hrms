@@ -5014,7 +5014,7 @@ model WorkflowMatrixLine {
 model WorkflowRequest {
   id               Int      @id @default(autoincrement())
   companyId        Int
-  requestNo        String   @db.NVarChar(30) // <TYPE>/<FY>/<serial>
+  requestNo        String   @db.NVarChar(50) // <TYPE>/<FY>/<serial> — 30 overflowed for EMP_DESIGNATION_CHANGE (34 chars), found 2026-10-06
   requestTypeCode  String   @db.NVarChar(30)
   moduleCode       String   @db.NVarChar(4)
   sourceEntityType String   @db.NVarChar(40)
