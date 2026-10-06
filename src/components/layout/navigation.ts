@@ -747,7 +747,6 @@ export const navigation: NavModule[] = [
           { label: "OT Justification Comparison", short: "OT Justification", href: "/reports/attendance/ot-justification", ready: true },
           { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation", ready: true },
           { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison" },
-          { label: "Salary Reconciliation", href: "/reports/payroll/reconciliation" },
           { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true },
           { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true },
           { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true },
