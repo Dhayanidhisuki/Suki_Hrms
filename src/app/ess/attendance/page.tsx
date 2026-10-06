@@ -1117,7 +1117,7 @@ function EmployeeAttendanceView() {
               const row = dayByDate.get(dateStr);
               const isToday = dateStr === todayStr;
               const meta = resolveDayMeta(dateStr, row, wfhRanges, pendingLeave);
-              const shiftLabel = row ? (row.shiftMaster?.name ?? 'General') : null;
+              const shiftLabel = row ? (row.shiftMaster?.name ?? 'Unassigned') : null;
               const metaColors = meta ? toneColors(meta.tone) : null;
 
               return (
