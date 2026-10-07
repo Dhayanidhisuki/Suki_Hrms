@@ -182,6 +182,12 @@ CREATE TABLE [RecruitmentApplicant] (
   [status] NVARCHAR(24) NOT NULL CONSTRAINT [RecruitmentApplicant_status_df] DEFAULT 'REGISTERED',
   [employeeId] INT NULL,
   [recruiterRemarks] NVARCHAR(1000) NULL,
+  -- Added by 20261006184912_applicant_resume, after this table's original
+  -- migration (which is what this rebuild's CREATE TABLE otherwise mirrors)
+  -- — included here so rebuilding the table for the missing-IDENTITY fix
+  -- doesn't silently drop the resume feature and its already-uploaded data.
+  [resumePath] NVARCHAR(255) NULL,
+  [resumeFileName] NVARCHAR(255) NULL,
   [createdAt] DATETIME2 NOT NULL CONSTRAINT [RecruitmentApplicant_createdAt_df] DEFAULT CURRENT_TIMESTAMP,
   [updatedAt] DATETIME2 NOT NULL CONSTRAINT [RecruitmentApplicant_updatedAt_df] DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT [RecruitmentApplicant_pkey] PRIMARY KEY ([id])
@@ -298,8 +304,8 @@ INSERT INTO [GeneratedHrLetter] ([id],[companyId],[letterType],[referenceNo],[em
 SET IDENTITY_INSERT [GeneratedHrLetter] OFF;
 
 SET IDENTITY_INSERT [RecruitmentApplicant] ON;
-INSERT INTO [RecruitmentApplicant] ([id],[companyId],[applicationNo],[applicantDate],[title],[firstName],[lastName],[mobile],[email],[dateOfBirth],[aadhaarLast4],[departmentId],[designationId],[jobPostingId],[source],[referenceComments],[expectedSalary],[noticePeriod],[availableJoinDate],[proposedSalary],[joiningDate],[offerNo],[status],[employeeId],[recruiterRemarks],[createdAt],[updatedAt])
-  SELECT [id],[companyId],[applicationNo],[applicantDate],[title],[firstName],[lastName],[mobile],[email],[dateOfBirth],[aadhaarLast4],[departmentId],[designationId],[jobPostingId],[source],[referenceComments],[expectedSalary],[noticePeriod],[availableJoinDate],[proposedSalary],[joiningDate],[offerNo],[status],[employeeId],[recruiterRemarks],[createdAt],[updatedAt] FROM [RecruitmentApplicant_old] ORDER BY [id];
+INSERT INTO [RecruitmentApplicant] ([id],[companyId],[applicationNo],[applicantDate],[title],[firstName],[lastName],[mobile],[email],[dateOfBirth],[aadhaarLast4],[departmentId],[designationId],[jobPostingId],[source],[referenceComments],[expectedSalary],[noticePeriod],[availableJoinDate],[proposedSalary],[joiningDate],[offerNo],[status],[employeeId],[recruiterRemarks],[resumePath],[resumeFileName],[createdAt],[updatedAt])
+  SELECT [id],[companyId],[applicationNo],[applicantDate],[title],[firstName],[lastName],[mobile],[email],[dateOfBirth],[aadhaarLast4],[departmentId],[designationId],[jobPostingId],[source],[referenceComments],[expectedSalary],[noticePeriod],[availableJoinDate],[proposedSalary],[joiningDate],[offerNo],[status],[employeeId],[recruiterRemarks],[resumePath],[resumeFileName],[createdAt],[updatedAt] FROM [RecruitmentApplicant_old] ORDER BY [id];
 SET IDENTITY_INSERT [RecruitmentApplicant] OFF;
 
 SET IDENTITY_INSERT [WfhRequest] ON;

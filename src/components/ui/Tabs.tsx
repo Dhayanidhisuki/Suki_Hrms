@@ -13,13 +13,19 @@ interface TabsProps<K extends string> {
   onChange: (key: K) => void;
   /** `underline` — classic bottom-border tabs. `segmented` — pill toggle group. */
   variant?: 'underline' | 'segmented';
+  /** `segmented` only — stretch pills to fill the row instead of hugging content. */
+  fullWidth?: boolean;
 }
 
 /** Presentational tab strip; the page owns which tab is active. */
-export default function Tabs<K extends string>({ tabs, active, onChange, variant = 'underline' }: TabsProps<K>) {
+export default function Tabs<K extends string>({ tabs, active, onChange, variant = 'underline', fullWidth = false }: TabsProps<K>) {
   if (variant === 'segmented') {
     return (
-      <div className="inline-flex rounded-xl border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }} role="tablist">
+      <div
+        className={`${fullWidth ? 'flex w-full' : 'inline-flex'} rounded-xl border p-0.5`}
+        style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+        role="tablist"
+      >
         {tabs.map((t) => {
           const isActive = t.key === active;
           return (
@@ -29,7 +35,7 @@ export default function Tabs<K extends string>({ tabs, active, onChange, variant
               role="tab"
               aria-selected={isActive}
               onClick={() => onChange(t.key)}
-              className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${fullWidth ? 'flex-1 justify-center' : ''}`}
               style={{
                 backgroundColor: isActive ? 'var(--bg-card)' : 'transparent',
                 color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',

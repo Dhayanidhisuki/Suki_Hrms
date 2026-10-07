@@ -154,6 +154,25 @@ export async function POST(
         await tx.employeeCtc.update({ where: { id: current.id }, data: { effectiveTo: parsed.data.effectiveFrom } });
       }
       const revision = await tx.employeeCtc.create({ data: { employeeId, ...parsed.data } });
+
+      // CTC-only components (Medical, Performance Incentive, …) are attached
+      // to the specific EmployeeCtc row, not the employee — so without this,
+      // every Refresh/+New Revision silently orphans them under the just-closed
+      // revision and the new "current" one starts with none, even though
+      // nothing about those components changed.
+      if (current) {
+        const carryForward = await tx.employeeCtcComponent.findMany({ where: { employeeCtcId: current.id } });
+        if (carryForward.length > 0) {
+          await tx.employeeCtcComponent.createMany({
+            data: carryForward.map((c) => ({
+              employeeCtcId: revision.id,
+              salaryComponentId: c.salaryComponentId,
+              amount: c.amount,
+            })),
+          });
+        }
+      }
+
       await logActivity(tx, {
         employeeId,
         activityType: 'ctc_revised',

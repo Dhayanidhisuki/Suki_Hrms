@@ -123,9 +123,17 @@ function addDays(iso: string, n: number): string {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// Hand-formatted rather than toLocaleDateString('en-GB', {weekday:'long', ...}):
+// Node's ICU data and the browser's can punctuate the same locale/options
+// differently (comma after the weekday or not), which made this a server/
+// client hydration mismatch — see the React hydration error this replaced.
 function longDateLabel(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return `${WEEKDAY_NAMES[dt.getUTCDay()]}, ${d} ${MONTH_NAMES_LONG[m - 1]} ${y}`;
 }
 
 /**
@@ -666,11 +674,15 @@ export default function DailyAttendancePage() {
       label: 'Shift',
       render: (r) => (
         <span className="inline-flex flex-col whitespace-nowrap">
-          <span>{r.shiftMaster?.name ?? 'General'}</span>
-          {r.shiftMaster && (
-            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {r.shiftMaster.startTime}–{r.shiftMaster.endTime}
-            </span>
+          {r.shiftMaster ? (
+            <>
+              <span>{r.shiftMaster.name}</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {r.shiftMaster.startTime}–{r.shiftMaster.endTime}
+              </span>
+            </>
+          ) : (
+            <span style={{ color: 'var(--text-muted)' }}>— Unassigned</span>
           )}
         </span>
       ),

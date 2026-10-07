@@ -17,10 +17,21 @@ const simpleMasterSchema = z.object({
 /**
  * An optional numeric field fed by a plain HTML number input, which sends
  * '' rather than omitting the key when left blank — z.coerce would turn
- * that into NaN, so '' (and null) are normalized to undefined first.
+ * that into NaN, so '' is normalized to null first (an explicit clear),
+ * distinct from the key being absent from the payload entirely (which
+ * stays undefined via .optional() and leaves it out of parsed.data).
+ *
+ * Normalizing to undefined here (as this used to) was a bug: every one of
+ * these fields is edited through a full-form PUT (SingleConfigPage/
+ * FormModal always sends every field), so a cleared field always arrives as
+ * '', never omitted. Collapsing that to undefined made the value vanish
+ * from parsed.data, and Prisma's update/create silently skip undefined
+ * keys — so clearing a field like LOM Config's "Daily LOM Cap" back to
+ * blank ("blank = no cap") looked like it saved but left the old value in
+ * the database untouched.
  */
 function optionalNumber<T extends z.ZodTypeAny>(inner: T) {
-  return z.preprocess((v) => (v === '' || v === null ? undefined : v), inner.optional());
+  return z.preprocess((v) => (v === '' ? null : v), inner.nullable().optional());
 }
 
 // Sanctioned headcount — Department, Sub-Department, Designation (KUN BRD

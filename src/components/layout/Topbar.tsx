@@ -18,6 +18,8 @@ import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser
 import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
 import { buildRouteRegistry, type RegistryEntry } from "@/lib/assistant/routeRegistry";
 import { matchIntent } from "@/lib/assistant/matchIntent";
+import { Drawer } from "@/components/ui";
+import { ProfileDrawerContent } from "@/components/profile/ProfileDrawerContent";
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -53,6 +55,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [fullMe, setFullMe] = useState<FullCurrentUser | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [query, setQuery] = useState("");
   // null = closed; [] = searched but nothing matched; entries = ambiguous, pick one
   const [suggestions, setSuggestions] = useState<RegistryEntry[] | null>(null);
@@ -230,13 +233,16 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
 
           {profileOpen && (
             <div className="absolute right-0 top-full z-50 mt-2 w-48 overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] py-1 shadow-xl">
-              <Link
-                href="/profile"
-                onClick={() => setProfileOpen(false)}
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(false);
+                  setProfileDrawerOpen(true);
+                }}
                 className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
               >
                 <User size={14} className="text-[var(--text-muted)]" /> Profile
-              </Link>
+              </button>
               <Link
                 href="/admin"
                 onClick={() => setProfileOpen(false)}
@@ -263,6 +269,15 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
           )}
         </div>
       </div>
+
+      <Drawer
+        open={profileDrawerOpen}
+        onClose={() => setProfileDrawerOpen(false)}
+        title="My Profile"
+        width="md"
+      >
+        <ProfileDrawerContent onNavigate={() => setProfileDrawerOpen(false)} />
+      </Drawer>
     </header>
   );
 }

@@ -238,7 +238,6 @@ export const navigation: NavModule[] = [
       {
         label: "HR Masters",
         items: [
-          { label: "Interview Criteria", href: "/masters/interview-criteria", ready: true },
           { label: "JD Master", href: "/masters/jd-master", ready: true },
           { label: "Performance Cycles", href: "/masters/performance-cycles", ready: true },
           { label: "KRA Master", href: "/masters/kra", ready: true },
@@ -265,12 +264,15 @@ export const navigation: NavModule[] = [
     href: "/recruitment",
     groups: [
       {
+        label: "Overview",
+        items: [{ label: "Dashboard", href: "/recruitment/dashboard", ready: true }],
+      },
+      {
         // BRD v6.4 §16.4 — 4 tab-based pages replace the old 11-item flat list.
         // Old routes (/recruitment/offer-letter, /recruitment/joining-form, …)
         // redirect to the matching tab inside Offer & Joining.
         label: "Pipeline",
         items: [
-          { label: "Dashboard", href: "/recruitment/dashboard", ready: true },
           { label: "Applicants", href: "/recruitment/applicants", ready: true },
           { label: "Interviews", href: "/recruitment/interviews", ready: true },
           { label: "Offer & Joining", short: "Offer/Joining", href: "/recruitment/offer-joining", ready: true },
@@ -345,11 +347,17 @@ export const navigation: NavModule[] = [
     href: "/workforce",
     groups: [
       {
+        label: "Overview",
+        items: [
+          { label: "Attendance Overview", href: "/workforce/attendance/overview", ready: true },
+          { label: "Benefits Overview", href: "/workforce/benefits", ready: true },
+        ],
+      },
+      {
         label: "Attendance",
         items: [
           { label: "Daily Attendance", href: "/workforce/attendance/daily", ready: true },
           { label: "Monthly Attendance", href: "/workforce/attendance/monthly", ready: true },
-          { label: "Attendance Overview", short: "Overview", href: "/workforce/attendance/overview", ready: true },
           { label: "Biometric Integration", short: "Biometric", href: "/workforce/attendance/biometric", ready: true },
           { label: "Time Office Final", href: "/workforce/attendance/time-office-final", ready: true },
           { label: "Shift Plan", href: "/workforce/shift-plan", ready: true },
@@ -384,10 +392,8 @@ export const navigation: NavModule[] = [
       {
         label: "Benefits",
         items: [
-          // Benefits Overview shows KPI cards per benefit component and the
-          // enrolled employees per benefit. Benefit components themselves
-          // are configured in Masters → Benefit Components.
-          { label: "Benefits Overview", href: "/workforce/benefits", ready: true },
+          // Benefit components themselves are configured in Masters → Benefit
+          // Components; the KPI card view lives under Overview above.
           { label: "Performance Incentive", href: "/payroll/processing/pms-incentive", ready: true },
           { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/payroll/processing/double-machine", ready: true },
         ],
@@ -401,6 +407,10 @@ export const navigation: NavModule[] = [
     icon: "payroll",
     href: "/payroll",
     groups: [
+      {
+        label: "Overview",
+        items: [{ label: "Payroll Summary", href: "/payroll/outputs/summary", ready: true }],
+      },
       {
         label: "Processing",
         items: [
@@ -432,7 +442,6 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Payslip (Individual)", short: "Payslip", href: "/payroll/outputs/payslip", ready: true },
           { label: "Payslip (Bulk)", short: "Bulk Payslip", href: "/payroll/outputs/payslip-bulk", ready: true },
-          { label: "Payroll Summary", href: "/payroll/outputs/summary", ready: true },
           { label: "Bank Transfer File", short: "Bank Transfer", href: "/payroll/outputs/bank-transfer", ready: true },
           { label: "Salary Reconciliation", short: "Reconciliation", href: "/payroll/outputs/reconciliation", ready: true },
         ],
@@ -449,9 +458,12 @@ export const navigation: NavModule[] = [
     href: "/performance",
     groups: [
       {
+        label: "Overview",
+        items: [{ label: "Cycle Overview", href: "/performance", ready: true }],
+      },
+      {
         label: "Goal Setting",
         items: [
-          { label: "Cycle Overview", href: "/performance", ready: true },
           { label: "Goal Templates", href: "/performance/goal-templates", ready: true },
           { label: "Goal Assignment", href: "/performance/goal-assignment", ready: true },
           { label: "My Goals", href: "/performance/my-goals", ready: true, selfService: true },
@@ -477,6 +489,10 @@ export const navigation: NavModule[] = [
     href: "/learning",
     groups: [
       {
+        label: "Overview",
+        items: [{ label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard", ready: true }],
+      },
+      {
         label: "Competency",
         items: [
           { label: "Competency Management", short: "Competency", href: "/learning/competency", ready: true },
@@ -487,7 +503,6 @@ export const navigation: NavModule[] = [
       {
         label: "Training",
         items: [
-          { label: "Training Dashboard", short: "Dashboard", href: "/learning/dashboard", ready: true },
           { label: "Yearly Training Plan", short: "Training Plan", href: "/learning/training-plan", ready: true },
           { label: "Monthly Training Plan", short: "Monthly Plan", href: "/learning/monthly-plan", ready: true },
           { label: "Training Calendar", href: "/learning/training-calendar", ready: true },
@@ -506,6 +521,10 @@ export const navigation: NavModule[] = [
     icon: "visitor",
     href: "/visitor",
     groups: [
+      {
+        label: "Overview",
+        items: [{ label: "Security Dashboard", href: "/dashboard/security", ready: true }],
+      },
       {
         label: "Gate",
         items: [
@@ -770,8 +789,7 @@ export const navigation: NavModule[] = [
           { label: "Payslip Report", short: "Payslip", href: "/reports/payroll/payslip", ready: true },
           { label: "OT Justification Comparison", short: "OT Justification", href: "/reports/attendance/ot-justification", ready: true },
           { label: "Salary Reconciliation", short: "Reconciliation", href: "/reports/payroll/reconciliation", ready: true },
-          { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison" },
-          { label: "Salary Reconciliation", href: "/reports/payroll/reconciliation" },
+          { label: "OT Comparison Report", short: "OT Comparison", href: "/reports/payroll/ot-comparison", ready: true },
           { label: "Performance Incentive Report", short: "Performance Incentive", href: "/reports/payroll/performance-incentive", ready: true },
           { label: "OT & Other Incentive Register", short: "OT & Other Incentive", href: "/reports/payroll/ot-other-incentive", ready: true },
           { label: "F&F Settlement Register", short: "F&F Register", href: "/reports/payroll/full-and-final", ready: true },
