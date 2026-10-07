@@ -268,7 +268,14 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           placeholder={def.placeholder}
           required={def.required}
           disabled={def.disabled || Boolean(def.compute)}
-          autoComplete="off"
+          // Chrome ignores autocomplete="off" on password fields (and the
+          // field next to it) and offers a saved credential anyway — this is
+          // what filled in the logged-in admin's own email/password on a
+          // brand-new "Add User" form. "new-password" is the token Chrome
+          // actually honors: it means "this creates a new credential, don't
+          // suggest an existing one," which also stops it pairing a saved
+          // username into the adjacent field.
+          autoComplete={def.type === 'password' ? 'new-password' : 'off'}
           min={def.min}
           max={def.max}
           maxLength={def.maxLength}
