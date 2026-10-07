@@ -53,6 +53,20 @@ function dropManagerOnlyItems(mod: NavModule, isManager: boolean): NavModule {
   return { ...mod, groups: mod.groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.managerOnly) })) };
 }
 
+/**
+ * A module that mixes HR/manager screens with the employee's own (e.g.
+ * Performance: Goal Assignment + Team Assessment alongside My Goals + My
+ * Assessment) as a plain ESS-only login sees it — just the items flagged
+ * `selfService`, with any group that ends up empty dropped rather than
+ * shown as a bare heading.
+ */
+function employeeSelfServiceModule(mod: NavModule): NavModule | null {
+  const groups = mod.groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => i.selfService) }))
+    .filter((g) => g.items.length > 0);
+  return groups.length > 0 ? { ...mod, groups } : null;
+}
+
 /** Label tooltip for the collapsed rail. */
 function CollapsedTooltip({ label }: { label: string }) {
   return (
@@ -179,6 +193,11 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         const managerView = approvals ? managerApprovalModule(approvals) : null;
         if (managerView) employeeNav.splice(1, 0, managerView);
       }
+      // Performance lives as one module for HR/managers and employees alike;
+      // a plain ESS login gets just its own self-service screens.
+      const performance = navigation.find((mod) => mod.label === "Performance");
+      const performanceView = performance ? employeeSelfServiceModule(performance) : null;
+      if (performanceView) employeeNav.splice(1, 0, performanceView);
       return employeeNav.map((mod) => dropManagerOnlyItems(mod, !!me.isManager));
     }
 
@@ -210,8 +229,16 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   const activeModule = visibleNavigation.find(isModuleActive)?.href ?? null;
   const expandedModule = openModule ?? activeModule;
 
-  const visibleModuleLabels = useMemo(
-    () => new Set(visibleNavigation.map((mod) => mod.label)),
+  // The exact set of leaf hrefs this login actually sees in the rail —
+  // NOT just which modules, since a module can appear with only some of
+  // its items (Performance's My Goals/My Assessment/My Performance for a
+  // plain employee; Approval Center's manager-queue items for a manager).
+  // Module-label matching alone let search surface every leaf under a
+  // same-named module, including HR-only ones the rail itself hides —
+  // discoverable-but-forbidden entries that implied a broken permission
+  // check even though the underlying pages/APIs were correctly gated.
+  const visibleLeafHrefs = useMemo(
+    () => new Set(visibleNavigation.flatMap((mod) => mod.groups.flatMap((g) => g.items.map((i) => i.href)))),
     [visibleNavigation]
   );
 
@@ -219,7 +246,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     const term = query.trim().toLowerCase();
     if (!term) return [];
     return allNavLeaves
-      .filter((leaf) => visibleModuleLabels.has(leaf.module))
+      .filter((leaf) => visibleLeafHrefs.has(leaf.href))
       .filter((leaf) => !leaf.requiredRole || me?.roleCode === leaf.requiredRole || me?.isSuperAdmin)
       .filter(
         (leaf) =>
@@ -228,7 +255,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
           leaf.group.toLowerCase().includes(term),
       )
       .slice(0, 40);
-  }, [query, visibleModuleLabels, me]);
+  }, [query, visibleLeafHrefs, me]);
 
   const handleModuleClick = (mod: NavModule) => {
     if (collapsed) {
