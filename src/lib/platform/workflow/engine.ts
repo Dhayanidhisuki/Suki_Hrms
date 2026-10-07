@@ -442,7 +442,20 @@ async function finishApproved(tx: Tx, req: RequestRow, fromStatus: string, actor
 
 // ─── post-commit side effects ────────────────────────────────────────────────
 
+// There is no generic "/approvals/inbox" page — each requestTypeCode this
+// engine currently serves has its own queue page under Approvals > Employees
+// (src/app/approvals/employees/<slug>, all built on LifecycleApprovalPage).
+// Add an entry here whenever a new requestTypeCode is wired through this
+// engine; falling back to the employees-approvals landing page (rather than
+// a dead link) for anything not yet mapped.
+const REQUEST_TYPE_QUEUE_PATH: Record<string, string> = {
+  EMP_TRANSFER: '/approvals/employees/transfer',
+  EMP_PROMOTION: '/approvals/employees/promotion',
+  EMP_DESIGNATION_CHANGE: '/approvals/employees/designation-change',
+};
+
 function eventCtx(view: WorkflowRequestView, extra: Partial<PlatformEventContext> = {}): PlatformEventContext {
+  const queuePath = REQUEST_TYPE_QUEUE_PATH[view.requestTypeCode] ?? '/approvals/employees';
   return {
     moduleCode: view.moduleCode as ModuleCode,
     sourceEntityType: view.sourceEntityType,
@@ -450,7 +463,7 @@ function eventCtx(view: WorkflowRequestView, extra: Partial<PlatformEventContext
     subjectEmpId: view.subjectEmpId ?? view.requesterEmpId,
     requesterEmpId: view.requesterEmpId,
     requestId: view.id,
-    linkPath: `/approvals/inbox/${view.id}`,
+    linkPath: `${queuePath}?open=${view.id}`,
     priority: view.priority === 'URGENT' ? 'URGENT' : undefined,
     data: {
       Request: {

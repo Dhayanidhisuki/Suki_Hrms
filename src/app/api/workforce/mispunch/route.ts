@@ -230,7 +230,7 @@ export async function POST(request: NextRequest) {
     requestId: record.id,
     period: formatPeriod(record.date),
     reason: record.reason,
-    linkPath: '/approvals/workforce/mispunch',
+    linkPath: `/approvals/workforce/mispunch?open=${record.id}`,
   });
 
   return NextResponse.json(record, { status: 201 });

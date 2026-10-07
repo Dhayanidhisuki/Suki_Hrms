@@ -8,7 +8,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Button,
   ConfirmDialog,
@@ -43,11 +44,13 @@ const FIELD_LABELS: Record<string, string> = {
   secondReportingManagerId: 'Second Reporting Manager',
 };
 
-export default function LifecycleApprovalPage({ requestTypeCode, title, description }: {
+function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
   requestTypeCode: string;
   title: string;
   description: string;
 }) {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const toast = useToast();
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [employees, setEmployees] = useState<EmployeeRef[]>([]);
@@ -154,7 +157,7 @@ export default function LifecycleApprovalPage({ requestTypeCode, title, descript
             columns={columns}
             data={rows}
             emptyMessage={`No ${title.toLowerCase()} requests waiting on you.`}
-           
+            highlightKey={openId}
           />
         )}
       </SectionCard>
@@ -190,5 +193,14 @@ export default function LifecycleApprovalPage({ requestTypeCode, title, descript
         submitLabel="Return to Requester"
       />
     </div>
+  );
+}
+
+export default function LifecycleApprovalPage(props: { requestTypeCode: string; title: string; description: string }) {
+  // useSearchParams (for the notification deep-link's ?open=) needs a Suspense boundary.
+  return (
+    <Suspense fallback={null}>
+      <LifecycleApprovalPageInner {...props} />
+    </Suspense>
   );
 }

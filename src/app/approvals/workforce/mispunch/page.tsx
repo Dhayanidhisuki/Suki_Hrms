@@ -11,7 +11,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface MispunchRow {
@@ -79,7 +80,7 @@ function useMispunchQueue(scope: 'manager' | 'hr' | 'actioned') {
   return { records, loading, visible, refetch: fetchData };
 }
 
-function MispunchQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
+function MispunchQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
   const { records, loading, visible } = useMispunchQueue(scope);
   const toast = useToast();
   const [approveId, setApproveId] = useState<number | null>(null);
@@ -136,6 +137,7 @@ function MispunchQueueSection({ title, scope, description }: { title: string; sc
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
+        highlightKey={highlightKey}
         renderRowActions={(row) =>
           actioned[row.id] ? (
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
@@ -190,7 +192,7 @@ function MispunchQueueSection({ title, scope, description }: { title: string; sc
  * the moment it is actioned, so without this the approver has no record of
  * what they did — only the employee can see the outcome, on their own page.
  */
-function MispunchHistorySection() {
+function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useMispunchQueue('actioned');
   if (!visible) return null;
 
@@ -221,12 +223,15 @@ function MispunchHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." highlightKey={highlightKey} />
     </SectionCard>
   );
 }
 
-export default function MispunchApprovalPage() {
+function MispunchApprovalPageInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -239,15 +244,25 @@ export default function MispunchApprovalPage() {
         title="Pending My Approval (Reporting Manager)"
         scope="manager"
         description="Requests from your direct reports awaiting your review."
+        highlightKey={openId}
       />
 
       <MispunchQueueSection
         title="Pending HR Approval"
         scope="hr"
         description="Requests already reviewed by the Reporting Manager, awaiting final HR approval. Approving here updates attendance."
+        highlightKey={openId}
       />
 
-      <MispunchHistorySection />
+      <MispunchHistorySection highlightKey={openId} />
     </div>
+  );
+}
+
+export default function MispunchApprovalPage() {
+  return (
+    <Suspense fallback={null}>
+      <MispunchApprovalPageInner />
+    </Suspense>
   );
 }

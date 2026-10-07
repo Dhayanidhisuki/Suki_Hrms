@@ -6,7 +6,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Button, DataTable, FormModal, PageHeader, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OnDutyRow {
@@ -64,7 +65,9 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
-export default function OnDutyPage() {
+function OnDutyPageInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const [records, setRecords] = useState<OnDutyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -183,7 +186,7 @@ export default function OnDutyPage() {
         }
       />
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No On-Duty applications yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No On-Duty applications yet." highlightKey={openId} />
 
       <FormModal
         title="Apply for On-Duty"
@@ -204,5 +207,13 @@ export default function OnDutyPage() {
         )}
       </FormModal>
     </div>
+  );
+}
+
+export default function OnDutyPage() {
+  return (
+    <Suspense fallback={null}>
+      <OnDutyPageInner />
+    </Suspense>
   );
 }

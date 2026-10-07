@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
     requestId: record.id,
     period: formatPeriod(record.fromDate, record.toDate),
     reason: record.reason,
-    linkPath: '/approvals/workforce/wfh',
+    linkPath: `/approvals/workforce/wfh?open=${record.id}`,
   });
 
   return NextResponse.json(record, { status: 201 });

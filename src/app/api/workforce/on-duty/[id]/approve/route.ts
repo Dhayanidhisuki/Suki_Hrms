@@ -108,7 +108,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId: requestId,
       period: formatPeriod(record.fromDate, record.toDate),
       reason: record.purpose,
-      linkPath: '/ess/on-duty',
+      linkPath: `/ess/on-duty?open=${requestId}`,
     });
 
     return NextResponse.json(updated);

@@ -215,7 +215,7 @@ export async function POST(request: NextRequest) {
     requestId: record.id,
     period: formatPeriod(record.date),
     reason: record.reason ?? undefined,
-    linkPath: '/approvals/workforce/permission',
+    linkPath: `/approvals/workforce/permission?open=${record.id}`,
   });
 
   return NextResponse.json(record, { status: 201 });

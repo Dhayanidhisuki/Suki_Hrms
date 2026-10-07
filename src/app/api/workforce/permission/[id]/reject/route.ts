@@ -53,7 +53,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId: requestId,
       period: formatPeriod(record.date),
       reason: parsed.data.rejectionReason,
-      linkPath: '/ess/permission',
+      linkPath: `/ess/permission?open=${requestId}`,
     });
 
     return NextResponse.json(updated);
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId: requestId,
       period: formatPeriod(record.date),
       reason: parsed.data.rejectionReason,
-      linkPath: '/ess/permission',
+      linkPath: `/ess/permission?open=${requestId}`,
     });
 
     return NextResponse.json(updated);

@@ -8,7 +8,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface LeaveRow {
@@ -61,7 +62,7 @@ function useLeaveQueue(scope: 'manager' | 'hr' | 'actioned') {
   return { records, loading, visible, refetch: fetchData };
 }
 
-function LeaveQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
+function LeaveQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
   const { records, loading, visible, refetch } = useLeaveQueue(scope);
   const toast = useToast();
   const [approveId, setApproveId] = useState<number | null>(null);
@@ -170,6 +171,7 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
+        highlightKey={highlightKey}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
@@ -227,7 +229,7 @@ const HIST_LABEL: Record<string, string> = {
  * queues the moment it is actioned, so without this the approver has no
  * record of it — only the employee sees the outcome, on their own page.
  */
-function LeaveHistorySection() {
+function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useLeaveQueue('actioned');
   if (!visible) return null;
 
@@ -251,12 +253,15 @@ function LeaveHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any leave requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any leave requests yet." highlightKey={highlightKey} />
     </SectionCard>
   );
 }
 
-export default function LeaveApprovalPage() {
+function LeaveApprovalPageInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -269,15 +274,25 @@ export default function LeaveApprovalPage() {
         title="Pending My Approval (Reporting Manager)"
         scope="manager"
         description="Leave requests from your team members awaiting your review."
+        highlightKey={openId}
       />
 
       <LeaveQueueSection
         title="Pending HR Approval"
         scope="hr"
         description="Manager-approved requests awaiting HR finalization. Approved requests will deduct leave balance and mark attendance."
+        highlightKey={openId}
       />
 
-      <LeaveHistorySection />
+      <LeaveHistorySection highlightKey={openId} />
     </div>
+  );
+}
+
+export default function LeaveApprovalPage() {
+  return (
+    <Suspense fallback={null}>
+      <LeaveApprovalPageInner />
+    </Suspense>
   );
 }

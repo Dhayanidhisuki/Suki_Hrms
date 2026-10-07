@@ -147,7 +147,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       employeeId: record.employeeId,
       requestId: record.id,
       period: formatPeriod(record.date),
-      linkPath: '/ess/ot-request',
+      linkPath: `/ess/ot-request?open=${record.id}`,
     });
 
     const updated = await prisma.oTRequest.findUnique({ where: { id: requestId } });

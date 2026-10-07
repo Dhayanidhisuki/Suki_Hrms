@@ -18,7 +18,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OtRow {
@@ -132,12 +133,14 @@ function OtQueueSection({
   description,
   holidaySet,
   onCount,
+  highlightKey,
 }: {
   title: string;
   scope: 'manager' | 'hr';
   description: string;
   holidaySet: Set<string>;
   onCount?: (scope: 'manager' | 'hr', count: number, minutes: number) => void;
+  highlightKey?: number;
 }) {
   const { records, loading, visible, refetch } = useOtQueue(scope);
   const toast = useToast();
@@ -313,6 +316,7 @@ function OtQueueSection({
         loading={loading}
         emptyMessage="Nothing pending here."
         variant="card"
+        highlightKey={highlightKey}
         renderRowActions={(row) => (
           <ApprovalActions
             onApprove={() => {
@@ -437,7 +441,7 @@ const HIST_LABEL: Record<string, string> = {
  * the moment it is actioned, so without this the approver has no record of
  * what they settled.
  */
-function OtHistorySection() {
+function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useOtQueue('actioned');
   if (!visible) return null;
 
@@ -459,12 +463,14 @@ function OtHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any overtime yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any overtime yet." highlightKey={highlightKey} />
     </SectionCard>
   );
 }
 
-export default function OvertimeApprovalPage() {
+function OvertimeApprovalInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const holidaySet = useHolidaySet();
   const [counts, setCounts] = useState<Record<'manager' | 'hr', { count: number; minutes: number }>>({
     manager: { count: 0, minutes: 0 },
@@ -496,6 +502,7 @@ export default function OvertimeApprovalPage() {
         description="Overtime worked by your direct reports, awaiting your review."
         holidaySet={holidaySet}
         onCount={onCount}
+        highlightKey={openId}
       />
 
       <OtQueueSection
@@ -504,9 +511,19 @@ export default function OvertimeApprovalPage() {
         description="Overtime already reviewed by the Reporting Manager, awaiting final HR approval and settlement."
         holidaySet={holidaySet}
         onCount={onCount}
+        highlightKey={openId}
       />
 
-      <OtHistorySection />
+      <OtHistorySection highlightKey={openId} />
     </div>
+  );
+}
+
+export default function OvertimeApprovalPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <OvertimeApprovalInner />
+    </Suspense>
   );
 }

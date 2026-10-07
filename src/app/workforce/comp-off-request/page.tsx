@@ -8,7 +8,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Icon from '@/components/layout/NavIcons';
 import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -50,7 +51,9 @@ const DateTile = ({ iso, label, tone }: { iso: string; label: string; tone: 'war
   );
 };
 
-export default function CompOffRequestPage() {
+function CompOffRequestInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const toast = useToast();
   const [requests, setRequests] = useState<CompOffRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +63,10 @@ export default function CompOffRequestPage() {
   const [submitting, setSubmitting] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [rejectId, setRejectId] = useState<number | null>(null);
+  // Scroll the row a notification linked to into view once per openId, the
+  // same pattern DataTable's own highlightKey uses — this page predates
+  // DataTable and renders its own <ul>/<li> list, so it's reimplemented here.
+  const scrolledToId = useRef<number | undefined>(undefined);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -79,6 +86,13 @@ export default function CompOffRequestPage() {
   }, [toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  useEffect(() => {
+    if (openId === undefined || scrolledToId.current === openId) return;
+    if (!requests.some((r) => r.id === openId)) return;
+    scrolledToId.current = openId;
+    document.getElementById(`comp-off-row-${openId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [openId, requests]);
 
   const handleSubmit = async () => {
     if (!formData.workedDate || !formData.requestedDate) {
@@ -195,7 +209,12 @@ export default function CompOffRequestPage() {
         ) : (
           <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
             {visible.map((req) => (
-              <li key={req.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between" style={{ borderColor: 'var(--border-main)' }}>
+              <li
+                key={req.id}
+                id={`comp-off-row-${req.id}`}
+                className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between"
+                style={{ borderColor: 'var(--border-main)', backgroundColor: openId === req.id ? 'var(--primary-light)' : undefined, boxShadow: openId === req.id ? 'inset 0 0 0 1px var(--primary)' : undefined }}
+              >
                 <div className="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:items-center md:gap-6">
                   <div className="w-52 min-w-0 leading-tight">
                     <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{req.employee.firstName} {req.employee.lastName}</div>
@@ -275,5 +294,14 @@ export default function CompOffRequestPage() {
         submitLabel="Reject"
       />
     </div>
+  );
+}
+
+export default function CompOffRequestPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <CompOffRequestInner />
+    </Suspense>
   );
 }

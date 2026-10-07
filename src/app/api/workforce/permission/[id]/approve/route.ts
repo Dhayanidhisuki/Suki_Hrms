@@ -96,7 +96,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       employeeId: record.employeeId,
       requestId: record.id,
       period: formatPeriod(record.date),
-      linkPath: '/ess/permission',
+      linkPath: `/ess/permission?open=${record.id}`,
     });
 
     return NextResponse.json(updated);

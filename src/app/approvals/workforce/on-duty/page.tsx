@@ -11,7 +11,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OnDutyRow {
@@ -62,7 +63,7 @@ function useOnDutyQueue(scope: 'manager' | 'hr' | 'actioned') {
   return { records, loading, visible, refetch: fetchData };
 }
 
-function OnDutyQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
+function OnDutyQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
   const { records, loading, visible } = useOnDutyQueue(scope);
   const toast = useToast();
   const [approveId, setApproveId] = useState<number | null>(null);
@@ -119,6 +120,7 @@ function OnDutyQueueSection({ title, scope, description }: { title: string; scop
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
+        highlightKey={highlightKey}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
@@ -179,7 +181,7 @@ const HIST_LABEL: Record<string, string> = {
  * queues the moment it is actioned, so without this the approver has no
  * record of it — only the employee sees the outcome, on their own page.
  */
-function OnDutyHistorySection() {
+function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useOnDutyQueue('actioned');
   if (!visible) return null;
 
@@ -202,12 +204,15 @@ function OnDutyHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." highlightKey={highlightKey} />
     </SectionCard>
   );
 }
 
-export default function OnDutyApprovalPage() {
+function OnDutyApprovalInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -220,15 +225,25 @@ export default function OnDutyApprovalPage() {
         title="Pending My Approval (Reporting Manager)"
         scope="manager"
         description="Requests from your direct reports awaiting your review."
+        highlightKey={openId}
       />
 
       <OnDutyQueueSection
         title="Pending HR Approval"
         scope="hr"
         description="Requests already reviewed by the Reporting Manager, awaiting final HR approval. Approving here marks the covered days present in attendance."
+        highlightKey={openId}
       />
 
-      <OnDutyHistorySection />
+      <OnDutyHistorySection highlightKey={openId} />
     </div>
+  );
+}
+
+export default function OnDutyApprovalPage() {
+  return (
+    <Suspense fallback={null}>
+      <OnDutyApprovalInner />
+    </Suspense>
   );
 }

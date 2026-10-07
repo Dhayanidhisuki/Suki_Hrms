@@ -48,6 +48,6 @@ export async function POST(
     console.error('[fnf] archive statement failed', err);
   }
 
-  await emitFnfEvent(scope.companyId, 'FNF_COMPLETED', updated, { linkPath: '/ess/fnf' });
+  await emitFnfEvent(scope.companyId, 'FNF_COMPLETED', updated, { linkPath: `/ess/fnf?open=${updated.id}` });
   return NextResponse.json(updated);
 }

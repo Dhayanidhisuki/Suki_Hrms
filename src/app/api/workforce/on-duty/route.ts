@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
     requestId: record.id,
     period: formatPeriod(record.fromDate, record.toDate),
     reason: record.purpose,
-    linkPath: '/approvals/workforce/on-duty',
+    linkPath: `/approvals/workforce/on-duty?open=${record.id}`,
   });
 
   return NextResponse.json(record, { status: 201 });

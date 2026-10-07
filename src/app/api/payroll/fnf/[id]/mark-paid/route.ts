@@ -66,6 +66,6 @@ export async function POST(
     return rec;
   });
 
-  await emitFnfEvent(scope.companyId, 'FNF_PAID', updated, { linkPath: '/ess/fnf' });
+  await emitFnfEvent(scope.companyId, 'FNF_PAID', updated, { linkPath: `/ess/fnf?open=${updated.id}` });
   return NextResponse.json(updated);
 }

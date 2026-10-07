@@ -9,7 +9,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
@@ -71,7 +72,9 @@ function toTimeInput(iso: string | null): string {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 
-export default function MisPunchRequestsPage() {
+function MisPunchRequestsPageInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const [records, setRecords] = useState<MispunchRow[]>([]);
   const [policy, setPolicy] = useState<MispunchPolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -194,7 +197,7 @@ export default function MisPunchRequestsPage() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." highlightKey={openId} />
 
       <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} />
 
@@ -207,6 +210,14 @@ export default function MisPunchRequestsPage() {
         onClose={() => setWithdrawId(null)}
       />
     </div>
+  );
+}
+
+export default function MisPunchRequestsPage() {
+  return (
+    <Suspense fallback={null}>
+      <MisPunchRequestsPageInner />
+    </Suspense>
   );
 }
 

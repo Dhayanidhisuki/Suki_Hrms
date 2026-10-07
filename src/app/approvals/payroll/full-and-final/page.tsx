@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, ApprovalActions, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, type Column, type FieldDef } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import { formatInr } from '@/lib/fnf/presentation';
@@ -40,7 +41,9 @@ function useQueue(queue: string) {
   return { rows, loading, error, load };
 }
 
-export default function FnFApprovalPage() {
+function FnFApprovalInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const manager = useQueue('manager');
   const hr = useQueue('hr');
   const finance = useQueue('finance');
@@ -113,6 +116,7 @@ export default function FnFApprovalPage() {
           loading={manager.loading}
           emptyMessage="No F&F waiting on reporting manager."
           renderRowActions={(r) => actions(r, 'manager')}
+          highlightKey={openId}
         />
       </SectionCard>
       <SectionCard title={`Pending HR (${hr.rows.length})`}>
@@ -122,6 +126,7 @@ export default function FnFApprovalPage() {
           loading={hr.loading}
           emptyMessage="No F&F submitted to HR."
           renderRowActions={(r) => actions(r, 'hr')}
+          highlightKey={openId}
         />
       </SectionCard>
       <SectionCard title={`Pending finance (${finance.rows.length})`}>
@@ -131,6 +136,7 @@ export default function FnFApprovalPage() {
           loading={finance.loading}
           emptyMessage="No F&F waiting on finance verify."
           renderRowActions={(r) => actions(r, 'finance')}
+          highlightKey={openId}
         />
       </SectionCard>
 
@@ -155,5 +161,14 @@ export default function FnFApprovalPage() {
         submitLabel="Reject"
       />
     </div>
+  );
+}
+
+export default function FnFApprovalPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <FnFApprovalInner />
+    </Suspense>
   );
 }
