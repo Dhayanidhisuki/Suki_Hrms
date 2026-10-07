@@ -60,6 +60,10 @@ export interface FieldDef {
   repeaterConfig?: { columns: FieldDef[]; addLabel?: string };
   /** For type 'stepper': trailing label after the +/- input, e.g. 'days / year'. */
   unit?: string;
+  /** For type 'select': opt-in only — renders the trigger as a typable text
+   * input (type straight in to filter) instead of the default click-to-open
+   * button. Every other select keeps the existing click-first behavior. */
+  typeToSearch?: boolean;
 }
 
 /** One row of a repeater field — column name to that column's value. */
@@ -184,6 +188,7 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           onChange={(v) => onChange(v === '' ? '' : v)}
           disabled={def.disabled}
           error={Boolean(error)}
+          typeToSearch={def.typeToSearch}
         />
       ) : def.type === 'repeater' ? (
         <RepeaterField

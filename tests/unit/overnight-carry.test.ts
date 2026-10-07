@@ -42,6 +42,7 @@ function setShift(shift: typeof NIGHT | typeof MORNING) {
   (resolveEmployeeShiftConfig as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     otThresholdMinutes: 30,
     maxOtMinutesPerDay: 180,
+    overtimeAllowed: true,
   });
   (resolveDailyShift as unknown as ReturnType<typeof vi.fn>).mockReturnValue(shift);
 }

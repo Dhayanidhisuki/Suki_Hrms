@@ -236,7 +236,8 @@ export async function reconcileAttendanceDay(
     outPick.time,
     shift,
     config.otThresholdMinutes,
-    config.maxOtMinutesPerDay
+    config.maxOtMinutesPerDay,
+    config.overtimeAllowed
   );
 
   // A lone punch on either endpoint is MissingPunch, matching the existing

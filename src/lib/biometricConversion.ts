@@ -73,6 +73,9 @@ export interface EmployeeShiftConfig {
   rotationAnchorDate: Date | null;
   otThresholdMinutes: number;
   maxOtMinutesPerDay: number | null;
+  // JobInfo.overtimeAllowed — an ineligible employee never accrues OT
+  // minutes in the first place, same gate payroll's otCalculation.ts uses.
+  overtimeAllowed: boolean;
 }
 
 /** One day's resolved shift — either a fixed shift, the rotation's slot for that calendar week, or none at all (flat fallback). */
@@ -111,8 +114,9 @@ function toShiftInfo(shift: { id: number; startTime: string; endTime: string; gr
 export async function resolveEmployeeShiftConfig(employeeId: number): Promise<EmployeeShiftConfig> {
   const jobInfo = await prisma.jobInfo.findFirst({
     where: { employeeId, effectiveTo: null },
-    select: { shiftAssignmentType: true, shiftMasterId: true, shiftRotationPlanId: true },
+    select: { shiftAssignmentType: true, shiftMasterId: true, shiftRotationPlanId: true, overtimeAllowed: true },
   });
+  const overtimeAllowed = jobInfo?.overtimeAllowed ?? false;
 
   const otPlan = await prisma.oTPlan.findFirst({
     where: { isActive: true, deletedAt: null },
@@ -135,6 +139,7 @@ export async function resolveEmployeeShiftConfig(employeeId: number): Promise<Em
         rotationAnchorDate: plan.anchorDate,
         otThresholdMinutes,
         maxOtMinutesPerDay,
+        overtimeAllowed,
       };
     }
   }
@@ -149,6 +154,7 @@ export async function resolveEmployeeShiftConfig(employeeId: number): Promise<Em
         rotationAnchorDate: null,
         otThresholdMinutes,
         maxOtMinutesPerDay,
+        overtimeAllowed,
       };
     }
   }
@@ -161,6 +167,7 @@ export async function resolveEmployeeShiftConfig(employeeId: number): Promise<Em
     rotationAnchorDate: null,
     otThresholdMinutes,
     maxOtMinutesPerDay,
+    overtimeAllowed,
   };
 }
 
@@ -280,7 +287,8 @@ export function deriveStatusAndMinutes(
   outTime: Date | null,
   shift: DailyShift,
   otThresholdMinutes: number,
-  maxOtMinutesPerDay: number | null
+  maxOtMinutesPerDay: number | null,
+  overtimeAllowed: boolean = true
 ): { status: 'Present' | 'HalfDay' | 'Absent'; workingMinutes: number; otMinutes: number; lateMinutes: number; earlyOutMinutes: number; snappedInTime: Date | null } {
   if (inTime && outTime) {
     // ── Early check-in snapping ──────────────────────────────────────
@@ -315,7 +323,7 @@ export function deriveStatusAndMinutes(
     const excessMinutes = clockExcess !== null
       ? Math.max(0, clockExcess)
       : Math.max(0, workingMinutes - shift.standardMinutes);
-    let otMinutes = excessMinutes >= otThresholdMinutes ? excessMinutes : 0;
+    let otMinutes = overtimeAllowed && excessMinutes >= otThresholdMinutes ? excessMinutes : 0;
     if (maxOtMinutesPerDay !== null) otMinutes = Math.min(otMinutes, maxOtMinutesPerDay);
 
     // Late = RAW punch-in time of day minus shift start — only computable
@@ -470,7 +478,7 @@ export async function convertImportToDailyAttendance(
 
     const dailyShift = await resolveDailyShiftWithOverride(employeeId, date, shiftConfig);
     const { status, workingMinutes, otMinutes, lateMinutes, earlyOutMinutes, snappedInTime } = deriveStatusAndMinutes(
-      hours, inTime, outTime, dailyShift, shiftConfig.otThresholdMinutes, shiftConfig.maxOtMinutesPerDay
+      hours, inTime, outTime, dailyShift, shiftConfig.otThresholdMinutes, shiftConfig.maxOtMinutesPerDay, shiftConfig.overtimeAllowed
     );
 
     // Use snapped inTime if early check-in was normalized

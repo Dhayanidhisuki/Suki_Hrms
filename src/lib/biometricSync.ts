@@ -223,7 +223,7 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
           continue;
         }
 
-        const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, config.otThresholdMinutes, config.maxOtMinutesPerDay);
+        const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, config.otThresholdMinutes, config.maxOtMinutesPerDay, config.overtimeAllowed);
 
         if (isHalfDayLeave) {
           // Half-day leave: the worked half's punches merge into the day; it

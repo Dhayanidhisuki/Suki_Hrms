@@ -30,6 +30,9 @@ interface Site {
   city: string | null;
   state: string | null;
   pinCode: string | null;
+  latitude: string | number | null;
+  longitude: string | number | null;
+  radiusMeters: number | null;
   companyId: number;
   isActive: boolean;
   deletedAt: string | null;
@@ -74,17 +77,18 @@ export default function SitesPage() {
       .then((me: AuthMe | null) => {
         if (!me) return;
         setAuth(me);
+        // Company is a manually-pickable field for every admin, not locked
+        // to their own tenant — the full list is fetched regardless of role.
+        fetch('/api/masters/companies?limit=100')
+          .then(async (r) => (r.ok ? r.json() : { data: [] }))
+          .then((json: { data: { id: number; name: string }[] }) =>
+            setCompanyOptions(json.data.map((c) => ({ label: c.name, value: c.id })))
+          );
         if (me.isSuperAdmin) {
-          fetch('/api/masters/companies?limit=100')
-            .then(async (r) => (r.ok ? r.json() : { data: [] }))
-            .then((json: { data: { id: number; name: string }[] }) =>
-              setCompanyOptions(json.data.map((c) => ({ label: c.name, value: c.id })))
-            );
           fetch('/api/masters/units?limit=500')
             .then(async (r) => (r.ok ? r.json() : { data: [] }))
             .then((json: { data: Unit[] }) => setUnitOptions(json.data.map((u) => ({ label: u.name, value: u.name }))));
         } else if (me.companyId) {
-          setCompanyOptions([{ label: me.companyName ?? `Company #${me.companyId}`, value: me.companyId }]);
           fetch('/api/masters/units?limit=500')
             .then(async (r) => (r.ok ? r.json() : { data: [] }))
             .then((json: { data: Unit[] }) =>
@@ -96,10 +100,9 @@ export default function SitesPage() {
 
   const fields: FieldDef[] = useMemo(() => {
     const list: FieldDef[] = [];
-    // Company is pre-filled for company admins; superadmins can choose.
-    if (auth?.isSuperAdmin) {
-      list.push({ name: 'companyId', label: 'Company', type: 'select', required: true, options: companyOptions });
-    }
+    // Company is editable for every admin, not locked to their own tenant —
+    // pre-filled with their own company but changeable like any other field.
+    list.push({ name: 'companyId', label: 'Company', type: 'select', required: true, options: companyOptions, typeToSearch: true });
     if (editingId) {
       list.push({ name: 'code', label: 'Site Code', type: 'text', disabled: true, helpText: 'Generated automatically' });
     }
@@ -111,6 +114,9 @@ export default function SitesPage() {
       { name: 'city', label: 'City', type: 'text', placeholder: 'Optional' },
       { name: 'state', label: 'State', type: 'text', placeholder: 'Optional' },
       { name: 'pinCode', label: 'PIN Code', type: 'text', placeholder: 'Optional' },
+      { name: 'latitude', label: 'Latitude', type: 'number', step: 'any', min: -90, max: 90, placeholder: 'e.g. 13.082700', helpText: 'Geofence center — optional' },
+      { name: 'longitude', label: 'Longitude', type: 'number', step: 'any', min: -180, max: 180, placeholder: 'e.g. 80.270700', helpText: 'Geofence center — optional' },
+      { name: 'radiusMeters', label: 'Radius (meters)', type: 'number', min: 1, placeholder: 'e.g. 200', helpText: 'Allowed check-in/out distance from the center — optional' },
       { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true }
     );
     return list;
@@ -144,7 +150,7 @@ export default function SitesPage() {
   const handleAdd = () => {
     setEditingId(null);
     const defaults: Record<string, string | number | boolean | undefined> = { isActive: true };
-    if (!auth?.isSuperAdmin && auth?.companyId) {
+    if (auth?.companyId) {
       defaults.companyId = auth.companyId;
     }
     setInitialValues(defaults);
@@ -160,6 +166,9 @@ export default function SitesPage() {
       city: row.city ?? '',
       state: row.state ?? '',
       pinCode: row.pinCode ?? '',
+      latitude: row.latitude ?? '',
+      longitude: row.longitude ?? '',
+      radiusMeters: row.radiusMeters ?? '',
       companyId: row.companyId,
       isActive: row.isActive,
     });
@@ -173,10 +182,10 @@ export default function SitesPage() {
       city: values.city || null,
       state: values.state || null,
       pinCode: values.pinCode || null,
+      latitude: values.latitude === '' ? null : values.latitude,
+      longitude: values.longitude === '' ? null : values.longitude,
+      radiusMeters: values.radiusMeters === '' ? null : values.radiusMeters,
     };
-    if (!auth?.isSuperAdmin && auth?.companyId) {
-      payload.companyId = auth.companyId;
-    }
     const url = editingId ? `/api/masters/sites/${editingId}` : '/api/masters/sites';
     const method = editingId ? 'PUT' : 'POST';
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
