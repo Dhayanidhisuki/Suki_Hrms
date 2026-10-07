@@ -19,20 +19,28 @@ const MODULES = [
   { value: 'permission', label: 'Permission' },
   { value: 'on-duty', label: 'On-Duty' },
   { value: 'wfh', label: 'WFH' },
+  { value: 'ot', label: 'Overtime' },
+  { value: 'promotion', label: 'Promotion' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'designation-change', label: 'Designation Change' },
 ];
 
-const STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const STATUSES = ['pending_manager', 'pending_hr', 'draft', 'returned', 'approved', 'rejected', 'cancelled'];
 
 const STATUS_TONE: Record<string, BadgeTone> = {
   pending_manager: 'warning',
   pending_hr: 'info',
+  draft: 'neutral',
+  returned: 'warning',
   approved: 'success',
   rejected: 'danger',
   cancelled: 'neutral',
 };
 const STATUS_LABEL: Record<string, string> = {
   pending_manager: 'Pending Manager',
-  pending_hr: 'Pending HR',
+  pending_hr: 'Pending Approval',
+  draft: 'Draft (Not Submitted)',
+  returned: 'Returned for Changes',
   approved: 'Approved',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
@@ -122,7 +130,7 @@ export default function ApprovalHistoryPage() {
     },
     {
       key: 'hr',
-      label: 'HR Stage',
+      label: 'Final Decision',
       render: (r) =>
         r.hrActionAt ? (
           <div className="text-xs">

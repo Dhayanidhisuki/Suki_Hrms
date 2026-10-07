@@ -9,7 +9,14 @@ export default function HeadcountCell({ current, sanctioned }: { current: number
   }
   const shortBy = sanctioned - current;
   const badge =
-    shortBy > 0
+    current === 0 && shortBy > 0
+      ? {
+          text: `${shortBy} short — vacant`,
+          bg: 'var(--color-danger-bg)',
+          fg: 'var(--color-danger-text)',
+          title: `Fully vacant — no one currently staffed against the sanctioned headcount of ${sanctioned}`,
+        }
+      : shortBy > 0
       ? {
           text: `${shortBy} short`,
           bg: 'var(--color-warning-bg)',

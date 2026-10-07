@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface SelectionRow {
   id: number;
@@ -90,10 +90,7 @@ export default function FinalSelectionApprovalPage() {
         loading={loading}
         emptyMessage="No final selection proposals pending."
         renderRowActions={(row) => (
-          <>
-            <button onClick={() => setApproveRow(row)} className="mr-3 text-xs font-medium hover:underline" style={{ color: 'var(--color-success)' }}>Approve</button>
-            <button onClick={() => setRejectRow(row)} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Reject</button>
-          </>
+          <ApprovalActions onApprove={() => setApproveRow(row)} onReject={() => setRejectRow(row)} />
         )}
       />
 

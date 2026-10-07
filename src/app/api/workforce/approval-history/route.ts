@@ -23,8 +23,13 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 
-export type ApprovalModule = 'leave' | 'mispunch' | 'permission' | 'on-duty' | 'wfh';
-const ALL_MODULES: ApprovalModule[] = ['leave', 'mispunch', 'permission', 'on-duty', 'wfh'];
+export type ApprovalModule =
+  | 'leave' | 'mispunch' | 'permission' | 'on-duty' | 'wfh' | 'ot'
+  | 'promotion' | 'transfer' | 'designation-change';
+const ALL_MODULES: ApprovalModule[] = [
+  'leave', 'mispunch', 'permission', 'on-duty', 'wfh', 'ot',
+  'promotion', 'transfer', 'designation-change',
+];
 
 const MODULE_LABEL: Record<ApprovalModule, string> = {
   leave: 'Leave',
@@ -32,6 +37,39 @@ const MODULE_LABEL: Record<ApprovalModule, string> = {
   permission: 'Permission',
   'on-duty': 'On-Duty',
   wfh: 'WFH',
+  ot: 'Overtime',
+  promotion: 'Promotion',
+  transfer: 'Transfer',
+  'designation-change': 'Designation Change',
+};
+
+// The Employees lifecycle modules run on the generic platform workflow
+// engine (WorkflowRequest), not the fixed Manager→HR pair the other modules
+// use — a request can have any number of levels. Its own terminal statuses
+// map onto the workforce vocabulary just well enough to share one Status
+// column and one set of filter chips.
+const LIFECYCLE_REQUEST_TYPE: Record<string, string> = {
+  promotion: 'EMP_PROMOTION',
+  transfer: 'EMP_TRANSFER',
+  'designation-change': 'EMP_DESIGNATION_CHANGE',
+};
+const LIFECYCLE_MODULES = Object.keys(LIFECYCLE_REQUEST_TYPE) as ApprovalModule[];
+const WORKFLOW_STATUS_TO_COMMON: Record<string, string> = {
+  Draft: 'draft',
+  Submitted: 'pending_hr',
+  PendingApproval: 'pending_hr',
+  Approved: 'approved',
+  Rejected: 'rejected',
+  Returned: 'returned',
+  Cancelled: 'cancelled',
+};
+const COMMON_STATUS_TO_WORKFLOW: Record<string, string[]> = {
+  approved: ['Approved'],
+  rejected: ['Rejected'],
+  cancelled: ['Cancelled'],
+  draft: ['Draft'],
+  returned: ['Returned'],
+  pending_hr: ['Submitted', 'PendingApproval'],
 };
 
 interface HistoryRow {
@@ -162,6 +200,22 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  if (modules.includes('ot')) {
+    const recs = await prisma.oTRequest.findMany({ where, take, orderBy, include: { employee } });
+    for (const r of recs) {
+      rows.push({
+        module: 'ot', moduleLabel: MODULE_LABEL.ot, id: r.id, ...empOf(r.employee),
+        detail: `${r.requestedMinutes} min`,
+        period: d(r.date),
+        reason: r.reason, status: r.status, appliedAt: r.appliedAt,
+        managerActionByUserId: r.managerActionByUserId, managerActionAt: r.managerActionAt,
+        managerRejectionReason: r.managerRejectionReason,
+        hrActionByUserId: r.hrActionByUserId, hrActionAt: r.hrActionAt,
+        hrRejectionReason: r.hrRejectionReason,
+      });
+    }
+  }
+
   if (modules.includes('wfh')) {
     const recs = await prisma.wfhRequest.findMany({ where, take, orderBy, include: { employee } });
     for (const r of recs) {
@@ -175,6 +229,76 @@ export async function GET(request: NextRequest) {
         hrActionByUserId: r.approvedByUserId, hrActionAt: r.approvedAt,
         hrRejectionReason: r.rejectionReason,
       });
+    }
+  }
+
+  const lifecycleModules = modules.filter((m): m is 'promotion' | 'transfer' | 'designation-change' =>
+    LIFECYCLE_MODULES.includes(m));
+  if (lifecycleModules.length > 0) {
+    const workflowStatuses = status ? COMMON_STATUS_TO_WORKFLOW[status] ?? [] : undefined;
+    // status filter maps onto nothing the workflow engine has (e.g. an
+    // unrecognised value) — skip this source entirely rather than returning
+    // everything, which would ignore the filter the reader asked for.
+    if (!status || (workflowStatuses && workflowStatuses.length > 0)) {
+      const createdAt =
+        from || to
+          ? { ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}), ...(to ? { lte: new Date(`${to}T23:59:59.999Z`) } : {}) }
+          : undefined;
+      const wfRows = await prisma.workflowRequest.findMany({
+        where: {
+          companyId: scope.companyId,
+          requestTypeCode: { in: lifecycleModules.map((m) => LIFECYCLE_REQUEST_TYPE[m]) },
+          ...(workflowStatuses ? { currentStatus: { in: workflowStatuses } } : {}),
+          ...(employeeId ? { subjectEmpId: employeeId } : {}),
+          ...(createdAt ? { createdAt } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      });
+      if (wfRows.length > 0) {
+        const subjectIds = [...new Set(wfRows.map((r) => r.subjectEmpId).filter((x): x is number => x != null))];
+        const subjects = subjectIds.length
+          ? await prisma.employee.findMany({ where: { id: { in: subjectIds }, companyId: scope.companyId }, select: { id: true, oldEmployeeCode: true, firstName: true, lastName: true } })
+          : [];
+        const subjectById = new Map(subjects.map((e) => [e.id, e]));
+        const moduleByTypeCode = Object.fromEntries(lifecycleModules.map((m) => [LIFECYCLE_REQUEST_TYPE[m], m]));
+
+        // Who made the final decision, per request — the engine logs it as an
+        // action (Approve/Reject/Return/Cancel), not a column on the row
+        // itself, since a request can pass through any number of levels.
+        const requestIds = wfRows.map((r) => r.id);
+        const actions = await prisma.workflowAction.findMany({
+          where: { requestId: { in: requestIds }, verb: { in: ['Complete', 'Reject', 'Return', 'Cancel'] } },
+          orderBy: { createdAt: 'desc' },
+        });
+        const lastActionByRequest = new Map<number, (typeof actions)[number]>();
+        for (const a of actions) if (!lastActionByRequest.has(a.requestId)) lastActionByRequest.set(a.requestId, a);
+
+        for (const r of wfRows) {
+          const subject = r.subjectEmpId != null ? subjectById.get(r.subjectEmpId) : null;
+          const commonStatus = WORKFLOW_STATUS_TO_COMMON[r.currentStatus] ?? r.currentStatus.toLowerCase();
+          const lastAction = lastActionByRequest.get(r.id);
+          const rowModule = moduleByTypeCode[r.requestTypeCode] ?? 'promotion';
+          rows.push({
+            module: rowModule, moduleLabel: MODULE_LABEL[rowModule], id: r.id,
+            employeeId: r.subjectEmpId ?? 0,
+            employeeCode: subject?.oldEmployeeCode ?? '',
+            employeeName: subject ? `${subject.firstName} ${subject.lastName ?? ''}`.trim() : '—',
+            detail: r.title,
+            period: r.requestNo,
+            reason: r.decisionRemark,
+            status: commonStatus,
+            appliedAt: r.createdAt,
+            // No Manager/HR split for an N-level request — the single
+            // decision (whoever acted last) is shown under the HR-stage
+            // column so it still lands somewhere in the shared layout.
+            managerActionByUserId: null, managerActionAt: null, managerRejectionReason: null,
+            hrActionByUserId: lastAction?.actorUserId ?? null,
+            hrActionAt: lastAction?.createdAt ?? r.decidedAt,
+            hrRejectionReason: commonStatus === 'rejected' ? r.decisionRemark : null,
+          });
+        }
+      }
     }
   }
 

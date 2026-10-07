@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Button, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, type Column, type FieldDef } from '@/components/ui';
+import { Alert, ApprovalActions, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, type Column, type FieldDef } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import { formatInr } from '@/lib/fnf/presentation';
 
@@ -77,45 +77,19 @@ export default function FnFApprovalPage() {
 
   const actions = (row: Row, kind: 'manager' | 'hr' | 'finance') => {
     const name = `${row.employee.firstName} ${row.employee.lastName}`.trim();
+    const approveConfig =
+      kind === 'manager'
+        ? { title: 'Manager Approve', message: `Manager-approve the settlement for ${name}?`, confirmLabel: 'Approve', run: () => act(`/api/payroll/fnf/${row.id}/manager-approve`), label: 'Approve' }
+        : kind === 'hr'
+          ? { title: 'Approve Settlement', message: `Approve the settlement for ${name}?`, confirmLabel: 'Approve', run: () => act(`/api/payroll/fnf/${row.id}/approve`), label: 'Approve' }
+          : { title: 'Finance Verify', message: `Finance-verify the settlement for ${name}?`, confirmLabel: 'Verify', run: () => act(`/api/payroll/fnf/${row.id}/finance-verify`), label: 'Verify' };
     return (
-    <div className="flex flex-wrap gap-1">
-      {kind === 'manager' && (
-        <Button size="xs" onClick={() => setConfirm({
-          title: 'Manager Approve',
-          message: `Manager-approve the settlement for ${name}?`,
-          confirmLabel: 'Approve',
-          run: () => act(`/api/payroll/fnf/${row.id}/manager-approve`),
-        })}>
-          Approve
-        </Button>
-      )}
-      {kind === 'hr' && (
-        <Button size="xs" variant="success" onClick={() => setConfirm({
-          title: 'Approve Settlement',
-          message: `Approve the settlement for ${name}?`,
-          confirmLabel: 'Approve',
-          run: () => act(`/api/payroll/fnf/${row.id}/approve`),
-        })}>
-          Approve
-        </Button>
-      )}
-      {kind === 'finance' && (
-        <Button size="xs" variant="success" onClick={() => setConfirm({
-          title: 'Finance Verify',
-          message: `Finance-verify the settlement for ${name}?`,
-          confirmLabel: 'Verify',
-          run: () => act(`/api/payroll/fnf/${row.id}/finance-verify`),
-        })}>
-          Verify
-        </Button>
-      )}
-      <Button
-        size="xs"
-        variant="danger"
-        onClick={() => setRejectRow(row)}
-      >
-        Reject
-      </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <ApprovalActions
+        approveLabel={approveConfig.label}
+        onApprove={() => setConfirm({ title: approveConfig.title, message: approveConfig.message, confirmLabel: approveConfig.confirmLabel, run: approveConfig.run })}
+        onReject={() => setRejectRow(row)}
+      />
       <a href={`/payroll/processing/full-and-final?open=${row.id}`} className="px-2 py-1 text-xs font-medium" style={{ color: 'var(--primary)' }}>
         Open
       </a>

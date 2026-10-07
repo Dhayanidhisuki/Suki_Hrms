@@ -5014,7 +5014,7 @@ model WorkflowMatrixLine {
 model WorkflowRequest {
   id               Int      @id @default(autoincrement())
   companyId        Int
-  requestNo        String   @db.NVarChar(30) // <TYPE>/<FY>/<serial>
+  requestNo        String   @db.NVarChar(50) // <TYPE>/<FY>/<serial> — 30 overflowed for EMP_DESIGNATION_CHANGE (34 chars), found 2026-10-06
   requestTypeCode  String   @db.NVarChar(30)
   moduleCode       String   @db.NVarChar(4)
   sourceEntityType String   @db.NVarChar(40)
@@ -5711,11 +5711,46 @@ model PerformanceCycle {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
+  // Assessment config (BRD §18-§24), set per cycle rather than per company —
+  // docs/PERFORMANCE_ASSESSMENT_SCOPE_2026-09-22.md Q1: more flexible than a
+  // company-wide setting, and cheap since a cycle is already the unit the
+  // rest of goal-setting is scoped to. Snapshotted onto EmployeeGoalSet.chainType
+  // when assessment starts, so a later cycle edit never changes an in-flight set.
+  // SELF_MANAGER | SELF_MANAGER_HR | SELF_MANAGER_REVIEWER_HR
+  chainType               String  @default("SELF_MANAGER_HR") @db.NVarChar(30)
+  selfAssessmentDeadlineDays Int  @default(7) // Q3: after this, a manager may assess without a self-assessment
+  achievementCapMinPct   Decimal @default(0) @db.Decimal(5, 2) // Q6
+  achievementCapMaxPct   Decimal @default(120) @db.Decimal(5, 2)
+
   goalSets EmployeeGoalSet[]
 
   @@unique([companyId, code])
   @@index([companyId, status])
   @@map("PerformanceCycle")
+}
+
+/// BRD §21/§12 — configurable rating bands a score maps onto (e.g. Outstanding
+/// A+ 4.50-5.00). Score and rating are kept as separate concepts (§24): the
+/// numeric overallScore on EmployeeGoalSet is computed, the ratingScale row it
+/// falls into is looked up, never hard-coded.
+model RatingScale {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  code      String   @db.NVarChar(20)
+  label     String   @db.NVarChar(60) // e.g. "Outstanding"
+  grade     String   @db.NVarChar(10) // e.g. "A+"
+  minScore  Decimal  @db.Decimal(5, 2)
+  maxScore  Decimal  @db.Decimal(5, 2)
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  goalSets EmployeeGoalSet[]
+
+  @@unique([companyId, code])
+  @@index([companyId, isActive])
+  @@map("RatingScale")
 }
 
 /// BRD §8. A major responsibility / result area, optionally scoped to a
@@ -5862,7 +5897,12 @@ model EmployeeGoalSet {
   employeeId       Int
   cycleId          Int
   templateId       Int? // provenance only — a set stays editable after apply
-  status           String    @default("DRAFT") @db.NVarChar(30) // DRAFT | PENDING_ACCEPTANCE | ACCEPTED | RETURNED | COMPLETED
+  // Goal-setting phase: DRAFT | PENDING_ACCEPTANCE | ACCEPTED | RETURNED.
+  // Assessment phase continues the same machine once ACCEPTED (BRD §18-§27):
+  // SELF_ASSESSMENT | MANAGER_ASSESSMENT | REVIEWER_ASSESSMENT |
+  // HR_FINALIZATION | ASSESSMENT_RETURNED | COMPLETED. Which of
+  // REVIEWER_ASSESSMENT / HR_FINALIZATION occur depends on chainType.
+  status           String    @default("DRAFT") @db.NVarChar(30)
   assignedByUserId Int?
   submittedAt      DateTime?
   acceptedAt       DateTime?
@@ -5871,12 +5911,41 @@ model EmployeeGoalSet {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  cycle PerformanceCycle  @relation(fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  kras  EmployeeGoalKra[]
+  // ── Assessment (BRD §18-§27) ────────────────────────────────────────────
+  // Snapshotted from PerformanceCycle at the ACCEPTED→SELF_ASSESSMENT
+  // transition, so a later cycle-config edit never reshapes an assessment
+  // already in flight.
+  chainType                  String?   @db.NVarChar(30)
+  selfAssessmentDueAt        DateTime?
+  selfAssessmentSubmittedAt  DateTime?
+  // Set when a manager assesses after the deadline with no self-assessment
+  // (Q3) — distinct from a normal submission, for reporting.
+  selfAssessmentSkipped      Boolean   @default(false)
+  managerAssessmentSubmittedAt   DateTime?
+  managerActionByUserId          Int?
+  reviewerAssessmentSubmittedAt  DateTime?
+  reviewerActionByUserId         Int?
+  hrFinalizedAt                  DateTime?
+  hrFinalizedByUserId             Int?
+  // Q2 "send back": which stage a return resumes at, and who sent it there —
+  // null outside of status = ASSESSMENT_RETURNED. Resuming re-enters the
+  // normal flow at that stage rather than restarting the whole chain.
+  returnedToStage    String? @db.NVarChar(20) // SELF | MANAGER | REVIEWER
+  returnedByStage    String? @db.NVarChar(20) // MANAGER | REVIEWER | HR
+  returnRemark       String? @db.NVarChar(1000)
+  // Final scoring (wired from src/lib/performance/measurement.ts).
+  overallAchievementPct Decimal? @db.Decimal(7, 2)
+  overallScore          Decimal? @db.Decimal(7, 2)
+  ratingScaleId         Int?
+
+  cycle       PerformanceCycle  @relation(fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ratingScale RatingScale?      @relation(fields: [ratingScaleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  kras        EmployeeGoalKra[]
 
   @@unique([companyId, employeeId, cycleId])
   @@index([companyId, status])
   @@index([companyId, employeeId])
+  @@index([ratingScaleId])
   @@map("EmployeeGoalSet")
 }
 
@@ -5918,17 +5987,56 @@ model EmployeeGoalKpi {
   endDate          DateTime @db.Date
   frequency        String   @db.NVarChar(20)
   evidenceRequired Boolean  @default(false)
+  // employeeComments/managerComments double as the self-/manager-assessment
+  // comment fields below — no separate columns needed for those.
   employeeComments String?  @db.NVarChar(1000)
   managerComments  String?  @db.NVarChar(1000)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  goalKra EmployeeGoalKra @relation(fields: [goalKraId], references: [id], onDelete: Cascade)
-  kpi     Kpi             @relation(fields: [kpiId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  // ── Assessment (BRD §18-§24) — "the row a future assessment attaches to" ──
+  actualValue      Decimal? @db.Decimal(18, 4)
+  achievementPct   Decimal? @db.Decimal(7, 2) // from measurement.ts achievementPct(), capped per cycle
+  weightedScore    Decimal? @db.Decimal(7, 2) // achievementPct * weightage / 100
+  selfRating       Decimal? @db.Decimal(5, 2)
+  managerRating    Decimal? @db.Decimal(5, 2)
+  reviewerRating   Decimal? @db.Decimal(5, 2)
+  reviewerComments String?  @db.NVarChar(1000)
+
+  goalKra      EmployeeGoalKra @relation(fields: [goalKraId], references: [id], onDelete: Cascade)
+  kpi          Kpi             @relation(fields: [kpiId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  kpiRevisions KpiRevision[]
 
   @@unique([goalKraId, kpiId])
   @@index([kpiId])
   @@map("EmployeeGoalKpi")
+}
+
+/// BRD §36 — a mid-cycle target change is versioned, never a silent
+/// overwrite: the previous target stays on record alongside who changed it,
+/// why, and who approved it. Applying an approved revision updates
+/// EmployeeGoalKpi.target directly (overwritten there, since that is the
+/// live working value — the history lives here).
+model KpiRevision {
+  id                Int       @id @default(autoincrement())
+  goalKpiId         Int
+  originalTarget    Decimal   @db.Decimal(18, 4)
+  revisedTarget     Decimal   @db.Decimal(18, 4)
+  revisionDate      DateTime  @db.Date
+  reason            String    @db.NVarChar(500)
+  status            String    @default("pending") @db.NVarChar(20) // pending | approved | rejected
+  requestedByUserId Int?
+  approvedByUserId  Int?
+  approvedAt        DateTime?
+  rejectionReason   String?   @db.NVarChar(500)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  goalKpi EmployeeGoalKpi @relation(fields: [goalKpiId], references: [id], onDelete: Cascade)
+
+  @@index([goalKpiId])
+  @@index([status])
+  @@map("KpiRevision")
 }
 
 // Issued HR letters (PDF lives in PlatformDocument; this row is the register).

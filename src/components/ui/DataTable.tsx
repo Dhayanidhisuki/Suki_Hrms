@@ -1,7 +1,8 @@
 'use client';
 
 import { Fragment, ReactNode, useMemo, useState, type CSSProperties } from 'react';
-import Icon from '@/components/layout/NavIcons';
+import Icon, { type IconName } from '@/components/layout/NavIcons';
+import { guessColumnIcon } from '@/lib/columnIcon';
 import EmptyState from './EmptyState';
 import Checkbox from './Checkbox';
 
@@ -23,6 +24,12 @@ export interface Column<T> {
   stickyWidth?: number;
   /** Highlight this cell as a genuine exception (subtle warning background) when true. */
   warn?: (row: T) => boolean;
+  /**
+   * Header icon. Omit to let the table guess one from a plain-string `label`
+   * (see lib/columnIcon.ts) — pass `false` to force no icon even when a guess
+   * would otherwise match.
+   */
+  icon?: IconName | false;
 }
 
 export interface Pagination {
@@ -85,7 +92,7 @@ interface DataTableProps<T> {
   variant?: 'default' | 'card';
   /** Alternate row backgrounds for easier scanning on wide/dense tables. Opt-in so existing tables don't shift unannounced. */
   zebra?: boolean;
-  /** `text` (default) keeps the existing "Edit"/"Delete" links every consumer already expects. `icon` swaps them for pencil/trash icon buttons — opt in per page. */
+  /** `icon` (default) shows pencil/trash/eye icon buttons for Edit/Delete/View. `text` falls back to the original "Edit"/"Delete"/"View" links, for a page that needs it. */
   actionStyle?: 'text' | 'icon';
   /**
    * Leading checkbox column for multi-row selection (e.g. a bulk-action
@@ -237,7 +244,7 @@ export default function DataTable<T extends { id?: number | string }>({
   emptyMessage = 'No records found.',
   variant = 'default',
   zebra = false,
-  actionStyle = 'text',
+  actionStyle = 'icon',
   selectedKeys,
   onToggleRow,
   onToggleAll,
@@ -381,7 +388,7 @@ export default function DataTable<T extends { id?: number | string }>({
       <thead>
         <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
           {selectable && (
-            <th className="w-10 px-4 py-3">
+            <th className="w-10 px-3 py-2">
               <Checkbox
                 checked={allSelected}
                 indeterminate={!allSelected && displayedData.some((row) => selectedKeys!.has(keyOf(row)))}
@@ -390,17 +397,19 @@ export default function DataTable<T extends { id?: number | string }>({
               />
             </th>
           )}
-          {columns.map((col) => {
+          {columns.map((col, i) => {
             const canSort = Boolean(col.sortable && (clientPaging || onSortChange));
             const active = sort?.key === col.key;
+            const headerIcon = col.icon === false ? undefined : col.icon ?? (typeof col.label === 'string' ? guessColumnIcon(col.label) : undefined);
             return (
               <th
                 key={col.key}
                 onClick={canSort ? () => toggleSort(col.key) : undefined}
-                className={`px-4 py-3 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${col.className ?? ''}`}
-                style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, ...stickyCellStyle(col, 'var(--bg-subtle)') }}
+                className={`px-3 py-2 text-xs font-semibold ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right' : 'text-left'} ${canSort ? 'cursor-pointer select-none' : ''} ${i > 0 ? 'border-l' : ''} ${col.className ?? ''}`}
+                style={{ color: 'var(--text-secondary)', zIndex: sticky.has(col.key) ? 2 : undefined, borderColor: 'var(--border-main)', ...stickyCellStyle(col, 'var(--bg-subtle)') }}
               >
-                <span className="inline-flex items-center gap-1">
+                <span className={`inline-flex items-center gap-1.5 ${col.numeric ? 'justify-end' : ''}`}>
+                  {headerIcon && <Icon name={headerIcon} size={13} strokeWidth={2} style={{ opacity: 0.6 }} />}
                   {col.label}
                   {canSort && (
                     <Icon
@@ -416,7 +425,7 @@ export default function DataTable<T extends { id?: number | string }>({
           })}
           {hasActions && (
             <th
-              className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap"
+              className="px-3 py-2 text-right text-xs font-semibold whitespace-nowrap"
               style={{ color: 'var(--text-secondary)', position: 'sticky', right: 0, zIndex: 2, backgroundColor: 'var(--bg-subtle)', boxShadow: '-1px 0 0 var(--border-main)' }}
             >
               Actions
@@ -469,7 +478,7 @@ export default function DataTable<T extends { id?: number | string }>({
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}
             >
               {selectable && (
-                <td className="px-4 py-3" onClick={onRowClick ? (e) => e.stopPropagation() : undefined}>
+                <td className="px-3 py-2 align-middle" onClick={onRowClick ? (e) => e.stopPropagation() : undefined}>
                   <Checkbox
                     checked={selectedKeys!.has(keyOf(row))}
                     onChange={() => onToggleRow?.(row)}
@@ -486,7 +495,7 @@ export default function DataTable<T extends { id?: number | string }>({
                 return (
                   <td
                     key={col.key}
-                    className={`px-4 py-3 text-[13px] ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
+                    className={`px-3 py-2 align-middle text-[13px] ${col.numeric || sticky.has(col.key) ? 'whitespace-nowrap' : ''} ${col.numeric ? 'text-right tabular-nums' : ''} ${col.className ?? ''}`}
                     style={{
                       color: isZero ? 'var(--text-muted)' : 'var(--text-primary)',
                       opacity: isZero ? 0.55 : 1,
@@ -500,7 +509,7 @@ export default function DataTable<T extends { id?: number | string }>({
               })}
               {hasActions && (
                 <td
-                  className="px-4 py-3 text-right whitespace-nowrap"
+                  className="px-3 py-2 align-middle text-right whitespace-nowrap"
                   onClick={onRowClick ? (e) => e.stopPropagation() : undefined}
                   style={{ position: 'sticky', right: 0, backgroundColor: zebraBg === 'transparent' ? 'var(--bg-card)' : zebraBg, boxShadow: '-1px 0 0 var(--border-main)' }}
                 >
@@ -515,7 +524,7 @@ export default function DataTable<T extends { id?: number | string }>({
                         onClick={() => onView(row)}
                         title="View"
                         aria-label="View"
-                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        className="mr-1 inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
                         style={{ color: 'var(--primary)' }}
                       >
                         <Icon name="view" size={15} strokeWidth={2} />
@@ -536,7 +545,7 @@ export default function DataTable<T extends { id?: number | string }>({
                         onClick={() => onEdit(row)}
                         title="Edit"
                         aria-label="Edit"
-                        className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        className="mr-1 inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
                         style={{ color: 'var(--primary)' }}
                       >
                         <Icon name="edit" size={15} strokeWidth={2} />
@@ -557,7 +566,7 @@ export default function DataTable<T extends { id?: number | string }>({
                         onClick={() => onDelete(row)}
                         title="Delete"
                         aria-label="Delete"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
                         style={{ color: 'var(--color-danger)' }}
                       >
                         <Icon name="delete" size={15} strokeWidth={2} />

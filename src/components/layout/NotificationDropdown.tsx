@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './NavIcons';
+import { useToast } from '../ui/Toast';
 
 /** A row from /api/platform/notification/inbox (NotificationInApp). */
 interface Notification {
@@ -74,14 +75,49 @@ export function routeFor(n: Pick<Notification, 'eventCode' | 'linkPath'>): strin
   return action === 'SUBMITTED' || action === 'CONFLICT' ? MODULE_ROUTES[match].queue : MODULE_ROUTES[match].mine;
 }
 
+/**
+ * Which useToast() method every notification pops as — every event code
+ * gets a toast now, not just outcome events; only the tone varies:
+ *   success — an approval
+ *   error   — a rejection
+ *   warning — sent back for changes (not a flat rejection)
+ *   info    — everything else (submitted, cancelled, reminders, document/
+ *             training/visitor/workflow-admin activity, announcements, ...)
+ */
+function toastMethodFor(eventCode: string): 'success' | 'error' | 'warning' | 'info' {
+  if (eventCode.endsWith('_APPROVED')) return 'success';
+  if (eventCode.endsWith('_REJECTED')) return 'error';
+  if (eventCode.endsWith('_RETURNED')) return 'warning';
+  return 'info';
+}
+
+const TOASTED_IDS_KEY = 'hrms_notif_toasted_ids';
+// Bounded so the sessionStorage entry can't grow without limit across a long day.
+const MAX_REMEMBERED = 200;
+
 export default function NotificationDropdown() {
   const router = useRouter();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+
+  // Notification ids already popped as a toast — persisted per tab so a page
+  // reload or the 60s poll never shows the same "Leave approved" toast twice,
+  // but a genuinely new approval still pops up the moment it's fetched
+  // (including the very first fetch right after login).
+  const toastedIdsRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(TOASTED_IDS_KEY);
+      if (raw) toastedIdsRef.current = new Set(JSON.parse(raw));
+    } catch {
+      // sessionStorage unavailable (private mode, etc.) — toasts just won't dedupe across reloads.
+    }
+  }, []);
 
   // Discards a stale response rather than letting it clobber a later one —
   // this dropdown is mounted on every page via the shared layout, so React
@@ -107,15 +143,36 @@ export default function NotificationDropdown() {
         // failed. Surface it like the exception-catch below does.
         throw new Error(json?.error ?? 'Failed to load notifications');
       }
-      setNotifications(json?.data ?? []);
+      const rows: Notification[] = json?.data ?? [];
+      setNotifications(rows);
       setTotal(json?.unreadCount ?? 0);
+
+      // Pop a toast for whichever of these haven't been shown yet this session —
+      // this is what makes every notification surface "like a mobile push"
+      // instead of waiting for the reader to open the bell.
+      const freshlyToasted: number[] = [];
+      for (const n of rows) {
+        if (toastedIdsRef.current.has(n.id)) continue;
+        toast[toastMethodFor(n.eventCode)](n.title || eventLabel(n.eventCode));
+        toastedIdsRef.current.add(n.id);
+        freshlyToasted.push(n.id);
+      }
+      if (freshlyToasted.length > 0) {
+        try {
+          const ids = Array.from(toastedIdsRef.current).slice(-MAX_REMEMBERED);
+          toastedIdsRef.current = new Set(ids);
+          sessionStorage.setItem(TOASTED_IDS_KEY, JSON.stringify(ids));
+        } catch {
+          // best-effort persistence only
+        }
+      }
     } catch (err) {
       if (seq !== fetchSeqRef.current) return;
       if (!silent) setError(err instanceof Error ? err.message : 'Failed to load');
     } finally {
       if (seq === fetchSeqRef.current && !silent) setLoading(false);
     }
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     fetchNotifications();

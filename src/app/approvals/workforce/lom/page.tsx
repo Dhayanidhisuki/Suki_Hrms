@@ -13,7 +13,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, SectionCard, Tabs, Button, Checkbox, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, SectionCard, Tabs, Button, Checkbox, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface LomRow {
@@ -244,22 +244,14 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
         loading={loading}
         emptyMessage={`No ${status} LOM entries.`}
         renderRowActions={status === 'pending' ? (row) => (
-          <div className="inline-flex items-center gap-1.5">
-            <Button
-              variant="success"
-              size="xs"
-              onClick={async () => {
-                const res = await fetch(`/api/workforce/attendance/lom/${row.id}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-                if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Approve failed'); return; }
-                refetch();
-              }}
-            >
-              Approve
-            </Button>
-            <Button variant="danger" size="xs" onClick={() => setRejectId(row.id)}>
-              Reject
-            </Button>
-          </div>
+          <ApprovalActions
+            onApprove={async () => {
+              const res = await fetch(`/api/workforce/attendance/lom/${row.id}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+              if (!res.ok) { const err = await res.json(); toast.error(err.error ?? 'Approve failed'); return; }
+              refetch();
+            }}
+            onReject={() => setRejectId(row.id)}
+          />
         ) : undefined}
       />
 

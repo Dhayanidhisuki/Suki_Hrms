@@ -1,12 +1,16 @@
 /**
- * Recruitment Dashboard — real data from /api/recruitment/dashboard-stats.
+ * Recruitment Dashboard — real data from /api/recruitment/dashboard-stats,
+ * /api/recruitment/job-postings and /api/recruitment/candidates.
  * BRD §5.1, §10.5.
  */
 
 'use client';
 
 import { useEffect, useState } from 'react';
-import { KPICard, KPIGrid, useToast } from '@/components/ui';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { KPICard, KPIGrid, SectionCard, DataTable, type Column } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 
 interface DashboardData {
   pipeline: {
@@ -26,35 +30,69 @@ interface DashboardData {
   velocity: { timeToHireDays: number; offerAcceptanceRate: number; pipelineAging: number; slaBreachCount: number };
 }
 
+interface JobPostingRow {
+  id: number;
+  title: string;
+  status: string;
+  department?: { name: string } | null;
+  location?: { name: string; city: string | null } | null;
+  _count?: { candidates: number };
+}
+
+interface CandidateRow {
+  id: number;
+  fullName: string;
+  email: string;
+  createdAt: string;
+  jobPosting?: { title: string } | null;
+  currentStatus?: { statusName: string; color: string | null } | null;
+}
+
+const JOB_STATUS_TONE: Record<string, { bg: string; fg: string }> = {
+  Open: { bg: 'var(--color-success-bg)', fg: 'var(--color-success-text)' },
+  Pending: { bg: 'var(--color-warning-bg)', fg: 'var(--color-warning-text)' },
+  Rejected: { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger-text)' },
+  Closed: { bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' },
+};
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase();
+}
+
 export default function DashboardClient() {
-  const toast = useToast();
+  const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
+  const [postings, setPostings] = useState<JobPostingRow[]>([]);
+  const [candidates, setCandidates] = useState<CandidateRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/recruitment/dashboard-stats')
-      .then((r) => r.json())
-      .then((d) => setData(d))
-      .catch(() => toast.error('Failed to load dashboard'))
+    Promise.all([
+      fetch('/api/recruitment/dashboard-stats').then((r) => r.json()),
+      fetch('/api/recruitment/job-postings?status=Open&limit=6').then((r) => r.json()),
+      fetch('/api/recruitment/candidates?limit=6').then((r) => r.json()),
+    ])
+      .then(([stats, jobs, cands]) => {
+        setData(stats);
+        setPostings(jobs?.data ?? []);
+        setCandidates(cands?.data ?? []);
+      })
       .finally(() => setLoading(false));
-  }, [toast]);
+  }, []);
 
   if (loading) return <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading dashboard...</div>;
   if (!data) return null;
 
   const p = data.pipeline;
+  const screening = data.byStatus.filter((s) => s.stageCategory === 'Screening' && s.statusCode !== 'REJECTED' && s.statusCode !== 'ON_HOLD' && s.statusCode !== 'WITHDRAWN' && s.statusCode !== 'CANCELLED').reduce((sum, s) => sum + s.count, 0);
 
   const PIPELINE_CARDS = [
-    { label: 'Total Applicants', value: p.totalApplicants, tone: undefined },
-    { label: 'New Applicants', value: p.newApplicants, tone: undefined },
-    { label: 'Call Interview Pending', value: p.callPending, tone: 'warning' as const },
-    { label: 'Interview Scheduled', value: p.interviewScheduled, tone: undefined },
-    { label: 'Evaluation Pending', value: p.evaluationPending, tone: 'warning' as const },
-    { label: 'Document Verification', value: p.docVerification, tone: 'warning' as const },
-    { label: 'Selected', value: p.selected, tone: 'success' as const },
-    { label: 'Offer Released', value: p.offerReleased, tone: undefined },
-    { label: 'Joined', value: p.joined, tone: 'success' as const },
-    { label: 'Rejected', value: p.rejected, tone: 'danger' as const },
+    { label: 'Applied', value: p.totalApplicants, icon: 'employee' as const, tone: 'info' as const },
+    { label: 'Screening', value: screening, icon: 'filter' as const, tone: 'default' as const },
+    { label: 'Interview', value: p.interviewScheduled, icon: 'calendar' as const, tone: 'default' as const },
+    { label: 'Offer', value: p.offerReleased, icon: 'award' as const, tone: 'default' as const },
+    { label: 'Hired', value: p.joined, icon: 'check' as const, tone: 'success' as const },
   ];
 
   const METRIC_CARDS = [
@@ -64,20 +102,131 @@ export default function DashboardClient() {
     { label: 'SLA Breach Count', value: data.velocity.slaBreachCount, subtitle: 'Stages past deadline' },
   ];
 
-  // Group by stage category
   const categories = ['Screening', 'Interview', 'Verification', 'Selection', 'Offer', 'Joining'];
   const byCategory = categories.map((cat) => ({
     category: cat,
     items: data.byStatus.filter((s) => s.stageCategory === cat && s.count > 0),
   }));
 
+  const postingColumns: Column<JobPostingRow>[] = [
+    { key: 'title', label: 'Job Title', className: 'font-medium' },
+    { key: 'department', label: 'Department', render: (row) => row.department?.name ?? '—' },
+    { key: 'location', label: 'Location', render: (row) => row.location?.city ?? row.location?.name ?? '—' },
+    { key: 'applications', label: 'Applications', numeric: true, render: (row) => row._count?.candidates ?? 0 },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (row) => {
+        const tone = JOB_STATUS_TONE[row.status] ?? JOB_STATUS_TONE.Closed;
+        return (
+          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: tone.bg, color: tone.fg }}>
+            {row.status}
+          </span>
+        );
+      },
+    },
+  ];
+
+  const candidateColumns: Column<CandidateRow>[] = [
+    {
+      key: 'fullName',
+      label: 'Candidate',
+      render: (row) => (
+        <div className="flex items-center gap-2">
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+          >
+            {initials(row.fullName)}
+          </span>
+          <div className="min-w-0">
+            <div className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{row.fullName}</div>
+            <div className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{row.email}</div>
+          </div>
+        </div>
+      ),
+    },
+    { key: 'position', label: 'Position', render: (row) => row.jobPosting?.title ?? '—' },
+    {
+      key: 'stage',
+      label: 'Stage',
+      render: (row) => {
+        const s = row.currentStatus;
+        if (!s) return '—';
+        return (
+          <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: (s.color ?? '#6b7280') + '20', color: s.color ?? '#6b7280' }}>
+            {s.statusName}
+          </span>
+        );
+      },
+    },
+    { key: 'createdAt', label: 'Applied Date', render: (row) => new Date(row.createdAt).toLocaleDateString() },
+  ];
+
   return (
     <div className="space-y-6">
       <KPIGrid columns={4}>
         {PIPELINE_CARDS.map((c) => (
-          <KPICard key={c.label} label={c.label} value={c.value} tone={c.tone} />
+          <KPICard key={c.label} label={c.label} value={c.value} icon={<Icon name={c.icon} />} tone={c.tone === 'default' ? 'info' : c.tone} />
         ))}
       </KPIGrid>
+
+      <SectionCard
+        title="Open Job Positions"
+        count={postings.length}
+        actions={
+          <Link href="/recruitment/job-postings" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+            View all
+          </Link>
+        }
+        flush
+      >
+        <DataTable
+          columns={postingColumns}
+          data={postings}
+          emptyMessage="No open job positions."
+          renderRowActions={() => (
+            <button
+              onClick={() => router.push('/recruitment/job-postings')}
+              className="text-xs font-medium hover:underline"
+              style={{ color: 'var(--primary)' }}
+            >
+              View
+            </button>
+          )}
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Recent Candidates"
+        count={candidates.length}
+        actions={
+          <Link href="/recruitment/applicants" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+            View all
+          </Link>
+        }
+        flush
+      >
+        <DataTable
+          columns={candidateColumns}
+          data={candidates}
+          emptyMessage="No candidates yet."
+          renderRowActions={(row) => (
+            <div className="flex items-center gap-3">
+              <Link href="/recruitment/interviews?tab=scheduling" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+                Schedule Interview
+              </Link>
+              <Link
+                href={`/recruitment/applicants?tab=candidate-360&candidateId=${row.id}`}
+                className="text-xs font-medium hover:underline"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                View Profile
+              </Link>
+            </div>
+          )}
+        />
+      </SectionCard>
 
       <div>
         <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>

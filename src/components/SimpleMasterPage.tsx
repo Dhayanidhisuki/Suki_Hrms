@@ -8,11 +8,12 @@
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Boxes, CircleCheck } from 'lucide-react';
-import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, Button, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { MasterGroup } from '@/lib/rbac-masters';
+import { handleExport } from '@/lib/export-utils';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
 export interface MasterKpi {
@@ -20,6 +21,8 @@ export interface MasterKpi {
   value: string | number;
   tone?: 'default' | 'success' | 'warning' | 'danger';
   icon?: IconName;
+  /** Short unit text after the value, e.g. "26" + "short" — for a count that only reads clearly with its word. */
+  suffix?: string;
 }
 
 const KPI_TONE: Record<NonNullable<MasterKpi['tone']>, KPITone> = {
@@ -114,6 +117,12 @@ interface SimpleMasterPageProps {
   subtitle?: ReactNode;
   /** Override the default soft-delete confirm copy. */
   deleteDialog?: { title: string; message: string; confirmLabel?: string };
+  /**
+   * Columns for the "Export" CSV button — `value` reads straight off the
+   * loaded row, no rendering, since a CSV cell can't hold the JSX a table
+   * `render` can. Omit to fall back to Code/Name/Description/Status.
+   */
+  exportColumns?: { label: string; value: (row: SimpleMaster) => string | number }[];
 }
 
 export default function SimpleMasterPage({
@@ -140,6 +149,7 @@ export default function SimpleMasterPage({
   queryParams,
   addDefaults,
   deleteDialog,
+  exportColumns,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
@@ -265,6 +275,22 @@ export default function SimpleMasterPage({
   };
 
   const kpiCards = kpis?.(records) ?? [];
+  const kpiColumns = kpiCards.length >= 4 ? 4 : kpiCards.length === 3 ? 3 : 2;
+
+  const handleExportClick = () => {
+    const cols = exportColumns ?? [
+      { label: codeLabel, value: (row: SimpleMaster) => row.code },
+      { label: nameLabel, value: (row: SimpleMaster) => row.name },
+      { label: 'Description', value: (row: SimpleMaster) => row.description ?? '' },
+      { label: 'Status', value: (row: SimpleMaster) => (row.isActive ? 'Active' : 'Inactive') },
+    ];
+    handleExport({
+      filename: title.toLowerCase().replace(/\s+/g, '-'),
+      data: records.map((row) => Object.fromEntries(cols.map((c) => [c.label, c.value(row)]))),
+      format: 'csv',
+      title,
+    });
+  };
 
   const columns: Column<SimpleMaster>[] = [
     { key: 'code', label: codeLabel, sortable: true, className: 'font-medium' },
@@ -307,15 +333,20 @@ export default function SimpleMasterPage({
             </p>
           )}
         </div>
-        {canEdit && (
-          <button
-            onClick={handleAdd}
-            className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--primary)' }}
-          >
-            + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="secondary" size="md" leftIcon={<Icon name="download" />} onClick={handleExportClick} disabled={records.length === 0}>
+            Export
+          </Button>
+          {canEdit && (
+            <button
+              onClick={handleAdd}
+              className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              + {addLabel ?? `Add ${title.replace(/s$/, '')}`}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* KPI Cards — statsModule fetches server-side counts; kpis computes
@@ -352,12 +383,13 @@ export default function SimpleMasterPage({
       )}
 
       {kpiCards.length > 0 && (
-        <KPIGrid columns={2}>
+        <KPIGrid columns={kpiColumns}>
           {kpiCards.map((k) => (
             <KPICard
               key={k.label}
               label={k.label}
               value={k.value}
+              suffix={k.suffix}
               tone={KPI_TONE[k.tone ?? 'default']}
               icon={k.icon ? <Icon name={k.icon} /> : undefined}
             />

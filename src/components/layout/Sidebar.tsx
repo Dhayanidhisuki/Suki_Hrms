@@ -65,6 +65,9 @@ function CollapsedTooltip({ label }: { label: string }) {
   );
 }
 
+/** How often the Approvals rail re-checks pending counts without a reload. */
+const COUNTS_POLL_MS = 60_000;
+
 export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarProps) {
   const pathname = usePathname();
   const [openModule, setOpenModule] = useState<string | null>(null);
@@ -73,6 +76,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   const [flyout, setFlyout] = useState<string | null>(null);
   const flyoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [pendingCounts, setPendingCounts] = useState<Record<string, number>>({});
+  const [pendingTotal, setPendingTotal] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +101,34 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       cancelled = true;
     };
   }, []);
+
+  // Pending-approval badges — only worth fetching for a login that can
+  // actually see the Approval Center at all (an ESS-only employee with no
+  // manager queue never hits this endpoint).
+  useEffect(() => {
+    if (!(me?.hasHrAccess || me?.isManager)) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/approvals/pending-counts");
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (cancelled) return;
+        setPendingCounts(json?.counts ?? {});
+        setPendingTotal(json?.total ?? 0);
+      } catch {
+        // Badge just stays at its last known value.
+      }
+    };
+    load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, COUNTS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [me?.hasHrAccess, me?.isManager]);
 
   // ⌘K focuses module search, expanding the rail first if it is collapsed.
   useEffect(() => {
@@ -221,8 +254,19 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     />
   );
 
+  const countBadge = (n: number) => (
+    <span
+      className="ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[10px] font-bold text-white"
+      style={{ backgroundColor: "var(--color-danger)" }}
+      title={`${n} pending`}
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+
   const renderLeaf = (item: NavLeaf) => {
     const active = isLeafActive(item.href);
+    const pending = pendingCounts[item.href] ?? 0;
     return (
       <Link
         key={item.href + item.label}
@@ -236,7 +280,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         }`}
       >
         <span className="min-w-0 flex-1 truncate">{item.short ?? item.label}</span>
-        {item.ready && readyDot}
+        {pending > 0 ? countBadge(pending) : item.ready && readyDot}
       </Link>
     );
   };
@@ -255,10 +299,21 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       );
     });
 
+  const moduleBadge = (n: number) => (
+    <span
+      className="grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full px-1.5 text-[10px] font-bold text-white"
+      style={{ backgroundColor: "var(--color-danger)" }}
+      title={`${n} pending approvals`}
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+
   const renderModule = (mod: NavModule) => {
     const ModIcon = navIcon(mod.icon);
     const active = isModuleActive(mod);
     const expanded = expandedModule === mod.href && !collapsed;
+    const isApprovalsModule = mod.href === "/approvals";
 
     if (collapsed) {
       return (
@@ -272,13 +327,16 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             type="button"
             onClick={() => handleModuleClick(mod)}
             aria-label={mod.label}
-            className={`flex h-10 w-full cursor-pointer items-center justify-center rounded-xl transition-all duration-150 ${
+            className={`relative flex h-10 w-full cursor-pointer items-center justify-center rounded-xl transition-all duration-150 ${
               active
                 ? "bg-[var(--primary)] text-white shadow-sm"
                 : "text-slate-400 hover:bg-[var(--sidebar-hover)] hover:text-white"
             }`}
           >
             <ModIcon className="h-5 w-5 shrink-0" />
+            {isApprovalsModule && pendingTotal > 0 && (
+              <span className="absolute -right-1 -top-1">{moduleBadge(pendingTotal)}</span>
+            )}
           </button>
           {flyout === mod.href && (
             <div className="absolute left-full top-0 z-50 ml-3 max-h-[70vh] min-w-[230px] overflow-y-auto rounded-2xl border border-white/10 bg-[var(--sidebar-bg)] p-2.5 shadow-2xl">
@@ -310,11 +368,14 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
               {mod.short ?? mod.label}
             </span>
           </div>
-          <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
-              expanded ? "rotate-180" : ""
-            }`}
-          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isApprovalsModule && pendingTotal > 0 && moduleBadge(pendingTotal)}
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+                expanded ? "rotate-180" : ""
+              }`}
+            />
+          </div>
         </button>
 
         {expanded && (

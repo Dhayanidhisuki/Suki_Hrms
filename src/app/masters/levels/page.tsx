@@ -37,8 +37,9 @@ export default function LevelsPage() {
         title="Levels"
         subtitle="Define organizational tier bands, reporting authority, and grade mapping structure."
         icon={<Layers />}
+        statsModule="levels"
         extraStat={{
-          label: 'Employees Assigned',
+          label: 'Total Mapped Staff',
           value: (stats.custom?.currentHeadcount as number | undefined) ?? 0,
           icon: <Users />,
           subtitle: 'Active staff mapped to a tier band',
@@ -53,6 +54,12 @@ export default function LevelsPage() {
           { key: 'grade', label: 'Grade', render: (row) => (row.grade as { name: string } | null | undefined)?.name ?? '—' },
         ]}
         extraInitialValues={(row) => ({ gradeId: (row.gradeId as number | null | undefined) ?? undefined })}
+        exportColumns={[
+          { label: 'Level Code', value: (row) => row.code },
+          { label: 'Level Name', value: (row) => row.name },
+          { label: 'Grade', value: (row) => (row.grade as { name: string } | null | undefined)?.name ?? '' },
+          { label: 'Status', value: (row) => (row.isActive ? 'Active' : 'Inactive') },
+        ]}
       />
     </div>
   );

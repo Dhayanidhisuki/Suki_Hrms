@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Button, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface LeaveRow {
   id: number;
@@ -173,24 +173,12 @@ function LeaveQueueSection({ title, scope, description }: { title: string; scope
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
-          <div className="inline-flex items-center gap-1.5">
-            <Button
-              variant="success"
-              size="xs"
-              onClick={() => setApproveId(row.id)}
-              disabled={approving}
-            >
-              Approve
-            </Button>
-            <Button
-              variant="danger"
-              size="xs"
-              onClick={() => setRejectId(row.id)}
-              disabled={rejecting}
-            >
-              Reject
-            </Button>
-          </div>
+          <ApprovalActions
+            onApprove={() => setApproveId(row.id)}
+            onReject={() => setRejectId(row.id)}
+            approving={approving}
+            rejecting={rejecting}
+          />
         )}
       />
 

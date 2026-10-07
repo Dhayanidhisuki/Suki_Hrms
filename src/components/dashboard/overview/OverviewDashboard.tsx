@@ -18,13 +18,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import {
-  ClipboardList,
-  TrendingDown,
-  UserCheck,
-  Users,
-  Wallet,
-} from 'lucide-react';
 import { AttendanceGauge } from '@/components/ui/AttendanceGauge';
 import {
   ReportAreaChart,
@@ -32,8 +25,8 @@ import {
   ReportLineChart,
   ReportStackedBarChart,
 } from '@/components/ui/ReportCharts';
-import KPICard from '@/components/ui/KPICard';
 import { Panel, PanelEmpty, Row } from './Panel';
+import { DashboardStatCard } from './DashboardStatCard';
 import { AttendanceOverviewChart } from './AttendanceOverviewChart';
 import type { OverviewData } from './types';
 
@@ -185,64 +178,61 @@ export default function OverviewDashboard() {
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5">
+      {/* Greeting */}
+      <div>
+        <h1 className="text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
+          Welcome back
+        </h1>
+        <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+          Today&apos;s people operations
+        </p>
+      </div>
+
       {/* KPI row */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <KPICard
+        <DashboardStatCard
           label="Total Headcount"
           value={headcount.total}
-          tone="warning"
-          icon={<Users />}
-          subtitle={`${headcount.byDepartment.length} department${headcount.byDepartment.length === 1 ? '' : 's'}`}
+          count={headcount.total}
+          hint={`${headcount.byDepartment.length} department${headcount.byDepartment.length === 1 ? '' : 's'}`}
         />
-        <KPICard
+        <DashboardStatCard
           label="Present Today"
           value={attendanceToday.marked > 0 ? attendanceToday.present : '—'}
-          tone="info"
-          icon={<UserCheck />}
-          trend={
+          count={attendanceToday.marked > 0 ? attendanceToday.present : undefined}
+          hint={
             attendanceToday.marked > 0 && attendanceToday.rate != null
-              ? { direction: 'up', value: `${attendanceToday.rate}%`, label: 'present of marked' }
-              : undefined
+              ? `${attendanceToday.rate}% present of marked`
+              : 'Attendance not marked for today yet'
           }
-          subtitle={attendanceToday.marked > 0 ? undefined : 'Attendance not marked for today yet'}
         />
-        <KPICard
+        <DashboardStatCard
           label="Pending Approvals"
           value={pendingApprovals.total}
-          tone="success"
-          icon={<ClipboardList />}
-          subtitle={`${pendingApprovals.leave} leave · ${pendingApprovals.overtime} OT · ${pendingApprovals.compOff} comp-off`}
+          count={pendingApprovals.total}
+          hint={`${pendingApprovals.leave} leave · ${pendingApprovals.overtime} OT · ${pendingApprovals.compOff} comp-off`}
         />
-        <KPICard
+        <DashboardStatCard
           label="Monthly Salary Cost"
           value={latestCost ? inrShort(latestCost.gross) : '—'}
           count={latestCost ? latestCost.gross : undefined}
           format={inrShort}
-          tone="accent"
-          icon={<Wallet />}
-          subtitle={
+          hint={
             latestCost
               ? `${latestCost.label} gross · incl. ${inrShort(latestCost.ot)} OT`
               : 'No payroll run calculated yet'
           }
         />
-        <KPICard
+        <DashboardStatCard
           label="Attrition (12 mo)"
           value={hasAttrition ? `${attrition.rate}%` : '—'}
           count={hasAttrition ? attrition.rate : undefined}
           format={(n) => `${n.toFixed(1)}%`}
-          tone="danger"
-          icon={<TrendingDown />}
-          trend={
+          hint={
             hasAttrition
-              ? {
-                  direction: 'down',
-                  value: `${attrition.totalExits12m}`,
-                  label: `exit${attrition.totalExits12m === 1 ? '' : 's'} vs headcount today`,
-                }
-              : undefined
+              ? `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} vs headcount today`
+              : 'No exit records in the last 12 months'
           }
-          subtitle={hasAttrition ? undefined : 'No exit records in the last 12 months'}
         />
       </div>
 

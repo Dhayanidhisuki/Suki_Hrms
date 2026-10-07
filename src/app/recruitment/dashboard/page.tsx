@@ -1,4 +1,6 @@
-import { PageHeader } from '@/components/ui';
+import Link from 'next/link';
+import { PageHeader, Button } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
 import DashboardClient from '@/components/recruitment/DashboardClient';
 
 /**
@@ -12,6 +14,11 @@ export default function RecruitmentDashboardPage() {
         eyebrow="Recruitment"
         title="Recruitment Dashboard"
         description="Pipeline visibility and hiring velocity metrics (BRD §5.1, §10.5)."
+        actions={
+          <Link href="/recruitment/job-postings">
+            <Button variant="primary" leftIcon={<Icon name="employee" />}>Post Job</Button>
+          </Link>
+        }
       />
       <DashboardClient />
     </div>
