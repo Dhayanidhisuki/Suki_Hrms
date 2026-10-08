@@ -104,12 +104,15 @@ const STATUS_LABELS: Record<string, string> = {
   Leave: 'On leave',
   WeeklyOff: 'Weekly off',
   Holiday: 'Holiday',
+  NoRecord: 'No record',
 };
 
 /** Legend/bar order: at work first, then problems, then planned time off. */
-const STATUS_ORDER = ['Present', 'OnDuty', 'HalfDay', 'Permission', 'MissingPunch', 'Absent', 'LOP', 'Leave', 'WeeklyOff', 'Holiday'];
+const STATUS_ORDER = ['Present', 'OnDuty', 'HalfDay', 'Permission', 'MissingPunch', 'Absent', 'LOP', 'Leave', 'WeeklyOff', 'Holiday', 'NoRecord'];
 
-const STATUS_OPTIONS = STATUS_ORDER.map((s) => ({ label: STATUS_LABELS[s], value: s }));
+// 'NoRecord' is a synthetic placeholder for "nothing to show yet" — never a
+// status an admin manually assigns, so it's excluded from the picker.
+const STATUS_OPTIONS = STATUS_ORDER.filter((s) => s !== 'NoRecord').map((s) => ({ label: STATUS_LABELS[s], value: s }));
 
 const OUT_PUNCH_REASONS = ['Forgot to punch out', 'Biometric device issue', 'On duty outside office', 'Correction by HR'];
 
@@ -156,6 +159,13 @@ function format12h(totalMinutes: number): string {
   const period = hour >= 12 ? 'PM' : 'AM';
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
+/** Stored wall-clock instant → "09:30" for a time input (UTC fields, same convention as above); '' when unset. */
+function wallClockHHMM(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 
 function wallClockMinutes(iso: string): number {
@@ -413,17 +423,22 @@ export default function DailyAttendancePage() {
     value: s.id,
   }));
 
+  // A synthetic "No record" placeholder (negative id) being edited is really
+  // a fresh mark, not a correction of something that existed — only a real
+  // row (positive id) counts as "correcting".
+  const isCorrection = !!editingRow && editingRow.id > 0;
+
   const fields: FieldDef[] = [
     { name: 'employeeId', label: 'Employee', type: 'select', required: true, options: employeeOptions, disabled: !!editingRow },
     { name: 'shiftMasterId', label: 'Shift', type: 'select', options: shiftOptions, helpText: 'Used to auto-calculate late/early/OT/LOM' },
     { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS_OPTIONS },
-    { name: 'inTime', label: 'In Time', type: 'text', placeholder: 'e.g. 2026-09-05T08:30' },
-    { name: 'outTime', label: 'Out Time', type: 'text', placeholder: 'e.g. 2026-09-05T17:30' },
+    { name: 'inTime', label: 'In Time', type: 'time', helpText: 'e.g. 09:30' },
+    { name: 'outTime', label: 'Out Time', type: 'time', helpText: 'e.g. 18:40' },
     { name: 'workingMinutes', label: 'Working Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
     { name: 'lateMinutes', label: 'Late Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
     { name: 'earlyOutMinutes', label: 'Early-Out Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
     { name: 'otMinutesCalculated', label: 'OT Minutes (raw)', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
-    { name: 'remarks', label: 'Remarks', type: 'textarea', required: !!editingRow, helpText: editingRow ? 'Required when correcting a record' : undefined },
+    { name: 'remarks', label: 'Remarks', type: 'textarea', required: isCorrection, helpText: isCorrection ? 'Required when correcting a record' : undefined },
   ];
 
   const handleAdd = () => {
@@ -437,9 +452,11 @@ export default function DailyAttendancePage() {
     setInitialValues({
       employeeId: row.employeeId,
       shiftMasterId: row.shiftMaster?.id ?? '',
-      status: row.status,
-      inTime: row.inTime ?? '',
-      outTime: row.outTime ?? '',
+      // 'NoRecord' isn't a real pickable status (see STATUS_OPTIONS) — default
+      // a placeholder row to 'Present' same as a brand-new mark.
+      status: row.status === 'NoRecord' ? 'Present' : row.status,
+      inTime: wallClockHHMM(row.inTime),
+      outTime: wallClockHHMM(row.outTime),
       workingMinutes: row.workingMinutes,
       lateMinutes: row.lateMinutes,
       earlyOutMinutes: row.earlyOutMinutes,
@@ -455,8 +472,8 @@ export default function DailyAttendancePage() {
       date,
       shiftMasterId: values.shiftMasterId ? Number(values.shiftMasterId) : null,
       status: values.status,
-      inTime: values.inTime || null,
-      outTime: values.outTime || null,
+      inTime: values.inTime ? `${date}T${values.inTime}:00.000Z` : null,
+      outTime: values.outTime ? `${date}T${values.outTime}:00.000Z` : null,
       workingMinutes: Number(values.workingMinutes) || 0,
       lateMinutes: Number(values.lateMinutes) || 0,
       earlyOutMinutes: Number(values.earlyOutMinutes) || 0,
@@ -464,8 +481,13 @@ export default function DailyAttendancePage() {
       remarks: values.remarks || null,
     };
 
-    const url = editingRow ? `/api/workforce/attendance/daily/${editingRow.id}` : '/api/workforce/attendance/daily';
-    const method = editingRow ? 'PUT' : 'POST';
+    // A synthetic "No record" row (negative id, see the API's placeholder)
+    // has nothing to PUT against yet — the POST route upserts on
+    // [employeeId, date] regardless, so it's the right call for both a
+    // brand-new mark and turning a placeholder into a real row.
+    const isRealRow = !!editingRow && editingRow.id > 0;
+    const url = isRealRow ? `/api/workforce/attendance/daily/${editingRow!.id}` : '/api/workforce/attendance/daily';
+    const method = isRealRow ? 'PUT' : 'POST';
 
     const res = await fetch(url, {
       method,
@@ -991,13 +1013,13 @@ export default function DailyAttendancePage() {
       )}
 
       <FormModal
-        title={editingRow ? 'Correct Attendance' : 'Mark Attendance'}
+        title={isCorrection ? 'Correct Attendance' : 'Mark Attendance'}
         fields={fields}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
-        submitLabel={editingRow ? 'Save Correction' : 'Mark'}
+        submitLabel={isCorrection ? 'Save Correction' : 'Mark'}
       />
 
       <OverlayModal

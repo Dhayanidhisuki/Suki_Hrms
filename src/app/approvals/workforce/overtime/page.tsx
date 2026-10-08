@@ -20,6 +20,7 @@
 
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
+import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OtRow {
@@ -46,18 +47,16 @@ function isSundayOrHoliday(iso: string, holidaySet: Set<string>): boolean {
   return new Date(iso).getUTCDay() === 0 || holidaySet.has(iso.slice(0, 10));
 }
 
-/** This company's declared holidays, for the same Sunday-or-Holiday Comp-Off choice the API enforces server-side. */
+/** This company's declared holidays and yearly leave days, for the same Sunday-or-Holiday Comp-Off choice the API enforces server-side. */
 function useHolidaySet(): Set<string> {
   const [holidaySet, setHolidaySet] = useState<Set<string>>(new Set());
   useEffect(() => {
-    fetch('/api/auth/me')
-      .then((r) => r.json())
-      .then((me: { companyId: number | null }) => {
-        if (!me.companyId) return;
-        return fetch(`/api/masters/holidays?companyId=${me.companyId}&limit=500`)
-          .then((r) => r.json())
-          .then((json: { data: { date: string }[] }) => setHolidaySet(new Set(json.data.map((h) => h.date.slice(0, 10)))));
-      })
+    // Declared Holidays + Yearly Leave Calendar (the server checks both), this year and last.
+    const year = new Date().getUTCFullYear();
+    Promise.all([year - 1, year].map((y) => fetch(`/api/workforce/my-holidays?year=${y}`).then((r) => (r.ok ? r.json() : { holidays: [], yearlyLeave: [] }))))
+      .then((results: { holidays: { date: string }[]; yearlyLeave: { date: string }[] }[]) =>
+        setHolidaySet(new Set(results.flatMap((r) => [...(r.holidays ?? []), ...(r.yearlyLeave ?? [])]).map((h) => h.date.slice(0, 10))))
+      )
       .catch(() => {});
   }, []);
   return holidaySet;
@@ -513,6 +512,8 @@ function OvertimeApprovalInner() {
         onCount={onCount}
         highlightKey={openId}
       />
+
+      <OtConversionApprovals />
 
       <OtHistorySection highlightKey={openId} />
     </div>

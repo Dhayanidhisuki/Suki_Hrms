@@ -11,6 +11,7 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
+import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface CompOffRow {
@@ -115,6 +116,8 @@ function EssCompOffInner() {
       )}
 
       <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No comp-off history yet." highlightKey={openId} />
+
+      <OtConversionPanel />
     </div>
   );
 }

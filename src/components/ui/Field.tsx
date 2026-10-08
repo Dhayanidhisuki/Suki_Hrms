@@ -3,7 +3,7 @@
 import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
 
 export interface FieldOption {
   label: string;

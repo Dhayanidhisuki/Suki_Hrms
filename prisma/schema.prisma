@@ -1129,6 +1129,7 @@ model Employee {
   shiftChangeRequests        ShiftChangeRequest[]
   shiftChangeNotifications   ShiftChangeNotification[]
   compOffRequests            CompOffRequest[]
+  otConversionRequests       OtConversionRequest[]
   monthlyAttendance          MonthlyAttendanceSummary[]
   leaveApplications          LeaveApplication[]
   leaveBalances              LeaveBalance[]
@@ -1552,6 +1553,31 @@ model CompOffRequest {
   @@index([employeeId])
   @@index([status])
   @@map("CompOffRequest")
+}
+
+// OT <-> Comp-Off conversion. The employee requests, HR approves/rejects.
+// direction: COMPOFF_TO_OT (employee not OT-eligible, wants cash OT instead of
+// the comp-off day) | OT_TO_COMPOFF (OT-eligible employee wants a comp-off day
+// instead of paid OT). Allowed only until payroll for the month is approved.
+model OtConversionRequest {
+  id               Int       @id @default(autoincrement())
+  employeeId       Int
+  workedDate       DateTime  @db.Date
+  direction        String    @db.NVarChar(20)
+  reason           String?   @db.NVarChar(500)
+  status           String    @default("pending") @db.NVarChar(20) // pending | approved | rejected
+  decidedByUserId  Int?
+  decidedAt        DateTime?
+  rejectionReason  String?   @db.NVarChar(500)
+  createdByUserId  Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @default(now()) @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId, workedDate])
+  @@index([status])
+  @@map("OtConversionRequest")
 }
 
 // E4: SalaryStructure is versioned — effectiveFrom/effectiveTo.

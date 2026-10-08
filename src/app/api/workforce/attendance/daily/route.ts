@@ -39,17 +39,58 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
   }
 
-  const records = await prisma.dailyAttendance.findMany({
+  // Every active employee shows up for the date, not just the ones a sync
+  // happened to write a row for — otherwise someone with zero punch data
+  // (unmatched device id, no leave applied, feed outage, etc.) silently
+  // vanishes from the list instead of reading as "no record".
+  const employees = await prisma.employee.findMany({
     where: {
-      date,
-      employee: { companyId: scope.companyId, deletedAt: null },
-      ...(employeeIdParam ? { employeeId: Number(employeeIdParam) } : {}),
+      companyId: scope.companyId,
+      deletedAt: null,
+      isActive: true,
+      ...(employeeIdParam ? { id: Number(employeeIdParam) } : {}),
     },
+    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    orderBy: { id: 'asc' },
+  });
+
+  const existing = await prisma.dailyAttendance.findMany({
+    where: { date, employeeId: { in: employees.map((e) => e.id) } },
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
       shiftMaster: { select: { id: true, code: true, name: true, startTime: true, endTime: true, graceMinutes: true } },
     },
-    orderBy: { employeeId: 'asc' },
+  });
+  const byEmployeeId = new Map(existing.map((r) => [r.employeeId, r]));
+
+  const records = employees.map((emp) => {
+    const r = byEmployeeId.get(emp.id);
+    if (r) return { ...r, employee: emp };
+    // Synthetic placeholder — never written to the DB, just fills the gap so
+    // the row renders as "No record" instead of being silently absent from
+    // the list. Negative id keeps it distinguishable from (and never
+    // colliding with) a real DailyAttendance row for PUT/selection purposes.
+    return {
+      id: -emp.id,
+      employeeId: emp.id,
+      date,
+      status: 'NoRecord',
+      inTime: null,
+      outTime: null,
+      workingMinutes: 0,
+      lateMinutes: 0,
+      earlyOutMinutes: 0,
+      otMinutesCalculated: 0,
+      remarks: null,
+      inSource: null,
+      outSource: null,
+      shiftMasterId: null,
+      inLatitude: null,
+      inLongitude: null,
+      outLatitude: null,
+      outLongitude: null,
+      employee: emp,
+      shiftMaster: null,
+    };
   });
 
   // Load OT plan + LOM config so the API can return computed LOM (after shift
@@ -59,7 +100,7 @@ export async function GET(request: NextRequest) {
     prisma.lomConfig.findUnique({ where: { companyId: scope.companyId } }),
     // Approved permission on this date excuses that much late/early time.
     getApprovedPermissionMinutes(
-      records.map((r) => r.employeeId),
+      employees.map((e) => e.id),
       date,
       new Date(date.getTime() + 24 * 60 * 60 * 1000)
     ),
