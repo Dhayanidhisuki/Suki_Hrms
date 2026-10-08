@@ -8,6 +8,7 @@ import { buildRouteRegistry, type RegistryEntry } from '@/lib/assistant/routeReg
 import { matchIntent } from '@/lib/assistant/matchIntent';
 import { findPageContext } from '@/lib/assistant/pageContext';
 import VoiceSearchButton from './VoiceSearchButton';
+import { HRMS_MARK_VIEWBOX, HRMS_MARK_LEFT, HRMS_MARK_RIGHT } from '@/components/brand/hrmsMark';
 
 interface ChatMessage {
   id: number;
@@ -140,15 +141,9 @@ export default function AssistantWidget() {
         {open ? (
           <X className="h-6 w-6" />
         ) : (
-          <svg viewBox="0 0 64 64" className="assistant-launcher__logo" aria-hidden="true">
-            <g fill="#c4a494" transform="translate(32 32)">
-              <ellipse cx="0" cy="0" rx="3.1" ry="26" />
-              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(30)" />
-              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(60)" />
-              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(90)" />
-              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(120)" />
-              <ellipse cx="0" cy="0" rx="3.1" ry="26" transform="rotate(150)" />
-            </g>
+          <svg viewBox={HRMS_MARK_VIEWBOX} className="assistant-launcher__logo" aria-hidden="true">
+            <path d={HRMS_MARK_LEFT} fill="var(--primary, #a855f7)" />
+            <path d={HRMS_MARK_RIGHT} fill="#f5f0ec" />
           </svg>
         )}
       </button>

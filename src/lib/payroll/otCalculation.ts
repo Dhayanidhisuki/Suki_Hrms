@@ -157,7 +157,23 @@ export async function computeEmployeeOtForMonth(
   // is written as approved-only (monthly/finalize, refreshMonthlySummary),
   // so gating on it zeroed OT for sites with no OT approval workflow.
   // The row query below decides whether there is anything to pay.
-  if (!jobInfo?.overtimeAllowed) return { ...EMPTY, days: [] };
+  if (!jobInfo) return { ...EMPTY, days: [] };
+
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const monthEnd = new Date(Date.UTC(year, month, 1));
+
+  // An employee who is not OT-eligible earns no OT — except for weekly-off /
+  // holiday days they had converted from comp-off to OT with HR's approval
+  // (OtConversionRequest, direction COMPOFF_TO_OT). Only those days are paid.
+  let convertedDates: Date[] | null = null;
+  if (!jobInfo.overtimeAllowed) {
+    const converted = await prisma.otConversionRequest.findMany({
+      where: { employeeId, direction: 'COMPOFF_TO_OT', status: 'approved', workedDate: { gte: monthStart, lt: monthEnd } },
+      select: { workedDate: true },
+    });
+    if (converted.length === 0) return { ...EMPTY, days: [] };
+    convertedDates = converted.map((c) => c.workedDate);
+  }
 
   const otPlan = otPlans.find((p) => p.isActive) ?? null;
   const otPlanLite = otPlan
@@ -173,17 +189,17 @@ export async function computeEmployeeOtForMonth(
   // comp-off route credits a comp-off day and nulls otMinutesApproved
   // but leaves otMinutesCalculated untouched, so it must not be a
   // fallback here. Pending rows are paid once decided.
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
   const dailyOtRows = await prisma.dailyAttendance.findMany({
     where: {
       employeeId,
-      date: { gte: monthStart, lt: monthEnd },
+      date: convertedDates ? { in: convertedDates } : { gte: monthStart, lt: monthEnd },
       status: { in: ['Present', 'HalfDay', 'OnDuty'] },
-      OR: [
-        { otMinutesApproved: { gt: 0 }, otApprovalStatus: 'approved', otSettlementType: 'OT' },
-        { otApprovalStatus: null, otMinutesCalculated: { gt: 0 } },
-      ],
+      OR: convertedDates
+        ? [{ otMinutesApproved: { gt: 0 }, otApprovalStatus: 'approved', otSettlementType: 'OT' }]
+        : [
+            { otMinutesApproved: { gt: 0 }, otApprovalStatus: 'approved', otSettlementType: 'OT' },
+            { otApprovalStatus: null, otMinutesCalculated: { gt: 0 } },
+          ],
     },
     include: { shiftMaster: { select: { endTime: true } } },
     orderBy: { date: 'asc' },

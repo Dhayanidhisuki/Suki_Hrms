@@ -35,6 +35,11 @@ interface AttendanceSummary {
   elDays: number;
   compOffDays: number;
   otherLeaveDays: number;
+  /** Derived from the month's daily rows + declared holidays (not stored on the summary). */
+  weeklyOffDays?: number; // weekly offs in the month (worked ones included)
+  weeklyOffWorked?: number;
+  holidayDays?: number; // holidays in the month (worked ones included)
+  holidayWorked?: number;
 }
 
 interface PayrollLineDetail {
@@ -86,24 +91,53 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([
-      fetch(`/api/payroll/runs/${runId}/lines/${lineId}`),
-      fetch(`/api/workforce/attendance/monthly?year=2026&month=7`),
-      fetch(`/api/reports/leave?year=2026&month=7`),
-    ])
-      .then(async ([lineRes, attRes, balRes]) => {
+    // The line first — its payroll run says which month's attendance and leave to load.
+    fetch(`/api/payroll/runs/${runId}/lines/${lineId}`)
+      .then(async (lineRes) => {
         if (!lineRes.ok) throw new Error('Failed to fetch payroll line');
-        const line = await lineRes.json();
+        const line: PayrollLineDetail = await lineRes.json();
+        const { year, month } = line.payrollRun;
+        const [attRes, balRes] = await Promise.all([
+          fetch(`/api/workforce/attendance/monthly?year=${year}&month=${month}`),
+          fetch(`/api/reports/leave?year=${year}&month=${month}`),
+        ]);
         const attJson = await attRes.json();
-        const att = ((attJson.data ?? []) as Array<{ employeeId: number; summary?: AttendanceSummary | null }>)
+        const att = ((attJson.data ?? []) as Array<{ employeeId: number; summary?: AttendanceSummary | null; weeklyOffDates?: string[]; days?: Array<{ date: string; status: string; inTime: string | null; outTime: string | null; isWeeklyOffWorked?: boolean; isHolidayWorked?: boolean }> }>)
           .find((r) => r.employeeId === line.employeeId);
+        // Week off / Holiday are shown as worked / total for the month, from the
+        // daily rows plus declared holidays (Holiday Master + Yearly Leave Calendar).
+        // A day worked on a weekly off or holiday keeps a Present status, so the
+        // worked flags are what put it back in the total.
+        const holidaySet = new Set<string>((attJson.holidays ?? []) as string[]);
+        // Total week off = the employee's weekly-off dates for the month (department
+        // setting, else Sunday) — not just the rows that happen to be stored.
+        const weeklyOffSet = new Set<string>(att?.weeklyOffDates ?? []);
+        const dayByIso = new Map((att?.days ?? []).map((d) => [d.date.slice(0, 10), d]));
+        const numDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        let weeklyOffDays = 0;
+        let weeklyOffWorked = 0;
+        let holidayDays = 0;
+        let holidayWorked = 0;
+        for (let d = 1; d <= numDays; d++) {
+          const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const rec = dayByIso.get(iso);
+          const punched = !!(rec && (rec.inTime || rec.outTime));
+          if (weeklyOffSet.has(iso) || rec?.status === 'WeeklyOff' || rec?.isWeeklyOffWorked) {
+            // A weekly off wins over a holiday on the same date.
+            weeklyOffDays++;
+            if (rec?.isWeeklyOffWorked || punched) weeklyOffWorked++;
+          } else if (holidaySet.has(iso) || rec?.status === 'Holiday' || rec?.isHolidayWorked) {
+            holidayDays++;
+            if (rec?.isHolidayWorked || punched) holidayWorked++;
+          }
+        }
         const balJson = await balRes.json();
         // The endpoint returns balances for several employees, so the rows
         // carry an employeeCode that LeaveBalance itself does not.
         const balances: LeaveBalance[] = ((balJson.balances ?? []) as Array<LeaveBalance & { employeeCode: string }>)
           .filter((b) => b.employeeCode === line.employee.employeeCode);
         if (!cancelled) {
-          setData({ line, attendance: att?.summary ?? null, leaveBalances: balances });
+          setData({ line, attendance: att?.summary ? { ...att.summary, weeklyOffDays, weeklyOffWorked, holidayDays, holidayWorked } : null, leaveBalances: balances });
         }
       })
       .catch((err) => {
@@ -241,13 +275,15 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
 
         <div className="overflow-y-auto p-5" style={{ maxHeight: 'calc(90vh - 64px)' }}>
           {att && (
-            <div className="mb-4 grid grid-cols-6 gap-3 rounded-lg border p-3 text-center" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="mb-4 grid grid-cols-4 gap-3 md:grid-cols-8 rounded-lg border p-3 text-center" style={{ borderColor: 'var(--border-main)' }}>
               <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Present</p><p className="font-semibold tabular-nums" style={{ color: 'var(--color-success, #22b573)' }}>{fmt(att.presentDays)}</p></div>
               <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Absent</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.absentDays)}</p></div>
               <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Leave</p><p className="font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{fmt(att.leaveDays)}</p></div>
               <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>CL</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.clDays)}</p></div>
               <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>LOP</p><p className="font-semibold tabular-nums" style={{ color: 'var(--color-warning, #f0b429)' }}>{fmt(att.lopDays)}</p></div>
               <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>EL / SL</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.elDays)}/{fmt(att.slDays)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Week off</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.weeklyOffWorked ?? 0)}/{fmt(att.weeklyOffDays ?? 0)}</p></div>
+              <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Holiday</p><p className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(att.holidayWorked ?? 0)}/{fmt(att.holidayDays ?? 0)}</p></div>
             </div>
           )}
 

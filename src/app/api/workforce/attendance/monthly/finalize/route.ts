@@ -24,7 +24,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { checkMonthNotFrozen, isPayrollProcessed, LOCKED_SUMMARY_STATUSES } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { buildWeeklyOffResolver } from '@/lib/weeklyOff';
+import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 
 function daysInMonth(year: number, month: number) {
@@ -77,11 +77,8 @@ export async function POST(request: NextRequest) {
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const monthEnd = new Date(Date.UTC(year, month, 1));
 
-  const holidays = await prisma.holidayMaster.findMany({
-    where: { companyId: scope.companyId, isActive: true, deletedAt: null, date: { gte: monthStart, lt: monthEnd } },
-    select: { date: true },
-  });
-  const holidayDates = new Set(holidays.map((h) => h.date.toISOString().slice(0, 10)));
+  // Declared Holidays and the Yearly Leave Calendar both count.
+  const holidayDates = await buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1));
 
   const employees = await prisma.employee.findMany({
     where: {

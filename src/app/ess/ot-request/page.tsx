@@ -13,6 +13,7 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
+import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { DataTable, FormModal, Button, PageBreadcrumb, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface OTRequestRow {
@@ -143,6 +144,8 @@ function OTRequestsInner() {
 
         <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No OT requests yet." highlightKey={openId} />
       </div>
+
+      <OtConversionPanel />
 
       <FormModal
         title="Request OT"

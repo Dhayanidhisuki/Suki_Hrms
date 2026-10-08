@@ -952,8 +952,8 @@ textarea.form-control {
 }
 
 .assistant-launcher__logo {
-  height: 3.25rem;
-  width: 3.25rem;
+  height: 2.5rem;
+  width: 2.5rem;
   transform-origin: center;
   animation: assistant-logo-rotate 8s linear infinite;
 }
