@@ -186,6 +186,19 @@ const ROLES: RoleDef[] = [
     description: 'Read-only access to masters and employee data within this company',
     codes: HR_VIEWER_CODES,
   },
+  // Plain employee login — self-service (ESS) only. Carries no RBAC grants
+  // on purpose: every ESS route is self-scoped off Employee.userId, not
+  // gated by permission codes, so this role exists purely as a selectable
+  // label in Admin > Users for a login with no HR-side access. Without this
+  // role a new company has nothing to assign a plain employee's own login
+  // to — Admin > Users' "Add User" role dropdown would offer only the 3
+  // HR-side roles, which is the exact gap this route previously had.
+  {
+    code: 'Emp',
+    name: 'Employee',
+    description: 'Self-service only — no HR/admin screens. Links a login to one employee record.',
+    codes: [],
+  },
 ];
 
 export async function POST(

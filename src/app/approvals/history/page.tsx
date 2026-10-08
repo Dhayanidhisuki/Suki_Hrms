@@ -3,8 +3,9 @@
  * request across modules, with both stages' actor and timestamp on one row.
  *
  * HR-level and company-wide, backed by /api/workforce/approval-history
- * (workforce.leave.view). An employee's own trail lives on their ESS pages;
- * an approver's own decisions live in "My Approval History" on each queue.
+ * (workforce.leave.view). An employee's own trail is ESS > My Approval
+ * History (/ess/approval-history), a self-service page sharing the same
+ * row-building logic via src/lib/approvalHistory.ts.
  */
 
 'use client';

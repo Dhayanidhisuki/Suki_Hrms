@@ -25,6 +25,14 @@ export type NavLeaf = {
   managerQueue?: boolean;
   /** Hidden entirely unless the logged-in login manages at least one employee. */
   managerOnly?: boolean;
+  /**
+   * This is the employee's own screen (not an HR/manager one) on a module
+   * that otherwise mixes both — e.g. Performance's My Goals alongside Goal
+   * Assignment. A plain ESS-only login gets a filtered copy of the module
+   * containing just the items flagged here; the full module keeps showing
+   * everything for an HR/manager login.
+   */
+  selfService?: boolean;
 };
 
 export type NavGroup = {
@@ -461,14 +469,14 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Goal Templates", href: "/performance/goal-templates", ready: true },
           { label: "Goal Assignment", href: "/performance/goal-assignment", ready: true },
-          { label: "My Goals", href: "/performance/my-goals", ready: true },
+          { label: "My Goals", href: "/performance/my-goals", ready: true, selfService: true },
         ],
       },
       {
         label: "Assessment",
         items: [
-          { label: "My Assessment", href: "/performance/my-assessment", ready: true },
-          { label: "My Performance", href: "/performance/my-performance", ready: true },
+          { label: "My Assessment", href: "/performance/my-assessment", ready: true, selfService: true },
+          { label: "My Performance", href: "/performance/my-performance", ready: true, selfService: true },
           { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true },
           { label: "HR Finalisation", short: "Finalisation", href: "/performance/hr-finalization", ready: true },
         ],
@@ -682,6 +690,12 @@ export const navigation: NavModule[] = [
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },
+        ],
+      },
+      {
+        label: "History",
+        items: [
+          { label: "My Approval History", short: "Approval History", href: "/ess/approval-history", ready: true },
         ],
       },
     ],
