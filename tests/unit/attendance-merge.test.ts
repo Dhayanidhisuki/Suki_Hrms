@@ -75,6 +75,7 @@ const SHIFT: EmployeeShiftConfig = {
   rotationAnchorDate: null,
   otThresholdMinutes: 0,
   maxOtMinutesPerDay: null,
+  overtimeAllowed: true,
 };
 
 const DAY = new Date(Date.UTC(2026, 8, 21)); // Mon 21 Sep 2026 — a weekday

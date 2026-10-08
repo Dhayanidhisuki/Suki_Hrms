@@ -71,7 +71,7 @@ export async function POST(
       requestId: applicationId,
       period: formatPeriod(application.fromDate, application.toDate),
       reason: parsed.data.rejectionReason,
-      linkPath: '/ess/leave',
+      linkPath: `/ess/leave?open=${applicationId}`,
     });
     return NextResponse.json(updated);
   }
@@ -95,7 +95,7 @@ export async function POST(
       requestId: applicationId,
       period: formatPeriod(application.fromDate, application.toDate),
       reason: parsed.data.rejectionReason,
-      linkPath: '/ess/leave',
+      linkPath: `/ess/leave?open=${applicationId}`,
     });
     return NextResponse.json(updated);
   }

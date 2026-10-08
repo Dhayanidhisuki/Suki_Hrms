@@ -202,6 +202,12 @@ model Site {
   state     String?   @db.NVarChar(100)
   pinCode   String?   @db.NVarChar(10)
   unitId    Int? // BRD §5.1: Site sits under a Unit (statutory establishment)
+  // Geofence for mobile check-in/check-out: the app reads these to confirm
+  // an employee is within radiusMeters of (latitude, longitude) before
+  // allowing a punch. All optional — a site without them simply isn't geofenced.
+  latitude     Decimal? @db.Decimal(9, 6)
+  longitude    Decimal? @db.Decimal(9, 6)
+  radiusMeters Int?
   isActive  Boolean   @default(true)
   deletedAt DateTime?
   createdAt DateTime  @default(now())

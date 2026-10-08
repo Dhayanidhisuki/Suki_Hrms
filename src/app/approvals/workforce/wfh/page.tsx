@@ -11,7 +11,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface WfhRow {
@@ -60,7 +61,7 @@ function useWfhQueue(scope: 'manager' | 'hr' | 'actioned') {
   return { records, loading, visible, refetch: fetchData };
 }
 
-function WfhQueueSection({ title, scope, description }: { title: string; scope: 'manager' | 'hr'; description: string }) {
+function WfhQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
   const { records, loading, visible } = useWfhQueue(scope);
   const toast = useToast();
   const [approveId, setApproveId] = useState<number | null>(null);
@@ -115,6 +116,7 @@ function WfhQueueSection({ title, scope, description }: { title: string; scope: 
         data={records}
         loading={loading}
         emptyMessage="Nothing pending here."
+        highlightKey={highlightKey}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
         ) : (
@@ -175,7 +177,7 @@ const HIST_LABEL: Record<string, string> = {
  * queues the moment it is actioned, so without this the approver has no
  * record of it — only the employee sees the outcome, on their own page.
  */
-function WfhHistorySection() {
+function WfhHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useWfhQueue('actioned');
   if (!visible) return null;
 
@@ -198,12 +200,15 @@ function WfhHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any requests yet." highlightKey={highlightKey} />
     </SectionCard>
   );
 }
 
-export default function WfhApprovalPage() {
+function WfhApprovalInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -216,15 +221,25 @@ export default function WfhApprovalPage() {
         title="Pending My Approval (Reporting Manager)"
         scope="manager"
         description="Requests from your direct reports awaiting your review."
+        highlightKey={openId}
       />
 
       <WfhQueueSection
         title="Pending HR Approval"
         scope="hr"
         description="Requests already reviewed by the Reporting Manager, awaiting final HR approval. Approving here marks the covered days present in attendance."
+        highlightKey={openId}
       />
 
-      <WfhHistorySection />
+      <WfhHistorySection highlightKey={openId} />
     </div>
+  );
+}
+
+export default function WfhApprovalPage() {
+  return (
+    <Suspense fallback={null}>
+      <WfhApprovalInner />
+    </Suspense>
   );
 }

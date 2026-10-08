@@ -86,13 +86,14 @@ function usePermissionQueue(scope: 'manager' | 'hr' | 'actioned', employeeId: nu
 }
 
 function PermissionQueueSection({
-  title, scope, description, employeeId, onResolvedEmployee,
+  title, scope, description, employeeId, onResolvedEmployee, highlightKey,
 }: {
   title: string;
   scope: 'manager' | 'hr';
   description: string;
   employeeId: number | null;
   onResolvedEmployee?: (e: FilteredEmployee | null) => void;
+  highlightKey?: number;
 }) {
   const { records, loading, visible, filteredEmployee } = usePermissionQueue(scope, employeeId);
   const toast = useToast();
@@ -162,6 +163,7 @@ function PermissionQueueSection({
         columns={[...columns, outcomeColumn]}
         data={records}
         loading={loading}
+        highlightKey={highlightKey}
         emptyMessage="Nothing pending here."
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
@@ -219,7 +221,7 @@ const HIST_LABEL: Record<string, string> = {
  * queues the moment it is actioned, so without this the approver has no
  * record of it — only the employee sees the outcome, on their own page.
  */
-function PermissionHistorySection() {
+function PermissionHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = usePermissionQueue('actioned', null);
   if (!visible) return null;
 
@@ -243,7 +245,7 @@ function PermissionHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any permission requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} highlightKey={highlightKey} emptyMessage="You have not actioned any permission requests yet." />
     </SectionCard>
   );
 }
@@ -251,6 +253,7 @@ function PermissionHistorySection() {
 function PermissionApprovalInner() {
   const searchParams = useSearchParams();
   const employeeIdParam = Number(searchParams.get('employeeId')) || null;
+  const openId = Number(searchParams.get('open')) || undefined;
   const [viewingEmployeeId, setViewingEmployeeId] = useState<number | null>(employeeIdParam);
   // Whichever queue actually has (or would have) this employee's row reports
   // its name up — the two queues are independent scopes, so only one is
@@ -290,6 +293,7 @@ function PermissionApprovalInner() {
         description="Requests from your direct reports awaiting your review."
         employeeId={viewingEmployeeId}
         onResolvedEmployee={setManagerResolved}
+        highlightKey={openId}
       />
 
       <PermissionQueueSection
@@ -298,9 +302,10 @@ function PermissionApprovalInner() {
         description="Manager-approved requests awaiting final HR sign-off."
         employeeId={viewingEmployeeId}
         onResolvedEmployee={setHrResolved}
+        highlightKey={openId}
       />
 
-      <PermissionHistorySection />
+      <PermissionHistorySection highlightKey={openId} />
     </div>
   );
 }

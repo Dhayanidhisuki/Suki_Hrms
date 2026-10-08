@@ -99,7 +99,7 @@ export async function POST(
       employeeId: application.employeeId,
       requestId: applicationId,
       period: formatPeriod(application.fromDate, application.toDate),
-      linkPath: '/ess/leave',
+      linkPath: `/ess/leave?open=${applicationId}`,
     });
 
     const updated = await prisma.leaveApplication.findUnique({ where: { id: applicationId } });

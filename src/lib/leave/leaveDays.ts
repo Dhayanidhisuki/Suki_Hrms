@@ -248,7 +248,7 @@ export async function restoreLeaveDay(db: Db, row: DailyAttendance, ctx: Restore
 
   if (inTime || outTime) {
     const shift = await resolveDailyShiftWithOverride(row.employeeId, row.date, ctx.shiftConfig);
-    const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, ctx.shiftConfig.otThresholdMinutes, ctx.shiftConfig.maxOtMinutesPerDay);
+    const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, ctx.shiftConfig.otThresholdMinutes, ctx.shiftConfig.maxOtMinutesPerDay, ctx.shiftConfig.overtimeAllowed);
     const status = inTime && outTime ? derived.status : 'MissingPunch';
     const worked = status !== 'Absent';
     await upsertDailyAttendanceWithHistory(

@@ -60,7 +60,7 @@ export async function POST(
   }
 
   await emitFnfEvent(scope.companyId, next === 'finance_verified' ? 'FNF_FINANCE_VERIFIED' : 'FNF_APPROVED', updated, {
-    linkPath: '/approvals/payroll/full-and-final',
+    linkPath: `/approvals/payroll/full-and-final?open=${updated.id}`,
   });
   return NextResponse.json(updated);
 }

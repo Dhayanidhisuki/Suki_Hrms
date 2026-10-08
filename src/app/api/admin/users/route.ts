@@ -55,87 +55,108 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const permErr = await checkAdminPermission(request);
-  if (permErr) return permErr;
-  const scope = getCompanyId(request);
-  if ('error' in scope) return scope.error;
-  const body = await request.json();
-  const parsed = userCreateSchema.safeParse(body);
+  try {
+    const permErr = await checkAdminPermission(request);
+    if (permErr) return permErr;
+    const scope = getCompanyId(request);
+    if ('error' in scope) return scope.error;
+    const body = await request.json();
+    const parsed = userCreateSchema.safeParse(body);
 
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Validation failed', details: parsed.error.flatten() },
-      { status: 400 }
-    );
-  }
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Validation failed', details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
 
-  const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-  if (existing && existing.deletedAt === null) {
-    return NextResponse.json({ error: 'Email already exists' }, { status: 409 });
-  }
+    // email is @unique at the DB level regardless of deletedAt — a
+    // soft-deleted row still occupies the slot, so a prior "removed" user
+    // with this email must also be rejected here, not just an active one,
+    // or the create below hits a raw unique-constraint violation instead of
+    // a clean error.
+    const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: existing.deletedAt === null
+            ? 'Email already exists'
+            : 'This email belongs to a previously removed user account — use a different email, or reactivate that account instead of creating a new one.',
+        },
+        { status: 409 }
+      );
+    }
 
-  // companyId scoped so a company-admin can't assign a user to another
-  // company's role by guessing its id.
-  const role = await prisma.role.findFirst({
-    where: { id: parsed.data.roleId, companyId: scope.companyId, isActive: true, deletedAt: null },
-  });
-  if (!role) {
-    return NextResponse.json({ error: 'Invalid role — it may be inactive or deleted' }, { status: 400 });
-  }
-
-  // Optional Employee link (Add User's Employee ID picker). loginId is
-  // derived server-side from the employee's own code — never trust a
-  // client-supplied loginId — and the employee must not already have a
-  // different linked account (same uniqueness rule the Job Profile tab's
-  // own "linked login account" field enforces). "Employee ID/Code"
-  // throughout the app is oldEmployeeCode (company-issued, may be blank),
-  // never substituting employeeCode (the system-generated "Reference Code")
-  // when it's blank.
-  let loginId: string | null = null;
-  let linkedEmployeeId: number | null = null;
-  if (parsed.data.employeeId) {
-    const employee = await prisma.employee.findFirst({
-      where: { id: parsed.data.employeeId, companyId: scope.companyId, deletedAt: null },
-      select: { id: true, oldEmployeeCode: true, userId: true },
+    // companyId scoped so a company-admin can't assign a user to another
+    // company's role by guessing its id.
+    const role = await prisma.role.findFirst({
+      where: { id: parsed.data.roleId, companyId: scope.companyId, isActive: true, deletedAt: null },
     });
-    if (!employee) {
-      return NextResponse.json({ error: 'Employee not found in this company' }, { status: 400 });
+    if (!role) {
+      return NextResponse.json({ error: 'Invalid role — it may be inactive or deleted' }, { status: 400 });
     }
-    if (employee.userId) {
-      return NextResponse.json({ error: 'This employee already has a linked login account' }, { status: 409 });
+
+    // Optional Employee link (Add User's Employee ID picker). loginId is
+    // derived server-side from the employee's own code — never trust a
+    // client-supplied loginId — and the employee must not already have a
+    // different linked account (same uniqueness rule the Job Profile tab's
+    // own "linked login account" field enforces). "Employee ID/Code"
+    // throughout the app is oldEmployeeCode (company-issued, may be blank),
+    // never substituting employeeCode (the system-generated "Reference Code")
+    // when it's blank.
+    let loginId: string | null = null;
+    let linkedEmployeeId: number | null = null;
+    if (parsed.data.employeeId) {
+      const employee = await prisma.employee.findFirst({
+        where: { id: parsed.data.employeeId, companyId: scope.companyId, deletedAt: null },
+        select: { id: true, oldEmployeeCode: true, userId: true },
+      });
+      if (!employee) {
+        return NextResponse.json({ error: 'Employee not found in this company' }, { status: 400 });
+      }
+      if (employee.userId) {
+        return NextResponse.json({ error: 'This employee already has a linked login account' }, { status: 409 });
+      }
+      loginId = employee.oldEmployeeCode;
+      linkedEmployeeId = employee.id;
     }
-    loginId = employee.oldEmployeeCode;
-    linkedEmployeeId = employee.id;
-  }
 
-  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
-  const record = await prisma.$transaction(async (tx) => {
-    const user = await tx.user.create({
-      data: {
-        email: parsed.data.email,
-        loginId,
-        passwordHash,
-        companyId: scope.companyId,
-        roleId: parsed.data.roleId,
-        isActive: parsed.data.isActive,
-      },
-      select: {
-        id: true,
-        email: true,
-        loginId: true,
-        roleId: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        role: { select: { id: true, code: true, name: true } },
-      },
+    const record = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email: parsed.data.email,
+          loginId,
+          passwordHash,
+          companyId: scope.companyId,
+          roleId: parsed.data.roleId,
+          isActive: parsed.data.isActive,
+        },
+        select: {
+          id: true,
+          email: true,
+          loginId: true,
+          roleId: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+          role: { select: { id: true, code: true, name: true } },
+        },
+      });
+      if (linkedEmployeeId) {
+        await tx.employee.update({ where: { id: linkedEmployeeId }, data: { userId: user.id } });
+      }
+      return user;
     });
-    if (linkedEmployeeId) {
-      await tx.employee.update({ where: { id: linkedEmployeeId }, data: { userId: user.id } });
-    }
-    return user;
-  });
 
-  return NextResponse.json(record, { status: 201 });
+    return NextResponse.json(record, { status: 201 });
+  } catch (err) {
+    // Last-resort guard: an unhandled throw here (e.g. a race on the
+    // email/employee checks above) previously surfaced to the client as an
+    // empty response body — "Unexpected end of JSON input" when the form
+    // tried to parse it — instead of a readable error.
+    console.error('[admin/users] POST failed', err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create user' }, { status: 500 });
+  }
 }

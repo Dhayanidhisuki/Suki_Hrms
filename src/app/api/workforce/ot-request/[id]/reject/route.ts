@@ -54,7 +54,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId,
       period: formatPeriod(record.date),
       reason: parsed.data.rejectionReason,
-      linkPath: '/ess/ot-request',
+      linkPath: `/ess/ot-request?open=${requestId}`,
     });
 
     return NextResponse.json(updated);
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId,
       period: formatPeriod(record.date),
       reason: parsed.data.rejectionReason,
-      linkPath: '/ess/ot-request',
+      linkPath: `/ess/ot-request?open=${requestId}`,
     });
 
     return NextResponse.json(updated);

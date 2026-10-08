@@ -9,7 +9,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
 import {
   Alert,
@@ -107,7 +108,9 @@ const CAL_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
 const CAL_DOW = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const isoOf = (year: number, month: number, day: number) => `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-export default function EssLeavePage() {
+function EssLeavePageInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const { confirm } = useConfirm();
   const [year, setYear] = useState(new Date().getFullYear());
   const [types, setTypes] = useState<LeaveType[]>([]);
@@ -460,6 +463,7 @@ export default function EssLeavePage() {
           data={filteredApplications}
           loading={loading}
           emptyMessage={`No leave applications for ${year}.`}
+          highlightKey={openId}
           renderRowActions={(row) =>
             CANCELLABLE.has(row.status) ? (
               <button
@@ -818,5 +822,13 @@ export default function EssLeavePage() {
         </div>
       </OverlayModal>
     </div>
+  );
+}
+
+export default function EssLeavePage() {
+  return (
+    <Suspense fallback={null}>
+      <EssLeavePageInner />
+    </Suspense>
   );
 }
