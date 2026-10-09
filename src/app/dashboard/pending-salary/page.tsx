@@ -3,7 +3,7 @@
  *
  * Shows every payroll run that has employee lines still on HOLD (attendance
  * not finalized, or no salary revision), grouped by run month. Includes:
- *   • KPI summary strip (total HOLD, total OK, % pending, net-at-risk)
+ *   • KPI summary strip (total HOLD, total OK, % of run pending, net pay at risk)
  *   • Month tabs
  *   • Employee-level table: who is on HOLD, why, and quick-links to fix
  */
@@ -28,8 +28,26 @@ interface HoldEmployee {
   name: string;
   holdReason: string | null;
   grossEarnings: string;
+  /** Net pay withheld: the held line's own net, or — when the hold zeroed the
+   *  line (attendance holds) — the employee's latest earlier OK net. */
+  netAtRisk: number;
+  estimated: boolean;
   attendanceStatus: string | null;
 }
+
+interface RunDetailLine {
+  id: number; employeeId: number; status: string; holdReason: string | null;
+  grossEarnings: string; netSalary: string;
+  employee: { id: number; employeeCode: string | null; oldEmployeeCode?: string | null; firstName: string; lastName: string };
+}
+
+interface RunDetail {
+  id: number; year: number; month: number; status: string;
+  lines: RunDetailLine[];
+}
+
+/** How many earlier runs to scan for a held employee's last paid net. */
+const ESTIMATE_LOOKBACK_RUNS = 6;
 
 interface RunSummary {
   id: number;
@@ -40,6 +58,7 @@ interface RunSummary {
   holdLines: number;
   okLines: number;
   netAtRisk: number;
+  estimatedCount: number;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -56,7 +75,10 @@ const now = new Date();
 const RUN_STATUS_LABEL: Record<string, string> = {
   DRAFT: 'Draft',
   CALCULATED: 'Calculated',
+  VALIDATED: 'Validated',
+  SUBMITTED: 'Submitted',
   APPROVED: 'Approved',
+  POSTED: 'Posted',
   LOCKED: 'Locked',
 };
 
@@ -75,6 +97,8 @@ export default function PendingSalaryPage() {
   const [year, setYear]                   = useState(now.getFullYear());
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [runs, setRuns]                   = useState<RunSummary[]>([]);
+  // Every run (all years) — the lookback for estimating a held employee's pay.
+  const [allRuns, setAllRuns]             = useState<Array<{ id: number; year: number; month: number }>>([]);
   const [holdEmployees, setHoldEmployees] = useState<HoldEmployee[]>([]);
   const [loading, setLoading]             = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -91,14 +115,21 @@ export default function PendingSalaryPage() {
         const json = await res.json().catch(() => null);
         throw new Error(json?.error ?? `Failed to fetch payroll runs (HTTP ${res.status})`);
       }
-      const { data }: { data: Array<{ id: number; year: number; month: number; status: string; _count: { lines: number } }> }
+      const { data }: { data: Array<{ id: number; year: number; month: number; status: string; _count: { lines: number }; holdCount?: number }> }
         = await res.json();
 
+      setAllRuns(data.map((r) => ({ id: r.id, year: r.year, month: r.month })));
       const yearRuns = data.filter((r) => r.year === year);
-      setRuns(yearRuns.map((r) => ({
-        id: r.id, year: r.year, month: r.month, status: r.status,
-        totalLines: r._count?.lines ?? 0, holdLines: 0, okLines: 0, netAtRisk: 0,
-      })));
+      // holdCount comes with every run, so the On Hold column is filled for
+      // all runs, not only the ones that have been opened.
+      setRuns(yearRuns.map((r) => {
+        const totalLines = r._count?.lines ?? 0;
+        const holdLines = r.holdCount ?? 0;
+        return {
+          id: r.id, year: r.year, month: r.month, status: r.status,
+          totalLines, holdLines, okLines: totalLines - holdLines, netAtRisk: 0, estimatedCount: 0,
+        };
+      }));
 
       const currentMonthRun = yearRuns.find((r) => r.month === now.getMonth() + 1);
       const auto = currentMonthRun ?? yearRuns[0];
@@ -120,25 +151,50 @@ export default function PendingSalaryPage() {
         const json = await res.json().catch(() => null);
         throw new Error(json?.error ?? `Failed to fetch run detail (HTTP ${res.status})`);
       }
-      const run: {
-        id: number; year: number; month: number; status: string;
-        lines: Array<{
-          id: number; employeeId: number; status: string; holdReason: string | null;
-          grossEarnings: string; netSalary: string;
-          employee: { id: number; employeeCode: string; firstName: string; lastName: string };
-        }>;
-      } = await res.json();
+      const run: RunDetail = await res.json();
+
+      const holdLines = run.lines.filter((l) => l.status === 'HOLD');
+
+      // A hold for attendance zeroes the line, so its own net is ₹0. For
+      // those, estimate from the employee's latest earlier OK line net,
+      // scanning back through at most ESTIMATE_LOOKBACK_RUNS earlier runs.
+      const atRisk = new Map<number, { amount: number; estimated: boolean }>();
+      const needEstimate = new Set<number>();
+      for (const l of holdLines) {
+        const net = parseFloat(l.netSalary || '0') || 0;
+        if (net > 0) atRisk.set(l.employeeId, { amount: net, estimated: false });
+        else needEstimate.add(l.employeeId);
+      }
+      if (needEstimate.size > 0) {
+        const periodKey = run.year * 12 + run.month;
+        const earlier = allRuns
+          .filter((r) => r.year * 12 + r.month < periodKey)
+          .sort((a, b) => (b.year * 12 + b.month) - (a.year * 12 + a.month))
+          .slice(0, ESTIMATE_LOOKBACK_RUNS);
+        for (const prev of earlier) {
+          if (needEstimate.size === 0) break;
+          try {
+            const pr = await fetch(`/api/payroll/runs/${prev.id}`);
+            if (!pr.ok) continue;
+            const prevRun: RunDetail = await pr.json();
+            for (const pl of prevRun.lines) {
+              if (pl.status !== 'OK' || !needEstimate.has(pl.employeeId)) continue;
+              const net = parseFloat(pl.netSalary || '0') || 0;
+              if (net <= 0) continue;
+              atRisk.set(pl.employeeId, { amount: net, estimated: true });
+              needEstimate.delete(pl.employeeId);
+            }
+          } catch { /* estimate is best-effort */ }
+        }
+      }
 
       setRuns((prev) => prev.map((r) => {
         if (r.id !== runId) return r;
-        const holdLines = run.lines.filter((l) => l.status === 'HOLD').length;
-        const okLines   = run.lines.filter((l) => l.status !== 'HOLD').length;
-        const netAtRisk = run.lines.filter((l) => l.status === 'HOLD')
-          .reduce((s, l) => s + parseFloat(l.grossEarnings || '0'), 0);
-        return { ...r, holdLines, okLines, netAtRisk };
+        const hold = holdLines.length;
+        const netAtRisk = holdLines.reduce((s, l) => s + (atRisk.get(l.employeeId)?.amount ?? 0), 0);
+        const estimatedCount = holdLines.filter((l) => atRisk.get(l.employeeId)?.estimated).length;
+        return { ...r, holdLines: hold, okLines: run.lines.length - hold, totalLines: run.lines.length, netAtRisk, estimatedCount };
       }));
-
-      const holdLines = run.lines.filter((l) => l.status === 'HOLD');
 
       // Fetch attendance status for hold employees
       let attMap: Record<number, string> = {};
@@ -156,10 +212,12 @@ export default function PendingSalaryPage() {
       setHoldEmployees(holdLines.map((l) => ({
         id: l.id,
         lineId: l.id, employeeId: l.employee.id,
-        employeeCode: l.employee.employeeCode,
+        employeeCode: l.employee.employeeCode || l.employee.oldEmployeeCode || '',
         name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         holdReason: l.holdReason,
         grossEarnings: l.grossEarnings,
+        netAtRisk: atRisk.get(l.employeeId)?.amount ?? 0,
+        estimated: atRisk.get(l.employeeId)?.estimated ?? false,
         attendanceStatus: attMap[l.employee.id] ?? null,
       })));
     } catch (err) {
@@ -167,7 +225,7 @@ export default function PendingSalaryPage() {
     } finally {
       setDetailLoading(false);
     }
-  }, [toast]);
+  }, [toast, allRuns]);
 
   useEffect(() => { fetchRuns(); }, [fetchRuns]);
   useEffect(() => { if (selectedRunId !== null) fetchRunDetail(selectedRunId); }, [selectedRunId, fetchRunDetail]);
@@ -179,6 +237,7 @@ export default function PendingSalaryPage() {
   const totalEmployees = (selectedRun?.totalLines ?? 0) || totalHold + totalOk;
   const pctPending     = totalEmployees > 0 ? Math.round((totalHold / totalEmployees) * 100) : 0;
   const netAtRisk      = selectedRun?.netAtRisk ?? 0;
+  const estimatedCount = selectedRun?.estimatedCount ?? 0;
 
   // Table columns
   const columns: Column<HoldEmployee>[] = [
@@ -211,10 +270,13 @@ export default function PendingSalaryPage() {
       },
     },
     {
-      key: 'grossEarnings', label: 'Gross', className: 'text-right',
+      key: 'netAtRisk', label: 'Net at Risk', className: 'text-right',
       render: (row) => (
         <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
-          {fmt(row.grossEarnings)}
+          {row.netAtRisk > 0 ? fmt(row.netAtRisk) : '—'}
+          {row.estimated && (
+            <span className="ml-1 text-[10px] font-normal" style={{ color: 'var(--text-muted)' }} title="Estimated from the last paid month">est.</span>
+          )}
         </span>
       ),
     },
@@ -344,7 +406,7 @@ export default function PendingSalaryPage() {
               label="Employees on Hold"
               value={totalHold}
               tone={totalHold > 0 ? 'danger' : 'success'}
-              subtitle={totalHold > 0 ? `${pctPending}% of total workforce` : 'All cleared ✓'}
+              subtitle={totalHold > 0 ? `${pctPending}% of this run's employees` : 'All cleared ✓'}
               icon={
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
@@ -355,7 +417,7 @@ export default function PendingSalaryPage() {
               label="Salary Cleared"
               value={totalOk}
               tone="success"
-              subtitle={`of ${totalEmployees} total employees`}
+              subtitle={`of ${totalEmployees} employees in this run`}
               icon={
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polyline points="20 6 9 17 4 12"/>
@@ -363,10 +425,14 @@ export default function PendingSalaryPage() {
               }
             />
             <KPICard
-              label="Gross at Risk"
+              label={estimatedCount > 0 ? 'Net Pay at Risk (est.)' : 'Net Pay at Risk'}
               value={fmt(netAtRisk)}
               tone={netAtRisk > 0 ? 'warning' : 'success'}
-              subtitle="Sum of gross for HOLD employees"
+              subtitle={
+                estimatedCount > 0
+                  ? `Held net pay · ${estimatedCount} estimated from last paid month`
+                  : 'Net pay of HOLD employees'
+              }
               icon={
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <line x1="12" y1="1" x2="12" y2="23"/>

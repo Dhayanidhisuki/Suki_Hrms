@@ -25,6 +25,7 @@ interface ExpiringPass {
 interface DashboardData {
   visitor: {
     expectedToday: number;
+    yetToArriveToday?: number;
     inside: number;
     pendingApprovals: number;
     overdue: number;
@@ -43,7 +44,7 @@ interface DashboardData {
   };
 }
 
-function Card({ title, value, href, tone = 'default' }: { title: string; value: number; href?: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) {
+function Card({ title, value, href, tone = 'default', subtitle }: { title: string; value: number; href?: string; tone?: 'default' | 'success' | 'warning' | 'danger'; subtitle?: string }) {
   const toneStyles = {
     default: { bg: 'var(--bg-card)', border: 'var(--border-main)', text: 'var(--text-primary)' },
     success: { bg: 'var(--color-success-bg)', border: 'var(--color-success)', text: 'var(--color-success)' },
@@ -55,6 +56,7 @@ function Card({ title, value, href, tone = 'default' }: { title: string; value: 
     <div className="rounded-xl p-4 border" style={{ backgroundColor: s.bg, borderColor: s.border, color: s.text }}>
       <div className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>{title}</div>
       <div className="mt-2 text-3xl font-semibold">{value}</div>
+      {subtitle && <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{subtitle}</div>}
     </div>
   );
   if (href) {
@@ -87,7 +89,17 @@ export default function VisitorDashboard() {
 
   useEffect(() => {
     fetch('/api/visitor/dashboard')
-      .then((res) => res.json())
+      .then(async (res) => {
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(
+            (json && typeof json.error === 'string' && json.error)
+              || (res.status === 403 ? 'You do not have permission to view the security dashboard.' : `Failed to load dashboard (${res.status})`),
+          );
+        }
+        if (!json?.visitor || !json?.material) throw new Error('Failed to load dashboard');
+        return json as DashboardData;
+      })
       .then((json) => {
         setData(json);
         setLoading(false);
@@ -110,7 +122,13 @@ export default function VisitorDashboard() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <Card title="Expected Visitors Today" value={data.visitor.expectedToday} href="/reports/visitor/visitor-register" tone="default" />
+        <Card
+          title="Expected today"
+          value={data.visitor.expectedToday}
+          subtitle={data.visitor.yetToArriveToday != null ? `${data.visitor.yetToArriveToday} yet to arrive` : undefined}
+          href="/reports/visitor/visitor-register"
+          tone="default"
+        />
         <Card title="Visitors Inside" value={data.visitor.inside} href="/reports/visitor/current-inside" tone="success" />
         <Card title="Pending Approvals" value={data.visitor.pendingApprovals} href="/approvals/visitor/pass" tone="warning" />
         <Card title="Overdue Visitors" value={data.visitor.overdue} href="/visitor/pass" tone="danger" />

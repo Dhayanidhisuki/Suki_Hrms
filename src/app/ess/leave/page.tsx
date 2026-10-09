@@ -59,6 +59,11 @@ interface LeaveApplicationRow {
   appliedAt: string;
   managerRejectionReason: string | null;
   rejectionReason: string | null;
+  // Set when HR keyed this in or changed it on the employee's behalf
+  // (Leave Entry page) — 'HR_ENTRY' | 'HR_EDIT' | null. The API already
+  // returns it (no `select` on the applications query); this is just
+  // surfacing it, same as the HR-side Leave Records table does.
+  entryMode: string | null;
   leaveMaster: { id: number; code: string; name: string };
 }
 
@@ -357,15 +362,19 @@ export default function EssLeavePage() {
     { key: 'appliedAt', label: 'Submitted', render: (r) => formatDate(r.appliedAt) },
     {
       key: 'numberOfDays',
-      label: 'Amount',
-      render: (r) => (
-        <span
-          className="inline-block rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums"
-          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
-        >
-          {Number(r.numberOfDays).toFixed(r.isHalfDay ? 1 : 0)}d
-        </span>
-      ),
+      label: 'Days',
+      render: (r) => {
+        const n = Number(r.numberOfDays);
+        const text = r.isHalfDay ? `${n.toFixed(1)} Day` : `${n} ${n === 1 ? 'Day' : 'Days'}`;
+        return (
+          <span
+            className="inline-block rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums"
+            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+          >
+            {text}
+          </span>
+        );
+      },
     },
     { key: 'type', label: 'Type', render: (r) => r.leaveMaster.name },
     {
@@ -373,14 +382,30 @@ export default function EssLeavePage() {
       label: 'Date',
       render: (r) => `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`,
     },
-    { key: 'to', label: 'To', render: () => reportingManagerName ?? '—' },
+    { key: 'to', label: 'Approver', render: () => reportingManagerName ?? '—' },
+    {
+      key: 'reason',
+      label: 'Reason',
+      render: (r) => (
+        <span className="line-clamp-2" style={{ color: r.reason ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+          {r.reason ?? '—'}
+        </span>
+      ),
+    },
     {
       key: 'status',
       label: 'Status',
       render: (r) => (
-        <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>
-          {STATUS_LABEL[r.status] ?? r.status}
-        </StatusBadge>
+        <span className="inline-flex items-center gap-1.5">
+          <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>
+            {STATUS_LABEL[r.status] ?? r.status}
+          </StatusBadge>
+          {r.entryMode && (
+            <StatusBadge tone="info" size="sm">
+              {r.entryMode === 'HR_EDIT' ? 'Edited by HR' : 'Entered by HR'}
+            </StatusBadge>
+          )}
+        </span>
       ),
     },
   ];

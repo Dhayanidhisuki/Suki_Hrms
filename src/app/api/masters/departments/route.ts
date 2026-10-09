@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { departmentSchema } from '@/lib/validations/master';
 import { currentHeadcounts } from '@/lib/master-headcount';
+import { getCompanyId } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -19,6 +20,10 @@ export async function GET(request: NextRequest) {
   // 'active' | 'inactive'; anything else (including absent) means no filter,
   // so an existing caller that never sends it keeps seeing every row.
   const status = searchParams.get('status');
+  // The master is global, but headcount must only count this company's
+  // employees. No company header → undefined → previous (unscoped) count.
+  const companyScope = getCompanyId(request);
+  const headcountCompanyId = 'error' in companyScope ? undefined : companyScope.companyId;
 
   const where = {
     deletedAt: null,
@@ -41,7 +46,7 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: 'desc' },
     }),
     prisma.department.count({ where }),
-    currentHeadcounts('departmentId'),
+    currentHeadcounts('departmentId', headcountCompanyId),
     // Sub-department count per department, so the list can link straight
     // into "Sub Departments filtered to this department" without a fetch per row.
     prisma.subDepartment.groupBy({ by: ['departmentId'], where: { deletedAt: null }, _count: { _all: true } }),

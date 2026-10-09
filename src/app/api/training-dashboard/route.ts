@@ -13,9 +13,15 @@ export async function GET(request: NextRequest) {
   if ('error' in auth) return auth.error;
   const { companyId } = auth;
 
+  // Month/year boundaries use server-local time (the server runs in the
+  // company's timezone, IST). Every period KPI below is keyed on the
+  // session date (scheduledDate), never updatedAt — editing an old schedule
+  // must not re-count it in the current month.
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const yearStart = new Date(now.getFullYear(), 0, 1);
+  const nextYearStart = new Date(now.getFullYear() + 1, 0, 1);
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
   const year = String(now.getFullYear());
 
@@ -38,6 +44,7 @@ export async function GET(request: NextRequest) {
     avgAssessmentAgg,
     avgImprovementAgg,
     certificatesIssued,
+    mandatoryPendingPostApproval,
     monthlySchedules,
     nominationsByStatus,
     effectivenessByRating,
@@ -47,9 +54,11 @@ export async function GET(request: NextRequest) {
     prisma.trainingNeedRequest.count({ where: { companyId, deletedAt: null, status: { in: ['DRAFT', 'SUBMITTED'] } } }),
     prisma.trainingNomination.count({ where: { companyId, deletedAt: null, status: 'PENDING' } }),
     prisma.trainingSchedule.count({ where: { companyId, deletedAt: null, status: 'SCHEDULED', scheduledDate: { gte: now } } }),
-    prisma.trainingSchedule.count({ where: { companyId, deletedAt: null, status: 'COMPLETED', updatedAt: { gte: monthStart } } }),
+    prisma.trainingSchedule.count({ where: { companyId, deletedAt: null, status: 'COMPLETED', scheduledDate: { gte: monthStart, lt: nextMonthStart } } }),
     prisma.trainingPlan.count({ where: { companyId, deletedAt: null, status: 'APPROVED' } }),
     prisma.trainingPlan.count({ where: { companyId, deletedAt: null, status: 'DRAFT' } }),
+    // Row count of employee competency ratings (labelled "Competency Ratings"
+    // on the page) — not a gap count; gap % is computed below.
     prisma.employeeCompetency.count({ where: { companyId, deletedAt: null } }),
     prisma.trainingSchedule.count({
       where: {
@@ -63,11 +72,11 @@ export async function GET(request: NextRequest) {
     // §42: training hours delivered this month.
     prisma.trainingSchedule.aggregate({
       _sum: { duration: true },
-      where: { companyId, deletedAt: null, status: 'COMPLETED', updatedAt: { gte: monthStart } },
+      where: { companyId, deletedAt: null, status: 'COMPLETED', scheduledDate: { gte: monthStart, lt: nextMonthStart } },
     }),
     // §42: estimated spend year-to-date (completed schedules' program cost).
     prisma.trainingSchedule.findMany({
-      where: { companyId, deletedAt: null, status: 'COMPLETED', updatedAt: { gte: yearStart } },
+      where: { companyId, deletedAt: null, status: 'COMPLETED', scheduledDate: { gte: yearStart, lt: nextYearStart } },
       select: { trainingProgram: { select: { estimatedCost: true } } },
     }),
     // §42: budget utilization for the current year.
@@ -88,6 +97,12 @@ export async function GET(request: NextRequest) {
       where: { companyId, deletedAt: null, scoreImprovement: { not: null } },
     }),
     prisma.trainingCertificate.count({ where: { companyId, deletedAt: null } }),
+    // Mandatory nominations past the approval step (NOMINATED/APPROVED) —
+    // PENDING ones are already in nominationsPending, so Needs Attention adds
+    // this instead of mandatoryPending to avoid counting them twice.
+    prisma.trainingNomination.count({
+      where: { companyId, deletedAt: null, reason: 'MANDATORY', status: { in: ['NOMINATED', 'APPROVED'] } },
+    }),
     // Chart series — last 6 months of schedules.
     prisma.trainingSchedule.findMany({
       where: { companyId, deletedAt: null, scheduledDate: { gte: sixMonthsAgo } },
@@ -111,8 +126,8 @@ export async function GET(request: NextRequest) {
     employeesForGap,
     completedSchedulesAll,
     plannedSchedulesAll,
-    nominatedTotal,
-    attendedTotal,
+    approvedNominations,
+    presentAttendance,
     eligibleEmployees,
     effectivenessForTrend,
   ] = await Promise.all([
@@ -154,8 +169,19 @@ export async function GET(request: NextRequest) {
     // §42 KPI inputs.
     prisma.trainingSchedule.count({ where: { companyId, deletedAt: null, status: 'COMPLETED' } }),
     prisma.trainingSchedule.count({ where: { companyId, deletedAt: null, status: { in: ['SCHEDULED', 'COMPLETED'] } } }),
-    prisma.trainingNomination.count({ where: { companyId, deletedAt: null, status: 'APPROVED' } }),
-    prisma.trainingAttendance.count({ where: { companyId, deletedAt: null, status: { in: ['PRESENT', 'LATE'] } } }),
+    prisma.trainingNomination.findMany({
+      where: { companyId, deletedAt: null, status: 'APPROVED' },
+      select: { id: true, trainingScheduleId: true, employeeId: true },
+    }),
+    // Every PRESENT/LATE attendance row — feeds Attendance %, Coverage and
+    // Hours per Employee below.
+    prisma.trainingAttendance.findMany({
+      where: { companyId, deletedAt: null, status: { in: ['PRESENT', 'LATE'] } },
+      select: {
+        employeeId: true, trainingScheduleId: true, nominationId: true,
+        trainingSchedule: { select: { status: true, scheduledDate: true, deletedAt: true } },
+      },
+    }),
     prisma.employee.count({ where: { companyId, deletedAt: null, status: 'active' } }),
     prisma.trainingEffectiveness.findMany({
       where: { companyId, deletedAt: null, scoreImprovement: { not: null } },
@@ -275,19 +301,42 @@ export async function GET(request: NextRequest) {
 
   // §42 KPI formulas.
   const completionPct = plannedSchedulesAll > 0 ? Math.round((completedSchedulesAll / plannedSchedulesAll) * 100) : 0;
-  const trainedEmployees = new Set(
-    (await prisma.trainingAttendance.findMany({
-      where: { companyId, deletedAt: null, status: { in: ['PRESENT', 'LATE'] } },
-      select: { employeeId: true },
-    })).map((a) => a.employeeId)
+  // Coverage = distinct currently-active employees who attended any session
+  // ÷ active employees. Leavers' attendance is excluded from the numerator,
+  // so this can never exceed 100%.
+  const activeEmpIds = new Set(employeesForGap.map((e) => e.id));
+  const trainedActiveEmployees = new Set(
+    presentAttendance.filter((a) => activeEmpIds.has(a.employeeId)).map((a) => a.employeeId)
   ).size;
-  const coveragePct = eligibleEmployees > 0 ? Math.round((trainedEmployees / eligibleEmployees) * 100) : 0;
-  const attendancePct = nominatedTotal > 0 ? Math.min(100, Math.round((attendedTotal / nominatedTotal) * 100)) : 0;
+  const coveragePct = eligibleEmployees > 0 ? Math.round((trainedActiveEmployees / eligibleEmployees) * 100) : 0;
+  // Attendance = approved nominations that have a PRESENT/LATE attendance
+  // row ÷ approved nominations. Matched by nominationId, or by the
+  // (schedule, employee) pair when the attendance row isn't linked — same
+  // unit on both sides, so ≤ 100%.
+  const presentByNomination = new Set(presentAttendance.map((a) => a.nominationId).filter((x): x is number => x != null));
+  const presentByPair = new Set(presentAttendance.map((a) => `${a.trainingScheduleId}-${a.employeeId}`));
+  const attendedNominations = approvedNominations.filter(
+    (n) => presentByNomination.has(n.id) || presentByPair.has(`${n.trainingScheduleId}-${n.employeeId}`)
+  ).length;
+  const attendancePct = approvedNominations.length > 0 ? Math.round((attendedNominations / approvedNominations.length) * 100) : 0;
   const assessedTotal = attemptsForPrePost.length;
   const passedTotal = assessmentResults.find((r) => r.result === 'PASS')?._count ?? 0;
   const assessmentPassPct = assessedTotal > 0 ? Math.round((passedTotal / assessedTotal) * 100) : 0;
-  const totalHoursYtd = months.reduce((s, m) => s + m.hours, 0);
-  const hoursPerEmployee = trainedEmployees > 0 ? Math.round((totalHoursYtd / trainedEmployees) * 10) / 10 : 0;
+  // Hours per Employee — numerator and denominator use the same 6-month
+  // window: hours of COMPLETED sessions dated in the window ÷ distinct
+  // employees who attended (PRESENT/LATE) those same sessions.
+  const hoursLast6Months = months.reduce((s, m) => s + m.hours, 0);
+  const attendeesLast6Months = new Set(
+    presentAttendance
+      .filter((a) =>
+        a.trainingSchedule.deletedAt == null &&
+        a.trainingSchedule.status === 'COMPLETED' &&
+        a.trainingSchedule.scheduledDate != null &&
+        a.trainingSchedule.scheduledDate >= sixMonthsAgo &&
+        a.trainingSchedule.scheduledDate < nextMonthStart)
+      .map((a) => a.employeeId)
+  ).size;
+  const hoursPerEmployee = attendeesLast6Months > 0 ? Math.round((hoursLast6Months / attendeesLast6Months) * 10) / 10 : 0;
 
   return NextResponse.json({
     data: {
@@ -307,6 +356,7 @@ export async function GET(request: NextRequest) {
         estimatedCostYtd: costYtdAgg.reduce((s, r) => s + Number(r.trainingProgram?.estimatedCost ?? 0), 0),
         budgetUtilizationPct: budgetBase > 0 ? Math.round((budgetUsed / budgetBase) * 100) : 0,
         mandatoryPending,
+        mandatoryPendingPostApproval,
         avgAssessmentScore: Math.round(Number(avgAssessmentAgg._avg.scorePercent ?? 0)),
         avgEffectivenessImprovement: Math.round(Number(avgImprovementAgg._avg.scoreImprovement ?? 0)),
         certificatesIssued,

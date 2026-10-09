@@ -30,6 +30,26 @@ import { DashboardStatCard } from './DashboardStatCard';
 import { AttendanceOverviewChart } from './AttendanceOverviewChart';
 import type { OverviewData } from './types';
 
+/**
+ * Fields the overview API added after `OverviewData` was written. All are
+ * optional so an older payload still renders (with the old fallbacks).
+ */
+type OverviewPayload = Omit<OverviewData, 'attendanceToday' | 'salaryCost' | 'statutory' | 'payrollRun' | 'attrition'> & {
+  attendanceToday: OverviewData['attendanceToday'] & { other?: number; off?: number; counted?: number };
+  salaryCost: Array<OverviewData['salaryCost'][number] & { totalEarnings?: number }>;
+  statutory: (NonNullable<OverviewData['statutory']> & { epsEmployer?: number }) | null;
+  payrollRun: (NonNullable<OverviewData['payrollRun']> & {
+    payAtRiskEstimate?: number;
+    holdLinesWithoutHistory?: number;
+  }) | null;
+  attrition: OverviewData['attrition'] & {
+    joins12m?: number;
+    openingHeadcount?: number;
+    closingHeadcount?: number;
+    averageHeadcount?: number;
+  };
+};
+
 // ── formatting ───────────────────────────────────────────────────────────────
 
 const nf = new Intl.NumberFormat('en-IN');
@@ -46,6 +66,8 @@ const GAUGE_PRESENT = '#6d4aff';
 const GAUGE_LATE = '#a3e635';
 const GAUGE_LEAVE = '#facc15';
 const GAUGE_ABSENT = '#f26b6b';
+/** Weekly-off / holiday / missing punch — neutral, carries no verdict. */
+const GAUGE_OTHER = '#94a3b8';
 const WARNING = '#f59e0b';
 const DANGER = '#f43f5e';
 
@@ -69,7 +91,7 @@ function inr(n: number) {
 // ── page ─────────────────────────────────────────────────────────────────────
 
 export default function OverviewDashboard() {
-  const [data, setData] = useState<OverviewData | null>(null);
+  const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Bumped by Retry — the effect below is the only place that fetches, so a
@@ -155,22 +177,33 @@ export default function OverviewDashboard() {
   // The newest run is often an empty draft for the month ahead, so the money
   // KPI reports the last run that was actually calculated.
   const latestCost = [...salaryCost].reverse().find((c) => c.gross > 0) ?? null;
+  // Gross holds recurring components only; OT and other earnings sit in
+  // otherEarningsTotal, so the cost figure is gross + other earnings.
+  const earningsOf = (c: { gross: number; totalEarnings?: number }) => c.totalEarnings ?? c.gross;
   const asOf = new Date(data.asOf).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
 
   // Late is a subset of present, so it is carved out rather than added — the
-  // four slices have to sum to the number of people actually marked today.
+  // five slices have to sum to the number of people actually marked today.
   const lateToday = Math.min(attendanceToday.late ?? 0, attendanceToday.present);
+  const otherToday =
+    attendanceToday.other ??
+    Math.max(0, attendanceToday.marked - attendanceToday.present - attendanceToday.onLeave - attendanceToday.absent);
+  // Rate denominator: marked rows minus weekly-offs and holidays.
+  const countedToday = attendanceToday.counted ?? attendanceToday.marked;
   const gaugeSegments = [
     { label: 'Present', value: attendanceToday.present - lateToday, color: GAUGE_PRESENT },
     { label: 'Late', value: lateToday, color: GAUGE_LATE },
     { label: 'On Leave', value: attendanceToday.onLeave, color: GAUGE_LEAVE },
     { label: 'Absent', value: attendanceToday.absent, color: GAUGE_ABSENT },
+    { label: 'Other', value: otherToday, color: GAUGE_OTHER },
   ];
 
+  // Employer PF = EPF (pfEmployer) + EPS (epsEmployer, its own column).
+  const pfEmployerTotal = statutory ? statutory.pfEmployer + (statutory.epsEmployer ?? 0) : 0;
   const statutoryTotal = statutory
-    ? statutory.pfEmployee + statutory.pfEmployer + statutory.esiEmployee +
+    ? statutory.pfEmployee + pfEmployerTotal + statutory.esiEmployee +
       statutory.esiEmployer + statutory.professionalTax + statutory.tds
     : 0;
 
@@ -202,8 +235,10 @@ export default function OverviewDashboard() {
           count={attendanceToday.marked > 0 ? attendanceToday.present : undefined}
           hint={
             attendanceToday.marked > 0 && attendanceToday.rate != null
-              ? `${attendanceToday.rate}% present of marked`
-              : 'Attendance not marked for today yet'
+              ? `${attendanceToday.rate}% of ${nf.format(countedToday)} due (excl. week-off/holiday)`
+              : attendanceToday.marked > 0
+                ? 'Week-off / holiday for everyone marked'
+                : 'Attendance not marked for today yet'
           }
         />
         <DashboardStatCard
@@ -214,12 +249,14 @@ export default function OverviewDashboard() {
         />
         <DashboardStatCard
           label="Monthly Salary Cost"
-          value={latestCost ? inrShort(latestCost.gross) : '—'}
-          count={latestCost ? latestCost.gross : undefined}
+          value={latestCost ? inrShort(earningsOf(latestCost)) : '—'}
+          count={latestCost ? earningsOf(latestCost) : undefined}
           format={inrShort}
           hint={
             latestCost
-              ? `${latestCost.label} gross · incl. ${inrShort(latestCost.ot)} OT`
+              ? latestCost.totalEarnings != null
+                ? `${latestCost.label} total earnings · incl. ${inrShort(latestCost.ot)} OT`
+                : `${latestCost.label} gross · excl. ${inrShort(latestCost.ot)} OT`
               : 'No payroll run calculated yet'
           }
         />
@@ -230,7 +267,9 @@ export default function OverviewDashboard() {
           format={(n) => `${n.toFixed(1)}%`}
           hint={
             hasAttrition
-              ? `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} vs headcount today`
+              ? attrition.averageHeadcount != null
+                ? `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} ÷ avg headcount ${nf.format(attrition.averageHeadcount)}`
+                : `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} vs headcount today`
               : 'No exit records in the last 12 months'
           }
         />
@@ -246,17 +285,23 @@ export default function OverviewDashboard() {
             height={210}
             centerValue={
               attendanceToday.marked > 0
-                ? `${nf.format(attendanceToday.present)} (${attendanceToday.rate}%)`
+                ? attendanceToday.rate != null
+                  ? `${nf.format(attendanceToday.present)} (${attendanceToday.rate}%)`
+                  : nf.format(attendanceToday.present)
                 : '—'
             }
             centerCaption={
               attendanceToday.marked > 0
-                ? `present of ${nf.format(attendanceToday.marked)} marked`
+                ? `present of ${nf.format(countedToday)} due · ${nf.format(attendanceToday.marked)} marked`
                 : undefined
             }
           />
           <div className="mt-auto pt-3">
             <Row label={<Legend color={GAUGE_LATE}>Late arrivals</Legend>} value={nf.format(lateToday)} />
+            <Row
+              label={<Legend color={GAUGE_OTHER}>Other (week-off / holiday / missing punch)</Legend>}
+              value={nf.format(otherToday)}
+            />
             <Row label="Not marked yet" value={nf.format(attendanceToday.unmarked)} />
           </div>
         </Panel>
@@ -327,16 +372,16 @@ export default function OverviewDashboard() {
           )}
         </Panel>
 
-        <Panel title="Salary Cost Trend" caption="Total gross · last 6 payroll runs">
+        <Panel title="Salary Cost Trend" caption="Total earnings (gross + OT & other) · last 6 payroll runs">
           {salaryCost.length === 0 ? (
             <PanelEmpty message="No payroll run has been calculated yet." />
           ) : (
             <div style={{ height: 280 }}>
               <ReportBarChart
-                data={salaryCost}
+                data={salaryCost.map((c) => ({ ...c, totalEarnings: earningsOf(c) }))}
                 xKey="label"
-                yKey="gross"
-                seriesName="Gross"
+                yKey="totalEarnings"
+                seriesName="Total earnings"
                 yAxisWidth={62}
                 axisFormatter={inrShort}
                 valueFormatter={inr}
@@ -383,7 +428,11 @@ export default function OverviewDashboard() {
               </thead>
               <tbody>
                 {[
-                  { head: 'Provident Fund (PF)', ee: statutory.pfEmployee, er: statutory.pfEmployer },
+                  {
+                    head: statutory.epsEmployer != null ? 'Provident Fund (PF) · er incl. EPS' : 'Provident Fund (PF)',
+                    ee: statutory.pfEmployee,
+                    er: pfEmployerTotal,
+                  },
                   { head: 'ESI', ee: statutory.esiEmployee, er: statutory.esiEmployer },
                   { head: 'Professional Tax', ee: statutory.professionalTax, er: null },
                   { head: 'TDS (Income Tax)', ee: statutory.tds, er: null },
@@ -426,7 +475,18 @@ export default function OverviewDashboard() {
                     </span>
                   }
                 />
-                <Row label="Gross at risk (hold)" value={inr(payrollRun.grossAtRisk)} />
+                {payrollRun.payAtRiskEstimate != null ? (
+                  <Row
+                    label="Net pay at risk (hold, est.)"
+                    value={
+                      <span title="Estimated from each held employee's last OK payroll line — attendance holds zero the held line's own amounts">
+                        {inr(payrollRun.payAtRiskEstimate)}
+                      </span>
+                    }
+                  />
+                ) : (
+                  <Row label="Gross at risk (hold)" value={inr(payrollRun.grossAtRisk)} />
+                )}
               </div>
             </>
           )}

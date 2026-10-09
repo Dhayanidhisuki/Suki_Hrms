@@ -20,6 +20,10 @@ interface AttritionPayload {
     months: Array<{ label: string; exits: number }>;
     totalExits12m: number;
     rate: number;
+    /** Added later — absent on an older payload. */
+    joins12m?: number;
+    openingHeadcount?: number;
+    averageHeadcount?: number;
   };
 }
 
@@ -74,8 +78,7 @@ export default function AttritionDashboardPage() {
   const { attrition, headcount } = data;
   const hasExits = attrition.months.some((m) => m.exits > 0);
   const worst = [...attrition.months].sort((a, b) => b.exits - a.exits)[0];
-  const monthsWithExits = attrition.months.filter((m) => m.exits > 0).length;
-  const avgPerMonth = monthsWithExits > 0 ? attrition.totalExits12m / 12 : 0;
+  const avgPerMonth = attrition.totalExits12m / 12;
 
   return (
     <div className="space-y-6">
@@ -93,7 +96,10 @@ export default function AttritionDashboardPage() {
             label: 'Attrition Rate (12 mo)',
             value: hasExits ? `${attrition.rate}%` : '—',
             icon: TrendingDown,
-            subtext: 'Exits vs headcount today',
+            subtext:
+              attrition.averageHeadcount != null
+                ? `Exits ÷ avg headcount (${attrition.averageHeadcount})`
+                : 'Exits vs headcount today',
           },
           {
             id: 'exits',
@@ -107,14 +113,17 @@ export default function AttritionDashboardPage() {
             label: 'Average per Month',
             value: hasExits ? avgPerMonth.toFixed(1) : '—',
             icon: CalendarX,
-            subtext: hasExits ? `Across ${monthsWithExits} active month(s)` : 'No exits recorded',
+            subtext: hasExits ? 'Total exits ÷ 12 months' : 'No exits recorded',
           },
           {
             id: 'headcount',
             label: 'Current Headcount',
             value: headcount.total,
             icon: Users,
-            subtext: 'Denominator for the rate',
+            subtext:
+              attrition.openingHeadcount != null
+                ? `Active today · ${attrition.openingHeadcount} a year ago (est.)`
+                : 'Denominator for the rate',
           },
         ]}
       />

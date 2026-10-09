@@ -16,6 +16,10 @@ interface DashboardData {
   absentToday: number;
   onLeaveToday: number;
   missingPunchToday: number;
+  lopToday?: number;
+  notMarkedToday?: number;
+  directReportCount?: number;
+  teamListTotal?: number;
   pendingApprovals: {
     mispunch: number;
     ot: number;
@@ -74,12 +78,23 @@ export default function ManagerDashboardPage() {
       <h1 style={{ fontSize: 24, fontWeight: 600, marginBottom: 16 }}>Manager Dashboard — My Team</h1>
 
       <KPIGrid>
-        <KPICard label="Team Size" value={data.teamSize} tone="info" />
+        <KPICard
+          label="Team Size"
+          value={data.teamSize}
+          subtitle={data.directReportCount != null ? `${data.directReportCount} direct · ${data.teamSize - data.directReportCount} indirect` : undefined}
+          tone="info"
+        />
         <KPICard label="Present Today" value={data.presentToday} tone="success" />
-        <KPICard label="Absent Today" value={data.absentToday} tone="danger" />
+        <KPICard
+          label="Absent Today"
+          value={data.absentToday}
+          subtitle={(data.lopToday ?? 0) > 0 ? `incl. ${data.lopToday} LOP` : undefined}
+          tone="danger"
+        />
         <KPICard label="On Leave Today" value={data.onLeaveToday} tone="info" />
         <KPICard label="Missing Punch" value={data.missingPunchToday} tone="warning" />
-        <KPICard label="Pending Approvals" value={totalPending} tone="warning" />
+        <KPICard label="Not Marked Today" value={data.notMarkedToday ?? 0} subtitle="No attendance row yet" tone="accent" />
+        <KPICard label="Pending Approvals" value={totalPending} subtitle="Direct reports, awaiting you" tone="warning" />
       </KPIGrid>
 
       {/* Pending Approvals Section */}
@@ -95,6 +110,11 @@ export default function ManagerDashboardPage() {
       {/* Team List */}
       <h2 style={{ fontSize: 18, fontWeight: 600, marginTop: 24, marginBottom: 12 }}>
         Team — Today's Status
+        {data.teamListTotal != null && data.teamListTotal > data.teamList.length && (
+          <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8 }}>
+            showing {data.teamList.length} of {data.teamListTotal}
+          </span>
+        )}
       </h2>
       {data.teamList.length === 0 ? (
         <div style={{ color: '#888', padding: 16 }}>No team members found.</div>

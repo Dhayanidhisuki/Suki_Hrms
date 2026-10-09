@@ -63,26 +63,54 @@ export async function GET(request: NextRequest) {
       acc.healthInsurance += Number(l.healthInsurance);
       acc.licAmount += Number(l.licAmount);
       acc.netSalary += Number(l.netSalary);
+      acc.epsEmployer += Number(l.epsEmployer);
       return acc;
     },
-    { grossEarnings: 0, otAmount: 0, otherEarnings: 0, pfEmployee: 0, pfEmployer: 0, esiEmployee: 0, esiEmployer: 0, professionalTax: 0, tds: 0, otherDeductions: 0, lomAmount: 0, lwfAmount: 0, healthInsurance: 0, licAmount: 0, netSalary: 0 }
+    { epsEmployer: 0, grossEarnings: 0, otAmount: 0, otherEarnings: 0, pfEmployee: 0, pfEmployer: 0, esiEmployee: 0, esiEmployer: 0, professionalTax: 0, tds: 0, otherDeductions: 0, lomAmount: 0, lwfAmount: 0, healthInsurance: 0, licAmount: 0, netSalary: 0 }
+  );
+
+  // KPI definitions — the same everywhere on the payroll dashboards:
+  //   Total Earnings      = grossEarnings + otherEarningsTotal (OT lives inside otherEarnings)
+  //   Employee Deductions = pfEmployee + esiEmployee + PT + TDS + otherDeductionsTotal
+  //                         (LOM/LWF/health/LIC/loan/canteen are already inside otherDeductionsTotal)
+  //   Net                 = Σ netSalary (≈ Earnings − Deductions)
+  //   Employer contrib.   = pfEmployer + epsEmployer + esiEmployer
+  // Amounts are OK (paid) lines only; HOLD lines are counted in headcount and
+  // their amounts reported separately under holdTotals.
+  const earningsOf = (l: (typeof lines)[number]) => Number(l.grossEarnings) + Number(l.otherEarningsTotal);
+  const deductionsOf = (l: (typeof lines)[number]) =>
+    Number(l.pfEmployee) + Number(l.esiEmployee) + Number(l.professionalTax) + Number(l.tds) + Number(l.otherDeductionsTotal);
+  const totalEarnings = totals.grossEarnings + totals.otherEarnings;
+  const employeeDeductions = totals.pfEmployee + totals.esiEmployee + totals.professionalTax + totals.tds + totals.otherDeductions;
+  const employerContributions = totals.pfEmployer + totals.epsEmployer + totals.esiEmployer;
+  const holdTotals = holdLines.reduce(
+    (acc, l) => {
+      acc.totalEarnings += earningsOf(l);
+      acc.employeeDeductions += deductionsOf(l);
+      acc.netSalary += Number(l.netSalary);
+      return acc;
+    },
+    { totalEarnings: 0, employeeDeductions: 0, netSalary: 0 }
   );
 
   // By department.
-  const byDept = new Map<string, { count: number; gross: number; net: number }>();
+  const byDept = new Map<string, { count: number; gross: number; net: number; earnings: number; deductions: number }>();
   for (const l of okLines) {
     const dept = l.employee.jobInfos[0]?.department?.name ?? 'Unknown';
-    const existing = byDept.get(dept) ?? { count: 0, gross: 0, net: 0 };
+    const existing = byDept.get(dept) ?? { count: 0, gross: 0, net: 0, earnings: 0, deductions: 0 };
     existing.count++;
     existing.gross += Number(l.grossEarnings);
     existing.net += Number(l.netSalary);
+    existing.earnings += earningsOf(l);
+    existing.deductions += deductionsOf(l);
     byDept.set(dept, existing);
   }
 
   const report = {
     run: { id: run.id, year: run.year, month: run.month, status: run.status },
-    headcount: { total: lines.length, ok: okLines.length, hold: holdLines.length },
-    totals,
+    headcount: { total: lines.length, ok: okLines.length, hold: holdLines.length, other: lines.length - okLines.length - holdLines.length },
+    totals: { ...totals, totalEarnings, employeeDeductions, employerContributions },
+    holdTotals,
     byDepartment: Array.from(byDept.entries()).map(([dept, data]) => ({ department: dept, ...data })),
     holdReasons: holdLines.map((l) => ({
       employeeCode: l.employee.employeeCode,
@@ -98,19 +126,23 @@ export async function GET(request: NextRequest) {
       ['Headcount (OK)', String(okLines.length)],
       ['Headcount (HOLD)', String(holdLines.length)],
       ['Gross Earnings', totals.grossEarnings.toFixed(2)],
-      ['OT Amount', totals.otAmount.toFixed(2)],
       ['Other Earnings', totals.otherEarnings.toFixed(2)],
+      ['  of which OT', totals.otAmount.toFixed(2)],
+      ['Total Earnings', totalEarnings.toFixed(2)],
       ['PF Employee', totals.pfEmployee.toFixed(2)],
       ['PF Employer', totals.pfEmployer.toFixed(2)],
       ['ESI Employee', totals.esiEmployee.toFixed(2)],
+      ['EPS Employer', totals.epsEmployer.toFixed(2)],
       ['ESI Employer', totals.esiEmployer.toFixed(2)],
       ['Professional Tax', totals.professionalTax.toFixed(2)],
       ['TDS', totals.tds.toFixed(2)],
-      ['LOM Amount', totals.lomAmount.toFixed(2)],
-      ['LWF Amount', totals.lwfAmount.toFixed(2)],
-      ['Health Insurance', totals.healthInsurance.toFixed(2)],
-      ['LIC Amount', totals.licAmount.toFixed(2)],
       ['Other Deductions', totals.otherDeductions.toFixed(2)],
+      ['  of which LOM', totals.lomAmount.toFixed(2)],
+      ['  of which LWF', totals.lwfAmount.toFixed(2)],
+      ['  of which Health Insurance', totals.healthInsurance.toFixed(2)],
+      ['  of which LIC', totals.licAmount.toFixed(2)],
+      ['Employee Deductions', employeeDeductions.toFixed(2)],
+      ['Employer Contributions (PF+EPS+ESI)', employerContributions.toFixed(2)],
       ['Net Salary', totals.netSalary.toFixed(2)],
     ];
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');

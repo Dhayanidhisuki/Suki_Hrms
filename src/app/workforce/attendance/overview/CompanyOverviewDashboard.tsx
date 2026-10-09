@@ -19,6 +19,13 @@ interface MonthPoint {
   month: number;
   label: string;
   counts: Record<DayStatusBucket, number>;
+  /** Worked days with overlapping OT / early-out sub-counts (absent on older responses). */
+  worked?: { presentDays: number; otDays: number; earlyOutDays: number };
+}
+
+/** Every worked day — the present, overtime and early-out buckets together. */
+function workedDays(p: MonthPoint): number {
+  return p.worked?.presentDays ?? p.counts.present + p.counts.overtime + p.counts['early-out'];
 }
 
 interface CompanyOverviewResponse {
@@ -94,14 +101,14 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
   const rateSeries = trend.map((p) => ({ label: p.label, value: attendanceRate(p.counts) }));
   const statusSeries = trend.map((p) => ({
     label: p.label,
-    present: p.counts.present,
+    present: workedDays(p),
     absent: p.counts.absent,
     lop: p.counts.lop,
     leave: p.counts.leave,
   }));
   const overall = trend.reduce(
     (acc, p) => ({
-      present: acc.present + p.counts.present,
+      present: acc.present + workedDays(p),
       lop: acc.lop + p.counts.lop,
       leave: acc.leave + p.counts.leave,
       absent: acc.absent + p.counts.absent,
@@ -117,13 +124,16 @@ export default function CompanyOverviewDashboard({ year, month }: { year: number
         </h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
           <KPICard label="Total Employees" value={totalActiveEmployees} tone="info" icon={<Users />} />
-          <KPICard label="Present" value={c.present} tone="success" icon={<CircleCheck />} />
-          <KPICard label="Absent" value={c.absent} tone="danger" icon={<CircleX />} />
-          <KPICard label="LOP" value={c.lop} tone="danger" icon={<AlertTriangle />} />
-          <KPICard label="Early Out" value={c['early-out']} tone="warning" icon={<Clock />} />
-          <KPICard label="Overtime" value={c.overtime} tone="info" icon={<Briefcase />} />
-          <KPICard label="Leave" value={c.leave} tone="accent" icon={<CalendarDays />} />
+          <KPICard label="Present days" value={workedDays(selectedMonth)} tone="success" icon={<CircleCheck />} />
+          <KPICard label="Absent days" value={c.absent} tone="danger" icon={<CircleX />} />
+          <KPICard label="LOP days" value={c.lop} tone="danger" icon={<AlertTriangle />} />
+          <KPICard label="Early-out days (of present)" value={selectedMonth.worked?.earlyOutDays ?? c['early-out']} tone="warning" icon={<Clock />} />
+          <KPICard label="OT days (of present)" value={selectedMonth.worked?.otDays ?? c.overtime} tone="info" icon={<Briefcase />} />
+          <KPICard label="Leave days" value={c.leave} tone="accent" icon={<CalendarDays />} />
         </div>
+        <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+          Employee-days this month. OT and early-out days are part of present days and can overlap each other, so the cards do not add up to a total.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

@@ -20,6 +20,8 @@ interface Kpis {
   estimatedCostYtd: number;
   budgetUtilizationPct: number;
   mandatoryPending: number;
+  /** Mandatory nominations already past approval (NOMINATED/APPROVED). */
+  mandatoryPendingPostApproval?: number;
   avgAssessmentScore: number;
   avgEffectivenessImprovement: number;
   certificatesIssued: number;
@@ -122,9 +124,12 @@ export default function TrainingDashboardPage() {
     { key: 'status', label: 'Status' },
   ];
 
+  // Mandatory PENDING nominations are already inside nominationsPending, so
+  // only the mandatory ones past approval are added here — no double count.
+  const mandatoryApprovedPending = kpis?.mandatoryPendingPostApproval ?? 0;
   const attentionTotal =
     (kpis?.tnaPending ?? 0) + (kpis?.nominationsPending ?? 0) +
-    (kpis?.feedbackPending ?? 0) + (kpis?.mandatoryPending ?? 0);
+    (kpis?.feedbackPending ?? 0) + mandatoryApprovedPending;
 
   return (
     <div className="space-y-5">
@@ -150,7 +155,7 @@ export default function TrainingDashboardPage() {
         <AttentionChip label="Pending TNA requests" value={kpis?.tnaPending ?? 0} tone="warn" />
         <AttentionChip label="Nominations awaiting approval" value={kpis?.nominationsPending ?? 0} tone="warn" />
         <AttentionChip label="Feedback forms pending" value={kpis?.feedbackPending ?? 0} tone="warn" />
-        <AttentionChip label="Mandatory training pending" value={kpis?.mandatoryPending ?? 0} tone="warn" />
+        <AttentionChip label="Mandatory training pending (approved)" value={mandatoryApprovedPending} tone="warn" />
       </div>
 
       <Tabs<DashTab>
@@ -208,7 +213,7 @@ export default function TrainingDashboardPage() {
               <StatTile label="Venues" value={kpis?.venues ?? 0} />
               <StatTile label="Certificates Issued" value={kpis?.certificatesIssued ?? 0} />
               <StatTile label="Training Hours (Month)" value={kpis?.trainingHoursThisMonth ?? 0} />
-              <StatTile label="Hours / Employee" value={kpis?.hoursPerEmployee ?? 0} />
+              <StatTile label="Hours / Employee" value={kpis?.hoursPerEmployee ?? 0} hint="Last 6 months" />
             </div>
           </SectionCard>
           <SectionCard title="Outcomes (§42)">
@@ -223,7 +228,7 @@ export default function TrainingDashboardPage() {
           </SectionCard>
           <SectionCard title="Gaps & Compliance">
             <div className="grid grid-cols-2 gap-2">
-              <StatTile label="Competency Records" value={kpis?.competencyGaps ?? 0} />
+              <StatTile label="Competency Ratings" value={kpis?.competencyGaps ?? 0} hint="Employee competency ratings on file" />
               <StatTile label="Competency Gap" value={`${kpis?.competencyGapPct ?? 0}%`} />
               <StatTile label="Skill Gap" value={`${kpis?.skillGapPct ?? 0}%`} />
               <StatTile label="Gap Closure" value={`${kpis?.gapClosurePct ?? 0}%`} />
@@ -233,7 +238,7 @@ export default function TrainingDashboardPage() {
           </SectionCard>
           <SectionCard title="Budget">
             <div className="grid grid-cols-2 gap-2">
-              <StatTile label="Est. Cost YTD" value={kpis?.estimatedCostYtd ?? 0} hint="All recorded cost heads" />
+              <StatTile label="Est. Cost YTD" value={kpis?.estimatedCostYtd ?? 0} hint="Program estimated cost × sessions completed this year" />
               <StatTile label="Budget Utilization" value={`${kpis?.budgetUtilizationPct ?? 0}%`} hint={kpis && kpis.budgetUtilizationPct > 90 ? 'Over 90% used' : 'Within budget'} />
             </div>
           </SectionCard>

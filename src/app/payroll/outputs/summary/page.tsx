@@ -11,9 +11,9 @@ import { PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGri
 
 interface SummaryData {
   run: { id: number; year: number; month: number; status: string };
-  headcount: { total: number; ok: number; hold: number };
+  headcount: { total: number; ok: number; hold: number; other?: number };
   totals: Record<string, number>;
-  byEmployeeType: Array<{ employeeTypeId: number; employeeTypeName: string; count: number; gross: number; net: number }>;
+  byEmployeeType: Array<{ employeeTypeId: number; employeeTypeName: string; count: number; gross: number; earnings?: number; net: number }>;
   holdReasons: Array<{ employeeCode: string; name: string; holdReason: string | null }>;
 }
 
@@ -82,7 +82,42 @@ function PayrollSummaryContent() {
 
   useEffect(() => { fetchSummary(); }, [fetchSummary]);
 
-  const fmt = (n: number) => n.toFixed(2);
+  const fmt = (n: number | undefined) => (n ?? 0).toFixed(2);
+
+  // Rows ordered so the card reconciles: Total Earnings − Employee Deductions
+  // ≈ Net. "of which" rows are already inside the line above them. Employer
+  // contributions are a cost on top, not deducted from pay.
+  type TotalRow = { label: string; value: number; kind: 'earn' | 'ded' | 'sub' | 'total' | 'employer' };
+  const totalRows: TotalRow[] = summary
+    ? ((): TotalRow[] => {
+        const t = summary.totals;
+        const v = (k: string) => t[k] ?? 0;
+        const earnings = t.totalEarnings ?? v('grossEarnings') + v('otherEarnings');
+        const deductions = t.employeeDeductions ?? v('pfEmployee') + v('esiEmployee') + v('professionalTax') + v('tds') + v('otherDeductions');
+        const employer = t.employerContributions ?? v('pfEmployer') + v('epsEmployer') + v('esiEmployer');
+        return [
+          { label: 'Gross Earnings', value: v('grossEarnings'), kind: 'earn' },
+          { label: 'Other Earnings', value: v('otherEarnings'), kind: 'earn' },
+          { label: 'of which Overtime', value: v('otAmount'), kind: 'sub' },
+          { label: 'Total Earnings', value: earnings, kind: 'total' },
+          { label: 'PF Employee', value: v('pfEmployee'), kind: 'ded' },
+          { label: 'ESI Employee', value: v('esiEmployee'), kind: 'ded' },
+          { label: 'Professional Tax', value: v('professionalTax'), kind: 'ded' },
+          { label: 'TDS', value: v('tds'), kind: 'ded' },
+          { label: 'Other Deductions', value: v('otherDeductions'), kind: 'ded' },
+          { label: 'of which LOM', value: v('lomAmount'), kind: 'sub' },
+          { label: 'of which LWF', value: v('lwfAmount'), kind: 'sub' },
+          { label: 'of which Health Insurance', value: v('healthInsurance'), kind: 'sub' },
+          { label: 'of which LIC', value: v('licAmount'), kind: 'sub' },
+          { label: 'Employee Deductions', value: deductions, kind: 'total' },
+          { label: 'Net Salary', value: v('netSalary'), kind: 'total' },
+          { label: 'PF Employer', value: v('pfEmployer'), kind: 'employer' },
+          { label: 'EPS Employer', value: v('epsEmployer'), kind: 'employer' },
+          { label: 'ESI Employer', value: v('esiEmployer'), kind: 'employer' },
+          { label: 'Employer Contributions', value: employer, kind: 'total' },
+        ];
+      })()
+    : [];
 
   return (
     <div className="space-y-4">
@@ -113,26 +148,48 @@ function PayrollSummaryContent() {
         <div className="space-y-4">
           {/* Headcount */}
           <KPIGrid columns={3}>
-            <KPICard label="Total Employees" value={summary.headcount.total} tone="info" />
+            <KPICard
+              label="Total Employees"
+              value={summary.headcount.total}
+              tone="info"
+              subtitle={(summary.headcount.other ?? 0) > 0 ? `${summary.headcount.other} pending (neither OK nor hold)` : undefined}
+            />
             <KPICard label="Processed (OK)" value={summary.headcount.ok} tone="success" />
             <KPICard label="On Hold" value={summary.headcount.hold} tone={summary.headcount.hold > 0 ? 'warning' : 'success'} />
           </KPIGrid>
 
           {/* Totals */}
           <SectionCard title="Totals">
-            <div className="grid grid-cols-2 gap-x-8 gap-y-2 md:grid-cols-3">
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Gross Earnings</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>+{fmt(summary.totals.grossEarnings)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>OT Amount</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>+{fmt(summary.totals.otAmount)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Other Earnings</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-success)' }}>+{fmt(summary.totals.otherEarnings)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>PF Employee</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.pfEmployee)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>PF Employer</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>{fmt(summary.totals.pfEmployer)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>ESI Employee</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.esiEmployee)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Professional Tax</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.professionalTax)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>TDS</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.tds)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>LOM</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.lomAmount)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>LWF</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.lwfAmount)}</span></div>
-              <div className="flex justify-between"><span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Health Insurance</span><span className="text-sm font-medium tabular-nums" style={{ color: 'var(--color-warning)' }}>-{fmt(summary.totals.healthInsurance)}</span></div>
-              <div className="mt-2 flex justify-between border-t pt-2" style={{ borderColor: 'var(--border-main)' }}><span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Net Salary</span><span className="text-sm font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(summary.totals.netSalary)}</span></div>
+            <p className="mb-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+              Processed (OK) lines only. Indented rows are already included in the line above.
+            </p>
+            <div className="max-w-xl space-y-1.5">
+              {totalRows.map((r) => (
+                <div
+                  key={r.label}
+                  className={`flex justify-between ${r.kind === 'total' ? 'border-t pt-1.5' : ''} ${r.kind === 'sub' ? 'pl-6' : ''}`}
+                  style={r.kind === 'total' ? { borderColor: 'var(--border-main)' } : undefined}
+                >
+                  <span
+                    className={r.kind === 'total' ? 'text-sm font-semibold' : r.kind === 'sub' ? 'text-xs' : 'text-sm'}
+                    style={{ color: r.kind === 'total' ? 'var(--text-primary)' : r.kind === 'sub' ? 'var(--text-muted)' : 'var(--text-secondary)' }}
+                  >
+                    {r.label}
+                  </span>
+                  <span
+                    className={`tabular-nums ${r.kind === 'total' ? 'text-sm font-bold' : r.kind === 'sub' ? 'text-xs' : 'text-sm font-medium'}`}
+                    style={{
+                      color: r.kind === 'earn' ? 'var(--color-success)'
+                        : r.kind === 'ded' ? 'var(--color-warning)'
+                        : r.kind === 'sub' ? 'var(--text-muted)'
+                        : r.kind === 'employer' ? 'var(--text-secondary)'
+                        : 'var(--text-primary)',
+                    }}
+                  >
+                    {r.kind === 'earn' ? '+' : r.kind === 'ded' ? '-' : ''}{fmt(r.value)}
+                  </span>
+                </div>
+              ))}
             </div>
           </SectionCard>
 
@@ -145,7 +202,7 @@ function PayrollSummaryContent() {
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
                       <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Count</th>
-                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Gross</th>
+                      <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Earnings</th>
                       <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Net</th>
                     </tr>
                   </thead>
@@ -154,7 +211,7 @@ function PayrollSummaryContent() {
                       <tr key={t.employeeTypeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{t.employeeTypeName}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(t.gross)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(t.earnings ?? t.gross)}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(t.net)}</td>
                       </tr>
                     ))}

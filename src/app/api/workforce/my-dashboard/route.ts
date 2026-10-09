@@ -197,8 +197,10 @@ export async function GET(request: NextRequest) {
     // real running balance (earned/used/expired); the rest have no quota
     // concept, so "approved this year" is the closest analogue to a balance.
     prisma.compOffBalance.findUnique({ where: { employeeId: ownEmployeeId } }),
-    prisma.wfhRequest.count({ where: { employeeId: ownEmployeeId, status: 'approved', fromDate: { gte: yearStart, lt: yearEnd } } }),
-    prisma.onDutyRequest.count({ where: { employeeId: ownEmployeeId, status: 'approved', fromDate: { gte: yearStart, lt: yearEnd } } }),
+    // Rows, not counts — the dashboard shows days (sum of each request's
+    // span) as well as the request count.
+    prisma.wfhRequest.findMany({ where: { employeeId: ownEmployeeId, status: 'approved', fromDate: { gte: yearStart, lt: yearEnd } }, select: { fromDate: true, toDate: true } }),
+    prisma.onDutyRequest.findMany({ where: { employeeId: ownEmployeeId, status: 'approved', fromDate: { gte: yearStart, lt: yearEnd } }, select: { fromDate: true, toDate: true } }),
     prisma.mispunchCorrection.count({ where: { employeeId: ownEmployeeId, status: 'approved', date: { gte: yearStart, lt: yearEnd } } }),
     prisma.shiftChangeRequest.count({ where: { employeeId: ownEmployeeId, status: 'approved', requestedDate: { gte: yearStart, lt: yearEnd } } }),
     prisma.dailyAttendance.aggregate({
@@ -239,12 +241,12 @@ export async function GET(request: NextRequest) {
     approvals = { leave: aLeave, mispunch: aMispunch, permission: aPermission, onDuty: aOnDuty, wfh: aWfh, ot: aOt };
   }
 
-  // Permission balance for the current month. Uses the same helper as the ESS
-  // permission page and the HR usage view, and counts pending hours the same
-  // way, so all three agree on what is left. Always the real current month —
-  // the dashboard's year/month selector drives the attendance chart, not this.
-  const permMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const permMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  // Permission balance for the selected month (the dashboard's year/month
+  // selector). Uses the same helper as the ESS permission page and the HR
+  // usage view, and counts pending hours the same way, so all three agree on
+  // what is left.
+  const permMonthStart = monthStart;
+  const permMonthEnd = monthEnd;
   const [permFreeHours, permRequests] = await Promise.all([
     getFreeHoursPerMonth(scope.companyId),
     prisma.permissionRequest.findMany({
@@ -261,6 +263,10 @@ export async function GET(request: NextRequest) {
   const permUsed = permApproved + permPending;
 
   const job = employee.jobInfos[0];
+
+  // Calendar days covered by a set of requests (inclusive from/to).
+  const spanDays = (rows: { fromDate: Date; toDate: Date }[]) =>
+    rows.reduce((acc, r) => acc + Math.max(0, Math.round((r.toDate.getTime() - r.fromDate.getTime()) / 86400000) + 1), 0);
 
     return NextResponse.json({
       profile: {
@@ -324,6 +330,8 @@ export async function GET(request: NextRequest) {
         otRequest: reqOtRequest,
       },
       permission: {
+        year,
+        month,
         freeHoursPerMonth: permFreeHours,
         approvedHours: Number(permApproved.toFixed(2)),
         pendingHours: Number(permPending.toFixed(2)),
@@ -343,8 +351,9 @@ export async function GET(request: NextRequest) {
       // year" is the closest analogue to "how much have I used," alongside
       // the same pending count `requests` above already carries.
       serviceRecords: {
-        wfh: { approvedYear: wfhApprovedYear, pendingNow: reqWfh },
-        onDuty: { approvedYear: onDutyApprovedYear, pendingNow: reqOnDuty },
+        // approvedYear stays a request count; approvedDaysYear sums the days.
+        wfh: { approvedYear: wfhApprovedYear.length, approvedDaysYear: spanDays(wfhApprovedYear), pendingNow: reqWfh },
+        onDuty: { approvedYear: onDutyApprovedYear.length, approvedDaysYear: spanDays(onDutyApprovedYear), pendingNow: reqOnDuty },
         mispunch: { approvedYear: mispunchApprovedYear, pendingNow: reqMispunch },
         shiftChange: { approvedYear: shiftChangeApprovedYear, pendingNow: reqShiftChange },
         ot: {

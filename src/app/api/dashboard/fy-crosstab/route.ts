@@ -16,6 +16,14 @@
  * scale with headcount x months. Grouping in SQL keeps the result proportional
  * to (months x departments) instead.
  *
+ * Measures (shared payroll KPI definitions):
+ *   salary    = Total Earnings = grossEarnings + otherEarningsTotal (OT is
+ *               inside otherEarnings), summed over OK (paid) lines only
+ *   employees = payroll lines of any status (HOLD included) — headcount on the
+ *               payroll that month, not only those paid
+ *   paidEmployees = OK lines only — the divisor for salaryPerEmployee
+ *   overtime / pf / esi = OK lines only
+ *
  * `fy=2026` means April 2026 -> March 2027, the convention the legacy ERP
  * screen uses.
  */
@@ -49,6 +57,7 @@ interface PayrollDimRow {
   employeeCode?: string | null;
   employeeName?: string | null;
   employees: number;
+  paidEmployees: number;
   gross: number;
   ot: number;
   pf: number;
@@ -114,10 +123,11 @@ export async function GET(request: NextRequest) {
         e.[employeeCode] AS employeeCode,
         LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,
         COUNT(*) AS employees,
-        SUM(l.[grossEarnings]) AS gross,
-        SUM(l.[otAmount]) AS ot,
-        SUM(l.[pfEmployee]) AS pf,
-        SUM(l.[esiEmployee]) AS esi
+        SUM(CASE WHEN l.[status] = 'OK' THEN 1 ELSE 0 END) AS paidEmployees,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[grossEarnings] + l.[otherEarningsTotal] ELSE 0 END) AS gross,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[otAmount] ELSE 0 END) AS ot,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[pfEmployee] ELSE 0 END) AS pf,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[esiEmployee] ELSE 0 END) AS esi
       FROM [PayrollLine] l
       INNER JOIN [PayrollRun] r ON r.[id] = l.[payrollRunId]
       INNER JOIN [Employee] e ON e.[id] = l.[employeeId]
@@ -139,10 +149,11 @@ export async function GET(request: NextRequest) {
         d.[name] AS department,
         u.[name] AS unit,
         COUNT(*) AS employees,
-        SUM(l.[grossEarnings]) AS gross,
-        SUM(l.[otAmount]) AS ot,
-        SUM(l.[pfEmployee]) AS pf,
-        SUM(l.[esiEmployee]) AS esi
+        SUM(CASE WHEN l.[status] = 'OK' THEN 1 ELSE 0 END) AS paidEmployees,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[grossEarnings] + l.[otherEarningsTotal] ELSE 0 END) AS gross,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[otAmount] ELSE 0 END) AS ot,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[pfEmployee] ELSE 0 END) AS pf,
+        SUM(CASE WHEN l.[status] = 'OK' THEN l.[esiEmployee] ELSE 0 END) AS esi
       FROM [PayrollLine] l
       INNER JOIN [PayrollRun] r ON r.[id] = l.[payrollRunId]
       INNER JOIN [Employee] e ON e.[id] = l.[employeeId]
@@ -233,6 +244,7 @@ export async function GET(request: NextRequest) {
     units.add(unit);
     add('salary', dept, unit, employee, idx, Number(row.gross) || 0);
     add('employees', dept, unit, employee, idx, Number(row.employees) || 0);
+    add('paidEmployees', dept, unit, employee, idx, Number(row.paidEmployees) || 0);
     add('overtime', dept, unit, employee, idx, Number(row.ot) || 0);
     add('pf', dept, unit, employee, idx, Number(row.pf) || 0);
     add('esi', dept, unit, employee, idx, Number(row.esi) || 0);
@@ -261,13 +273,16 @@ export async function GET(request: NextRequest) {
       })
       .sort((a, b) => a.label.localeCompare(b.label));
 
-  // Average cost per employee. Derived per cell rather than by dividing the
-  // month totals, so a department with no payroll that month reads 0 instead
-  // of dividing by zero.
+  // Average earnings per paid employee. Derived per cell rather than by
+  // dividing the month totals, so a department with no payroll that month
+  // reads 0 instead of dividing by zero. Clients that merge rows (e.g. a
+  // department across units) must re-derive it as Σ salary ÷ Σ paidEmployees,
+  // not sum these averages.
   const salaryRows = toRows('salary');
   const employeeRows = toRows('employees');
+  const paidRows = toRows('paidEmployees');
   const perEmployee: CrossTabRow[] = salaryRows.map((s) => {
-    const headcount = employeeRows.find(
+    const headcount = paidRows.find(
       (e) => e.department === s.department && e.unit === s.unit && e.employee === s.employee
     );
     return {
@@ -290,6 +305,7 @@ export async function GET(request: NextRequest) {
     measures: {
       salary: salaryRows,
       employees: employeeRows,
+      paidEmployees: paidRows,
       overtime: toRows('overtime'),
       leave: toRows('leave'),
       pf: toRows('pf'),

@@ -1,6 +1,10 @@
 /**
- * GET  /api/workforce/leave/applications?status=&employeeId=
+ * GET  /api/workforce/leave/applications?status=&employeeId=&month=
  * POST /api/workforce/leave/applications
+ *
+ * `month` is YYYY-MM and matches any application that overlaps that month
+ * (fromDate <= month end AND toDate >= month start) — not just one that
+ * starts in it, so a leave spanning a month boundary still shows under both.
  *
  * Apply for leave. Checks LeaveBalance if one exists for the employee/leave
  * type/year (numberOfDays must not exceed closingBalance); if no balance row
@@ -19,6 +23,7 @@ import { validateLeaveSubmission, planSummary } from '@/lib/leave/submission';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
+import { createApprovedLeave } from '@/lib/leave/hrLeave';
 
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
@@ -65,10 +70,20 @@ export async function GET(request: NextRequest) {
   const statusFilter =
     status === 'pending' ? { status: { in: ['pending_manager', 'pending_hr'] } } : status ? { status } : {};
 
+  const monthParam = searchParams.get('month'); // YYYY-MM
+  let monthFilter: Record<string, unknown> = {};
+  if (monthParam && /^\d{4}-\d{2}$/.test(monthParam)) {
+    const [y, m] = monthParam.split('-').map(Number);
+    const start = new Date(Date.UTC(y, m - 1, 1));
+    const end = new Date(Date.UTC(y, m, 1)); // exclusive — first day of next month
+    monthFilter = { fromDate: { lt: end }, toDate: { gte: start } };
+  }
+
   const records = await prisma.leaveApplication.findMany({
     where: {
       employee: { companyId: scope.companyId, deletedAt: null },
       ...statusFilter,
+      ...monthFilter,
       ...(employeeIdParam ? { employeeId: Number(employeeIdParam) } : {}),
       ...managerFilter,
     },
@@ -95,7 +110,7 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-  const { employeeId, leaveMasterId, fromDate, toDate, isHalfDay, reason } = parsed.data;
+  const { employeeId, leaveMasterId, fromDate, toDate, isHalfDay, reason, autoApprove } = parsed.data;
 
   const employee = await findEmployeeInCompany(employeeId, scope.companyId);
   if (!employee) {
@@ -107,6 +122,28 @@ export async function POST(request: NextRequest) {
 
   const checked = await validateLeaveSubmission({ companyId: scope.companyId, employeeId, leaveMasterId, fromDate, toDate, isHalfDay });
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: checked.status });
+
+  // HR entering leave for an employee: no queue, effects apply immediately.
+  if (autoApprove) {
+    const userId = Number(request.headers.get('x-user-id')) || null;
+    const created = await createApprovedLeave({
+      companyId: scope.companyId,
+      userId,
+      employeeId,
+      leaveMasterId,
+      fromDate: checked.fromDate,
+      toDate: checked.toDate,
+      isHalfDay,
+      reason,
+      plan: checked.plan,
+      leaveMaster: await prisma.leaveMaster.findUniqueOrThrow({
+        where: { id: leaveMasterId },
+        select: { code: true, isPaid: true, countSandwichedNonWorking: true },
+      }),
+    });
+    if (!created.ok) return NextResponse.json({ error: created.error }, { status: created.status });
+    return NextResponse.json({ ...created.application, plan: planSummary(checked.plan) }, { status: 201 });
+  }
 
   // A reporting manager applying for their own leave has no one at Stage 1
   // to act on it — isManagerOfAnyLevel would reject every caller, per

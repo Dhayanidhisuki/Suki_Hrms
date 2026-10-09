@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { subDepartmentSchema } from '@/lib/validations/master';
 import { currentHeadcounts } from '@/lib/master-headcount';
+import { getCompanyId } from '@/lib/companyScope';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -14,6 +15,10 @@ export async function GET(request: NextRequest) {
   // 'active' | 'inactive'; anything else (including absent) means no filter,
   // so an existing caller that never sends it keeps seeing every row.
   const status = searchParams.get('status');
+  // The master is global, but headcount must only count this company's
+  // employees. No company header → undefined → previous (unscoped) count.
+  const companyScope = getCompanyId(request);
+  const headcountCompanyId = 'error' in companyScope ? undefined : companyScope.companyId;
   const departmentId = searchParams.get('departmentId');
 
   const where = {
@@ -32,7 +37,7 @@ export async function GET(request: NextRequest) {
       include: { department: { select: { id: true, name: true } } },
     }),
     prisma.subDepartment.count({ where }),
-    currentHeadcounts('subDepartmentId'),
+    currentHeadcounts('subDepartmentId', headcountCompanyId),
   ]);
 
   return NextResponse.json({

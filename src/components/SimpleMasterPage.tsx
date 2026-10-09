@@ -174,7 +174,9 @@ export default function SimpleMasterPage({
 
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
   const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
-  const { stats } = useModuleStats(statsModule || '');
+  // useModuleStats skips the request for an empty module, so pages without
+  // statsModule no longer fire a 404 to /api/stats/.
+  const { stats, refetch: refetchStats } = useModuleStats(statsModule || '');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -259,6 +261,7 @@ export default function SimpleMasterPage({
       throw new Error(err.error ?? 'Save failed');
     }
     fetchData();
+    if (statsModule) void refetchStats();
     toast.success(editingId ? 'Updated successfully.' : 'Created successfully.');
   };
 
@@ -271,6 +274,7 @@ export default function SimpleMasterPage({
       return;
     }
     fetchData();
+    if (statsModule) void refetchStats();
     toast.success('Deleted successfully.');
   };
 

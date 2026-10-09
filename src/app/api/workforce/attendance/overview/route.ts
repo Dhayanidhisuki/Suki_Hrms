@@ -286,6 +286,9 @@ export async function GET(request: NextRequest) {
     permissionPendingHours,
     permissionFreeHours,
     permissionExcessHours,
+    // Same rule as ESS: pending hours are reserved, so balance = free −
+    // approved − pending.
+    permissionBalanceHours: Math.max(0, permissionFreeHours - permissionApprovedHours - permissionPendingHours),
     missingPunchDays: count((d) => d.status === 'MissingPunch'),
     invalidPunchPairDays: count((d) => d.punchPairInvalid),
     paidDays,
@@ -297,7 +300,9 @@ export async function GET(request: NextRequest) {
     postExtraMinutes: sum((d) => d.postExtraMinutes),
     otCalculatedMinutes: sum((d) => d.otMinutesCalculated),
     otApprovedMinutes: sum((d) => d.otMinutesApproved ?? 0),
-    otPendingCount: count((d) => d.otApprovalStatus === 'pending'),
+    // Stored OT approval statuses are pending_manager / pending_hr (never a
+    // bare 'pending' — the old match was always 0).
+    otPendingCount: count((d) => d.otApprovalStatus === 'pending_manager' || d.otApprovalStatus === 'pending_hr' || d.otApprovalStatus === 'pending'),
     otRejectedCount: count((d) => d.otApprovalStatus === 'rejected'),
     shiftMinutes: workedDays.reduce((acc, d) => acc + d.shiftMinutes, 0),
     workingMinutes: sum((d) => d.workingMinutes),

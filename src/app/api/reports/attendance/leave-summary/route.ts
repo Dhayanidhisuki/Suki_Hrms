@@ -36,10 +36,11 @@ export async function GET(request: NextRequest) {
   const applications = await prisma.leaveApplication.findMany({
     where: {
       employee: { companyId: scope.companyId, deletedAt: null },
-      OR: [
-        { fromDate: { gte: monthStart, lt: monthEnd } },
-        { toDate: { gte: monthStart, lt: monthEnd } },
-      ],
+      // Overlap with the month — also catches a leave that starts before
+      // and ends after it (the old fromDate-in-month OR toDate-in-month
+      // match missed those).
+      fromDate: { lt: monthEnd },
+      toDate: { gte: monthStart },
     },
     include: {
       employee: {
@@ -114,12 +115,16 @@ export async function GET(request: NextRequest) {
   }));
 
   // ── By leave type summary ──
-  const byLeaveType = new Map<string, { leaveType: string; count: number; days: number; approved: number; pending: number; rejected: number }>();
+  // `days` counts approved + pending only — rejected and cancelled leave is
+  // never taken. `approvedDays` is the approved part on its own.
+  const byLeaveType = new Map<string, { leaveType: string; count: number; days: number; approvedDays: number; approved: number; pending: number; rejected: number; cancelled: number }>();
   for (const a of appRows) {
     const key = a.leaveTypeCode;
-    const entry = byLeaveType.get(key) ?? { leaveType: a.leaveTypeName, count: 0, days: 0, approved: 0, pending: 0, rejected: 0 };
+    const entry = byLeaveType.get(key) ?? { leaveType: a.leaveTypeName, count: 0, days: 0, approvedDays: 0, approved: 0, pending: 0, rejected: 0, cancelled: 0 };
     entry.count++;
-    entry.days += a.numberOfDays;
+    if (a.status === 'approved' || a.status.startsWith('pending')) entry.days += a.numberOfDays;
+    if (a.status === 'approved') entry.approvedDays += a.numberOfDays;
+    if (a.status === 'cancelled') entry.cancelled++;
     if (a.status === 'approved') entry.approved++;
     else if (a.status.startsWith('pending')) entry.pending++;
     else if (a.status === 'rejected') entry.rejected++;

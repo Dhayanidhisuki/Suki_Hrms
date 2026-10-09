@@ -2,8 +2,10 @@
  * GET /api/manager/dashboard
  *
  * Returns the logged-in manager's team summary: headcount, today's
- * attendance breakdown, and pending approvals (mispunch, OT, leave,
- * permission) across all direct + indirect reports.
+ * attendance breakdown across all direct + indirect reports, and pending
+ * approvals (mispunch, OT, leave, permission, salary revision) at the
+ * pending_manager stage for DIRECT reports only — the ones this manager
+ * actually approves.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -35,6 +37,10 @@ export async function GET(request: NextRequest) {
       absentToday: 0,
       onLeaveToday: 0,
       missingPunchToday: 0,
+      lopToday: 0,
+      notMarkedToday: 0,
+      directReportCount: 0,
+      teamListTotal: 0,
       pendingApprovals: { mispunch: 0, ot: 0, leave: 0, permission: 0, salaryRevision: 0 },
       teamList: [],
     });
@@ -52,32 +58,41 @@ export async function GET(request: NextRequest) {
   });
 
   const presentToday = todayAttendance.filter((a) => a.status === 'Present' || a.status === 'OnDuty').length;
-  const absentToday = todayAttendance.filter((a) => a.status === 'Absent').length;
+  // Absent includes LOP (an unpaid absence is still an absence); lopToday is
+  // the LOP part on its own.
+  const lopToday = todayAttendance.filter((a) => a.status === 'LOP').length;
+  const absentToday = todayAttendance.filter((a) => a.status === 'Absent').length + lopToday;
   const onLeaveToday = todayAttendance.filter((a) => a.status === 'Leave').length;
   const missingPunchToday = todayAttendance.filter((a) => a.status === 'MissingPunch').length;
+  // Team members with no DailyAttendance row for today at all.
+  const markedIds = new Set(todayAttendance.map((a) => a.employeeId));
+  const notMarkedToday = reportIds.filter((id) => !markedIds.has(id)).length;
 
-  // Pending approvals
+  // Pending approvals — only requests this manager actually acts on: their
+  // DIRECT reports (reportingManagerId = me) at the pending_manager stage.
+  // Indirect reports are approved by their own manager.
+  const directIds = allReports.filter((e) => e.reportingManagerId === ownEmployeeId).map((e) => e.id);
   const [pendingMispunch, pendingOT, pendingLeave, pendingPermission, pendingSalaryRevision] = await Promise.all([
     prisma.mispunchCorrection.count({
-      where: { status: 'pending_manager', employeeId: { in: reportIds } },
+      where: { status: 'pending_manager', employeeId: { in: directIds } },
     }),
     prisma.dailyAttendance.count({
-      where: { otApprovalStatus: 'pending_manager', employeeId: { in: reportIds } },
+      where: { otApprovalStatus: 'pending_manager', employeeId: { in: directIds } },
     }),
     prisma.leaveApplication.count({
-      where: { status: 'pending_manager', employeeId: { in: reportIds } },
+      where: { status: 'pending_manager', employeeId: { in: directIds } },
     }),
     prisma.permissionRequest.count({
-      where: { status: 'pending_manager', employeeId: { in: reportIds } },
+      where: { status: 'pending_manager', employeeId: { in: directIds } },
     }),
     prisma.salaryRevisionRequest.count({
-      where: { status: 'PENDING_MANAGER', employeeId: { in: reportIds } },
+      where: { status: 'PENDING_MANAGER', employeeId: { in: directIds } },
     }),
   ]);
 
   // Team list with today's status
   const teamList = await Promise.all(
-    allReports.slice(0, 50).map(async (emp) => {
+    allReports.map(async (emp) => {
       const att = todayAttendance.find((a) => a.employeeId === emp.id);
       return {
         id: emp.id,
@@ -95,6 +110,10 @@ export async function GET(request: NextRequest) {
     absentToday,
     onLeaveToday,
     missingPunchToday,
+    lopToday,
+    notMarkedToday,
+    directReportCount: directIds.length,
+    teamListTotal: allReports.length,
     pendingApprovals: {
       mispunch: pendingMispunch,
       ot: pendingOT,

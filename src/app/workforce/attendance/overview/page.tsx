@@ -72,6 +72,7 @@ interface Summary {
   permissionApprovedHours: number;
   permissionPendingHours: number;
   permissionFreeHours: number;
+  permissionBalanceHours?: number;
   permissionExcessHours: number;
   missingPunchDays: number;
   invalidPunchPairDays: number;
@@ -872,7 +873,7 @@ function OverviewInner() {
                 ['Approved hours', `${s.permissionApprovedHours.toFixed(2)} h`],
                 ['Pending hours', `${s.permissionPendingHours.toFixed(2)} h`],
                 ['Free allowance', `${s.permissionFreeHours.toFixed(2)} h / month`],
-                ['Balance', `${Math.max(0, s.permissionFreeHours - s.permissionApprovedHours).toFixed(2)} h`],
+                ['Balance (free − approved − pending)', `${(s.permissionBalanceHours ?? Math.max(0, s.permissionFreeHours - s.permissionApprovedHours - s.permissionPendingHours)).toFixed(2)} h`],
                 ['Excess (over allowance)', `${s.permissionExcessHours.toFixed(2)} h`],
               ]}
             />

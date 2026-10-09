@@ -329,6 +329,12 @@ export async function POST(request: NextRequest) {
           contactDuringLeave: r.parsed.contactDuringLeave,
           addressDuringLeave: r.parsed.addressDuringLeave,
           status: r.plannedStatus === 'approved' ? 'pending_hr' : r.plannedStatus,
+          // Every row in this file was keyed in by HR via bulk upload,
+          // pending or back-dated-approved alike — same entryMode
+          // createApprovedLeave sets (src/lib/leave/hrLeave.ts), so these
+          // rows show "Entered by HR" in Leave Records too.
+          entryMode: 'HR_ENTRY',
+          createdByUserId: userId || null,
         },
       });
       r.result.applicationId = created.id;

@@ -98,8 +98,8 @@ interface DashboardPayload {
     encashed: number;
   } | null;
   serviceRecords: {
-    wfh: { approvedYear: number; pendingNow: number };
-    onDuty: { approvedYear: number; pendingNow: number };
+    wfh: { approvedYear: number; approvedDaysYear?: number; pendingNow: number };
+    onDuty: { approvedYear: number; approvedDaysYear?: number; pendingNow: number };
     mispunch: { approvedYear: number; pendingNow: number };
     shiftChange: { approvedYear: number; pendingNow: number };
     ot: { approvedHoursYear: number; pendingNow: number };
@@ -337,14 +337,17 @@ export default function EssDashboardPage() {
     };
   }, [flagData, flagRange]);
 
-  const missingEntries = useMemo(
-    () => (data?.month.days ?? []).filter((d) => d.status === 'MissingPunch' || (d.status === 'Present' && (!d.inTime || !d.outTime))).slice(-8).reverse(),
+  // Full-month lists drive the counts; only the display list is cut to 8.
+  const allMissingEntries = useMemo(
+    () => (data?.month.days ?? []).filter((d) => d.status === 'MissingPunch' || (d.status === 'Present' && (!d.inTime || !d.outTime))),
     [data],
   );
-  const absentEntries = useMemo(
-    () => (data?.month.days ?? []).filter((d) => d.status === 'Absent' || d.status === 'LOP').slice(-8).reverse(),
+  const allAbsentEntries = useMemo(
+    () => (data?.month.days ?? []).filter((d) => d.status === 'Absent' || d.status === 'LOP'),
     [data],
   );
+  const missingEntries = useMemo(() => allMissingEntries.slice(-8).reverse(), [allMissingEntries]);
+  const absentEntries = useMemo(() => allAbsentEntries.slice(-8).reverse(), [allAbsentEntries]);
 
   const requestItems = [
     { key: 'leave',       label: 'Leave Requests',             href: '/ess/leave' },
@@ -374,11 +377,24 @@ export default function EssDashboardPage() {
   const signedInAt = fmtTimeSecs(today?.inTime);
   const signedOutAt = fmtTimeSecs(today?.outTime);
 
-  const presentDays = summary?.presentDays ?? (data?.month.days ?? []).filter((d) => ['Present', 'OnDuty'].includes(d.status)).length;
-  const absentDays = summary?.absentDays ?? (data?.month.days ?? []).filter((d) => ['Absent', 'LOP'].includes(d.status)).length;
-  const leaveDays = summary?.leaveDays ?? (data?.month.days ?? []).filter((d) => d.status === 'Leave').length;
-  const totalWorkedMin = summary?.totalWorkingMinutes ?? (data?.month.days ?? []).reduce((s, d) => s + (d.workingMinutes ?? 0), 0);
-  const totalOtMin = summary?.totalOtMinutes ?? (data?.month.days ?? []).reduce((s, d) => s + (d.otMinutesApproved ?? d.otMinutesCalculated ?? 0), 0);
+  // Summary Decimal columns arrive as strings, so coerce. Fallbacks follow
+  // the monthly summary's own rules: present = Present/OnDuty + ½ HalfDay,
+  // absent = Absent + ½ HalfDay (LOP kept separate, as lopDays).
+  const monthDays = data?.month.days ?? [];
+  const num = (v: unknown) => (v == null ? null : Number(v));
+  const halfDayCount = monthDays.filter((d) => d.status === 'HalfDay').length;
+  const presentDays = num(summary?.presentDays)
+    ?? monthDays.filter((d) => ['Present', 'OnDuty'].includes(d.status)).length + 0.5 * halfDayCount;
+  const absentDays = num(summary?.absentDays)
+    ?? monthDays.filter((d) => d.status === 'Absent').length + 0.5 * halfDayCount;
+  const lopDays = num(summary?.lopDays) ?? monthDays.filter((d) => d.status === 'LOP').length;
+  const leaveDays = num(summary?.leaveDays) ?? monthDays.filter((d) => d.status === 'Leave').length;
+  // The monthly summary has no worked-minutes column — always sum the days.
+  const totalWorkedMin = monthDays.reduce((s, d) => s + (d.workingMinutes ?? 0), 0);
+  // Approved OT only; pending/unapproved calculated OT is not counted.
+  const totalOtMin = monthDays
+    .filter((d) => d.otApprovalStatus === 'approved')
+    .reduce((s, d) => s + (d.otMinutesApproved ?? 0), 0);
 
   const muted = { color: 'var(--text-muted)' };
   const fg = { color: 'var(--text-primary)' };
@@ -641,8 +657,8 @@ export default function EssDashboardPage() {
         <SectionCard>
           <Tabs
             tabs={[
-              { key: 'missing', label: 'Missing Entry', count: missingEntries.length },
-              { key: 'absent', label: 'Absent Entry', count: absentEntries.length },
+              { key: 'missing', label: 'Missing Entry', count: allMissingEntries.length },
+              { key: 'absent', label: 'Absent Entry', count: allAbsentEntries.length },
             ]}
             active={entryTab}
             onChange={setEntryTab}
@@ -715,7 +731,7 @@ export default function EssDashboardPage() {
             <div className="mt-4 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
               <div className="flex items-baseline justify-between">
                 <span className="text-xs font-semibold" style={fg}>Permission Balance</span>
-                <span className="text-xs" style={muted}>this month</span>
+                <span className="text-xs" style={muted}>{MONTH_NAMES[month - 1].slice(0, 3)} {year}</span>
               </div>
               <div className="mt-2 flex items-baseline gap-1">
                 <span className="text-2xl font-bold" style={{ color: data.permission.remainingHours > 0 ? 'var(--color-info)' : '#ef5a3c' }}>
@@ -840,15 +856,20 @@ export default function EssDashboardPage() {
             </thead>
             <tbody>
               {[
-                { key: 'wfh', label: 'Work From Home', unit: 'days', value: data?.serviceRecords?.wfh.approvedYear, pending: data?.serviceRecords?.wfh.pendingNow, href: '/ess/wfh' },
-                { key: 'onDuty', label: 'On-Duty', unit: 'days', value: data?.serviceRecords?.onDuty.approvedYear, pending: data?.serviceRecords?.onDuty.pendingNow, href: '/ess/on-duty' },
+                { key: 'wfh', label: 'Work From Home', unit: 'days', value: data?.serviceRecords?.wfh.approvedDaysYear ?? data?.serviceRecords?.wfh.approvedYear, requests: data?.serviceRecords?.wfh.approvedYear, pending: data?.serviceRecords?.wfh.pendingNow, href: '/ess/wfh' },
+                { key: 'onDuty', label: 'On-Duty', unit: 'days', value: data?.serviceRecords?.onDuty.approvedDaysYear ?? data?.serviceRecords?.onDuty.approvedYear, requests: data?.serviceRecords?.onDuty.approvedYear, pending: data?.serviceRecords?.onDuty.pendingNow, href: '/ess/on-duty' },
                 { key: 'mispunch', label: 'Mis-Punch Corrections', unit: '', value: data?.serviceRecords?.mispunch.approvedYear, pending: data?.serviceRecords?.mispunch.pendingNow, href: '/ess/mis-punch' },
                 { key: 'shiftChange', label: 'Shift Change', unit: '', value: data?.serviceRecords?.shiftChange.approvedYear, pending: data?.serviceRecords?.shiftChange.pendingNow, href: '/ess/shift-change' },
                 { key: 'ot', label: 'Overtime', unit: 'h', value: data?.serviceRecords?.ot.approvedHoursYear, pending: data?.serviceRecords?.ot.pendingNow, href: '/ess/ot-request' },
               ].map((row) => (
                 <tr key={row.key} className="border-b last:border-0" style={{ borderColor: 'var(--border-main)', ...fg }}>
                   <td className="px-3 py-2 font-medium">{row.label}</td>
-                  <td className="px-3 py-2">{row.value ?? '—'}{row.value != null && row.unit ? ` ${row.unit}` : ''}</td>
+                  <td className="px-3 py-2">
+                    {row.value ?? '—'}{row.value != null && row.unit ? ` ${row.unit}` : ''}
+                    {'requests' in row && row.requests != null ? (
+                      <span className="text-xs" style={muted}> · {row.requests} request{row.requests === 1 ? '' : 's'}</span>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-2">
                     {(row.pending ?? 0) > 0 ? (
                       <StatusBadge tone="warning">{row.pending} pending</StatusBadge>
@@ -943,11 +964,11 @@ export default function EssDashboardPage() {
         <SectionCard title={`Attendance Summary · ${MONTH_NAMES[month - 1].slice(0, 3)} ${year}`}>
           <div className="grid grid-cols-3 gap-3">
             <KPICard label="Present" value={presentDays} tone="success" icon={<Icon name="check" />} />
-            <KPICard label="Absent" value={absentDays} tone="danger" icon={<Icon name="close" />} />
+            <KPICard label="Absent" value={absentDays} subtitle={lopDays > 0 ? `+ ${lopDays} LOP` : undefined} tone="danger" icon={<Icon name="close" />} />
             <KPICard label="Leave" value={leaveDays} tone="info" icon={<Icon name="leave" />} />
             <KPICard label="Worked Hrs" value={Math.round(totalWorkedMin / 60)} tone="accent" icon={<Icon name="clock" />} />
-            <KPICard label="OT Hrs" value={Math.round((totalOtMin / 60) * 10) / 10} tone="warning" icon={<Icon name="trend-up" />} />
-            <KPICard label="Missing" value={missingEntries.length} tone="danger" icon={<Icon name="alert-circle" />} />
+            <KPICard label="Approved OT Hrs" value={Math.round((totalOtMin / 60) * 10) / 10} tone="warning" icon={<Icon name="trend-up" />} />
+            <KPICard label="Missing" value={allMissingEntries.length} tone="danger" icon={<Icon name="alert-circle" />} />
           </div>
         </SectionCard>
 

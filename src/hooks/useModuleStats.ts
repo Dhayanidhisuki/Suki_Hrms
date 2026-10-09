@@ -3,10 +3,13 @@ import type { ModuleStats } from '@/lib/kpiUtils';
 
 export function useModuleStats(module: string) {
   const [stats, setStats] = useState<ModuleStats>({ total: 0 });
-  const [loading, setLoading] = useState(true);
+  // No module → nothing to fetch (a request to /api/stats/ would 404), so
+  // start (and stay) not-loading with empty stats.
+  const [loading, setLoading] = useState(Boolean(module));
   const [error, setError] = useState<string | null>(null);
 
   const fetchStats = useCallback(async () => {
+    if (!module) return;
     setLoading(true);
     setError(null);
     try {

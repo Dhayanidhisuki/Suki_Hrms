@@ -123,7 +123,7 @@ export default function HeadcountDashboardPage() {
             label: 'Designations',
             value: byDesignation.length,
             icon: VenetianMask,
-            subtext: 'Distinct roles on the payroll',
+            subtext: 'Distinct designations, active employees',
           },
         ]}
       />

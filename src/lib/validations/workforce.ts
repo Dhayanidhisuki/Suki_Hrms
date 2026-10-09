@@ -66,7 +66,40 @@ export const leaveApplicationSchema = z.object({
   numberOfDays: z.number().positive().optional(),
   isHalfDay: z.boolean().default(false),
   reason: z.string().max(500).optional().nullable(),
+  // HR keying leave in for an employee: skip the manager/HR queue and apply
+  // balance + attendance straight away. Off by default so any other caller of
+  // this route keeps the two-stage flow.
+  autoApprove: z.boolean().default(false),
 });
+
+// HR editing an existing record (PATCH .../applications/[id]). Every field is
+// optional; omitted ones keep their current value. `status` is the outcome
+// HR wants: 'approved' (re-apply with the new values) or 'cancelled'.
+export const leaveApplicationEditSchema = z.object({
+  leaveMasterId: z.number().int().positive().optional(),
+  fromDate: z.coerce.date().optional(),
+  toDate: z.coerce.date().optional(),
+  isHalfDay: z.boolean().optional(),
+  reason: z.string().max(500).optional().nullable(),
+  status: z.enum(['approved', 'cancelled']).optional(),
+  remark: z.string().max(500).optional().nullable(),
+});
+
+// HR overriding one employee's entitlement for one leave type and year.
+// Give either the +/- `adjusted` days or the `totalEntitlement` HR wants the
+// employee to have (adjusted is then derived); a reason is mandatory.
+export const leaveBalanceOverrideSchema = z
+  .object({
+    employeeId: z.number().int().positive(),
+    leaveMasterId: z.number().int().positive(),
+    year: z.number().int().min(2000).max(2100),
+    adjusted: z.number().min(-365).max(365).optional(),
+    totalEntitlement: z.number().min(0).max(365).optional(),
+    reason: z.string().trim().min(3, 'A reason is required').max(500),
+  })
+  .refine((v) => (v.adjusted === undefined) !== (v.totalEntitlement === undefined), {
+    message: 'Give either adjusted or totalEntitlement',
+  });
 
 // Self-service variant — same shape minus employeeId, which is always
 // resolved from the caller's own session, never taken from the request body.

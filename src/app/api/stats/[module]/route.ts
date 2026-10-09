@@ -55,6 +55,12 @@ const MODULE_PERMISSION: Record<string, string> = {
   attendance: 'workforce',
   approvals: 'workforce',
   payroll: 'payroll',
+  // Learning masters. There is no 'learning' permission module in the RBAC
+  // catalog (Permission.module values: admin, employee, masters, payroll,
+  // platform, system, visitor, workforce) — the Learning APIs gate on
+  // authentication only — so these master tables sit under 'masters'.
+  'skill-levels': 'masters',
+  competencies: 'masters',
 };
 
 /**
@@ -166,7 +172,7 @@ export async function GET(
         const [base, sanctioned, headcounts] = await Promise.all([
           countSimpleMaster('department'),
           prisma.department.aggregate({ where: { deletedAt: null }, _sum: { sanctionedHeadcount: true } }),
-          currentHeadcounts('departmentId'),
+          currentHeadcounts('departmentId', companyId),
         ]);
         let current = 0;
         for (const n of headcounts.values()) current += n;
@@ -186,7 +192,7 @@ export async function GET(
           // N departments" figure, counted rather than assumed to be all of them.
           prisma.subDepartment.groupBy({ by: ['departmentId'], where: { deletedAt: null } }),
           prisma.subDepartment.aggregate({ where: { deletedAt: null }, _sum: { sanctionedHeadcount: true } }),
-          currentHeadcounts('subDepartmentId'),
+          currentHeadcounts('subDepartmentId', companyId),
         ]);
         let current = 0;
         for (const n of headcounts.values()) current += n;
@@ -281,7 +287,7 @@ export async function GET(
       case 'levels': {
         const [base, headcounts] = await Promise.all([
           countSimpleMaster('level'),
-          currentHeadcounts('levelId'),
+          currentHeadcounts('levelId', companyId),
         ]);
         let current = 0;
         for (const n of headcounts.values()) current += n;
@@ -294,7 +300,7 @@ export async function GET(
       case 'employee-types': {
         const [base, headcounts] = await Promise.all([
           countSimpleMaster('employeeType'),
-          currentHeadcounts('employeeTypeId'),
+          currentHeadcounts('employeeTypeId', companyId),
         ]);
         let current = 0;
         for (const n of headcounts.values()) current += n;
@@ -351,9 +357,11 @@ export async function GET(
       case 'approvals': {
         const [total, pending, approved, rejected] = await Promise.all([
           prisma.leaveApplication.count({ where: { companyId } }),
-          prisma.leaveApplication.count({ where: { companyId, status: 'PENDING' } }),
-          prisma.leaveApplication.count({ where: { companyId, status: 'APPROVED' } }),
-          prisma.leaveApplication.count({ where: { companyId, status: 'REJECTED' } }),
+          // Stored values are lowercase: pending_manager → pending_hr →
+          // approved | rejected (see LeaveApplication.status default).
+          prisma.leaveApplication.count({ where: { companyId, status: { in: ['pending_manager', 'pending_hr'] } } }),
+          prisma.leaveApplication.count({ where: { companyId, status: 'approved' } }),
+          prisma.leaveApplication.count({ where: { companyId, status: 'rejected' } }),
         ]);
         stats = { ...EMPTY, total, pending, approved, rejected };
         break;
@@ -385,23 +393,13 @@ export async function GET(
         break;
       }
 
-      case 'approvals': {
-        const total = await prisma.leaveApplication.count({
-          where: { OR: [{ status: 'PENDING' }, { status: 'APPROVED' }, { status: 'REJECTED' }] },
-        });
-        const pending = await prisma.leaveApplication.count({ where: { status: 'PENDING' } });
-        const approved = await prisma.leaveApplication.count({ where: { status: 'APPROVED' } });
-        const rejected = await prisma.leaveApplication.count({ where: { status: 'REJECTED' } });
-        stats = { total, active: 0, inactive: 0, pending, approved, rejected };
-        break;
-      }
-
+      // SkillLevel / Competency carry companyId — scope them.
       case 'skill-levels':
-        stats = await countSimpleMaster('skillLevel');
+        stats = await countScopedMaster('skillLevel', companyId);
         break;
 
       case 'competencies':
-        stats = await countSimpleMaster('competency');
+        stats = await countScopedMaster('competency', companyId);
         break;
 
       case 'skill-matrix':

@@ -15,13 +15,31 @@ export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
+  // Optional ?limit=N (newest first). Absent/invalid → every run, as before.
+  const limitRaw = Number(new URL(request.url).searchParams.get('limit'));
+  const take = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : undefined;
+
   const runs = await prisma.payrollRun.findMany({
     where: { companyId: scope.companyId },
     orderBy: [{ year: 'desc' }, { month: 'desc' }],
+    ...(take ? { take } : {}),
     include: { _count: { select: { lines: true } } },
   });
 
-  return NextResponse.json({ data: runs });
+  // Additive: number of HOLD lines per run, so list views can show "On Hold"
+  // for every run without opening each one.
+  const holdGroups = runs.length
+    ? await prisma.payrollLine.groupBy({
+        by: ['payrollRunId'],
+        where: { payrollRunId: { in: runs.map((r) => r.id) }, status: 'HOLD' },
+        _count: { _all: true },
+      })
+    : [];
+  const holdByRun = new Map(holdGroups.map((g) => [g.payrollRunId, g._count._all]));
+
+  return NextResponse.json({
+    data: runs.map((r) => ({ ...r, holdCount: holdByRun.get(r.id) ?? 0 })),
+  });
 }
 
 export async function POST(request: NextRequest) {
