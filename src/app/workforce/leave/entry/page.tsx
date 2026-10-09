@@ -15,7 +15,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
 import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
 
 interface BulkRowResult {
@@ -129,10 +129,99 @@ interface CalendarRow {
 
 const ymd = (iso: string) => iso.slice(0, 10);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // 2 years back to 1 year ahead of today — covers back-dated and planned leave without an unbounded list.
 const YEAR_OPTIONS = Array.from({ length: 4 }, (_, i) => new Date().getFullYear() - 2 + i);
 const employeeLabel = (e: { oldEmployeeCode: string | null; firstName: string; lastName: string }) =>
   e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`;
+
+/** Month-grid calendar for an employee's declared leave days — Leave in
+ *  green, LOP in amber, half-days marked ½. Same visual language as the
+ *  ESS holiday calendar grid. */
+function LeaveCalendarGrid({ rows }: { rows: CalendarRow[] }) {
+  const byDate = new Map(rows.map((r) => [r.date, r]));
+  const firstLeave = rows[rows.length - 1]?.date; // API returns desc — last is oldest
+  const [view, setView] = useState(() => {
+    const d = firstLeave ? new Date(`${firstLeave}T00:00:00Z`) : new Date();
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() };
+  });
+
+  const daysInMonth = new Date(Date.UTC(view.y, view.m + 1, 0)).getUTCDate();
+  const firstDayOfMonth = new Date(Date.UTC(view.y, view.m, 1)).getUTCDay();
+  const cells: (number | null)[] = [
+    ...Array<number | null>(firstDayOfMonth).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const monthCount = rows.filter((r) => r.date.startsWith(`${view.y}-${String(view.m + 1).padStart(2, '0')}`)).length;
+
+  const navBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-md border text-sm transition hover:brightness-95';
+  const goPrev = () => setView((v) => (v.m === 0 ? { y: v.y - 1, m: 11 } : { ...v, m: v.m - 1 }));
+  const goNext = () => setView((v) => (v.m === 11 ? { y: v.y + 1, m: 0 } : { ...v, m: v.m + 1 }));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button onClick={() => setView((v) => ({ ...v, y: v.y - 1 }))} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous year">«</button>
+          <button onClick={goPrev} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Previous month">‹</button>
+          <span className="min-w-[150px] text-center text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{MONTH_NAMES[view.m]} {view.y}</span>
+          <button onClick={goNext} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next month">›</button>
+          <button onClick={() => setView((v) => ({ ...v, y: v.y + 1 }))} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next year">»</button>
+        </div>
+        <StatusBadge tone="accent">{monthCount} leave day{monthCount === 1 ? '' : 's'} this month · {rows.length} total</StatusBadge>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1.5">
+        {DAYS_OF_WEEK.map((d, i) => (
+          <div key={d} className="py-1 text-center text-[11px] font-semibold uppercase tracking-wide" style={{ color: i === 0 || i === 6 ? 'var(--color-danger)' : 'var(--text-muted)' }}>{d}</div>
+        ))}
+        {cells.map((day, idx) => {
+          if (day === null) return <div key={`e${idx}`} className="h-16 rounded-lg" style={{ backgroundColor: 'var(--bg-subtle)', opacity: 0.5 }} />;
+          const dateStr = `${view.y}-${String(view.m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          const entry = byDate.get(dateStr);
+          const isToday = dateStr === todayStr;
+          const isWeekend = idx % 7 === 0 || idx % 7 === 6;
+          const color = entry ? (entry.status === 'LOP' ? '#f59e0b' : '#16a34a') : null;
+          return (
+            <div
+              key={dateStr}
+              title={entry ? `${entry.leaveTypeName ?? entry.status}${entry.kind === 'HALF' ? ' (half day)' : ''}` : undefined}
+              className="relative flex h-16 flex-col rounded-lg border p-1.5 text-left"
+              style={{
+                backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-card)',
+                borderColor: isToday ? 'var(--primary)' : color ? `${color}66` : 'var(--border-main)',
+                boxShadow: isToday ? '0 0 0 1px var(--primary) inset' : undefined,
+              }}
+            >
+              <span
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
+                style={{
+                  backgroundColor: isToday ? 'var(--primary)' : 'transparent',
+                  color: isToday ? '#fff' : isWeekend && !color ? 'var(--color-danger)' : 'var(--text-primary)',
+                }}
+              >
+                {day}
+              </span>
+              {entry && (
+                <span className="mt-auto flex items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white" style={{ backgroundColor: color }}>
+                  <span className="truncate">{entry.kind === 'HALF' ? '½ ' : ''}{entry.leaveTypeName ?? entry.status}</span>
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm" style={{ backgroundColor: '#16a34a' }} /> Paid leave</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm" style={{ backgroundColor: '#f59e0b' }} /> LOP (unpaid)</span>
+        <span className="inline-flex items-center gap-1.5"><span className="text-[11px] font-bold">½</span> Half day</span>
+      </div>
+    </div>
+  );
+}
 
 export default function LeaveEntryPage() {
   const toast = useToast();
@@ -159,6 +248,11 @@ export default function LeaveEntryPage() {
   const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [balancesLoading, setBalancesLoading] = useState(false);
   const [overriding, setOverriding] = useState<BalanceRow | null>(null);
+  const [entSubTab, setEntSubTab] = useState<'entitlement' | 'applications' | 'history' | 'calendar'>('entitlement');
+  const [entApps, setEntApps] = useState<LeaveApplicationRow[]>([]);
+  const [entHistory, setEntHistory] = useState<BalanceHistoryRow[]>([]);
+  const [entCalendar, setEntCalendar] = useState<CalendarRow[]>([]);
+  const [entProfileLoading, setEntProfileLoading] = useState(false);
 
   // 360° employee profile (drawer)
   const [profileEmployee, setProfileEmployee] = useState<{ id: number; label: string } | null>(null);
@@ -219,16 +313,7 @@ export default function LeaveEntryPage() {
     { key: 'closing', label: 'Balance', numeric: true, render: (r) => <strong>{r.closingBalance}</strong> },
   ];
 
-  const profileCalendarColumns: Column<CalendarRow>[] = [
-    { key: 'month', label: 'Month', render: (r) => new Date(`${r.date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }) },
-    { key: 'date', label: 'Date', render: (r) => new Date(`${r.date}T00:00:00Z`).toLocaleDateString(undefined, { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' }) },
-    { key: 'type', label: 'Type', render: (r) => r.leaveTypeName ?? '—' },
-    {
-      key: 'status',
-      label: 'Status',
-      render: (r) => <StatusBadge tone={r.status === 'LOP' ? 'warning' : 'success'} size="sm">{r.kind === 'HALF' ? 'Half Day' : r.status}</StatusBadge>,
-    },
-  ];
+
 
   // All-employee overview
   const [overviewYear, setOverviewYear] = useState(new Date().getFullYear());
@@ -236,6 +321,7 @@ export default function LeaveEntryPage() {
   const [overviewLeaveTypes, setOverviewLeaveTypes] = useState<OverviewLeaveType[]>([]);
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewSearch, setOverviewSearch] = useState('');
+  const [overviewFilter, setOverviewFilter] = useState<'all' | 'pending' | 'zero' | 'compoff'>('all');
 
   // Bulk upload
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -451,23 +537,24 @@ export default function LeaveEntryPage() {
     setTab('entitlements');
     setEntEmployeeId(employeeId);
     setEntYear(overviewYear);
+    setEntSubTab('entitlement');
     loadBalances(employeeId, overviewYear);
+    loadEntProfile(employeeId);
   };
 
   const overviewColumns: Column<OverviewRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => employeeLabel({ oldEmployeeCode: r.employeeCode, firstName: r.firstName, lastName: r.lastName }) },
     ...overviewLeaveTypes.map((t): Column<OverviewRow> => ({
       key: `type-${t.id}`,
-      label: t.code,
+      label: t.name,
       numeric: true,
-      numericValue: (r) => r.balances[t.id] ?? 0,
-      render: (r) => r.balances[t.id] ?? 0,
+      numericValue: (r) => (t.code === 'COMPOFF' ? r.compOffBalance : r.balances[t.id] ?? 0),
+      render: (r) => (t.code === 'COMPOFF' ? r.compOffBalance : r.balances[t.id] ?? 0),
     })),
-    { key: 'compOff', label: 'Comp-off', numeric: true, render: (r) => r.compOffBalance },
     { key: 'pending', label: 'Pending', numeric: true, render: (r) => r.pendingDays },
   ];
 
-  const filteredOverviewRows = overviewSearch.trim()
+  const searchedOverviewRows = overviewSearch.trim()
     ? overviewRows.filter((r) => {
         const q = overviewSearch.trim().toLowerCase();
         return (
@@ -476,6 +563,15 @@ export default function LeaveEntryPage() {
         );
       })
     : overviewRows;
+
+  const filteredOverviewRows =
+    overviewFilter === 'pending'
+      ? searchedOverviewRows.filter((r) => r.pendingDays > 0)
+      : overviewFilter === 'zero'
+        ? searchedOverviewRows.filter((r) => overviewLeaveTypes.every((t) => (r.balances[t.id] ?? 0) === 0))
+        : overviewFilter === 'compoff'
+          ? searchedOverviewRows.filter((r) => r.compOffBalance > 0)
+          : searchedOverviewRows;
 
   const loadBalances = useCallback(async (employeeId: number | '', year: number) => {
     if (!employeeId) {
@@ -492,6 +588,37 @@ export default function LeaveEntryPage() {
       toast.error(err instanceof Error ? err.message : 'Failed to load balances');
     } finally {
       setBalancesLoading(false);
+    }
+  }, [toast]);
+
+  // 360° leave detail for the selected employee — same three endpoints the
+  // overview drawer uses; fetched once per employee (not per year, since
+  // applications/history/calendar span all years).
+  const loadEntProfile = useCallback(async (employeeId: number | '') => {
+    if (!employeeId) {
+      setEntApps([]);
+      setEntHistory([]);
+      setEntCalendar([]);
+      return;
+    }
+    setEntProfileLoading(true);
+    try {
+      const [appsRes, balRes, calRes] = await Promise.all([
+        fetch(`/api/workforce/leave/applications?employeeId=${employeeId}`),
+        fetch(`/api/workforce/leave/balances/history?employeeId=${employeeId}`),
+        fetch(`/api/workforce/leave/calendar?employeeId=${employeeId}`),
+      ]);
+      const [appsJson, balJson, calJson] = await Promise.all([appsRes.json(), balRes.json(), calRes.json()]);
+      if (!appsRes.ok) throw new Error(appsJson.error ?? 'Failed to load applications');
+      if (!balRes.ok) throw new Error(balJson.error ?? 'Failed to load balance history');
+      if (!calRes.ok) throw new Error(calJson.error ?? 'Failed to load leave calendar');
+      setEntApps(appsJson.data ?? []);
+      setEntHistory((balJson.data ?? []).map((r: Omit<BalanceHistoryRow, 'id'>) => ({ ...r, id: `${r.year}-${r.leaveMasterId}` })));
+      setEntCalendar((calJson.data ?? []).map((r: Omit<CalendarRow, 'id'>) => ({ ...r, id: r.date })));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load employee leave details');
+    } finally {
+      setEntProfileLoading(false);
     }
   }, [toast]);
 
@@ -597,10 +724,10 @@ export default function LeaveEntryPage() {
   };
 
   const overviewStats = {
-    employees: filteredOverviewRows.length,
-    pendingDays: filteredOverviewRows.reduce((sum, r) => sum + r.pendingDays, 0),
-    zeroBalance: filteredOverviewRows.filter((r) => overviewLeaveTypes.every((t) => (r.balances[t.id] ?? 0) === 0)).length,
-    compOffAvailable: filteredOverviewRows.reduce((sum, r) => sum + r.compOffBalance, 0),
+    employees: searchedOverviewRows.length,
+    pendingDays: searchedOverviewRows.reduce((sum, r) => sum + r.pendingDays, 0),
+    zeroBalance: searchedOverviewRows.filter((r) => overviewLeaveTypes.every((t) => (r.balances[t.id] ?? 0) === 0)).length,
+    compOffAvailable: searchedOverviewRows.reduce((sum, r) => sum + r.compOffBalance, 0),
   };
 
   const entitlementStats = {
@@ -819,10 +946,25 @@ export default function LeaveEntryPage() {
       {tab === 'overview' && (
         <>
           <KPIGrid columns={4}>
-            <KPICard label="Employees" value={overviewStats.employees} tone="info" suffix={`for ${overviewYear}`} />
-            <KPICard label="Pending Days" value={overviewStats.pendingDays} tone="warning" />
-            <KPICard label="No Entitlement Set" value={overviewStats.zeroBalance} tone="danger" subtitle="zero balance across every type" />
-            <KPICard label="Comp-off Available" value={overviewStats.compOffAvailable} tone="success" />
+            {(
+              [
+                { key: 'all' as const, card: <KPICard label="Employees" value={overviewStats.employees} tone="info" suffix={`for ${overviewYear}`} /> },
+                { key: 'pending' as const, card: <KPICard label="Pending Days" value={overviewStats.pendingDays} tone="warning" /> },
+                { key: 'zero' as const, card: <KPICard label="No Entitlement Set" value={overviewStats.zeroBalance} tone="danger" subtitle="zero balance across every type" /> },
+                { key: 'compoff' as const, card: <KPICard label="Comp-off Available" value={overviewStats.compOffAvailable} tone="success" /> },
+              ]
+            ).map(({ key, card }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setOverviewFilter((f) => (f === key ? 'all' : key))}
+                className="w-full rounded-[20px] text-left transition-shadow focus:outline-none"
+                style={{ boxShadow: overviewFilter === key && key !== 'all' ? '0 0 0 2px var(--primary)' : undefined }}
+                title={key === 'all' ? 'Show all employees' : 'Click to filter the table — click again to clear'}
+              >
+                {card}
+              </button>
+            ))}
           </KPIGrid>
           <SectionCard
           title="All Employees — Leave Overview"
@@ -857,11 +999,31 @@ export default function LeaveEntryPage() {
                 />
               </div>
             }
-            onRowClick={(r) => openProfile(r.employeeId, employeeLabel({ oldEmployeeCode: r.employeeCode, firstName: r.firstName, lastName: r.lastName }))}
+            onRowClick={(r) => openEntitlementsFor(r.employeeId)}
             renderRowActions={(r) => (
-              <Button variant="ghost" size="xs" onClick={(e) => { e.stopPropagation(); openEntitlementsFor(r.employeeId); }}>
-                Entitlements
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  title="View leave details"
+                  onClick={(e) => { e.stopPropagation(); openProfile(r.employeeId, employeeLabel({ oldEmployeeCode: r.employeeCode, firstName: r.firstName, lastName: r.lastName })); }}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  title="Edit entitlements"
+                  onClick={(e) => { e.stopPropagation(); openEntitlementsFor(r.employeeId); }}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                  </svg>
+                </Button>
+              </div>
             )}
             emptyMessage="No active employees found."
           />
@@ -885,6 +1047,7 @@ export default function LeaveEntryPage() {
                     const id = v === '' ? '' : Number(v);
                     setEntEmployeeId(id);
                     loadBalances(id, entYear);
+                    loadEntProfile(id);
                   }}
                   placeholder="Select employee"
                 />
@@ -914,15 +1077,56 @@ export default function LeaveEntryPage() {
                   <KPICard label="Pending" value={entitlementStats.pending} tone="accent" />
                   <KPICard label="Balance" value={entitlementStats.balance} tone="success" />
                 </KPIGrid>
-                <DataTable
-                  variant="card"
-                  columns={balanceColumns}
-                  data={balances}
-                  loading={balancesLoading}
-                  zebra
-                  emptyMessage="No overridable leave types are configured."
-                  onEdit={(r) => setOverriding(r)}
+                <Tabs
+                  tabs={[
+                    { key: 'entitlement', label: `${entYear} Entitlement`, count: balances.length },
+                    { key: 'applications', label: 'Applications', count: entApps.length },
+                    { key: 'history', label: 'Balance History', count: entHistory.length },
+                    { key: 'calendar', label: 'Leave Calendar', count: entCalendar.length },
+                  ]}
+                  active={entSubTab}
+                  onChange={setEntSubTab}
                 />
+                {entSubTab === 'entitlement' && (
+                  <DataTable
+                    variant="card"
+                    columns={balanceColumns}
+                    data={balances}
+                    loading={balancesLoading}
+                    zebra
+                    emptyMessage="No overridable leave types are configured."
+                    onEdit={(r) => setOverriding(r)}
+                  />
+                )}
+                {entSubTab === 'applications' && (
+                  <DataTable
+                    variant="card"
+                    columns={profileApplicationColumns}
+                    data={entApps}
+                    loading={entProfileLoading}
+                    zebra
+                    emptyMessage="No leave applications, any year."
+                  />
+                )}
+                {entSubTab === 'history' && (
+                  <DataTable
+                    variant="card"
+                    columns={profileBalanceColumns}
+                    data={entHistory}
+                    loading={entProfileLoading}
+                    zebra
+                    emptyMessage="No balance history — no entitlement has been set for any year."
+                  />
+                )}
+                {entSubTab === 'calendar' && (
+                  entProfileLoading ? (
+                    <div className="flex justify-center py-10"><Spinner /></div>
+                  ) : entCalendar.length === 0 ? (
+                    <Alert tone="info">No leave days recorded in attendance yet — approved leave appears here once it marks attendance.</Alert>
+                  ) : (
+                    <LeaveCalendarGrid rows={entCalendar} />
+                  )
+                )}
               </>
             ) : (
               <Alert tone="info">Select an employee to see and change their leave entitlement.</Alert>
@@ -1080,14 +1284,13 @@ export default function LeaveEntryPage() {
             />
           )}
           {profileTab === 'calendar' && (
-            <DataTable
-              variant="card"
-              columns={profileCalendarColumns}
-              data={profileCalendar}
-              loading={profileLoading}
-              zebra
-              emptyMessage="No leave days recorded in attendance yet."
-            />
+            profileLoading ? (
+              <div className="flex justify-center py-10"><Spinner /></div>
+            ) : profileCalendar.length === 0 ? (
+              <Alert tone="info">No leave days recorded in attendance yet.</Alert>
+            ) : (
+              <LeaveCalendarGrid rows={profileCalendar} />
+            )
           )}
         </div>
       </Drawer>

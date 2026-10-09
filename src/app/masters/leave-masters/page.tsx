@@ -50,7 +50,7 @@ const fields: FieldDef[] = [
     options: [
       { label: 'Fixed amount every year', value: 'FIXED_ANNUAL' },
       { label: 'Earned per days worked', value: 'EARNED_PER_DAYS_WORKED' },
-      { label: 'Manually credited only (e.g. Comp-Off)', value: 'MANUAL' },
+      { label: 'Manually credited only', value: 'MANUAL' },
     ],
   },
   {
