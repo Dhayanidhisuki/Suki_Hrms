@@ -205,7 +205,7 @@ function LeaveCalendarGrid({ rows }: { rows: CalendarRow[] }) {
                 {day}
               </span>
               {entry && (
-                <span className="mt-auto flex items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white" style={{ backgroundColor: color }}>
+                <span className="mt-auto flex items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white" style={{ backgroundColor: color ?? undefined }}>
                   <span className="truncate">{entry.kind === 'HALF' ? '½ ' : ''}{entry.leaveTypeName ?? entry.status}</span>
                 </span>
               )}
