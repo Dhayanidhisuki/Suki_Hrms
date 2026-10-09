@@ -84,10 +84,6 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     };
   }, []);
 
-  // Voice search + typed navigation is reporting-manager-only for now — see
-  // the plan for the one-line removal of this gate once rolled out fully.
-  const isManager = !!fullMe?.isManager;
-
   const goTo = (entry: RegistryEntry) => {
     router.push(entry.route);
     setQuery("");
@@ -161,19 +157,17 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
               if (e.key === "Enter") runSearch();
               if (e.key === "Escape") setSuggestions(null);
             }}
-            placeholder={isManager ? "Search or ask, e.g. \"open attendance\"..." : "Search employees, leave, payroll, reports..."}
-            className={`h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 ${isManager ? "pr-9" : "pr-3"} font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]`}
+            placeholder={'Search or ask, e.g. "open attendance"...'}
+            className="h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 pr-9 font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
           />
-          {isManager && (
-            <VoiceSearchButton
-              className="absolute right-2 top-1/2 -translate-y-1/2"
-              onInterim={(text) => setQuery(text)}
-              onTranscript={(text) => {
-                setQuery(text);
-                runSearch(text);
-              }}
-            />
-          )}
+          <VoiceSearchButton
+            className="absolute right-2 top-1/2 -translate-y-1/2"
+            onInterim={(text) => setQuery(text)}
+            onTranscript={(text) => {
+              setQuery(text);
+              runSearch(text);
+            }}
+          />
           {suggestions !== null && (
             <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] py-1 shadow-xl">
               {suggestions.length === 0 ? (

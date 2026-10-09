@@ -312,6 +312,7 @@ model Company {
   whatsAppConfig             WhatsAppConfig?
   utilitySettings            UtilitySettings?
   moduleAccess               CompanyModule[]
+  documentTemplateFiles      DocumentTemplateFile[]
 
   @@map("Company")
 }
@@ -333,6 +334,46 @@ model CompanyModule {
 
   @@unique([companyId, moduleKey])
   @@map("CompanyModule")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Company-uploaded PDF skeletons that generated documents render on top of.
+// Company admins upload their own payslip/letter/pass layout from
+// /admin/document-templates; the matching generator (payslip-pdf.ts,
+// letters/generate-letter.ts, ...) resolves the active version here, loads
+// it with PDFDocument.load() and draws only the data values on top. No row
+// for a (companyId, docType) = built-in layout — nothing breaks when a
+// company has never uploaded anything. Versioned like NotificationTemplate
+// so a re-issue of an old document still reproduces its original look:
+// versions are never edited in place, a new upload is a new versionNo.
+// ─────────────────────────────────────────────────────────────────────────────
+model DocumentTemplateFile {
+  id               Int       @id @default(autoincrement())
+  companyId        Int
+  docType          String    @db.NVarChar(40) // catalog key — src/lib/document-templates.ts DOC_TEMPLATE_TYPES
+  versionNo        Int       @default(1)
+  fileName         String    @db.NVarChar(200)
+  filePath         String    @db.NVarChar(500) // relative path under uploads/
+  fileSizeBytes    Int
+  // Detected at upload: the PDF carries named AcroForm fields, so generators
+  // fill them by name (and skip drawing anything the form already covers).
+  hasFormFields    Boolean   @default(false)
+  effectiveFrom    DateTime  @default(now())
+  effectiveTo      DateTime?
+  isActive         Boolean   @default(true)
+  description      String?   @db.NVarChar(500)
+  uploadedByUserId Int?
+  // Admin-drawn value cells for flat/image PDFs (src/lib/document-template-layout.ts);
+  // null = no layout saved yet.
+  layoutJson       String?   @db.NVarChar(Max)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, docType, versionNo])
+  @@index([companyId, docType, isActive])
+  @@map("DocumentTemplateFile")
 }
 
 // Unit doubles as Branch/Site/Plant/Work Location — scoped to a Company.

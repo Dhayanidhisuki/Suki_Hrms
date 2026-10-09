@@ -39,7 +39,11 @@ const payslip: PayslipData = {
   lopDays: 0,
   uanNumber: '100200300400',
   esiNumber: null,
+  pfNumber: null,
   fatherName: 'Test Father',
+  dateOfJoining: null,
+  bankAccountNo: null,
+  bankName: null,
   earnings: [
     { name: 'Basic', actual: 30000, amount: 30000 },
     { name: 'HRA', actual: 12000, amount: 12000 },

@@ -53,6 +53,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="payslip-${data.employeeCode}-${line.payrollRun.year}-${String(line.payrollRun.month).padStart(2, '0')}.pdf"`,
+      'Cache-Control': 'no-store',
     },
   });
 }

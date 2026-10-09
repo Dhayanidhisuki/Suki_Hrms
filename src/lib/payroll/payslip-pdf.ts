@@ -18,6 +18,8 @@ import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 import { ACCENT, wrapToWidth } from '@/lib/letter-template';
 import { amountInWordsInr } from '@/lib/fnf/amount-in-words';
 import { getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/payslipReport';
+import { fillTemplateFormFields, hasTemplateFormFields, loadTemplateWithLayout } from '@/lib/document-templates';
+import { expandLayout } from '@/lib/document-template-layout';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -74,7 +76,11 @@ export type PayslipData = {
   lopDays: number;
   uanNumber: string | null;
   esiNumber: string | null;
+  pfNumber: string | null;
   fatherName: string | null;
+  dateOfJoining: string | null;
+  bankAccountNo: string | null;
+  bankName: string | null;
   earnings: PayslipEarningLine[];
   deductions: PayslipLine[];
   grossEarnings: number;
@@ -110,7 +116,11 @@ export function renderDataFromReport(d: ReportPayslipData): PayslipData {
     lopDays: d.lopDays,
     uanNumber: d.uanNumber,
     esiNumber: d.esiNumber,
+    pfNumber: d.pfNumber,
     fatherName: d.fatherName,
+    dateOfJoining: d.dateOfJoining,
+    bankAccountNo: d.bankAccountNo,
+    bankName: d.bankName,
     earnings: d.earnings.map((e) => ({ name: e.name, actual: e.actual ?? null, amount: e.amount })),
     deductions: d.deductions.map((x) => ({ name: x.name, amount: x.amount })),
     grossEarnings: d.totalEarnings,
@@ -129,12 +139,112 @@ export async function loadPayslip(companyId: number, runId: number, employeeId: 
   return data ? renderDataFromReport(data) : null;
 }
 
+/** Field-name contract for fillable payslip templates: lowercased, alphanumeric only. */
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const MONTH_NAMES_FULL = ['', 'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+
+const ddmmyyyy = (d: Date) =>
+  `${String(d.getUTCDate()).padStart(2, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`;
+
+const isoToDdmmyyyy = (iso: string | null) => (iso && iso.length >= 10 ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '');
+
+/**
+ * Every value a fillable payslip template may ask for, keyed by AcroForm
+ * field name. Two addressing schemes exist side by side:
+ *  - positional slots for blank-grid templates: earn_1_name / earn_1_fixed /
+ *    earn_1_pay, ded_1_name / ded_1_amt, leave_1_label / leave_1_days
+ *  - label-matched slots for templates that bake the component names into
+ *    the design (e.g. a "Basic" row): earn_basic_fixed / earn_basic_pay /
+ *    ded_basic_amt — the field name is the template's row label normalised.
+ * Unknown field names in the PDF are simply left untouched.
+ */
+function payslipTemplateValues(data: PayslipData): Record<string, string> {
+  const values: Record<string, string> = {
+    companyName: data.companyName,
+    companyAddress: data.companyAddress,
+    month: `${MONTH_NAMES_FULL[data.month] ?? data.month} - ${data.year}`,
+    monthShort: formatKunMonth(data.year, data.month),
+    titleLine: `PAYSLIP/TIME CARD AS PER THE RULE OF 25-B. FOR THE MONTH OF ${MONTH_NAMES_FULL[data.month] ?? data.month} - ${data.year}`,
+    clBalance: (() => {
+      const cl = data.leaveBalances.find((b) => b.label === 'CL');
+      return cl ? `CL Balance : ${cl.days.toFixed(2)}` : '';
+    })(),
+    year: String(data.year),
+    employeeName: data.employeeName,
+    employeeCode: data.employeeCode,
+    designation: data.designation ?? '',
+    department: data.department ?? '',
+    fatherName: data.fatherName ?? '',
+    uanNumber: data.uanNumber ?? '',
+    esiNumber: data.esiNumber ?? '',
+    pfNumber: data.pfNumber ?? '',
+    dateOfJoining: isoToDdmmyyyy(data.dateOfJoining),
+    bankAccountNo: data.bankAccountNo ?? '',
+    bankName: data.bankName ?? '',
+    workingDays: String(data.totalWorkingDays),
+    payDays: String(data.payableDays),
+    lopDays: String(data.lopDays),
+    fixedGross: money(data.fixedGross),
+    grossEarnings: money(data.grossEarnings),
+    totalDeductions: money(data.totalDeductions),
+    netSalary: money(data.netSalary),
+    netSalaryWords: amountInWordsInr(data.netSalary),
+    generatedDate: ddmmyyyy(new Date(Date.UTC(data.year, data.month, 0))),
+  };
+  data.earnings.forEach((e, i) => {
+    const n = i + 1;
+    values[`earn_${n}_name`] = e.name;
+    values[`earn_${n}_fixed`] = e.actual === null ? '' : money(e.actual);
+    values[`earn_${n}_pay`] = money(e.amount);
+    const key = norm(e.name);
+    if (key) {
+      values[`earn_${key}_fixed`] = e.actual === null ? '' : money(e.actual);
+      values[`earn_${key}_pay`] = money(e.amount);
+    }
+  });
+  data.deductions.forEach((d, i) => {
+    const n = i + 1;
+    values[`ded_${n}_name`] = d.name;
+    values[`ded_${n}_amt`] = money(d.amount);
+    const key = norm(d.name);
+    if (key) values[`ded_${key}_amt`] = money(d.amount);
+  });
+  data.leaveBalances.forEach((b, i) => {
+    const n = i + 1;
+    values[`leave_${n}_label`] = b.label;
+    values[`leave_${n}_days`] = String(b.days);
+  });
+  return values;
+}
+
 export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const page = doc.addPage([595.28, 841.89]);
+  // Company-uploaded skeleton (Admin → Document Templates): the uploaded PDF
+  // supplies the header branding + footer/sign-off band, and we draw only the
+  // data regions on top. Anything that goes wrong with the upload falls back
+  // to the built-in layout — a broken template must never break payroll.
+  const loaded = await loadTemplateWithLayout(data.companyId, 'PAYSLIP');
+  const templateBytes = loaded?.bytes ?? null;
+  const layout = loaded?.layout ?? null;
+  let doc: PDFDocument;
+  let page: PDFPage;
+  let usingTemplate = false;
+  if (templateBytes) {
+    try {
+      doc = await PDFDocument.load(templateBytes);
+      page = doc.getPages()[0] ?? doc.addPage([595.28, 841.89]);
+      usingTemplate = true;
+    } catch {
+      doc = await PDFDocument.create();
+      page = doc.addPage([595.28, 841.89]);
+    }
+  } else {
+    doc = await PDFDocument.create();
+    page = doc.addPage([595.28, 841.89]);
+  }
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logoBytes = await readKunLogoBytes();
+  const logoBytes = usingTemplate ? null : await readKunLogoBytes();
   const logoImg = logoBytes ? await doc.embedPng(logoBytes) : null;
 
   // Anchored to the pay period so identical payslip data always produces
@@ -144,28 +254,64 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     title: `Payslip ${data.employeeCode} ${data.year}-${String(data.month).padStart(2, '0')}`,
   });
 
+  // Fillable-form mode: when the uploaded template carries AcroForm fields it
+  // owns the whole page — every label, box and line is painted by the upload,
+  // so nothing is drawn here; only the named field values are injected.
+  if (usingTemplate && hasTemplateFormFields(doc)) {
+    await fillTemplateFormFields(doc, payslipTemplateValues(data));
+    // useObjectStreams:false — a plain page tree is friendlier to older
+    // viewers and text-extraction tooling than pdf-lib's default streams.
+    return doc.save({ useObjectStreams: false });
+  }
+
+  // Admin-drawn layout (visual editor) for a flat/image upload: the PDF already
+  // paints every label and grid line, so only the values are written into the
+  // cells the admin placed. No layout saved yet -> skeleton mode below.
+  if (usingTemplate && layout) {
+    const tFont = await doc.embedFont(StandardFonts.TimesRoman);
+    const tBold = await doc.embedFont(StandardFonts.TimesRomanBold);
+    const values = payslipTemplateValues(data);
+    for (const cell of expandLayout(layout)) {
+      if (cell.cover) page.drawRectangle({ x: cell.x, y: cell.y, width: cell.w, height: cell.h, color: WHITE });
+      const text = values[cell.name];
+      if (!text?.trim()) continue;
+      const f = cell.bold ? tBold : tFont;
+      let size = cell.size ?? 8;
+      while (size > 5 && f.widthOfTextAtSize(text, size) > cell.w - 4) size -= 0.5;
+      const w = f.widthOfTextAtSize(text, size);
+      const x = cell.align === 'right' ? cell.x + cell.w - w - 2 : cell.align === 'center' ? cell.x + (cell.w - w) / 2 : cell.x + 2;
+      page.drawText(text, { x, y: cell.y + (cell.h - size) / 2 + size * 0.15, size, font: f, color: BLACK });
+    }
+    return doc.save({ useObjectStreams: false });
+  }
+
   let y = 812;
 
   // ── Header ────────────────────────────────────────────────────────────────
+  // Skipped when an uploaded template supplies the branding band — the admin
+  // owns everything in the top strip; only the y offset is kept so the data
+  // grid still starts at the same place.
   const hHeader = 52;
-  page.drawRectangle({ x: L, y: y - hHeader, width: R - L, height: hHeader, color: WHITE, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText(data.companyName, { x: L + 8, y: y - 18, size: 16, font: bold, color: BLACK });
-  const contactLine = [data.companyPhone, data.companyEmail].filter(Boolean).join('  ·  ');
-  page.drawText(data.companyAddress, { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
-  if (contactLine) right(page, font, contactLine, R - 8, y - 32, 8, MUTED);
-  // The Factories Act heading the client's own payslip carries.
-  page.drawText('PAYSLIP / TIME CARD AS PER RULE 103-B', { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
-  right(page, bold, `FOR THE MONTH ${formatKunMonth(data.year, data.month).toUpperCase()}`, R - 8, y - 46, 10);
-  page.drawLine({ start: { x: L, y: y - hHeader }, end: { x: R, y: y - hHeader }, thickness: 1, color: ACCENT });
-  if (logoImg) {
-    const maxH = hHeader - 14;
-    const scale = Math.min(70 / logoImg.width, maxH / logoImg.height);
-    page.drawImage(logoImg, {
-      x: R - 8 - logoImg.width * scale,
-      y: y - hHeader + (hHeader - logoImg.height * scale) / 2,
-      width: logoImg.width * scale,
-      height: logoImg.height * scale,
-    });
+  if (!usingTemplate) {
+    page.drawRectangle({ x: L, y: y - hHeader, width: R - L, height: hHeader, color: WHITE, borderColor: LINE, borderWidth: 0.6 });
+    page.drawText(data.companyName, { x: L + 8, y: y - 18, size: 16, font: bold, color: BLACK });
+    const contactLine = [data.companyPhone, data.companyEmail].filter(Boolean).join('  ·  ');
+    page.drawText(data.companyAddress, { x: L + 8, y: y - 32, size: 8, font, color: MUTED });
+    if (contactLine) right(page, font, contactLine, R - 8, y - 32, 8, MUTED);
+    // The Factories Act heading the client's own payslip carries.
+    page.drawText('PAYSLIP / TIME CARD AS PER RULE 103-B', { x: L + 8, y: y - 46, size: 10, font: bold, color: BLACK });
+    right(page, bold, `FOR THE MONTH ${formatKunMonth(data.year, data.month).toUpperCase()}`, R - 8, y - 46, 10);
+    page.drawLine({ start: { x: L, y: y - hHeader }, end: { x: R, y: y - hHeader }, thickness: 1, color: ACCENT });
+    if (logoImg) {
+      const maxH = hHeader - 14;
+      const scale = Math.min(70 / logoImg.width, maxH / logoImg.height);
+      page.drawImage(logoImg, {
+        x: R - 8 - logoImg.width * scale,
+        y: y - hHeader + (hHeader - logoImg.height * scale) / 2,
+        width: logoImg.width * scale,
+        height: logoImg.height * scale,
+      });
+    }
   }
   y -= hHeader;
 
@@ -258,12 +404,16 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     y -= 11;
   }
 
-  // ── Footer: the acknowledgement + seal/signature block the client's payslip carries.
-  page.drawLine({ start: { x: L, y: 92 }, end: { x: R, y: 92 }, thickness: 0.4, color: LINE });
-  page.drawText('Received payment as per Form 25B', { x: L, y: 80, size: 8, font: bold, color: BLACK });
-  page.drawText('Seal Of the Company', { x: L + 180, y: 64, size: 8, font, color: MUTED });
-  right(page, font, 'Signature Of Employee', R - 8, 64, 8, MUTED);
-  page.drawText('This is a computer-generated payslip and does not require a signature.', { x: L, y: 48, size: 7.5, font, color: MUTED });
+  // ── Footer: the acknowledgement + seal/signature block the client's payslip
+  // carries. Skipped under an uploaded template — the bottom band is the
+  // admin's own sign-off design.
+  if (!usingTemplate) {
+    page.drawLine({ start: { x: L, y: 92 }, end: { x: R, y: 92 }, thickness: 0.4, color: LINE });
+    page.drawText('Received payment as per Form 25B', { x: L, y: 80, size: 8, font: bold, color: BLACK });
+    page.drawText('Seal Of the Company', { x: L + 180, y: 64, size: 8, font, color: MUTED });
+    right(page, font, 'Signature Of Employee', R - 8, 64, 8, MUTED);
+    page.drawText('This is a computer-generated payslip and does not require a signature.', { x: L, y: 48, size: 7.5, font, color: MUTED });
+  }
 
   return doc.save();
 }

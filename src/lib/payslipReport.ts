@@ -30,6 +30,7 @@ export interface PayslipData {
   department: string | null;
   dateOfJoining: string | null;
   bankAccountNo: string | null;
+  bankName: string | null;
   nodPayable: number;
   nodWorking: number;
   lopDays: number;
@@ -124,7 +125,7 @@ export async function getPayslipData(companyId: number, year: number, month: num
       lastName: true,
       fatherName: true,
       kyc: { select: { pfNumber: true, uanNumber: true, esiNumber: true } },
-      bankDetail: { select: { accountNumber: true } },
+      bankDetail: { select: { accountNumber: true, bankName: true } },
       dependents: { where: { relationship: 'father' }, take: 1, select: { name: true } },
       salaryRevisions: {
         where: { effectiveTo: null },
@@ -284,6 +285,7 @@ export async function getPayslipData(companyId: number, year: number, month: num
     department: jobInfo?.department?.name ?? null,
     dateOfJoining: jobInfo?.joinDate ? jobInfo.joinDate.toISOString().slice(0, 10) : null,
     bankAccountNo: employee.bankDetail?.accountNumber ?? null,
+    bankName: employee.bankDetail?.bankName ?? null,
     nodPayable: Number(line.payableDays),
     nodWorking: line.totalWorkingDays,
     lopDays: line.lopDays,

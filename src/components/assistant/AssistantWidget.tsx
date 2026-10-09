@@ -72,9 +72,10 @@ function answerFor(query: string, registry: RegistryEntry[], pathname: string): 
 }
 
 /**
- * Floating bottom-right assistant — reporting-manager-only for now (see
- * isManager gate at the mount site in AppShell.tsx). Purely deterministic:
- * matches the question against the app's own route registry, no LLM call.
+ * Floating bottom-right assistant — shown to every signed-in user; its
+ * answers stay scoped because the route registry filters out pages the
+ * caller can't see. Purely deterministic: matches the question against the
+ * app's own route registry, no LLM call.
  */
 export default function AssistantWidget() {
   const router = useRouter();
@@ -87,6 +88,7 @@ export default function AssistantWidget() {
     { id: 0, from: 'assistant', text: GREETING_TEXT },
   ]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const nextMsgId = useRef(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,7 +109,7 @@ export default function AssistantWidget() {
   const send = (text: string, viaVoice = false) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const userMsg: ChatMessage = { id: Date.now() - 1, from: 'user', text: trimmed };
+    const userMsg: ChatMessage = { id: nextMsgId.current++, from: 'user', text: trimmed };
     const reply = answerFor(trimmed, registry, pathname);
     setMessages((prev) => [...prev, userMsg, reply]);
     setInput('');
