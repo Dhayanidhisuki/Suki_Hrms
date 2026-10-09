@@ -12,7 +12,7 @@
  * (case-insensitive). Nothing is written until you pass --confirm.
  *
  * Usage:
- *   node scripts/insert-designations.cjs --url "sqlserver://103.182.210.202:1433;database=kun_hrms;user=dhayanithis;password=dhayanithis@123;encrypt=true;trustServerCertificate=true"
+ *   node scripts/insert-designations.cjs --url "sqlserver://HOST:1433;database=DB_NAME;user=DB_USER;password=DB_PASSWORD;encrypt=true;trustServerCertificate=true"
  *       -> dry run, prints what would be inserted / skipped
  *
  *   node scripts/insert-designations.cjs --url "..." --confirm
@@ -31,7 +31,7 @@ const confirm = process.argv.includes('--confirm');
 
 if (!url) {
   console.error('Missing --url. Pass the Kun SQL Server connection string, e.g.:');
-  console.error('  node scripts/insert-designations.cjs --url "sqlserver://103.182.210.202:1433;database=kun_hrms;user=dhayanithis;password=dhayanithis@123;encrypt=true;trustServerCertificate=true"');
+  console.error('  node scripts/insert-designations.cjs --url "sqlserver://HOST:1433;database=DB_NAME;user=DB_USER;password=DB_PASSWORD;encrypt=true;trustServerCertificate=true"');
   process.exit(1);
 }
 
