@@ -27,6 +27,13 @@ const LEAVE_STATUSES = ['Leave', 'Permission'];
 const ABSENT_STATUSES = ['Absent', 'LOP'];
 
 const PENDING_LEAVE_STATUSES = ['pending_manager', 'pending_hr'];
+/** Not attendance opportunities — excluded from the "present %" denominator. */
+const OFF_STATUSES = ['WeeklyOff', 'Holiday'];
+/**
+ * Employee.status values that mean the person has left, even if `isActive`
+ * was never flipped (see schema: active | on-leave | terminated | resigned).
+ */
+const EXITED_EMPLOYEE_STATUSES = ['terminated', 'resigned'];
 
 function startOfDay(d: Date) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -77,25 +84,40 @@ export async function GET(request: NextRequest) {
   // 12 whole weeks for the weekly view, 6 calendar months for the monthly one.
   const attendanceScanStart = trendStart < leaveStart ? trendStart : leaveStart;
   const exitStart = new Date(Date.UTC(months12[0].year, months12[0].month - 1, 1));
+  // Exclusive upper bound for "up to and including today" — future-dated
+  // exits (notice still running) are not exits yet.
+  const tomorrow = addDays(today, 1);
 
   const employeeScope = { employee: { companyId, deletedAt: null } };
+  // One definition of "active employee" for headcount, today's attendance and
+  // the attrition closing balance: not deleted, active flag on, and not
+  // carrying a leaver status.
+  const activeEmployeeWhere = {
+    companyId,
+    deletedAt: null,
+    isActive: true,
+    status: { notIn: EXITED_EMPLOYEE_STATUSES },
+  };
+  const activeEmployeeScope = { employee: activeEmployeeWhere };
 
   const [
     activeEmployees,
     todayRows,
     lateToday,
+    unmarkedToday,
     pendingLeave,
     pendingOt,
     pendingCompOff,
     trendRows,
     leaveRows,
     exitRows,
+    joins12m,
     runs,
   ] = await Promise.all([
-    // Headcount + department split. Same shape as /api/reports/headcount so
-    // the two never disagree.
+    // Headcount + department split. Same filter and "Unassigned" bucket as
+    // /api/reports/headcount so the two never disagree.
     prisma.employee.findMany({
-      where: { companyId, deletedAt: null, isActive: true },
+      where: activeEmployeeWhere,
       select: {
         id: true,
         jobInfos: {
@@ -105,9 +127,11 @@ export async function GET(request: NextRequest) {
         },
       },
     }),
+    // Today's rows of active employees only — a leaver's stray row must not
+    // count as "marked" against a headcount that no longer includes them.
     prisma.dailyAttendance.groupBy({
       by: ['status'],
-      where: { date: today, ...employeeScope },
+      where: { date: today, ...activeEmployeeScope },
       _count: { _all: true },
     }),
     // Late is a property of a present day, not a status of its own — the
@@ -118,8 +142,12 @@ export async function GET(request: NextRequest) {
         date: today,
         lateMinutes: { gt: 0 },
         status: { in: PRESENT_STATUSES },
-        ...employeeScope,
+        ...activeEmployeeScope,
       },
+    }),
+    // Active employees with no DailyAttendance row for today at all.
+    prisma.employee.count({
+      where: { ...activeEmployeeWhere, dailyAttendances: { none: { date: today } } },
     }),
     prisma.leaveApplication.count({
       where: { status: { in: PENDING_LEAVE_STATUSES }, ...employeeScope },
@@ -140,8 +168,20 @@ export async function GET(request: NextRequest) {
       select: { fromDate: true, status: true },
     }),
     prisma.exitInterview.findMany({
-      where: { exitDate: { gte: exitStart }, ...employeeScope },
+      where: { exitDate: { gte: exitStart, lt: tomorrow }, ...employeeScope },
       select: { exitDate: true },
+    }),
+    // Joiners in the same window: first (earliest) JobInfo.joinDate falls in
+    // it. Feeds the opening balance for the average-headcount denominator.
+    prisma.employee.count({
+      where: {
+        companyId,
+        deletedAt: null,
+        AND: [
+          { jobInfos: { some: { joinDate: { gte: exitStart, lt: tomorrow } } } },
+          { jobInfos: { none: { joinDate: { lt: exitStart } } } },
+        ],
+      },
     }),
     prisma.payrollRun.findMany({
       where: { companyId },
@@ -166,6 +206,7 @@ export async function GET(request: NextRequest) {
   let present = 0;
   let onLeave = 0;
   let absent = 0;
+  let offToday = 0;
   let markedToday = 0;
   for (const row of todayRows) {
     const n = row._count._all;
@@ -173,7 +214,14 @@ export async function GET(request: NextRequest) {
     if (PRESENT_STATUSES.includes(row.status)) present += n;
     else if (LEAVE_STATUSES.includes(row.status)) onLeave += n;
     else if (ABSENT_STATUSES.includes(row.status)) absent += n;
+    else if (OFF_STATUSES.includes(row.status)) offToday += n;
   }
+  // Weekly-offs and holidays aren't attendance opportunities (same rule as
+  // the trend below), so the rate is present ÷ the rest of the marked rows.
+  const countedToday = markedToday - offToday;
+  // Everything outside present/leave/absent — WeeklyOff, Holiday,
+  // MissingPunch and any other status — so the gauge slices sum to `marked`.
+  const otherToday = Math.max(0, markedToday - present - onLeave - absent);
 
   // ---- Attendance % trend, bucketed into 12 weeks --------------------------
   const weekBuckets = Array.from({ length: weeksBack }, (_, i) => ({
@@ -251,7 +299,7 @@ export async function GET(request: NextRequest) {
     ? await prisma.payrollLine.groupBy({
         by: ['payrollRunId'],
         where: { payrollRunId: { in: runIds } },
-        _sum: { grossEarnings: true, netSalary: true, otAmount: true },
+        _sum: { grossEarnings: true, otherEarningsTotal: true, netSalary: true, otAmount: true },
       })
     : [];
 
@@ -265,12 +313,12 @@ export async function GET(request: NextRequest) {
   const settledRun =
     runs.find((r) => Number(costByRun.get(r.id)?.grossEarnings ?? 0) > 0) ?? null;
 
-  const [settledStatutory, latestLineStatus, holdGross] = await Promise.all([
+  const [settledStatutory, latestLineStatus, holdLineRows] = await Promise.all([
     settledRun
       ? prisma.payrollLine.aggregate({
           where: { payrollRunId: settledRun.id },
           _sum: {
-            pfEmployee: true, pfEmployer: true,
+            pfEmployee: true, pfEmployer: true, epsEmployer: true,
             esiEmployee: true, esiEmployer: true,
             professionalTax: true, tds: true,
           },
@@ -284,12 +332,46 @@ export async function GET(request: NextRequest) {
         })
       : [],
     runs.length
-      ? prisma.payrollLine.aggregate({
+      ? prisma.payrollLine.findMany({
           where: { payrollRunId: runs[0].id, status: 'HOLD' },
-          _sum: { grossEarnings: true },
+          select: { employeeId: true, grossEarnings: true, netSalary: true },
         })
-      : null,
+      : [],
   ]);
+
+  // An attendance hold zeroes the line's amounts, so the held line itself
+  // says nothing about the money at stake. Estimate it from each held
+  // employee's most recent OK line in an earlier run (its net salary);
+  // employees with no such history fall back to the held line's own net.
+  const heldIds = holdLineRows.map((l) => l.employeeId);
+  const priorOkLines = runs.length && heldIds.length
+    ? await prisma.payrollLine.findMany({
+        where: {
+          employeeId: { in: heldIds },
+          status: 'OK',
+          netSalary: { gt: 0 },
+          payrollRun: {
+            companyId,
+            OR: [
+              { year: { lt: runs[0].year } },
+              { year: runs[0].year, month: { lt: runs[0].month } },
+            ],
+          },
+        },
+        orderBy: [{ payrollRun: { year: 'desc' } }, { payrollRun: { month: 'desc' } }],
+        select: { employeeId: true, netSalary: true },
+      })
+    : [];
+  const lastOkNet = new Map<number, number>();
+  for (const l of priorOkLines) {
+    if (!lastOkNet.has(l.employeeId)) lastOkNet.set(l.employeeId, Number(l.netSalary));
+  }
+  const holdGrossActual = holdLineRows.reduce((sum, l) => sum + Number(l.grossEarnings), 0);
+  const payAtRiskEstimate = holdLineRows.reduce(
+    (sum, l) => sum + (lastOkNet.get(l.employeeId) ?? Number(l.netSalary)),
+    0
+  );
+
   const salaryCost = runs
     .slice()
     .reverse()
@@ -299,6 +381,9 @@ export async function GET(request: NextRequest) {
         label: new Date(Date.UTC(r.year, r.month - 1, 1))
           .toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }),
         gross: Number(sums?.grossEarnings ?? 0),
+        /** gross + other earnings (OT, OT incentive, allowances, bonuses). */
+        totalEarnings:
+          Number(sums?.grossEarnings ?? 0) + Number(sums?.otherEarningsTotal ?? 0),
         net: Number(sums?.netSalary ?? 0),
         ot: Number(sums?.otAmount ?? 0),
       };
@@ -313,6 +398,8 @@ export async function GET(request: NextRequest) {
     ? {
         pfEmployee: Number(s.pfEmployee ?? 0),
         pfEmployer: Number(s.pfEmployer ?? 0),
+        /** EPS (pension) share of employer PF — stored separately from pfEmployer. */
+        epsEmployer: Number(s.epsEmployer ?? 0),
         esiEmployee: Number(s.esiEmployee ?? 0),
         esiEmployer: Number(s.esiEmployer ?? 0),
         professionalTax: Number(s.professionalTax ?? 0),
@@ -332,14 +419,18 @@ export async function GET(request: NextRequest) {
         totalLines: okLines + holdLines,
         clearedLines: okLines,
         holdLines,
-        grossAtRisk: Number(holdGross?._sum.grossEarnings ?? 0),
+        grossAtRisk: holdGrossActual,
+        /** Net pay held, estimated from each held employee's last OK line. */
+        payAtRiskEstimate,
+        /** Held employees with no earlier OK line (estimate uses the held line). */
+        holdLinesWithoutHistory: holdLineRows.filter((l) => !lastOkNet.has(l.employeeId)).length,
       }
     : null;
 
   // ---- Attrition -----------------------------------------------------------
-  // Denominator is today's active headcount, not a historical one — the schema
-  // keeps no headcount snapshot, so the rate is "exits in the window against
-  // headcount now". The UI labels it that way.
+  // Rate = exits ÷ average headcount over the window. The schema keeps no
+  // headcount snapshot, so the opening balance is rebuilt from the flow:
+  // opening = closing (active today) − joins in window + exits in window.
   const exitsByMonth = new Map(months12.map((m) => [m.key, 0]));
   for (const row of exitRows) {
     const key = monthKey(row.exitDate);
@@ -350,8 +441,10 @@ export async function GET(request: NextRequest) {
     exits: exitsByMonth.get(m.key) ?? 0,
   }));
   const totalExits12m = attrition.reduce((sum, m) => sum + m.exits, 0);
+  const openingHeadcount = Math.max(0, totalHeadcount - joins12m + totalExits12m);
+  const averageHeadcount = (openingHeadcount + totalHeadcount) / 2;
   const attritionRate =
-    totalHeadcount > 0 ? Number(((totalExits12m / totalHeadcount) * 100).toFixed(1)) : 0;
+    averageHeadcount > 0 ? Number(((totalExits12m / averageHeadcount) * 100).toFixed(1)) : 0;
 
   return NextResponse.json({
     asOf: new Date().toISOString(),
@@ -362,9 +455,16 @@ export async function GET(request: NextRequest) {
       late: lateToday,
       onLeave,
       absent,
+      /** WeeklyOff + Holiday + MissingPunch + anything else. */
+      other: otherToday,
+      /** WeeklyOff + Holiday rows — the part of `other` left out of the rate. */
+      off: offToday,
       marked: markedToday,
-      unmarked: Math.max(0, totalHeadcount - markedToday),
-      rate: markedToday > 0 ? Number(((present / markedToday) * 100).toFixed(1)) : null,
+      /** Rate denominator: marked rows excluding WeeklyOff and Holiday. */
+      counted: countedToday,
+      /** Active employees with no attendance row for today. */
+      unmarked: unmarkedToday,
+      rate: countedToday > 0 ? Number(((present / countedToday) * 100).toFixed(1)) : null,
     },
     pendingApprovals: {
       leave: pendingLeave,
@@ -382,6 +482,14 @@ export async function GET(request: NextRequest) {
       ? { id: settledRun.id, label: runLabel(settledRun.year, settledRun.month) }
       : null,
     payrollRun: latestRun,
-    attrition: { months: attrition, totalExits12m, rate: attritionRate },
+    attrition: {
+      months: attrition,
+      totalExits12m,
+      rate: attritionRate,
+      joins12m,
+      openingHeadcount,
+      closingHeadcount: totalHeadcount,
+      averageHeadcount: Number(averageHeadcount.toFixed(1)),
+    },
   });
 }

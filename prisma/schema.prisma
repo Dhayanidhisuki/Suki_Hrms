@@ -2866,6 +2866,11 @@ model LeaveApplication {
   // as "present" (leave core 2026-09-25). numberOfDays is reduced in step.
   daysReversed           Decimal   @default(0) @db.Decimal(5, 2)
   reversalNote           String?   @db.NVarChar(500)
+  // Who keyed this in when it was not the employee: HR_ENTRY (Leave Entry
+  // page, auto-approved) or HR_EDIT (an existing record HR changed). NULL for
+  // employee self-service and bulk import.
+  entryMode              String?   @db.NVarChar(12)
+  createdByUserId        Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

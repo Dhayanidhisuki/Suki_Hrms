@@ -24,6 +24,8 @@ interface LeaveReport {
   approved: number;
   pending: number;
   rejected: number;
+  cancelled?: number;
+  activeApplications?: number;
   byLeaveType: Array<{ leaveType: string; count: number; days: number }>;
   balances: Array<{
     employeeCode: string;
@@ -80,7 +82,9 @@ export default function LeaveSummaryDashboardPage() {
 
   // Closing balance left across the company — what is still owed as leave.
   const closingTotal = data?.balances.reduce((sum, b) => sum + b.closing, 0) ?? 0;
-  const approvedDays = data?.byLeaveType.reduce((sum, t) => sum + t.days, 0) ?? 0;
+  const approvedDays = Number((data?.byLeaveType.reduce((sum, t) => sum + t.days, 0) ?? 0).toFixed(1));
+  const cancelled = data?.cancelled ?? 0;
+  const activeApplications = data?.activeApplications ?? (data ? data.totalApplications - cancelled : 0);
 
   const periodPicker = (
     <div className="flex flex-wrap items-center gap-2">
@@ -129,16 +133,18 @@ export default function LeaveSummaryDashboardPage() {
               {
                 id: 'applications',
                 label: 'Applications',
-                value: data.totalApplications,
+                value: activeApplications,
                 icon: CalendarDays,
-                subtext: 'Overlapping this month',
+                subtext: cancelled > 0
+                  ? `Overlapping this month · ${cancelled} cancelled not counted`
+                  : 'Overlapping this month',
               },
               {
                 id: 'approved',
                 label: 'Approved',
                 value: data.approved,
                 icon: CalendarCheck,
-                subtext: `${approvedDays} day${approvedDays === 1 ? '' : 's'} granted`,
+                subtext: `${approvedDays} day${approvedDays === 1 ? '' : 's'} granted in ${MONTHS[month - 1]}`,
                 badge: data.approved > 0 ? { label: 'Approved', type: 'success' } : undefined,
               },
               {
@@ -154,7 +160,7 @@ export default function LeaveSummaryDashboardPage() {
                 label: 'Rejected',
                 value: data.rejected,
                 icon: CalendarX,
-                subtext: 'Declined this month',
+                subtext: 'Declined leave with dates in this month',
               },
             ]}
           />
@@ -162,7 +168,7 @@ export default function LeaveSummaryDashboardPage() {
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
             <ReportChartCard
               title="Applications by Status"
-              subtitle={`${data.totalApplications} in ${MONTHS[month - 1]}`}
+              subtitle={`${activeApplications} in ${MONTHS[month - 1]}${cancelled > 0 ? ` · ${cancelled} cancelled excluded` : ''}`}
               className="mb-0"
               height={300}
             >
@@ -178,7 +184,7 @@ export default function LeaveSummaryDashboardPage() {
 
             <ReportChartCard
               title="Approved Days by Leave Type"
-              subtitle="Only approved applications count toward days"
+              subtitle="Approved days falling inside this month (spanning leave clipped)"
               className="mb-0"
               height={300}
             >
@@ -194,7 +200,7 @@ export default function LeaveSummaryDashboardPage() {
           </div>
 
           <SectionCard
-            title="Leave Balances"
+            title={`Leave Balances · ${year}`}
             actions={
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {data.balances.length} row{data.balances.length === 1 ? '' : 's'} · {closingTotal.toFixed(2)} days closing
@@ -232,7 +238,7 @@ export default function LeaveSummaryDashboardPage() {
                   {data.balances.length === 0 && (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                        No leave balances for this period.
+                        No leave balances for {year}.
                       </td>
                     </tr>
                   )}

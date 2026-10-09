@@ -28,6 +28,10 @@ import { MONTH_NAMES, inr, inrShort } from '@/lib/payrollSummaryTypes';
 interface DeptRow {
   department: string;
   gross: number;
+  earnings?: number;
+  deductions?: number;
+  employer?: number;
+  holdEmployees?: number;
   ot: number;
   performance: number;
   net: number;
@@ -39,11 +43,17 @@ interface EmpRow {
   name: string;
   department: string;
   gross: number;
+  earnings?: number;
+  monthlyEarnings?: number;
   pf: number;
   esi: number;
   professionalTax: number;
+  tds?: number;
+  otherDeductions?: number;
   totalDeductions: number;
   net: number;
+  onHold?: boolean;
+  band?: string | null;
   runStatus: string | null;
 }
 
@@ -81,6 +91,11 @@ interface SalaryBi {
   departments: string[];
   cards: {
     totalGross: number;
+    totalEarnings?: number;
+    totalDeductions?: number;
+    employerContributions?: number;
+    employees?: number;
+    holdEmployees?: number;
     totalNet: number;
     overtime: number;
     performance: number;
@@ -90,11 +105,12 @@ interface SalaryBi {
   };
   byDepartment: DeptRow[];
   bands: Array<{ label: string; employees: number }>;
+  bandLabels?: string[];
   topEmployees: EmpRow[];
   breakdown: EmpRow[];
-  byYear: Array<{ year: string; gross: number }>;
+  byYear: Array<{ year: string; gross: number; earnings?: number }>;
   components: Array<{ name: string; type: string; amount: number }>;
-  monthlyTrend: Array<{ label: string; year: number; month: number; gross: number }>;
+  monthlyTrend: Array<{ label: string; year: number; month: number; gross: number; earnings?: number }>;
   composition: {
     net: number;
     pf: number;
@@ -102,6 +118,8 @@ interface SalaryBi {
     professionalTax: number;
     tds: number;
     other: number;
+    otherOfWhich?: { lom: number; lwf: number; healthInsurance: number; lic: number };
+    employer?: { pf: number; eps: number; esi: number };
   } | null;
   recentActivity: ActivityItem[];
 }
@@ -148,15 +166,62 @@ export default function SalaryBiPage() {
     void fetchData();
   }, [fetchData]);
 
-  // Department is a client-side scope filter, so switching it costs no request.
+  // KPI definitions (same on every payroll dashboard; amounts = OK/paid lines):
+  //   Total Earnings      = gross + other earnings (OT is inside other earnings)
+  //   Employee Deductions = PF ee + ESI ee + PT + TDS + other deductions
+  //                         (LOM/LWF/health/LIC already inside other deductions)
+  //   Net                 = Σ net salary ≈ Earnings − Deductions
+  //   Employer cost       = PF er + EPS er + ESI er
+  // Department is a client-side scope filter, so switching it costs no request
+  // — and the KPI cards, donut and bands are recomputed from the filtered rows
+  // so every visual follows it.
   const scoped = useMemo(() => {
     if (!data) return null;
-    if (department === 'All') return data;
+    const norm = <T extends DeptRow>(d: T) => ({ ...d, earnings: d.earnings ?? d.gross });
+    if (department === 'All') {
+      return { ...data, byDepartment: data.byDepartment.map(norm), departmentScoped: false };
+    }
+    const depts = data.byDepartment.filter((d) => d.department === department).map(norm);
+    const emps = data.breakdown.filter((e) => e.department === department);
+    const sum = (f: (d: (typeof depts)[number]) => number | undefined) => depts.reduce((s, d) => s + (f(d) ?? 0), 0);
+    const top = depts[0] ?? null;
+    const labels = data.bandLabels ?? data.bands.map((b) => b.label);
+    const bandCounts = new Map<string, number>();
+    for (const e of emps) if (e.band) bandCounts.set(e.band, (bandCounts.get(e.band) ?? 0) + 1);
+    const esum = (f: (e: EmpRow) => number | undefined) => emps.reduce((s, e) => s + (f(e) ?? 0), 0);
     return {
       ...data,
-      byDepartment: data.byDepartment.filter((d) => d.department === department),
-      topEmployees: data.breakdown.filter((e) => e.department === department).slice(0, 10),
-      breakdown: data.breakdown.filter((e) => e.department === department),
+      departmentScoped: true,
+      cards: {
+        ...data.cards,
+        totalGross: sum((d) => d.gross),
+        totalEarnings: sum((d) => d.earnings),
+        totalDeductions: sum((d) => d.deductions),
+        employerContributions: sum((d) => d.employer),
+        totalNet: sum((d) => d.net),
+        overtime: sum((d) => d.ot),
+        performance: sum((d) => d.performance),
+        employees: emps.length,
+        holdEmployees: emps.filter((e) => e.onHold).length,
+        highestPaidDepartment: top && top.earnings > 0 ? { department: top.department, amount: top.earnings } : null,
+        lowestPaidDepartment: top && top.earnings > 0 ? { department: top.department, amount: top.earnings } : null,
+      },
+      byDepartment: depts,
+      bands: data.bandLabels || emps.some((e) => e.band !== undefined)
+        ? labels.map((label) => ({ label, employees: bandCounts.get(label) ?? 0 })).filter((b) => b.employees > 0)
+        : data.bands,
+      composition: data.composition && emps.every((e) => e.tds !== undefined)
+        ? {
+            net: esum((e) => e.net),
+            pf: esum((e) => e.pf),
+            esi: esum((e) => e.esi),
+            professionalTax: esum((e) => e.professionalTax),
+            tds: esum((e) => e.tds),
+            other: esum((e) => e.otherDeductions),
+          }
+        : data.composition,
+      topEmployees: emps.slice(0, 10),
+      breakdown: emps,
     };
   }, [data, department]);
 
@@ -238,10 +303,11 @@ export default function SalaryBiPage() {
             items={[
               {
                 id: 'gross',
-                label: 'Total Gross',
-                value: inrShort(scoped.cards.totalGross),
+                label: 'Total Earnings',
+                value: inrShort(scoped.cards.totalEarnings ?? scoped.cards.totalGross),
                 icon: Wallet,
-                subtext: `${inrShort(scoped.cards.totalNet)} net paid`,
+                subtext: `${inrShort(scoped.cards.totalNet)} net paid · ${inrShort(scoped.cards.totalDeductions ?? 0)} deducted`
+                  + (scoped.cards.holdEmployees ? ` · ${scoped.cards.holdEmployees} on hold excluded` : ''),
               },
               {
                 id: 'highest',
@@ -250,7 +316,9 @@ export default function SalaryBiPage() {
                   ? inrShort(scoped.cards.highestPaidDepartment.amount)
                   : '—',
                 icon: TrendingUp,
-                subtext: scoped.cards.highestPaidDepartment?.department ?? 'No payroll',
+                subtext: scoped.departmentScoped
+                  ? `${department} (filtered)`
+                  : scoped.cards.highestPaidDepartment?.department ?? 'No payroll',
               },
               {
                 id: 'lowest',
@@ -259,7 +327,9 @@ export default function SalaryBiPage() {
                   ? inrShort(scoped.cards.lowestPaidDepartment.amount)
                   : '—',
                 icon: Banknote,
-                subtext: scoped.cards.lowestPaidDepartment?.department ?? 'No payroll',
+                subtext: scoped.departmentScoped
+                  ? `${department} (filtered)`
+                  : scoped.cards.lowestPaidDepartment?.department ?? 'No payroll',
               },
               {
                 id: 'ot',
@@ -277,7 +347,7 @@ export default function SalaryBiPage() {
                 // the master holds both a canteen earning and a canteen
                 // deduction, and only one of them is in use.
                 subtext: scoped.cards.canteen
-                  ? `Salary component · ${scoped.cards.canteen.type}`
+                  ? `Salary component · ${scoped.cards.canteen.type}${scoped.departmentScoped ? ' · all departments' : ''}`
                   : 'No canteen component posted',
               },
             ]}
@@ -286,15 +356,15 @@ export default function SalaryBiPage() {
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <ReportChartCard
               title="Payroll Trend (Last 6 Months)"
-              subtitle="Total gross · all departments"
+              subtitle={`Total earnings · all departments · ${includeLeavers ? 'incl. leavers' : 'active employees'}`}
               className="mb-0"
               height={260}
             >
               <ReportAreaChart
-                data={scoped.monthlyTrend}
+                data={scoped.monthlyTrend.map((m) => ({ ...m, earnings: m.earnings ?? m.gross }))}
                 xKey="label"
-                yKey="gross"
-                seriesName="Gross"
+                yKey="earnings"
+                seriesName="Earnings"
                 valueFormatter={inr}
                 axisFormatter={inrShort}
               />
@@ -302,7 +372,7 @@ export default function SalaryBiPage() {
 
             <ReportChartCard
               title="Salary Breakdown"
-              subtitle={`${periodLabel} · net vs everything withheld`}
+              subtitle={`${periodLabel} · net vs employee deductions`}
               className="mb-0"
               height={260}
             >
@@ -314,10 +384,11 @@ export default function SalaryBiPage() {
                     { name: 'ESI', value: Math.round(scoped.composition.esi), color: '#38bdf8' },
                     { name: 'Prof. Tax', value: Math.round(scoped.composition.professionalTax), color: '#f59e0b' },
                     { name: 'TDS', value: Math.round(scoped.composition.tds), color: '#f43f5e' },
+                    // Includes LOM/LWF/health/LIC — not added again.
                     { name: 'Other Deductions', value: Math.round(scoped.composition.other), color: '#94a3b8' },
                   ]}
-                  centerLabel={inrShort(scoped.cards.totalGross)}
-                  centerSubtext="gross"
+                  centerLabel={inrShort(scoped.cards.totalEarnings ?? scoped.cards.totalGross)}
+                  centerSubtext="earnings"
                   showBadges={false}
                 />
               ) : null}
@@ -326,18 +397,18 @@ export default function SalaryBiPage() {
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <ReportChartCard
-              title="Gross Salary by Department"
-              subtitle={periodLabel}
+              title="Earnings by Department"
+              subtitle={`${periodLabel} · gross + other earnings`}
               className="mb-0"
               height={300}
             >
               <ReportBarChart
                 data={scoped.byDepartment}
                 xKey="department"
-                yKey="gross"
+                yKey="earnings"
                 horizontal
                 categoryWidth={150}
-                seriesName="Gross"
+                seriesName="Earnings"
                 valueFormatter={inr}
                 axisFormatter={inrShort}
               />
@@ -367,7 +438,7 @@ export default function SalaryBiPage() {
               title="Employees by Salary Band"
               // Stated on the card because it is the one figure that will not
               // tie back to the legacy report, which counts payslip rows.
-              subtitle="Distinct employees, not payslips"
+              subtitle={month ? 'Distinct employees, not payslips · monthly earnings' : 'Distinct employees · average monthly earnings'}
               className="mb-0"
             >
               <ReportBarChart
@@ -380,12 +451,12 @@ export default function SalaryBiPage() {
               />
             </ReportChartCard>
 
-            <ReportChartCard title="Gross Salary by Year" subtitle="All payroll runs" className="mb-0">
+            <ReportChartCard title="Earnings by Year" subtitle="All payroll runs · all departments" className="mb-0">
               <ReportBarChart
-                data={scoped.byYear}
+                data={scoped.byYear.map((y) => ({ ...y, earnings: y.earnings ?? y.gross }))}
                 xKey="year"
-                yKey="gross"
-                seriesName="Gross"
+                yKey="earnings"
+                seriesName="Earnings"
                 valueFormatter={inr}
                 axisFormatter={inrShort}
                 yAxisWidth={62}
@@ -395,7 +466,7 @@ export default function SalaryBiPage() {
 
           <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Top 10 Employees by Gross Salary</h2>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Top 10 Employees by Earnings</h2>
               <span className="text-xs text-[var(--text-muted)]">{periodLabel}</span>
             </div>
             <SalaryTable rows={scoped.topEmployees} compact />
@@ -449,8 +520,8 @@ export default function SalaryBiPage() {
 /** The legacy report's "Breakage": gross through to net, per employee. */
 function SalaryTable({ rows, compact = false, showStatus = false }: { rows: EmpRow[]; compact?: boolean; showStatus?: boolean }) {
   const cols = compact
-    ? ['Emp Code', 'Employee', 'Department', 'Gross']
-    : ['Emp Code', 'Employee', 'Department', 'Gross', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'];
+    ? ['Emp Code', 'Employee', 'Department', 'Earnings']
+    : ['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'];
   if (!compact && showStatus) cols.push('Status');
 
   return (
@@ -476,7 +547,7 @@ function SalaryTable({ rows, compact = false, showStatus = false }: { rows: EmpR
                 <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-secondary)]">{e.employeeCode}</td>
                 <td className="px-3 py-2.5 text-xs text-[var(--text-primary)]">{e.name}</td>
                 <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">{e.department}</td>
-                <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--text-primary)]">{inr(e.gross)}</td>
+                <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--text-primary)]">{inr(e.earnings ?? e.gross)}</td>
                 {!compact && (
                   <>
                     <td className="px-3 py-2.5 text-right text-xs tabular-nums text-[var(--text-secondary)]">{inr(e.pf)}</td>

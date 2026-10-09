@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
     const scope = getCompanyId(request);
     if ('error' in scope) return scope.error;
     const { companyId } = scope;
+    const now = new Date();
 
     const [
       usersTotal,
@@ -43,8 +44,7 @@ export async function GET(request: NextRequest) {
       rolesActive,
       permissionCatalog,
       permissionGrants,
-      scopesTotal,
-      scopesActive,
+      scopeRows,
       announcementsTotal,
       announcementsPublished,
       announcementsDraft,
@@ -58,11 +58,27 @@ export async function GET(request: NextRequest) {
       prisma.role.count({ where: { companyId, deletedAt: null, isActive: true } }),
       // The catalog is platform-wide — the number a company-admin grants FROM.
       prisma.permission.count({ where: { isActive: true, deletedAt: null } }),
-      prisma.rolePermission.count({ where: { role: { companyId } } }),
-      prisma.userScope.count({ where: { companyId } }),
-      prisma.userScope.count({ where: { companyId, isActive: true } }),
+      // Only live grants: role active and not deleted, permission active and
+      // not deleted.
+      prisma.rolePermission.count({
+        where: {
+          role: { companyId, deletedAt: null, isActive: true },
+          permission: { isActive: true, deletedAt: null },
+        },
+      }),
+      // UserScope has no relation to User, so the rows are read here and
+      // filtered to non-deleted users below.
+      prisma.userScope.findMany({ where: { companyId }, select: { userId: true, isActive: true } }),
       prisma.announcement.count({ where: { companyId, deletedAt: null } }),
-      prisma.announcement.count({ where: { companyId, deletedAt: null, status: 'PUBLISHED' } }),
+      // Published and still live — an expired announcement is no longer shown.
+      prisma.announcement.count({
+        where: {
+          companyId,
+          deletedAt: null,
+          status: 'PUBLISHED',
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+      }),
       prisma.announcement.count({ where: { companyId, deletedAt: null, status: 'DRAFT' } }),
       prisma.user.findMany({
         where: { companyId, deletedAt: null },
@@ -77,6 +93,18 @@ export async function GET(request: NextRequest) {
         },
       }),
     ]);
+
+    const scopeUserIds = [...new Set(scopeRows.map((r) => r.userId))];
+    const liveScopeUsers = scopeUserIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: scopeUserIds }, deletedAt: null },
+          select: { id: true },
+        })
+      : [];
+    const liveUserIds = new Set(liveScopeUsers.map((u) => u.id));
+    const liveScopes = scopeRows.filter((r) => liveUserIds.has(r.userId));
+    const scopesTotal = liveScopes.length;
+    const scopesActive = liveScopes.filter((r) => r.isActive).length;
 
     return NextResponse.json({
       users: { total: usersTotal, active: usersActive, inactive: usersTotal - usersActive, linkedEmployees },

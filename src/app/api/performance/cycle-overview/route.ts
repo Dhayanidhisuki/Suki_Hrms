@@ -40,6 +40,8 @@ export async function GET(request: NextRequest) {
       status: string;
       submittedAt: Date | null;
       returnedAt: Date | null;
+      /** submittedAt, or updatedAt when a pending set has no submittedAt. */
+      pendingSince: Date | null;
       employeeRemark: string | null;
       employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
       template: { id: number; code: string; name: string } | null;
@@ -66,6 +68,9 @@ export async function GET(request: NextRequest) {
           OR: [
             { status: 'RETURNED' },
             { status: 'PENDING_ACCEPTANCE', submittedAt: { lt: staleCutoff } },
+            // Older/imported sets can be PENDING_ACCEPTANCE with no
+            // submittedAt — fall back to updatedAt so they still surface.
+            { status: 'PENDING_ACCEPTANCE', submittedAt: null, updatedAt: { lt: staleCutoff } },
           ],
         },
         select: {
@@ -77,6 +82,7 @@ export async function GET(request: NextRequest) {
           submittedAt: true,
           returnedAt: true,
           employeeRemark: true,
+          updatedAt: true,
         },
         orderBy: { updatedAt: 'asc' },
       });
@@ -96,8 +102,9 @@ export async function GET(request: NextRequest) {
         : [];
       const byTpl = new Map(templates.map((t) => [t.id, t]));
 
-      needsActionRows = needsAction.map((r) => ({
+      needsActionRows = needsAction.map(({ updatedAt, ...r }) => ({
         ...r,
+        pendingSince: r.submittedAt ?? updatedAt,
         employee: byEmp.get(r.employeeId) ?? null,
         template: r.templateId != null ? (byTpl.get(r.templateId) ?? null) : null,
         reissuable: canReissueAssignment(r.status) && r.templateId != null,

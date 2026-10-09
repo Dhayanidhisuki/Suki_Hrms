@@ -31,6 +31,8 @@ interface BreakdownRow {
   name: string;
   department: string;
   gross: number;
+  /** gross + other earnings (added to salary-bi; absent on older responses). */
+  earnings?: number;
   pf: number;
   esi: number;
   professionalTax: number;
@@ -64,7 +66,9 @@ export default function StatutorySummaryDashboardPage() {
       setData(await res.json());
       setError(null);
 
-      const bdRes = await fetch(`/api/dashboard/salary-bi?year=${year}&month=${month}`);
+      // exit=include so leavers are in, like payroll-summary; salary-bi amounts
+      // are OK (paid) lines only — so the rows add up to the totals above.
+      const bdRes = await fetch(`/api/dashboard/salary-bi?year=${year}&month=${month}&exit=include`);
       // A missing breakdown must not blank the statutory totals, which are the
       // point of the page — so this failure is swallowed to an empty table.
       setBreakdown(bdRes.ok ? ((await bdRes.json()).breakdown ?? []) : []);
@@ -107,11 +111,15 @@ export default function StatutorySummaryDashboardPage() {
     </div>
   );
 
-  const t = data?.totals;
+  // epsEmployer is returned by payroll-summary (additive field).
+  const t = data?.totals as (PayrollSummaryReport['totals'] & { epsEmployer?: number }) | undefined;
+  const eps = t?.epsEmployer ?? 0;
 
+  // PF remitted = employee PF + employer EPF + employer EPS (pfEmployer
+  // excludes EPS, which the engine stores in its own column).
   const heads = t
     ? [
-        { head: 'Provident Fund', employee: t.pfEmployee, employer: t.pfEmployer },
+        { head: 'Provident Fund', employee: t.pfEmployee, employer: t.pfEmployer + eps },
         { head: 'ESI', employee: t.esiEmployee, employer: t.esiEmployer },
         { head: 'Professional Tax', employee: t.professionalTax, employer: 0 },
         { head: 'TDS', employee: t.tds, employer: 0 },
@@ -146,14 +154,14 @@ export default function StatutorySummaryDashboardPage() {
                 label: 'Total Remittance',
                 value: inrShort(grandTotal),
                 icon: Landmark,
-                subtext: `Run #${data.run.id} · ${data.run.status}`,
+                subtext: `Run #${data.run.id} · ${data.run.status} · paid lines${data.headcount.hold > 0 ? ` · ${data.headcount.hold} on hold excluded` : ''}`,
               },
               {
                 id: 'pf',
                 label: 'Provident Fund',
-                value: inrShort(t.pfEmployee + t.pfEmployer),
+                value: inrShort(t.pfEmployee + t.pfEmployer + eps),
                 icon: PiggyBank,
-                subtext: `${inrShort(t.pfEmployee)} employee · ${inrShort(t.pfEmployer)} employer`,
+                subtext: `${inrShort(t.pfEmployee)} employee · ${inrShort(t.pfEmployer)} EPF + ${inrShort(eps)} EPS employer`,
               },
               {
                 id: 'esi',
@@ -220,7 +228,7 @@ export default function StatutorySummaryDashboardPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                    {['Emp Code', 'Employee', 'Department', 'Gross', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
+                    {['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
                       <th
                         key={h}
                         className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
@@ -237,7 +245,7 @@ export default function StatutorySummaryDashboardPage() {
                       <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.gross)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.earnings ?? e.gross)}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.pf)}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.esi)}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.professionalTax)}</td>

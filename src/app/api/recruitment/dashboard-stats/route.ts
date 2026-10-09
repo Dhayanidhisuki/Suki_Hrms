@@ -42,16 +42,15 @@ export async function GET(request: NextRequest) {
     where: { actualJoiningDate: { not: null } },
     include: { candidate: { select: { applicantDate: true } } },
   });
+  // Average only over joinings that have BOTH dates — a missing applicant
+  // date used to add 0 days but still count in the divisor, dragging the
+  // average down.
+  const hireDurations = joinedCandidates
+    .filter((j) => j.actualJoiningDate && j.candidate?.applicantDate)
+    .map((j) => (j.actualJoiningDate!.getTime() - j.candidate!.applicantDate!.getTime()) / (1000 * 60 * 60 * 24));
   const timeToHireDays =
-    joinedCandidates.length > 0
-      ? Math.round(
-          joinedCandidates.reduce((sum, j) => {
-            if (j.actualJoiningDate && j.candidate?.applicantDate) {
-              return sum + (j.actualJoiningDate.getTime() - j.candidate.applicantDate.getTime()) / (1000 * 60 * 60 * 24);
-            }
-            return sum;
-          }, 0) / joinedCandidates.length
-        )
+    hireDurations.length > 0
+      ? Math.round(hireDurations.reduce((sum, d) => sum + d, 0) / hireDurations.length)
       : 0;
 
   // Offer acceptance rate

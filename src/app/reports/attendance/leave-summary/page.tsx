@@ -62,7 +62,7 @@ interface ReportData {
     rejected: number;
     cancelled: number;
   };
-  byLeaveType: Array<{ leaveType: string; count: number; days: number; approved: number; pending: number; rejected: number }>;
+  byLeaveType: Array<{ leaveType: string; count: number; days: number; approvedDays?: number; approved: number; pending: number; rejected: number; cancelled?: number }>;
   applications: AppRow[];
   balances: BalanceRow[];
 }
@@ -230,7 +230,7 @@ export default function LeaveReportPage() {
             <ReportChartCard title="Applications by Status">
               <ReportDonutChart data={statusChartData} centerSubtext="applications" />
             </ReportChartCard>
-            <ReportChartCard title="Days by Leave Type">
+            <ReportChartCard title="Days by Leave Type" subtitle="Approved + pending; rejected and cancelled excluded">
               <ReportBarChart data={byTypeChartData} xKey="name" yKey="days" seriesName="Days" />
             </ReportChartCard>
           </div>
@@ -244,7 +244,8 @@ export default function LeaveReportPage() {
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                       <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
                       <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Count</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Days</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }} title="Approved + pending; rejected and cancelled excluded">Days (appr. + pend.)</th>
+                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved Days</th>
                       <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved</th>
                       <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
                       <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Rejected</th>
@@ -256,6 +257,7 @@ export default function LeaveReportPage() {
                         <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{t.leaveType}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
                         <td className="px-4 py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.days.toFixed(2)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{(t.approvedDays ?? 0).toFixed(2)}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-success)' }}>{t.approved}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-warning)' }}>{t.pending}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{t.rejected}</td>

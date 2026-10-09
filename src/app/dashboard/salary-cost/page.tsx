@@ -9,7 +9,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Banknote, Clock, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
+import { Banknote, Building2, Clock, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
 import { Alert, PageHeader, SearchableSelect, Spinner } from '@/components/ui';
 import {
   ReportBarChart,
@@ -24,11 +24,18 @@ import {
   type PayrollSummaryReport,
 } from '@/lib/payrollSummaryTypes';
 
+// payroll-summary now also returns these (additive); the shared type in
+// payrollSummaryTypes.ts predates them, so they're optional here.
+type SalaryCostReport = PayrollSummaryReport & {
+  totals: PayrollSummaryReport['totals'] & { epsEmployer?: number };
+  holdTotals?: { totalEarnings: number; employeeDeductions: number; netSalary: number };
+};
+
 export default function SalaryCostDashboardPage() {
   const now = useMemo(() => new Date(), []);
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
-  const [data, setData] = useState<PayrollSummaryReport | null>(null);
+  const [data, setData] = useState<SalaryCostReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,16 +90,27 @@ export default function SalaryCostDashboardPage() {
 
   const t = data?.totals;
 
-  // A4: derived from byDepartment, which the page already has — no second
-  // request for a number we can read off the array we just rendered.
-  const paidDepartments = [...(data?.byDepartment ?? [])]
-    .filter((d) => d.gross > 0)
-    .sort((a, b) => b.gross - a.gross);
+  // KPI definitions (same on every payroll dashboard; OK/paid lines only):
+  //   Total Earnings      = grossEarnings + otherEarnings (OT is inside otherEarnings)
+  //   Employee Deductions = PF ee + ESI ee + PT + TDS + otherDeductions
+  //                         (LOM/LWF/health/LIC already inside otherDeductions)
+  //   Net                 = Σ netSalary ≈ Earnings − Deductions
+  //   Employer cost       = PF er + EPS er + ESI er (not deducted from pay)
+  const totalEarnings = t ? t.grossEarnings + t.otherEarnings : 0;
+  const totalDeductions = t ? t.pfEmployee + t.esiEmployee + t.professionalTax + t.tds + t.otherDeductions : 0;
+  const employerCost = t ? t.pfEmployer + (t.epsEmployer ?? 0) + t.esiEmployer : 0;
+
+  // Departments ranked by total earnings (gross + other earnings incl. OT).
+  const deptRows = (data?.byDepartment ?? []).map((d) => {
+    const ext = d as typeof d & { earnings?: number };
+    return { ...d, earnings: ext.earnings ?? d.gross };
+  });
+  const paidDepartments = [...deptRows]
+    .filter((d) => d.earnings > 0)
+    .sort((a, b) => b.earnings - a.earnings);
   const highestPaid = paidDepartments[0] ?? null;
   const lowestPaid = paidDepartments[paidDepartments.length - 1] ?? null;
-  // Gross minus net is everything withheld, whatever the individual heads.
-  const totalDeductions = t ? t.grossEarnings - t.netSalary : 0;
-  const perHead = t && data && data.headcount.ok > 0 ? t.grossEarnings / data.headcount.ok : 0;
+  const perHead = t && data && data.headcount.ok > 0 ? totalEarnings / data.headcount.ok : 0;
 
   return (
     <div className="space-y-6">
@@ -114,36 +132,36 @@ export default function SalaryCostDashboardPage() {
             items={[
               {
                 id: 'gross',
-                label: 'Gross Earnings',
-                value: inrShort(t.grossEarnings),
+                label: 'Total Earnings',
+                value: inrShort(totalEarnings),
                 icon: Wallet,
-                subtext: `Run #${data.run.id} · ${data.run.status}`,
+                subtext: `Gross ${inrShort(t.grossEarnings)} + other ${inrShort(t.otherEarnings)} · Run #${data.run.id} · ${data.run.status}`,
               },
               {
                 id: 'net',
                 label: 'Net Payable',
                 value: inrShort(t.netSalary),
                 icon: Banknote,
-                subtext: `${inrShort(totalDeductions)} deducted`,
+                subtext: `${inrShort(totalDeductions)} employee deductions`,
               },
               {
                 id: 'ot',
                 label: 'Overtime',
                 value: inrShort(t.otAmount),
                 icon: Clock,
-                subtext: 'Included in gross',
+                subtext: 'Part of other earnings',
               },
               {
                 id: 'highest',
                 label: 'Highest Paid Department',
-                value: highestPaid ? inrShort(highestPaid.gross) : '—',
+                value: highestPaid ? inrShort(highestPaid.earnings) : '—',
                 icon: TrendingUp,
                 subtext: highestPaid?.department ?? 'No department has payroll',
               },
               {
                 id: 'lowest',
                 label: 'Lowest Paid Department',
-                value: lowestPaid ? inrShort(lowestPaid.gross) : '—',
+                value: lowestPaid ? inrShort(lowestPaid.earnings) : '—',
                 icon: TrendingDown,
                 subtext: lowestPaid?.department ?? 'No department has payroll',
               },
@@ -152,36 +170,43 @@ export default function SalaryCostDashboardPage() {
                 label: 'Employees Paid',
                 value: data.headcount.ok,
                 icon: Users,
-                subtext: perHead > 0 ? `${inrShort(perHead)} average gross` : 'No paid lines',
+                subtext: perHead > 0 ? `${inrShort(perHead)} average earnings` : 'No paid lines',
                 badge: data.headcount.hold > 0
                   ? { label: `${data.headcount.hold} on hold`, type: 'warning' }
                   : undefined,
+              },
+              {
+                id: 'employer',
+                label: 'Employer Contributions',
+                value: inrShort(employerCost),
+                icon: Building2,
+                subtext: `PF ${inrShort(t.pfEmployer)} · EPS ${inrShort(t.epsEmployer ?? 0)} · ESI ${inrShort(t.esiEmployer)}`,
               },
             ]}
           />
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <ReportChartCard
-              title="Gross Cost by Department"
-              subtitle={`${data.byDepartment.length} department${data.byDepartment.length === 1 ? '' : 's'} · OK lines only`}
+              title="Earnings by Department"
+              subtitle={`${deptRows.length} department${deptRows.length === 1 ? '' : 's'} · gross + other earnings · paid (OK) lines only`}
               className="mb-0"
               height={300}
             >
               <ReportBarChart
-                data={data.byDepartment}
+                data={deptRows}
                 xKey="department"
-                yKey="gross"
+                yKey="earnings"
                 horizontal
                 categoryWidth={150}
-                seriesName="Gross"
+                seriesName="Earnings"
                 valueFormatter={inr}
                 axisFormatter={inrShort}
               />
             </ReportChartCard>
 
             <ReportChartCard
-              title="Where the Gross Goes"
-              subtitle="Net vs everything withheld"
+              title="Where the Earnings Go"
+              subtitle="Net vs employee deductions (paid lines)"
               className="mb-0"
               height={300}
             >
@@ -192,10 +217,11 @@ export default function SalaryCostDashboardPage() {
                   { name: 'ESI (employee)', value: Math.round(t.esiEmployee), color: '#38bdf8' },
                   { name: 'Prof. tax', value: Math.round(t.professionalTax), color: '#f59e0b' },
                   { name: 'TDS', value: Math.round(t.tds), color: '#f43f5e' },
-                  { name: 'Other', value: Math.round(t.otherDeductions + t.lomAmount + t.lwfAmount + t.healthInsurance + t.licAmount), color: '#94a3b8' },
+                  // otherDeductions already includes LOM/LWF/health/LIC/loan/canteen.
+                  { name: 'Other deductions', value: Math.round(t.otherDeductions), color: '#94a3b8' },
                 ]}
-                centerLabel={inrShort(t.grossEarnings)}
-                centerSubtext="gross"
+                centerLabel={inrShort(totalEarnings)}
+                centerSubtext="earnings"
                 showBadges={false}
               />
             </ReportChartCard>
@@ -203,7 +229,7 @@ export default function SalaryCostDashboardPage() {
 
           <ReportChartCard
             title="Headcount by Department"
-            subtitle="Employees in this payroll run"
+            subtitle={data.headcount.hold > 0 ? `Paid (OK) employees · ${data.headcount.hold} on hold not shown` : 'Paid (OK) employees in this run'}
             className="mb-0"
           >
             <ReportBarChart

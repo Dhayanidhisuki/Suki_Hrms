@@ -1,5 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#071853"/>
   <g transform="translate(6.265 4) scale(0.04486)">
     <path d="M140.132 0L0 172.743V535L217 267.5H140.132V0Z" fill="url(#hrmsIconGradL)"/>
     <path d="M293.868 535L434 362.257V0L217 267.5H293.868V535Z" fill="url(#hrmsIconGradR)"/>

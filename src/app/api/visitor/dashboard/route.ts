@@ -11,6 +11,10 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
   const { companyId } = scope;
 
+  // "Today" = server-local midnight → next midnight. No shared day-boundary
+  // helper exists in src/lib yet; the server runs in the plant's timezone
+  // (IST), so local midnight is the business day. Every "today" count below
+  // uses this same [today, tomorrow) window.
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today);
@@ -31,9 +35,18 @@ export async function GET(request: NextRequest) {
     gateWiseInside,
     todaysCompleted,
     deniedScansToday,
+    yetToArriveToday,
   ] = await Promise.all([
+    // Expected today = every pass due today that was approved, whether the
+    // visitor has not arrived yet (APPROVED), is inside (CHECKED_IN) or has
+    // already left (CHECKED_OUT / COMPLETED) — so the number doesn't shrink
+    // as visitors arrive. "Yet to arrive" (APPROVED only) is returned below.
     prisma.visitorGatePass.count({
-      where: { companyId, deletedAt: null, status: 'APPROVED', visitDate: { gte: today, lt: tomorrow } },
+      where: {
+        companyId, deletedAt: null,
+        status: { in: ['APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED'] },
+        visitDate: { gte: today, lt: tomorrow },
+      },
     }),
     prisma.visitorGatePass.count({
       where: { companyId, deletedAt: null, status: 'CHECKED_IN' },
@@ -46,11 +59,13 @@ export async function GET(request: NextRequest) {
       // not approved-but-never-arrived no-shows.
       where: { companyId, deletedAt: null, status: 'CHECKED_IN', validTo: { lt: new Date() } },
     }),
+    // Every pass that checked in today, regardless of whether it has since
+    // checked out.
     prisma.visitorGatePass.count({
-      where: { companyId, deletedAt: null, status: 'CHECKED_IN', checkInTime: { gte: today, lt: tomorrow } },
+      where: { companyId, deletedAt: null, checkInTime: { gte: today, lt: tomorrow } },
     }),
     prisma.visitorGatePass.count({
-      where: { companyId, deletedAt: null, status: 'CHECKED_OUT', checkOutTime: { gte: today, lt: tomorrow } },
+      where: { companyId, deletedAt: null, status: { in: ['CHECKED_OUT', 'COMPLETED'] }, checkOutTime: { gte: today, lt: tomorrow } },
     }),
     prisma.visitorGatePass.groupBy({
       by: ['status'],
@@ -92,7 +107,9 @@ export async function GET(request: NextRequest) {
     prisma.visitorGatePass.groupBy({
       by: ['checkInGate'],
       where: { companyId, deletedAt: null, status: 'CHECKED_IN' },
-      _count: { checkInGate: true },
+      // _all, not the column — counting checkInGate skips nulls, so the
+      // "Unspecified" bucket always showed 0.
+      _count: { _all: true },
     }),
     prisma.visitorGatePass.findMany({
       where: { companyId, deletedAt: null, status: { in: ['CHECKED_OUT', 'COMPLETED'] }, checkOutTime: { gte: today, lt: tomorrow } },
@@ -100,6 +117,10 @@ export async function GET(request: NextRequest) {
     }),
     prisma.visitorScanLog.count({
       where: { companyId, result: 'DENIED', createdAt: { gte: today, lt: tomorrow } },
+    }),
+    // Approved but not yet arrived — subtitle under "Expected today".
+    prisma.visitorGatePass.count({
+      where: { companyId, deletedAt: null, status: 'APPROVED', visitDate: { gte: today, lt: tomorrow } },
     }),
   ]);
 
@@ -111,6 +132,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     visitor: {
       expectedToday: expectedVisitors,
+      yetToArriveToday,
       inside: visitorsInside,
       pendingApprovals,
       overdue: overdueVisitors,
@@ -136,7 +158,7 @@ export async function GET(request: NextRequest) {
         validTo: p.validTo,
         host: `${p.personToMeet.firstName} ${p.personToMeet.lastName}`,
       })),
-      gateWise: gateWiseInside.map((g) => ({ gate: g.checkInGate ?? 'Unspecified', count: g._count.checkInGate })),
+      gateWise: gateWiseInside.map((g) => ({ gate: g.checkInGate ?? 'Unspecified', count: g._count._all })),
       statusBreakdown: visitorStatusCounts.reduce((acc, cur) => {
         acc[cur.status] = cur._count.status;
         return acc;

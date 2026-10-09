@@ -104,6 +104,7 @@ export default function RegularizationSummaryPage() {
                   ['Pending (HR)', data.counts.mispunch.pending_hr],
                   { label: 'Approved', value: data.counts.mispunch.approved, tone: 'success' },
                   { label: 'Rejected', value: data.counts.mispunch.rejected, tone: 'danger' },
+                  ['Cancelled', data.counts.mispunch.cancelled ?? 0],
                 ]}
               />
               <Link href="/workforce/mispunch" className="inline-block text-xs underline" style={{ color: 'var(--primary)' }}>Go to Mispunch →</Link>
@@ -117,7 +118,12 @@ export default function RegularizationSummaryPage() {
                   ['Pending (HR)', data.counts.permission.pending_hr],
                   { label: 'Approved', value: data.counts.permission.approved, tone: 'success' },
                   { label: 'Rejected', value: data.counts.permission.rejected, tone: 'danger' },
-                  { label: 'Excess → LOP', value: data.counts.permission.excess, tone: 'warning' },
+                  ['Cancelled', data.counts.permission.cancelled ?? 0],
+                  {
+                    label: 'Excess → LOP',
+                    value: `${(data.counts.permission.excessHours ?? 0).toFixed(2)} h · ${data.counts.permission.excess} request${data.counts.permission.excess === 1 ? '' : 's'}`,
+                    tone: 'warning',
+                  },
                 ]}
               />
               <Link href="/workforce/permission" className="inline-block text-xs underline" style={{ color: 'var(--primary)' }}>Go to Permission →</Link>
@@ -158,7 +164,7 @@ export default function RegularizationSummaryPage() {
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.mispunch.pending}/{e.mispunch.approved}/{e.mispunch.rejected}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.permission.pending}/{e.permission.approved}/{e.permission.rejected}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.permission.excessHours > 0 ? 'var(--color-warning)' : 'var(--text-secondary)' }}>{e.permission.excessHours}</td>
+                        <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.permission.excessHours > 0 ? 'var(--color-warning)' : 'var(--text-secondary)' }}>{e.permission.excessHours.toFixed(2)}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.ot.pending}/{e.ot.approved}/{e.ot.rejected}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.ot.otMinutes > 0 ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{e.ot.otMinutes}</td>
                       </tr>

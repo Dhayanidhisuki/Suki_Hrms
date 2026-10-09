@@ -1,7 +1,9 @@
 /**
- * Leave Entry — apply for leave on behalf of an employee (BRD §10).
- * numberOfDays is computed client-side from fromDate/toDate (or 0.5 for a
- * half day) before submitting.
+ * Leave Entry — HR keys leave in for an employee (BRD §10), edits or cancels
+ * any existing record, and overrides one employee's entitlement per leave
+ * type. HR entries are approved immediately: balance, attendance and LOP
+ * follow at once (see src/lib/leave/hrLeave.ts). The day count is computed
+ * on the server from working days.
  *
  * Also hosts Bulk Upload: download a template, upload it, review a dry-run
  * validation report, then import. The dry run writes nothing, which matters
@@ -13,7 +15,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
 
 interface BulkRowResult {
@@ -68,9 +70,69 @@ interface LeaveApplicationRow {
   isHalfDay: boolean;
   reason: string | null;
   status: string;
+  entryMode: string | null;
+  leaveMasterId: number;
+  employeeId: number;
   employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
   leaveMaster: { code: string; name: string };
 }
+interface OverviewLeaveType {
+  id: number;
+  code: string;
+  name: string;
+}
+interface OverviewRow {
+  id: number; // = employeeId, the DataTable row key
+  employeeId: number;
+  employeeCode: string | null;
+  firstName: string;
+  lastName: string;
+  balances: Record<number, number>;
+  compOffBalance: number;
+  pendingDays: number;
+}
+interface BalanceRow {
+  id: number; // = leaveMasterId, the DataTable row key
+  leaveMasterId: number;
+  code: string;
+  name: string;
+  defaultAnnualDays: number;
+  hasBalance: boolean;
+  openingBalance: number;
+  accrued: number;
+  availed: number;
+  adjusted: number;
+  closingBalance: number;
+  pending: number;
+}
+interface BalanceHistoryRow {
+  id: string; // `${year}-${leaveMasterId}`, the DataTable row key
+  year: number;
+  leaveMasterId: number;
+  code: string;
+  name: string;
+  openingBalance: number;
+  accrued: number;
+  availed: number;
+  adjusted: number;
+  closingBalance: number;
+}
+interface CalendarRow {
+  id: string; // date, the DataTable row key
+  date: string;
+  status: string;
+  kind: string | null;
+  leaveApplicationId: number | null;
+  leaveTypeCode: string | null;
+  leaveTypeName: string | null;
+}
+
+const ymd = (iso: string) => iso.slice(0, 10);
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// 2 years back to 1 year ahead of today — covers back-dated and planned leave without an unbounded list.
+const YEAR_OPTIONS = Array.from({ length: 4 }, (_, i) => new Date().getFullYear() - 2 + i);
+const employeeLabel = (e: { oldEmployeeCode: string | null; firstName: string; lastName: string }) =>
+  e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`;
 
 export default function LeaveEntryPage() {
   const toast = useToast();
@@ -79,6 +141,101 @@ export default function LeaveEntryPage() {
   const [leaveMasters, setLeaveMasters] = useState<LeaveMasterOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [tab, setTab] = useState<'applications' | 'overview' | 'entitlements'>('applications');
+  const [editing, setEditing] = useState<LeaveApplicationRow | null>(null);
+  const [cancelling, setCancelling] = useState<LeaveApplicationRow | null>(null);
+
+  // Convert-to-LOP
+  const [splitting, setSplitting] = useState<LeaveApplicationRow | null>(null);
+  const [splitDays, setSplitDays] = useState<{ date: string; status: string; days: number }[]>([]);
+  const [splitSelected, setSplitSelected] = useState<Set<string>>(new Set());
+  const [splitLoading, setSplitLoading] = useState(false);
+  const [splitSaving, setSplitSaving] = useState(false);
+  const [splitReason, setSplitReason] = useState('');
+
+  // Entitlements
+  const [entEmployeeId, setEntEmployeeId] = useState<number | ''>('');
+  const [entYear, setEntYear] = useState(new Date().getFullYear());
+  const [balances, setBalances] = useState<BalanceRow[]>([]);
+  const [balancesLoading, setBalancesLoading] = useState(false);
+  const [overriding, setOverriding] = useState<BalanceRow | null>(null);
+
+  // 360° employee profile (drawer)
+  const [profileEmployee, setProfileEmployee] = useState<{ id: number; label: string } | null>(null);
+  const [profileTab, setProfileTab] = useState<'applications' | 'balance' | 'calendar'>('applications');
+  const [profileApplications, setProfileApplications] = useState<LeaveApplicationRow[]>([]);
+  const [profileBalance, setProfileBalance] = useState<BalanceHistoryRow[]>([]);
+  const [profileCalendar, setProfileCalendar] = useState<CalendarRow[]>([]);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  const openProfile = async (employeeId: number, label: string) => {
+    setProfileEmployee({ id: employeeId, label });
+    setProfileTab('applications');
+    setProfileLoading(true);
+    try {
+      const [appsRes, balRes, calRes] = await Promise.all([
+        fetch(`/api/workforce/leave/applications?employeeId=${employeeId}`),
+        fetch(`/api/workforce/leave/balances/history?employeeId=${employeeId}`),
+        fetch(`/api/workforce/leave/calendar?employeeId=${employeeId}`),
+      ]);
+      const [appsJson, balJson, calJson] = await Promise.all([appsRes.json(), balRes.json(), calRes.json()]);
+      if (!appsRes.ok) throw new Error(appsJson.error ?? 'Failed to load applications');
+      if (!balRes.ok) throw new Error(balJson.error ?? 'Failed to load balance history');
+      if (!calRes.ok) throw new Error(calJson.error ?? 'Failed to load leave calendar');
+      setProfileApplications(appsJson.data ?? []);
+      setProfileBalance((balJson.data ?? []).map((r: Omit<BalanceHistoryRow, 'id'>) => ({ ...r, id: `${r.year}-${r.leaveMasterId}` })));
+      setProfileCalendar((calJson.data ?? []).map((r: Omit<CalendarRow, 'id'>) => ({ ...r, id: r.date })));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load employee history');
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const profileApplicationColumns: Column<LeaveApplicationRow>[] = [
+    { key: 'leaveMaster', label: 'Type', render: (r) => r.leaveMaster.name },
+    { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString() },
+    { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString() },
+    { key: 'numberOfDays', label: 'Days', numeric: true, numericValue: (r) => Number(r.numberOfDays) },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => (
+        <span className="inline-flex items-center gap-1.5">
+          <StatusBadge tone={leaveStatusTone(r.status)} dot size="sm">{r.status}</StatusBadge>
+          {r.entryMode && <StatusBadge tone="info" size="sm">{r.entryMode === 'HR_EDIT' ? 'Edited' : 'HR'}</StatusBadge>}
+        </span>
+      ),
+    },
+  ];
+
+  const profileBalanceColumns: Column<BalanceHistoryRow>[] = [
+    { key: 'year', label: 'Year', render: (r) => r.year },
+    { key: 'name', label: 'Leave Type', render: (r) => `${r.name} (${r.code})` },
+    { key: 'opening', label: 'Opening', numeric: true, render: (r) => r.openingBalance },
+    { key: 'accrued', label: 'Accrued', numeric: true, render: (r) => r.accrued },
+    { key: 'adjusted', label: 'Adjusted', numeric: true, render: (r) => (r.adjusted > 0 ? `+${r.adjusted}` : r.adjusted) },
+    { key: 'availed', label: 'Taken', numeric: true, render: (r) => r.availed },
+    { key: 'closing', label: 'Balance', numeric: true, render: (r) => <strong>{r.closingBalance}</strong> },
+  ];
+
+  const profileCalendarColumns: Column<CalendarRow>[] = [
+    { key: 'month', label: 'Month', render: (r) => new Date(`${r.date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }) },
+    { key: 'date', label: 'Date', render: (r) => new Date(`${r.date}T00:00:00Z`).toLocaleDateString(undefined, { day: '2-digit', month: 'short', weekday: 'short', timeZone: 'UTC' }) },
+    { key: 'type', label: 'Type', render: (r) => r.leaveTypeName ?? '—' },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => <StatusBadge tone={r.status === 'LOP' ? 'warning' : 'success'} size="sm">{r.kind === 'HALF' ? 'Half Day' : r.status}</StatusBadge>,
+    },
+  ];
+
+  // All-employee overview
+  const [overviewYear, setOverviewYear] = useState(new Date().getFullYear());
+  const [overviewRows, setOverviewRows] = useState<OverviewRow[]>([]);
+  const [overviewLeaveTypes, setOverviewLeaveTypes] = useState<OverviewLeaveType[]>([]);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewSearch, setOverviewSearch] = useState('');
 
   // Bulk upload
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -90,20 +247,29 @@ export default function LeaveEntryPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch('/api/employees?limit=200')
+    fetch('/api/employees?limit=5000')
       .then((r) => r.json())
       .then((json: { data: EmployeeOption[] }) => setEmployees(json.data ?? []))
       .catch(() => {});
-    fetch('/api/masters/leave-masters?limit=100')
+    fetch('/api/masters/leave-masters?limit=500')
       .then((r) => r.json())
       .then((json: { data: LeaveMasterOption[] }) => setLeaveMasters(json.data ?? []))
       .catch(() => {});
   }, []);
 
+  // Month + Year dropdowns instead of a native <input type="month"> — pick
+  // from a list rather than type/spell a date. monthFilterMonth '' = all
+  // months (year is then irrelevant and the select is disabled).
+  const currentYear = new Date().getFullYear();
+  const [monthFilterMonth, setMonthFilterMonth] = useState('');
+  const [monthFilterYear, setMonthFilterYear] = useState(String(currentYear));
+  const monthFilter = monthFilterMonth ? `${monthFilterYear}-${monthFilterMonth}` : '';
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/workforce/leave/applications');
+      const url = monthFilter ? `/api/workforce/leave/applications?month=${monthFilter}` : '/api/workforce/leave/applications';
+      const res = await fetch(url);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: { data: LeaveApplicationRow[] } = await res.json();
       setRecords(json.data);
@@ -112,7 +278,7 @@ export default function LeaveEntryPage() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, monthFilter]);
 
   useEffect(() => {
     fetchData();
@@ -143,6 +309,7 @@ export default function LeaveEntryPage() {
         toDate,
         isHalfDay,
         reason: values.reason || null,
+        autoApprove: true,
       }),
     });
     if (!res.ok) {
@@ -152,10 +319,227 @@ export default function LeaveEntryPage() {
     const created = await res.json();
     if (created?.plan) {
       const skipped = created.plan.skippedDates?.length ?? 0;
-      toast.success(`Applied for ${created.plan.count} working day(s)${skipped ? ` — ${skipped} weekly off/holiday skipped` : ''}.`);
+      toast.success(`Leave approved for ${created.plan.count} working day(s)${skipped ? ` — ${skipped} weekly off/holiday skipped` : ''}.`);
     }
     fetchData();
   };
+
+  const editFields: FieldDef[] = [
+    { name: 'leaveMasterId', label: 'Leave Type', type: 'select', required: true, options: leaveMasters.map((l) => ({ label: `${l.name} (${l.code})`, value: l.id })) },
+    { name: 'status', label: 'Outcome', type: 'select', required: true, options: [{ label: 'Approved (apply to balance and attendance)', value: 'approved' }, { label: 'Cancelled (restore balance and attendance)', value: 'cancelled' }] },
+    { name: 'fromDate', label: 'From Date', type: 'date', required: true, showIf: (v) => v.status !== 'cancelled' },
+    { name: 'toDate', label: 'To Date', type: 'date', required: true, showIf: (v) => v.status !== 'cancelled' && !v.isHalfDay },
+    { name: 'isHalfDay', label: 'Half Day', type: 'checkbox', showIf: (v) => v.status !== 'cancelled' },
+    { name: 'reason', label: 'Reason', type: 'textarea' },
+    { name: 'remark', label: 'Why HR is changing this', type: 'textarea', helpText: 'Kept in the audit trail.' },
+  ];
+
+  const handleEdit = async (values: Record<string, string | number | boolean>) => {
+    if (!editing) return;
+    const cancelledOutcome = values.status === 'cancelled';
+    const isHalfDay = Boolean(values.isHalfDay);
+    const body: Record<string, unknown> = {
+      status: values.status,
+      reason: values.reason || null,
+      remark: values.remark || null,
+    };
+    if (!cancelledOutcome) {
+      body.leaveMasterId = Number(values.leaveMasterId);
+      body.fromDate = String(values.fromDate);
+      body.toDate = isHalfDay ? String(values.fromDate) : String(values.toDate);
+      body.isHalfDay = isHalfDay;
+    }
+    const res = await fetch(`/api/workforce/leave/applications/${editing.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error ?? 'Update failed');
+    toast.success(cancelledOutcome ? 'Leave cancelled — balance and attendance restored.' : `Leave updated — ${Number(json.numberOfDays)} working day(s) applied.`);
+    fetchData();
+  };
+
+  const openSplit = async (row: LeaveApplicationRow) => {
+    setSplitting(row);
+    setSplitSelected(new Set());
+    setSplitReason('');
+    setSplitLoading(true);
+    try {
+      const res = await fetch(`/api/workforce/leave/applications/${row.id}/days`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load leave days');
+      setSplitDays(json.data ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load leave days');
+      setSplitDays([]);
+    } finally {
+      setSplitLoading(false);
+    }
+  };
+
+  const toggleSplitDate = (date: string) => {
+    setSplitSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(date)) next.delete(date);
+      else next.add(date);
+      return next;
+    });
+  };
+
+  const confirmSplit = async () => {
+    if (!splitting || splitSelected.size === 0) return;
+    setSplitSaving(true);
+    try {
+      const res = await fetch(`/api/workforce/leave/applications/${splitting.id}/split-to-lop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dates: [...splitSelected], reason: splitReason || null }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Convert failed');
+      const movedDays = splitDays.filter((d) => splitSelected.has(d.date)).reduce((s, d) => s + d.days, 0);
+      toast.success(`${movedDays} day(s) converted to LOP.`);
+      setSplitting(null);
+      fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Convert failed');
+    } finally {
+      setSplitSaving(false);
+    }
+  };
+
+  const confirmCancel = async () => {
+    const target = cancelling;
+    setCancelling(null);
+    if (!target) return;
+    const res = await fetch(`/api/workforce/leave/applications/${target.id}/cancel`, { method: 'POST' });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(json.error ?? 'Cancel failed');
+      return;
+    }
+    toast.success('Leave cancelled — balance and attendance restored.');
+    fetchData();
+  };
+
+  const loadOverview = useCallback(async (year: number) => {
+    setOverviewLoading(true);
+    try {
+      const res = await fetch(`/api/workforce/leave/balances/overview?year=${year}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load leave overview');
+      setOverviewRows((json.data ?? []).map((r: Omit<OverviewRow, 'id'>) => ({ ...r, id: r.employeeId })));
+      setOverviewLeaveTypes(json.leaveTypes ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load leave overview');
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, [toast]);
+
+  const overviewLoadedRef = useRef(false);
+  const changeTab = (next: 'applications' | 'overview' | 'entitlements') => {
+    setTab(next);
+    if (next === 'overview' && !overviewLoadedRef.current) {
+      overviewLoadedRef.current = true;
+      loadOverview(overviewYear);
+    }
+  };
+
+  const openEntitlementsFor = (employeeId: number) => {
+    setTab('entitlements');
+    setEntEmployeeId(employeeId);
+    setEntYear(overviewYear);
+    loadBalances(employeeId, overviewYear);
+  };
+
+  const overviewColumns: Column<OverviewRow>[] = [
+    { key: 'employee', label: 'Employee', render: (r) => employeeLabel({ oldEmployeeCode: r.employeeCode, firstName: r.firstName, lastName: r.lastName }) },
+    ...overviewLeaveTypes.map((t): Column<OverviewRow> => ({
+      key: `type-${t.id}`,
+      label: t.code,
+      numeric: true,
+      numericValue: (r) => r.balances[t.id] ?? 0,
+      render: (r) => r.balances[t.id] ?? 0,
+    })),
+    { key: 'compOff', label: 'Comp-off', numeric: true, render: (r) => r.compOffBalance },
+    { key: 'pending', label: 'Pending', numeric: true, render: (r) => r.pendingDays },
+  ];
+
+  const filteredOverviewRows = overviewSearch.trim()
+    ? overviewRows.filter((r) => {
+        const q = overviewSearch.trim().toLowerCase();
+        return (
+          `${r.firstName} ${r.lastName}`.toLowerCase().includes(q) ||
+          (r.employeeCode ?? '').toLowerCase().includes(q)
+        );
+      })
+    : overviewRows;
+
+  const loadBalances = useCallback(async (employeeId: number | '', year: number) => {
+    if (!employeeId) {
+      setBalances([]);
+      return;
+    }
+    setBalancesLoading(true);
+    try {
+      const res = await fetch(`/api/workforce/leave/balances?employeeId=${employeeId}&year=${year}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load balances');
+      setBalances(json.data ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load balances');
+    } finally {
+      setBalancesLoading(false);
+    }
+  }, [toast]);
+
+  const overrideFields: FieldDef[] = [
+    {
+      name: 'totalEntitlement',
+      label: `Total entitlement for ${entYear} (days)`,
+      type: 'number',
+      required: true,
+      min: 0,
+      max: 365,
+      step: '0.5',
+      helpText: overriding
+        ? `Policy gives ${overriding.openingBalance + overriding.accrued} (opening ${overriding.openingBalance} + accrued ${overriding.accrued}); ${overriding.availed} already taken. HR's difference is stored as an adjustment and survives the yearly credit run.`
+        : undefined,
+    },
+    { name: 'reason', label: 'Reason', type: 'textarea', required: true, maxLength: 500 },
+  ];
+
+  const handleOverride = async (values: Record<string, string | number | boolean>) => {
+    if (!overriding || !entEmployeeId) return;
+    const res = await fetch('/api/workforce/leave/balances', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        employeeId: entEmployeeId,
+        leaveMasterId: overriding.leaveMasterId,
+        year: entYear,
+        totalEntitlement: Number(values.totalEntitlement),
+        reason: String(values.reason),
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error ?? 'Save failed');
+    toast.success(`${overriding.name} entitlement updated — balance now ${json.closingBalance}.`);
+    loadBalances(entEmployeeId, entYear);
+  };
+
+  const balanceColumns: Column<BalanceRow>[] = [
+    { key: 'name', label: 'Leave Type', render: (r) => `${r.name} (${r.code})` },
+    { key: 'opening', label: 'Opening', numeric: true, render: (r) => r.openingBalance },
+    { key: 'accrued', label: 'Accrued', numeric: true, render: (r) => r.accrued },
+    { key: 'adjusted', label: 'HR Adjusted', numeric: true, render: (r) => (r.adjusted > 0 ? `+${r.adjusted}` : r.adjusted) },
+    { key: 'availed', label: 'Taken', numeric: true, render: (r) => r.availed },
+    { key: 'pending', label: 'Pending', numeric: true, render: (r) => r.pending },
+    { key: 'closing', label: 'Balance', numeric: true, render: (r) => <strong>{r.closingBalance}</strong> },
+    { key: 'policy', label: 'Default', numeric: true, render: (r) => r.defaultAnnualDays },
+  ];
 
   const downloadTemplate = () => {
     const wb = buildLeaveTemplateWorkbook(
@@ -202,8 +586,45 @@ export default function LeaveEntryPage() {
   const canImport =
     bulkResult?.mode === 'validate' && bulkResult.summary.ok > 0 && bulkBusy === null;
 
+  // KPI summaries — one block per tab, computed from whatever that tab
+  // already has loaded (respects the Month filter on Leave Records, the
+  // search filter on Overview).
+  const recordStats = {
+    total: records.length,
+    approved: records.filter((r) => r.status === 'approved').length,
+    pending: records.filter((r) => r.status === 'pending_manager' || r.status === 'pending_hr').length,
+    closedOut: records.filter((r) => r.status === 'rejected' || r.status === 'cancelled').length,
+  };
+
+  const overviewStats = {
+    employees: filteredOverviewRows.length,
+    pendingDays: filteredOverviewRows.reduce((sum, r) => sum + r.pendingDays, 0),
+    zeroBalance: filteredOverviewRows.filter((r) => overviewLeaveTypes.every((t) => (r.balances[t.id] ?? 0) === 0)).length,
+    compOffAvailable: filteredOverviewRows.reduce((sum, r) => sum + r.compOffBalance, 0),
+  };
+
+  const entitlementStats = {
+    totalEntitlement: balances.reduce((sum, b) => sum + b.openingBalance + b.accrued + b.adjusted, 0),
+    taken: balances.reduce((sum, b) => sum + b.availed, 0),
+    pending: balances.reduce((sum, b) => sum + b.pending, 0),
+    balance: balances.reduce((sum, b) => sum + b.closingBalance, 0),
+  };
+
   const columns: Column<LeaveApplicationRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (r) => (
+        <button
+          type="button"
+          className="underline-offset-2 hover:underline"
+          style={{ color: 'var(--primary)' }}
+          onClick={(e) => { e.stopPropagation(); openProfile(r.employeeId, employeeLabel(r.employee)); }}
+        >
+          {employeeLabel(r.employee)}
+        </button>
+      ),
+    },
     { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString() },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString() },
@@ -211,7 +632,12 @@ export default function LeaveEntryPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => <StatusBadge tone={leaveStatusTone(r.status)} dot>{r.status}</StatusBadge>,
+      render: (r) => (
+        <span className="inline-flex items-center gap-1.5">
+          <StatusBadge tone={leaveStatusTone(r.status)} dot>{r.status}</StatusBadge>
+          {r.entryMode && <StatusBadge tone="info" size="sm">{r.entryMode === 'HR_EDIT' ? 'Edited by HR' : 'Entered by HR'}</StatusBadge>}
+        </span>
+      ),
     },
   ];
 
@@ -232,7 +658,17 @@ export default function LeaveEntryPage() {
         }
       />
 
-      {bulkOpen && (
+      <Tabs
+        tabs={[
+          { key: 'applications', label: 'Leave Records' },
+          { key: 'overview', label: 'All Employees Overview' },
+          { key: 'entitlements', label: 'Employee Entitlements' },
+        ]}
+        active={tab}
+        onChange={changeTab}
+      />
+
+      {tab === 'applications' && bulkOpen && (
         <SectionCard
           title="Bulk Upload"
           description="Leave starting before this month is imported as approved — it deducts the balance and marks those days as Leave in attendance. Leave from this month onward is imported as pending and goes through Manager then HR approval. Validate first; nothing is written until you import."
@@ -318,9 +754,182 @@ export default function LeaveEntryPage() {
         </SectionCard>
       )}
 
-      <SectionCard title="Leave Applications" count={loading ? undefined : records.length} flush>
-        <DataTable variant="card" columns={columns} data={records} loading={loading} zebra emptyMessage="No leave applications yet." />
-      </SectionCard>
+      {tab === 'applications' && (
+        <>
+          <KPIGrid columns={4}>
+            <KPICard label="Total Applications" value={recordStats.total} tone="info" suffix={monthFilter ? 'this month' : undefined} />
+            <KPICard label="Approved" value={recordStats.approved} tone="success" />
+            <KPICard label="Pending" value={recordStats.pending} tone="warning" />
+            <KPICard label="Rejected / Cancelled" value={recordStats.closedOut} tone="danger" />
+          </KPIGrid>
+          <SectionCard title="Leave Applications" count={loading ? undefined : records.length} flush>
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={records}
+            loading={loading}
+            zebra
+            emptyMessage={monthFilter ? 'No leave applications for this month.' : 'No leave applications yet.'}
+            filters={
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Month</label>
+                <select
+                  value={monthFilterMonth}
+                  onChange={(e) => setMonthFilterMonth(e.target.value)}
+                  className="rounded-lg border px-3 py-1.5 text-sm"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                >
+                  <option value="">All months</option>
+                  {MONTH_NAMES.map((name, i) => (
+                    <option key={name} value={String(i + 1).padStart(2, '0')}>{name}</option>
+                  ))}
+                </select>
+                <select
+                  value={monthFilterYear}
+                  onChange={(e) => setMonthFilterYear(e.target.value)}
+                  disabled={!monthFilterMonth}
+                  className="rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                >
+                  {YEAR_OPTIONS.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+                {monthFilter && (
+                  <Button variant="ghost" size="xs" onClick={() => setMonthFilterMonth('')}>Clear</Button>
+                )}
+              </div>
+            }
+            onEdit={(r) => setEditing(r)}
+            renderRowActions={(r) => (
+              <>
+                {r.status === 'approved' && !['LOP', 'COMPOFF'].includes(r.leaveMaster.code) && (
+                  <Button variant="ghost" size="xs" onClick={() => openSplit(r)}>→ LOP</Button>
+                )}
+                {['pending_manager', 'pending_hr', 'approved'].includes(r.status) && (
+                  <Button variant="ghost" size="xs" onClick={() => setCancelling(r)}>Cancel</Button>
+                )}
+              </>
+            )}
+          />
+          </SectionCard>
+        </>
+      )}
+
+      {tab === 'overview' && (
+        <>
+          <KPIGrid columns={4}>
+            <KPICard label="Employees" value={overviewStats.employees} tone="info" suffix={`for ${overviewYear}`} />
+            <KPICard label="Pending Days" value={overviewStats.pendingDays} tone="warning" />
+            <KPICard label="No Entitlement Set" value={overviewStats.zeroBalance} tone="danger" subtitle="zero balance across every type" />
+            <KPICard label="Comp-off Available" value={overviewStats.compOffAvailable} tone="success" />
+          </KPIGrid>
+          <SectionCard
+          title="All Employees — Leave Overview"
+          description="Every active employee's current leave balance by type, comp-off balance, and days still pending approval, for one year. Click an employee to open their Entitlements."
+          count={overviewLoading ? undefined : filteredOverviewRows.length}
+          flush
+        >
+          <DataTable
+            variant="card"
+            columns={overviewColumns}
+            data={filteredOverviewRows}
+            loading={overviewLoading}
+            zebra
+            searchValue={overviewSearch}
+            onSearchChange={setOverviewSearch}
+            searchPlaceholder="Search employee..."
+            filters={
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Year</label>
+                <input
+                  type="number"
+                  value={overviewYear}
+                  min={2000}
+                  max={2100}
+                  onChange={(e) => {
+                    const y = Number(e.target.value) || new Date().getFullYear();
+                    setOverviewYear(y);
+                    if (y >= 2000 && y <= 2100) loadOverview(y);
+                  }}
+                  className="w-24 rounded-lg border px-3 py-1.5 text-sm"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                />
+              </div>
+            }
+            onRowClick={(r) => openProfile(r.employeeId, employeeLabel({ oldEmployeeCode: r.employeeCode, firstName: r.firstName, lastName: r.lastName }))}
+            renderRowActions={(r) => (
+              <Button variant="ghost" size="xs" onClick={(e) => { e.stopPropagation(); openEntitlementsFor(r.employeeId); }}>
+                Entitlements
+              </Button>
+            )}
+            emptyMessage="No active employees found."
+          />
+          </SectionCard>
+        </>
+      )}
+
+      {tab === 'entitlements' && (
+        <SectionCard
+          title="Employee Entitlements"
+          description="The leave master sets the default for everyone. Pick an employee to give them more or fewer days for a leave type this year. Changes apply to their balance immediately and are recorded with your reason."
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-full max-w-sm">
+                <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Employee</label>
+                <SearchableSelect
+                  value={entEmployeeId}
+                  options={employees.map((e) => ({ label: employeeLabel(e), value: e.id }))}
+                  onChange={(v) => {
+                    const id = v === '' ? '' : Number(v);
+                    setEntEmployeeId(id);
+                    loadBalances(id, entYear);
+                  }}
+                  placeholder="Select employee"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Year</label>
+                <input
+                  type="number"
+                  value={entYear}
+                  min={2000}
+                  max={2100}
+                  onChange={(e) => {
+                    const y = Number(e.target.value) || new Date().getFullYear();
+                    setEntYear(y);
+                    if (y >= 2000 && y <= 2100) loadBalances(entEmployeeId, y);
+                  }}
+                  className="w-24 rounded-lg border px-3 py-2 text-sm"
+                  style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                />
+              </div>
+            </div>
+            {entEmployeeId ? (
+              <>
+                <KPIGrid columns={4}>
+                  <KPICard label="Total Entitlement" value={entitlementStats.totalEntitlement} tone="info" suffix={String(entYear)} />
+                  <KPICard label="Taken" value={entitlementStats.taken} tone="warning" />
+                  <KPICard label="Pending" value={entitlementStats.pending} tone="accent" />
+                  <KPICard label="Balance" value={entitlementStats.balance} tone="success" />
+                </KPIGrid>
+                <DataTable
+                  variant="card"
+                  columns={balanceColumns}
+                  data={balances}
+                  loading={balancesLoading}
+                  zebra
+                  emptyMessage="No overridable leave types are configured."
+                  onEdit={(r) => setOverriding(r)}
+                />
+              </>
+            ) : (
+              <Alert tone="info">Select an employee to see and change their leave entitlement.</Alert>
+            )}
+          </div>
+        </SectionCard>
+      )}
 
       <FormModal
         title="Apply for Leave"
@@ -329,8 +938,159 @@ export default function LeaveEntryPage() {
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
-        submitLabel="Apply"
+        submitLabel="Apply & Approve"
       />
+
+      <FormModal
+        key={editing?.id ?? 'edit'}
+        title={editing ? `Edit Leave — ${employeeLabel(editing.employee)}` : 'Edit Leave'}
+        fields={editFields}
+        initialValues={editing ? {
+          leaveMasterId: editing.leaveMasterId,
+          status: editing.status === 'cancelled' || editing.status === 'rejected' ? 'cancelled' : 'approved',
+          fromDate: ymd(editing.fromDate),
+          toDate: ymd(editing.toDate),
+          isHalfDay: editing.isHalfDay,
+          reason: editing.reason ?? '',
+          remark: '',
+        } : undefined}
+        isOpen={editing !== null}
+        onClose={() => setEditing(null)}
+        onSubmit={handleEdit}
+        submitLabel="Save Changes"
+      />
+
+      <FormModal
+        key={overriding ? `ov-${overriding.leaveMasterId}-${entYear}` : 'ov'}
+        title={overriding ? `Entitlement — ${overriding.name}` : 'Entitlement'}
+        fields={overrideFields}
+        initialValues={overriding ? {
+          totalEntitlement: overriding.openingBalance + overriding.accrued + overriding.adjusted,
+          reason: '',
+        } : undefined}
+        isOpen={overriding !== null}
+        onClose={() => setOverriding(null)}
+        onSubmit={handleOverride}
+        submitLabel="Save Entitlement"
+      />
+
+      <ConfirmDialog
+        title="Cancel Leave"
+        message={cancelling ? `Cancel ${cancelling.leaveMaster.name} for ${employeeLabel(cancelling.employee)} (${ymd(cancelling.fromDate)} to ${ymd(cancelling.toDate)})? ${cancelling.status === 'approved' ? 'The balance is refunded and the days go back to their attendance status.' : ''}` : ''}
+        isOpen={cancelling !== null}
+        onConfirm={confirmCancel}
+        onClose={() => setCancelling(null)}
+        confirmLabel="Cancel Leave"
+        cancelLabel="Keep"
+      />
+
+      <OverlayModal
+        open={splitting !== null}
+        title={splitting ? `Convert to LOP — ${employeeLabel(splitting.employee)}` : 'Convert to LOP'}
+        subtitle={splitting ? `${splitting.leaveMaster.name}, ${ymd(splitting.fromDate)} to ${ymd(splitting.toDate)}` : undefined}
+        onClose={() => setSplitting(null)}
+        size="md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setSplitting(null)}>Cancel</Button>
+            <Button variant="primary" disabled={splitSelected.size === 0} loading={splitSaving} onClick={confirmSplit}>
+              Convert {splitSelected.size > 0 ? `${splitSelected.size} day(s)` : ''} to LOP
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Alert tone="info">Pick the days to move to LOP. The balance debited for them is refunded on {splitting?.leaveMaster.name}; the rest of the leave is unaffected.</Alert>
+          {splitLoading ? (
+            <div className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
+          ) : splitDays.length === 0 ? (
+            <Alert tone="warning">No attendance days are linked to this leave — nothing to convert.</Alert>
+          ) : (
+            <div className="space-y-1.5">
+              {splitDays.map((d) => (
+                <label key={d.date} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                  <Checkbox checked={splitSelected.has(d.date)} onChange={() => toggleSplitDate(d.date)} label={new Date(d.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' })} />
+                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{d.days === 0.5 ? 'Half day' : 'Full day'}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <div>
+            <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Reason (kept in the audit trail)</label>
+            <textarea
+              value={splitReason}
+              onChange={(e) => setSplitReason(e.target.value)}
+              rows={2}
+              className="w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            />
+          </div>
+        </div>
+      </OverlayModal>
+
+      <Drawer
+        open={profileEmployee !== null}
+        title={profileEmployee?.label ?? 'Employee'}
+        subtitle="360° leave history — every application, balance by year, and attendance-linked leave days."
+        onClose={() => setProfileEmployee(null)}
+        width="lg"
+        footer={
+          profileEmployee ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const id = profileEmployee.id;
+                setProfileEmployee(null);
+                openEntitlementsFor(id);
+              }}
+            >
+              Edit Entitlements →
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-4">
+          <Tabs
+            tabs={[
+              { key: 'applications', label: 'Applications', count: profileApplications.length },
+              { key: 'balance', label: 'Balance History', count: profileBalance.length },
+              { key: 'calendar', label: 'Leave Calendar', count: profileCalendar.length },
+            ]}
+            active={profileTab}
+            onChange={setProfileTab}
+          />
+          {profileTab === 'applications' && (
+            <DataTable
+              variant="card"
+              columns={profileApplicationColumns}
+              data={profileApplications}
+              loading={profileLoading}
+              zebra
+              emptyMessage="No leave applications, any year."
+            />
+          )}
+          {profileTab === 'balance' && (
+            <DataTable
+              variant="card"
+              columns={profileBalanceColumns}
+              data={profileBalance}
+              loading={profileLoading}
+              zebra
+              emptyMessage="No balance history — no entitlement has been set for any year."
+            />
+          )}
+          {profileTab === 'calendar' && (
+            <DataTable
+              variant="card"
+              columns={profileCalendarColumns}
+              data={profileCalendar}
+              loading={profileLoading}
+              zebra
+              emptyMessage="No leave days recorded in attendance yet."
+            />
+          )}
+        </div>
+      </Drawer>
 
       <ConfirmDialog
         title="Import Leave Applications"

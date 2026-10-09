@@ -13,7 +13,10 @@ import { KPIGrid, KPICard, Spinner, PageHeader, SectionCard, StatusBadge, status
 interface RunData {
   id: number; year: number; month: number; status: string;
   _count: { lines: number };
+  holdCount?: number;
 }
+
+const RUN_LIMIT = 12;
 
 export default function PayrollStatusPage() {
   const [runs, setRuns] = useState<RunData[]>([]);
@@ -22,7 +25,7 @@ export default function PayrollStatusPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/payroll/runs?limit=12');
+      const res = await fetch(`/api/payroll/runs?limit=${RUN_LIMIT}`);
       if (!res.ok) return;
       const json = await res.json();
       setRuns(json.data ?? []);
@@ -31,7 +34,11 @@ export default function PayrollStatusPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const latest = runs[0];
+  // Latest Period = newest run whose period has started — a DRAFT created
+  // ahead for a future month is not "latest". Falls back to the newest run.
+  const now = new Date();
+  const currentKey = now.getFullYear() * 12 + now.getMonth() + 1;
+  const latest = runs.find((r) => r.year * 12 + r.month <= currentKey) ?? runs[0];
 
   return (
     <div className="space-y-5">
@@ -47,8 +54,18 @@ export default function PayrollStatusPage() {
           <KPIGrid>
             <KPICard label="Latest Period" value={`${latest.month}/${latest.year}`} tone="info" />
             <KPICard label="Status" value={latest.status} tone="info" />
-            <KPICard label="Employees" value={latest._count.lines} tone="info" />
-            <KPICard label="Total Runs" value={runs.length} tone="success" />
+            <KPICard
+              label="Employees"
+              value={latest._count.lines}
+              tone="info"
+              subtitle={(latest.holdCount ?? 0) > 0 ? `incl. ${latest.holdCount} on hold` : 'In the latest run'}
+            />
+            <KPICard
+              label={runs.length >= RUN_LIMIT ? `Runs (last ${RUN_LIMIT})` : 'Total Runs'}
+              value={runs.length}
+              tone="success"
+              subtitle={runs.length >= RUN_LIMIT ? `Most recent ${RUN_LIMIT} periods` : 'All payroll runs'}
+            />
           </KPIGrid>
           <SectionCard title="Recent Runs">
             <div className="space-y-2">

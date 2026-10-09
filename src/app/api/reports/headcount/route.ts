@@ -17,6 +17,11 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
+/** Employee.status values that mean the person has left (schema: active | on-leave | terminated | resigned). */
+const EXITED_EMPLOYEE_STATUSES = ['terminated', 'resigned'];
+/** Same bucket name /api/dashboard/overview uses for employees with no current department. */
+const NO_DEPARTMENT = 'Unassigned';
+
 const MONTH_LABELS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 
 type Cell = { op: number; joined: number; left: number; cl: number };
@@ -55,7 +60,7 @@ async function misGrid(companyId: number, fyStart: number) {
     const current = e.jobInfos.find((j) => j.effectiveTo === null) ?? e.jobInfos[e.jobInfos.length - 1];
     return {
       structure: structureLabel(current),
-      department: current?.department?.name ?? 'Unknown',
+      department: current?.department?.name ?? NO_DEPARTMENT,
       joinDate: e.jobInfos[0]?.joinDate ?? null,
       exitDate: e.exitInterview?.exitDate ?? null,
     };
@@ -156,16 +161,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ mode: 'mis', fy: `${fyStart}-${String(fyStart + 1).slice(-2)}`, ...grid });
   }
 
+  // Active employee — same definition as /api/dashboard/overview's headcount.
   const where: Record<string, unknown> = {
     companyId: scope.companyId,
     deletedAt: null,
     isActive: true,
+    status: { notIn: EXITED_EMPLOYEE_STATUSES },
   };
   if (asOfDate) {
+    // Employee has no exitDate column — the exit date lives on ExitInterview.
+    // Keep people with no exit record or an exit after the as-of date.
     const d = new Date(asOfDate);
+    if (Number.isNaN(d.getTime())) {
+      return NextResponse.json({ error: 'asOfDate must be a valid date (YYYY-MM-DD)' }, { status: 400 });
+    }
     where.OR = [
-      { exitDate: null },
-      { exitDate: { gt: d } },
+      { exitInterview: { is: null } },
+      { exitInterview: { is: { exitDate: { gt: d } } } },
     ];
   }
 
@@ -194,7 +206,7 @@ export async function GET(request: NextRequest) {
 
   for (const e of employees) {
     const job = e.jobInfos[0];
-    const dept = job?.department?.name ?? 'Unknown';
+    const dept = job?.department?.name ?? NO_DEPARTMENT;
     const type = job?.employeeType?.name ?? 'Unknown';
     const desig = job?.designation?.name ?? 'Unknown';
     const gender = e.personalDetails?.gender ?? 'Unknown';

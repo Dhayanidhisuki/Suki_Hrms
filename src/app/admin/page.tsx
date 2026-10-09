@@ -124,7 +124,7 @@ export default function AdminDashboardPage() {
             value={data.permissions.granted}
             tone="success"
             icon={<KeyRound />}
-            subtitle="Across all roles"
+            subtitle="Active roles · active permissions"
           />
           <KPICard
             label="User Scopes"
@@ -139,7 +139,7 @@ export default function AdminDashboardPage() {
             tone="accent"
             icon={<Megaphone />}
             badge={data.announcements.draft > 0 ? `${data.announcements.draft} draft` : undefined}
-            subtitle="Published"
+            subtitle="Published, not expired"
           />
         </KPIGrid>
       )}

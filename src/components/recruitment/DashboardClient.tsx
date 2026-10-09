@@ -65,6 +65,9 @@ export default function DashboardClient() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [postings, setPostings] = useState<JobPostingRow[]>([]);
   const [candidates, setCandidates] = useState<CandidateRow[]>([]);
+  // Real totals from pagination — the lists themselves are capped at 6.
+  const [postingsTotal, setPostingsTotal] = useState(0);
+  const [candidatesTotal, setCandidatesTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -77,6 +80,8 @@ export default function DashboardClient() {
         setData(stats);
         setPostings(jobs?.data ?? []);
         setCandidates(cands?.data ?? []);
+        setPostingsTotal(jobs?.pagination?.total ?? (jobs?.data ?? []).length);
+        setCandidatesTotal(cands?.pagination?.total ?? (cands?.data ?? []).length);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -173,7 +178,7 @@ export default function DashboardClient() {
 
       <SectionCard
         title="Open Job Positions"
-        count={postings.length}
+        count={postingsTotal}
         actions={
           <Link href="/recruitment/job-postings" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
             View all
@@ -199,7 +204,7 @@ export default function DashboardClient() {
 
       <SectionCard
         title="Recent Candidates"
-        count={candidates.length}
+        count={candidatesTotal}
         actions={
           <Link href="/recruitment/applicants" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
             View all

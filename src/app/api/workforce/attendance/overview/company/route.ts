@@ -76,8 +76,16 @@ export async function GET(request: NextRequest) {
   ]);
 
   const byMonthKey = new Map<string, Record<DayStatusBucket, number>>();
+  // dayStatus() puts each day in exactly one bucket, so a present day that
+  // also had OT lands only in 'overtime' and one with an early exit only in
+  // 'early-out'. `worked` re-adds those: presentDays = every worked day
+  // (present + overtime + early-out buckets), and otDays / earlyOutDays are
+  // overlapping sub-counts of it (a day can be in both).
+  type Worked = { presentDays: number; otDays: number; earlyOutDays: number };
+  const workedByMonthKey = new Map<string, Worked>();
   for (const { year: y, month: m } of months) {
     byMonthKey.set(`${y}-${m}`, emptyCounts());
+    workedByMonthKey.set(`${y}-${m}`, { presentDays: 0, otDays: 0, earlyOutDays: 0 });
   }
   for (const row of rows) {
     const key = `${row.date.getUTCFullYear()}-${row.date.getUTCMonth() + 1}`;
@@ -85,7 +93,14 @@ export async function GET(request: NextRequest) {
     // Rows fall outside the requested window only if `date` storage ever
     // carries a non-UTC-midnight time; guard rather than assume.
     if (!counts) continue;
-    counts[dayStatus(row)]++;
+    const bucket = dayStatus(row);
+    counts[bucket]++;
+    if (bucket === 'present' || bucket === 'overtime' || bucket === 'early-out') {
+      const w = workedByMonthKey.get(key)!;
+      w.presentDays++;
+      if ((row.otMinutesApproved ?? row.otMinutesCalculated) > 0) w.otDays++;
+      if (row.earlyOutMinutes > 0) w.earlyOutDays++;
+    }
   }
 
   const trend = months.map(({ year: y, month: m }) => ({
@@ -93,6 +108,7 @@ export async function GET(request: NextRequest) {
     month: m,
     label: new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
     counts: byMonthKey.get(`${y}-${m}`)!,
+    worked: workedByMonthKey.get(`${y}-${m}`)!,
   }));
 
   return NextResponse.json({

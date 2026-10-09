@@ -44,21 +44,37 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  // Leave balances.
+  // Leave balances — for the selected year only (LeaveBalance is keyed per
+  // year; without this every year's closing was summed together).
   const balances = await prisma.leaveBalance.findMany({
-    where: { employee: { companyId: scope.companyId, deletedAt: null }, leaveMaster: { isActive: true, deletedAt: null } },
+    where: { year, employee: { companyId: scope.companyId, deletedAt: null }, leaveMaster: { isActive: true, deletedAt: null } },
     include: {
       employee: { select: { employeeCode: true, firstName: true, lastName: true } },
       leaveMaster: { select: { code: true, name: true } },
     },
   });
 
+  // Days of an application that fall inside this month. A leave wholly inside
+  // the month uses its stored numberOfDays (already net of half days and
+  // non-counted days); one spanning the month boundary is clipped to the
+  // calendar days that overlap the month; a half day counts 0.5.
+  const lastDay = new Date(monthEnd.getTime() - 86400000);
+  const daysInMonth = (app: (typeof applications)[number]) => {
+    if (app.isHalfDay) return 0.5;
+    const from = new Date(app.fromDate);
+    const to = new Date(app.toDate);
+    if (from >= monthStart && to <= lastDay) return Number(app.numberOfDays);
+    const a = from < monthStart ? monthStart : from;
+    const b = to > lastDay ? lastDay : to;
+    return Math.max(0, Math.round((b.getTime() - a.getTime()) / 86400000) + 1);
+  };
+
   // Aggregate by leave type.
   const byType = new Map<string, { count: number; days: number }>();
   for (const app of applications) {
     if (app.status !== 'approved') continue;
     const leaveType = app.leaveMaster?.name ?? 'Unknown';
-    const days = Math.ceil((new Date(app.toDate).getTime() - new Date(app.fromDate).getTime()) / 86400000) + 1;
+    const days = daysInMonth(app);
     const existing = byType.get(leaveType) ?? { count: 0, days: 0 };
     existing.count++;
     existing.days += days;
@@ -71,6 +87,9 @@ export async function GET(request: NextRequest) {
     approved: applications.filter((a) => a.status === 'approved').length,
     pending: applications.filter((a) => a.status === 'pending_manager' || a.status === 'pending_hr').length,
     rejected: applications.filter((a) => a.status === 'rejected').length,
+    cancelled: applications.filter((a) => a.status === 'cancelled').length,
+    // Applications excluding cancelled — equals approved + pending + rejected.
+    activeApplications: applications.filter((a) => a.status !== 'cancelled').length,
     byLeaveType: Array.from(byType.entries()).map(([type, data]) => ({ leaveType: type, ...data })),
     balances: balances.map((b) => ({
       employeeCode: b.employee.employeeCode,

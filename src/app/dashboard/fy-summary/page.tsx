@@ -34,7 +34,8 @@ interface FyCrossTab {
   months: string[];
   departments: string[];
   units: string[];
-  measures: Record<MeasureKey, CrossTabRow[]>;
+  // paidEmployees (OK lines only) is additive — absent on older responses.
+  measures: Record<MeasureKey, CrossTabRow[]> & { paidEmployees?: CrossTabRow[] };
 }
 
 type MeasureKey =
@@ -54,13 +55,14 @@ const MEASURES: Array<{
   subtitle: string;
   money: boolean;
 }> = [
-  { key: 'salary', title: 'Total Salary by Department', subtitle: 'Gross earnings per month', money: true },
-  { key: 'employees', title: 'No. of Employees by Department', subtitle: 'Employees in each month’s payroll run', money: false },
-  { key: 'overtime', title: 'Overtime Amount by Department', subtitle: 'OT paid per month', money: true },
+  // Total Salary = Total Earnings (gross + other earnings incl. OT), paid (OK) lines only.
+  { key: 'salary', title: 'Total Salary by Department', subtitle: 'Total earnings (gross + other incl. OT) per month · paid lines', money: true },
+  { key: 'employees', title: 'No. of Employees by Department', subtitle: 'Employees in each month’s payroll run (incl. on hold)', money: false },
+  { key: 'overtime', title: 'Overtime Amount by Department', subtitle: 'OT paid per month · paid lines', money: true },
   { key: 'leave', title: 'No. of Leave by Department', subtitle: 'Approved leave applications per month', money: false },
   { key: 'pf', title: 'Employee PF by Department', subtitle: 'Employee share only', money: true },
   { key: 'esi', title: 'Employee ESI by Department', subtitle: 'Employee share only', money: true },
-  { key: 'salaryPerEmployee', title: 'Salary vs Employee by Department', subtitle: 'Average gross per employee per month', money: true },
+  { key: 'salaryPerEmployee', title: 'Salary vs Employee by Department', subtitle: 'Average earnings per paid employee per month', money: true },
 ];
 
 const ALL = 'All';
@@ -138,6 +140,25 @@ export default function FySummaryPage() {
         .sort((a, b) => a.label.localeCompare(b.label));
     },
     [unit, department, lo, hi]
+  );
+
+  /**
+   * salaryPerEmployee is a ratio: merging rows (a department across units, or
+   * the company total) must be Σ salary ÷ Σ paid employees, never a sum of
+   * per-row averages. So it is re-derived here from the two base measures.
+   */
+  const shapeRatio = useCallback(
+    (d: FyCrossTab) => {
+      const sal = new Map(shape(d.measures.salary).map((r) => [r.label, r.values]));
+      const heads = shape(d.measures.paidEmployees ?? d.measures.employees);
+      return heads
+        .map((h) => {
+          const sv = sal.get(h.label) ?? [];
+          return { label: h.label, values: h.values.map((n, i) => (n > 0 ? Math.round((sv[i] ?? 0) / n) : 0)) };
+        })
+        .filter((r) => r.values.some((v) => v !== 0));
+    },
+    [shape]
   );
 
   /**
@@ -261,7 +282,7 @@ export default function FySummaryPage() {
         </div>
       ) : (
         MEASURES.map((m) => {
-          const rows = shape(data.measures[m.key]);
+          const rows = m.key === 'salaryPerEmployee' ? shapeRatio(data) : shape(data.measures[m.key]);
           const fmt = m.money ? inr : nf;
 
           // Company-wide monthly trend — a plain sum for every measure except
@@ -272,7 +293,7 @@ export default function FySummaryPage() {
             m.key === 'salaryPerEmployee'
               ? (() => {
                   const salaryTotals = aggregateTrend(data.measures.salary);
-                  const employeeTotals = aggregateTrend(data.measures.employees);
+                  const employeeTotals = aggregateTrend(data.measures.paidEmployees ?? data.measures.employees);
                   return salaryTotals.map((s, i) => (employeeTotals[i] > 0 ? Math.round(s / employeeTotals[i]) : 0));
                 })()
               : aggregateTrend(data.measures[m.key]);
@@ -285,11 +306,32 @@ export default function FySummaryPage() {
           // Rather than a separate chart, every measure names its leading rows
           // over the selected window — the same answer, on the card that
           // already shows the data.
+          // Headcount and the per-employee ratio are not additive across
+          // months: headcount ranks by average per month (months with payroll),
+          // the ratio by Σ salary ÷ Σ paid employees over the window.
+          const salaryByLabel = m.key === 'salaryPerEmployee'
+            ? new Map(shape(data.measures.salary).map((r) => [r.label, r.values.reduce((a, v) => a + v, 0)]))
+            : null;
+          const paidByLabel = m.key === 'salaryPerEmployee'
+            ? new Map(shape(data.measures.paidEmployees ?? data.measures.employees).map((r) => [r.label, r.values.reduce((a, v) => a + v, 0)]))
+            : null;
           const ranked = [...rows]
-            .map((r) => ({ label: r.label, total: r.values.reduce((sum, v) => sum + v, 0) }))
+            .map((r) => {
+              const sum = r.values.reduce((acc, v) => acc + v, 0);
+              if (m.key === 'employees') {
+                const active = r.values.filter((v) => v > 0).length;
+                return { label: r.label, total: active > 0 ? Math.round(sum / active) : 0 };
+              }
+              if (salaryByLabel && paidByLabel) {
+                const n = paidByLabel.get(r.label) ?? 0;
+                return { label: r.label, total: n > 0 ? Math.round((salaryByLabel.get(r.label) ?? 0) / n) : 0 };
+              }
+              return { label: r.label, total: sum };
+            })
             .filter((r) => r.total > 0)
             .sort((a, b) => b.total - a.total);
           const topThree = ranked.slice(0, 3);
+          const topSuffix = m.key === 'employees' ? ' avg / month' : m.key === 'salaryPerEmployee' ? ' per employee / month' : '';
           return (
             <section key={m.key} className="space-y-4">
               <ReportChartCard
@@ -312,7 +354,7 @@ export default function FySummaryPage() {
                   <p className="mt-0.5 text-xs text-[var(--text-muted)]">{m.subtitle}</p>
                   {topThree.length > 0 && (
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                      Top {topThree.length}:{' '}
+                      Top {topThree.length}{topSuffix ? ` (${topSuffix.trim()})` : ''}:{' '}
                       {topThree.map((r, i) => (
                         <span key={r.label}>
                           {i > 0 && ' · '}

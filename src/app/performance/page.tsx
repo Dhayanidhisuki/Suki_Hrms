@@ -25,6 +25,7 @@ interface NeedsActionRow {
   id: number; employeeId: number; cycleId: number; templateId: number | null;
   status: 'RETURNED' | 'PENDING_ACCEPTANCE';
   submittedAt: string | null; returnedAt: string | null; employeeRemark: string | null;
+  pendingSince?: string | null;
   employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
   template: { id: number; code: string; name: string } | null;
   reissuable: boolean;
@@ -47,6 +48,10 @@ const FUNNEL_ORDER: Array<{ status: string; label: string; badge: NonNullable<Mo
   { status: 'ACCEPTED', label: 'Accepted', badge: 'success' },
   { status: 'RETURNED', label: 'Returned', badge: 'danger' },
 ];
+
+/** Assessment-phase statuses, rolled into one "In Assessment" tile so the
+ *  funnel tiles add up to the total number of goal sets. */
+const ASSESSMENT_STATUSES = ['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'HR_FINALIZATION', 'ASSESSMENT_RETURNED'];
 
 const CYCLE_STATUS_TONE: Record<CycleSummary['status'], BadgeTone> = {
   DRAFT: 'neutral',
@@ -120,6 +125,9 @@ export default function PerformanceCycleOverviewPage() {
 
   const countByStatus = new Map((data?.funnel ?? []).map((f) => [f.status, f._count._all]));
   const funnelStatuses = [...FUNNEL_ORDER];
+  const inAssessment = ASSESSMENT_STATUSES.reduce((sum, st) => sum + (countByStatus.get(st) ?? 0), 0);
+  countByStatus.set('IN_ASSESSMENT', inAssessment);
+  funnelStatuses.push({ status: 'IN_ASSESSMENT', label: 'In Assessment', badge: 'info' });
   if (countByStatus.has('COMPLETED')) funnelStatuses.push({ status: 'COMPLETED', label: 'Completed', badge: 'success' });
   const funnelItems: ModuleKpiItem[] = funnelStatuses.map((f) => ({
     id: f.status,
@@ -139,7 +147,7 @@ export default function PerformanceCycleOverviewPage() {
       key: 'when',
       label: 'Since',
       render: (r) => {
-        const days = daysSince(r.status === 'RETURNED' ? r.returnedAt : r.submittedAt);
+        const days = daysSince(r.status === 'RETURNED' ? r.returnedAt : (r.pendingSince ?? r.submittedAt));
         return days == null ? '—' : `${days}d ago`;
       },
     },

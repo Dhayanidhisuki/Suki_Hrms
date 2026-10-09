@@ -40,8 +40,33 @@ export async function GET(request: NextRequest) {
     },
   });
 
+  // Period window. MonthlyAttendanceSummary.totalWorkingDays is the calendar
+  // length of the month and payableDays = calendar − absent − LOP, so for the
+  // current month every future day reads as payable. `daysElapsed` lets the
+  // dashboard show payable-to-date instead: days up to and including today
+  // (UTC) for the current month, the whole month for a past one, 0 for future.
+  const calendarDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const today = new Date();
+  const curY = today.getUTCFullYear();
+  const curM = today.getUTCMonth() + 1;
+  const daysElapsed =
+    year < curY || (year === curY && month < curM) ? calendarDays
+      : year === curY && month === curM ? Math.min(calendarDays, today.getUTCDate())
+        : 0;
+
+  const payableToDateOf = (s: (typeof summaries)[number]) => {
+    const notPayable = s.totalWorkingDays - Number(s.payableDays);
+    return Math.max(0, Math.min(daysElapsed, s.totalWorkingDays) - notPayable);
+  };
+
+  const statusCounts: Record<string, number> = {};
+  for (const s of summaries) statusCounts[s.status] = (statusCounts[s.status] ?? 0) + 1;
+
   const totals = summaries.reduce(
     (acc, s) => {
+      acc.absentDays += Number(s.absentDays);
+      acc.payableToDate += payableToDateOf(s);
+      acc.personDaysToDate += Math.min(daysElapsed, s.totalWorkingDays);
       acc.totalWorkingDays += s.totalWorkingDays;
       acc.payableDays += Number(s.payableDays);
       acc.lopDays += Number(s.lopDays);
@@ -53,7 +78,7 @@ export async function GET(request: NextRequest) {
       acc.holidayWorkedDays += Number(s.holidayWorkedDays ?? 0);
       return acc;
     },
-    { totalWorkingDays: 0, payableDays: 0, lopDays: 0, otMinutesTotal: 0, lateMinutesTotal: 0, earlyOutMinutesTotal: 0, permissionHours: 0, permissionExcessHours: 0, holidayWorkedDays: 0 }
+    { absentDays: 0, payableToDate: 0, personDaysToDate: 0, totalWorkingDays: 0, payableDays: 0, lopDays: 0, otMinutesTotal: 0, lateMinutesTotal: 0, earlyOutMinutesTotal: 0, permissionHours: 0, permissionExcessHours: 0, holidayWorkedDays: 0 }
   );
 
   // By department.
@@ -69,9 +94,10 @@ export async function GET(request: NextRequest) {
   }
 
   const report = {
-    period: { year, month },
+    period: { year, month, calendarDays, daysElapsed },
     headcount: summaries.length,
-    totals,
+    totals: { ...totals, headcount: summaries.length },
+    statusCounts,
     byDepartment: Array.from(byDept.entries()).map(([dept, data]) => ({ department: dept, ...data })),
     employees: summaries.map((s) => ({
       employeeCode: s.employee.employeeCode,
@@ -79,6 +105,8 @@ export async function GET(request: NextRequest) {
       totalWorkingDays: s.totalWorkingDays,
       payableDays: Number(s.payableDays),
       lopDays: Number(s.lopDays),
+      absentDays: Number(s.absentDays),
+      payableToDate: payableToDateOf(s),
       otMinutes: Number(s.otMinutesTotal ?? 0),
       lateMinutes: Number(s.lateMinutesTotal ?? 0),
       earlyOutMinutes: Number(s.earlyOutMinutesTotal ?? 0),

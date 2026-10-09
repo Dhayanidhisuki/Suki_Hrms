@@ -20,9 +20,14 @@ import {
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 
 interface AttendanceSummaryReport {
-  period: { year: number; month: number };
+  period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
   headcount: number;
+  statusCounts?: Record<string, number>;
   totals: {
+    absentDays?: number;
+    payableToDate?: number;
+    personDaysToDate?: number;
+    headcount?: number;
     totalWorkingDays: number;
     payableDays: number;
     lopDays: number;
@@ -46,6 +51,8 @@ interface AttendanceSummaryReport {
     totalWorkingDays: number;
     payableDays: number;
     lopDays: number;
+    absentDays?: number;
+    payableToDate?: number;
     otMinutes: number;
     lateMinutes: number;
     earlyOutMinutes: number;
@@ -61,6 +68,7 @@ const MONTHS = [
 const PAYABLE = '#10b981';
 const LOP = '#f43f5e';
 const OT = '#6d4aff';
+const ABSENT = '#f59e0b';
 
 /** Minutes read as hours once they run to hundreds, which they do monthly. */
 function hrs(minutes: number) {
@@ -130,11 +138,27 @@ export default function AttendanceSummaryDashboardPage() {
   const t = data?.totals;
   const hasRows = (data?.headcount ?? 0) > 0;
 
+  // Payable is shown to date: the stored payableDays counts every remaining
+  // day of the current month as payable (calendar − absent − LOP).
+  const daysElapsed = data?.period.daysElapsed ?? data?.period.calendarDays ?? 0;
+  const headcount = data?.headcount ?? 0;
+  const payableToDate = t?.payableToDate ?? t?.payableDays ?? 0;
+  const absentDays = t?.absentDays ?? 0;
+  const personDaysToDate = t?.personDaysToDate ?? t?.totalWorkingDays ?? 0;
+  const isPartialMonth = !!data?.period.calendarDays && daysElapsed < data.period.calendarDays;
+  const notFinalized = Object.entries(data?.statusCounts ?? {})
+    .filter(([status]) => status === 'OPEN')
+    .reduce((n, [, c]) => n + c, 0);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attendance Summary"
-        description={`${MONTHS[month - 1]} ${year} · from processed monthly attendance`}
+        description={
+          `${MONTHS[month - 1]} ${year} · from processed monthly attendance`
+          + (isPartialMonth ? ` · to date (${daysElapsed} of ${data?.period.calendarDays} days)` : '')
+          + (notFinalized > 0 ? ` · ${notFinalized} of ${headcount} not finalized` : '')
+        }
         eyebrow="Dashboard"
         actions={periodPicker}
       />
@@ -157,25 +181,25 @@ export default function AttendanceSummaryDashboardPage() {
             items={[
               {
                 id: 'payable',
-                label: 'Payable Days',
-                value: Number(t.payableDays.toFixed(1)),
+                label: isPartialMonth ? 'Payable Days to Date' : 'Payable Days',
+                value: Number(payableToDate.toFixed(1)),
                 icon: CalendarCheck,
-                subtext: `of ${t.totalWorkingDays} working days`,
+                subtext: `of ${Number(personDaysToDate.toFixed(1))} person-days to date (${headcount} employee${headcount === 1 ? '' : 's'} × ${daysElapsed} days)`,
               },
               {
                 id: 'lop',
-                label: 'LOP Days',
-                value: Number(t.lopDays.toFixed(1)),
+                label: 'Absent · LOP Days',
+                value: `${Number(absentDays.toFixed(1))} · ${Number(t.lopDays.toFixed(1))}`,
                 icon: UserX,
-                subtext: 'Loss of pay across the company',
-                badge: t.lopDays > 0 ? { label: 'Unpaid', type: 'danger' } : undefined,
+                subtext: 'Absent (incl. ½ of half days) · loss of pay',
+                badge: t.lopDays + absentDays > 0 ? { label: 'Unpaid', type: 'danger' } : undefined,
               },
               {
                 id: 'ot',
-                label: 'Overtime',
+                label: 'Calculated OT (before approval)',
                 value: hrs(t.otMinutesTotal),
                 icon: Clock,
-                subtext: 'Total OT recorded this month',
+                subtext: 'System-calculated OT; payroll applies approval and caps',
               },
               {
                 id: 'late',
@@ -206,26 +230,27 @@ export default function AttendanceSummaryDashboardPage() {
             </ReportChartCard>
 
             <ReportChartCard
-              title="Working Days Split"
-              subtitle="Payable against loss of pay"
+              title="Person-days Split"
+              subtitle={isPartialMonth ? 'Payable, absent and loss of pay — to date' : 'Payable, absent and loss of pay'}
               className="mb-0"
               height={300}
             >
               <ReportDonutChart
                 data={[
-                  { name: 'Payable', value: Math.round(t.payableDays), color: PAYABLE },
-                  { name: 'LOP', value: Math.round(t.lopDays), color: LOP },
+                  { name: 'Payable', value: Number(payableToDate.toFixed(1)), color: PAYABLE },
+                  { name: 'Absent', value: Number(absentDays.toFixed(1)), color: ABSENT },
+                  { name: 'LOP', value: Number(t.lopDays.toFixed(1)), color: LOP },
                 ]}
-                centerLabel={Math.round(t.totalWorkingDays)}
-                centerSubtext="working days"
+                centerLabel={Number(personDaysToDate.toFixed(1))}
+                centerSubtext="person-days"
                 showBadges={false}
               />
             </ReportChartCard>
           </div>
 
           <ReportChartCard
-            title="Overtime Minutes by Department"
-            subtitle="Total OT recorded against each department"
+            title="Calculated OT Minutes by Department"
+            subtitle="System-calculated OT (before approval) against each department"
             className="mb-0"
           >
             <ReportBarChart
@@ -248,10 +273,10 @@ export default function AttendanceSummaryDashboardPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                    {['Emp Code', 'Employee', 'Working', 'Payable', 'LOP', 'OT', 'Late', 'Early Out', 'Status'].map((h, i) => (
+                    {['Emp Code', 'Employee', 'Days', isPartialMonth ? 'Payable to date' : 'Payable', 'Absent', 'LOP', 'Calc. OT', 'Late', 'Early Out', 'Status'].map((h, i) => (
                       <th
                         key={h}
-                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 2 && i <= 7 ? 'text-right' : 'text-left'}`}
+                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 2 && i <= 8 ? 'text-right' : 'text-left'}`}
                         style={{ color: 'var(--text-muted)' }}
                       >
                         {h}
@@ -265,7 +290,8 @@ export default function AttendanceSummaryDashboardPage() {
                       <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{e.totalWorkingDays}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{e.payableDays.toFixed(1)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{(e.payableToDate ?? e.payableDays).toFixed(1)}</td>
+                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: (e.absentDays ?? 0) > 0 ? ABSENT : 'var(--text-secondary)' }}>{(e.absentDays ?? 0).toFixed(1)}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: e.lopDays > 0 ? LOP : 'var(--text-secondary)' }}>
                         {e.lopDays.toFixed(1)}
                       </td>

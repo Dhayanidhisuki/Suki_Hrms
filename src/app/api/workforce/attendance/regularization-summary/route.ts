@@ -57,13 +57,19 @@ export async function GET(request: NextRequest) {
       pending_hr: mispunches.filter((m) => m.status === 'pending_hr').length,
       approved: mispunches.filter((m) => m.status === 'approved').length,
       rejected: mispunches.filter((m) => m.status === 'rejected').length,
+      cancelled: mispunches.filter((m) => m.status === 'cancelled').length,
     },
     permission: {
       pending_manager: permissions.filter((p) => p.status === 'pending_manager').length,
       pending_hr: permissions.filter((p) => p.status === 'pending_hr').length,
       approved: permissions.filter((p) => p.status === 'approved').length,
       rejected: permissions.filter((p) => p.status === 'rejected').length,
+      cancelled: permissions.filter((p) => p.status === 'cancelled').length,
+      // `excess` is a request count; `excessHours` is the hours that go to LOP.
       excess: permissions.filter((p) => p.status === 'approved' && p.exceedsAllowance).length,
+      excessHours: permissions
+        .filter((p) => p.status === 'approved')
+        .reduce((acc, p) => acc + Number(p.excessHours ?? 0), 0),
     },
     ot: {
       pending_manager: otApprovals.filter((o) => o.otApprovalStatus === 'pending_manager').length,

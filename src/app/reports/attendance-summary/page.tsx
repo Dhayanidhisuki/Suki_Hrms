@@ -12,13 +12,13 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
 interface ReportData {
-  period: { year: number; month: number };
+  period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
   headcount: number;
   totals: Record<string, number>;
   byDepartment: Array<{ department: string; count: number; lopDays: number; otMinutes: number; lateMinutes: number }>;
   employees: Array<{
     employeeCode: string; name: string; totalWorkingDays: number; payableDays: number;
-    lopDays: number; otMinutes: number; lateMinutes: number; earlyOutMinutes: number; status: string;
+    lopDays: number; absentDays?: number; payableToDate?: number; otMinutes: number; lateMinutes: number; earlyOutMinutes: number; status: string;
   }>;
 }
 
@@ -38,6 +38,9 @@ const Td = ({ children, right, muted, danger }: { children: React.ReactNode; rig
     {children}
   </td>
 );
+/** Day totals carry half days (0.5) — show one decimal instead of rounding them away. */
+const fmtNum = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+
 const rowStyle = (i: number): React.CSSProperties => ({
   borderTop: '1px solid var(--border-main)',
   backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined,
@@ -70,9 +73,11 @@ export default function AttendanceSummaryReportPage() {
   const compositionData = useMemo(() => {
     if (!data) return [];
     return [
-      { name: 'Payable Days', value: data.totals.payableDays ?? 0 },
+      // Slices sum to person-days to date (payable to date + absent + LOP);
+      // holiday-worked days already sit inside payable, so they are not a slice.
+      { name: 'Payable Days (to date)', value: data.totals.payableToDate ?? data.totals.payableDays ?? 0 },
+      { name: 'Absent Days', value: data.totals.absentDays ?? 0 },
       { name: 'LOP Days', value: data.totals.lopDays ?? 0 },
-      { name: 'Holiday Worked', value: data.totals.holidayWorkedDays ?? 0 },
     ];
   }, [data]);
 
@@ -107,8 +112,8 @@ export default function AttendanceSummaryReportPage() {
             <ReportChartCard title="Headcount by Department" subtitle="Employees with attendance records this period">
               <ReportBarChart data={deptChartData} xKey="name" yKey="count" seriesName="Employees" />
             </ReportChartCard>
-            <ReportChartCard title="Days Composition" subtitle="Payable vs LOP vs holiday-worked days">
-              <ReportDonutChart data={compositionData} centerSubtext="days" />
+            <ReportChartCard title="Days Composition" subtitle="Payable to date vs absent vs LOP person-days">
+              <ReportDonutChart data={compositionData} centerSubtext="person-days" />
             </ReportChartCard>
           </div>
           <SectionCard title="Totals" flush>
@@ -117,7 +122,7 @@ export default function AttendanceSummaryReportPage() {
                 {Object.entries(data.totals).map(([key, val], i) => (
                   <tr key={key} style={rowStyle(i)}>
                     <td className="px-4 py-2 capitalize" style={{ color: 'var(--text-secondary)' }}>{key.replace(/([A-Z])/g, ' $1').trim()}</td>
-                    <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{val.toFixed(0)}</td>
+                    <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtNum(val)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -133,7 +138,7 @@ export default function AttendanceSummaryReportPage() {
               <tbody>
                 {data.byDepartment.map((d, i) => (
                   <tr key={d.department} style={rowStyle(i)}>
-                    <Td>{d.department}</Td><Td right>{d.count}</Td><Td right>{d.lopDays}</Td><Td right>{d.otMinutes}</Td><Td right>{d.lateMinutes}</Td>
+                    <Td>{d.department}</Td><Td right>{d.count}</Td><Td right>{fmtNum(d.lopDays)}</Td><Td right>{d.otMinutes}</Td><Td right>{d.lateMinutes}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -150,8 +155,8 @@ export default function AttendanceSummaryReportPage() {
                 <tbody>
                   {data.employees.map((e, i) => (
                     <tr key={i} style={rowStyle(i)}>
-                      <Td>{e.employeeCode}</Td><Td>{e.name}</Td><Td right>{e.totalWorkingDays}</Td><Td right>{e.payableDays}</Td>
-                      <Td right danger>{e.lopDays}</Td><Td right>{e.otMinutes}</Td><Td right>{e.lateMinutes}</Td>
+                      <Td>{e.employeeCode}</Td><Td>{e.name}</Td><Td right>{e.totalWorkingDays}</Td><Td right>{fmtNum(e.payableDays)}</Td>
+                      <Td right danger>{fmtNum(e.lopDays)}</Td><Td right>{e.otMinutes}</Td><Td right>{e.lateMinutes}</Td>
                       <td className="px-4 py-2"><StatusBadge tone={periodStatusTone(e.status)}>{e.status}</StatusBadge></td>
                     </tr>
                   ))}
