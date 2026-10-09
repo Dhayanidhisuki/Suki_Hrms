@@ -5,13 +5,18 @@
  * caller's company (optionally filtered), each with their full month of
  * DailyAttendance rows and, if one exists, the MonthlyAttendanceSummary
  * (which also carries the OPEN/FINALIZED/FROZEN status the UI needs to know
- * whether editing is allowed).
+ * whether editing is allowed). Also returns `holidays`: the month's declared
+ * holiday dates (Holiday Master + Yearly Leave Calendar) as YYYY-MM-DD, so the
+ * grid can show HO for any of them. Each employee also carries `weeklyOffDates`:
+ * their weekly-off dates for the month per the department weekly-off setting
+ * (Sunday when none is set), whether or not a day row exists for them.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { buildHolidayLookup, buildWeeklyOffResolver } from '@/lib/weeklyOff';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -98,6 +103,12 @@ export async function GET(request: NextRequest) {
     actors.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email])
   );
 
+  const holidays = Array.from(await buildHolidayLookup(scope.companyId, monthStart, new Date(monthEnd.getTime() - 1))).sort();
+
+  const weeklyOff = await buildWeeklyOffResolver(scope.companyId, employees.map((e) => e.id));
+  const monthDates: string[] = [];
+  for (let d = new Date(monthStart); d < monthEnd; d = new Date(d.getTime() + 24 * 60 * 60 * 1000)) monthDates.push(d.toISOString().slice(0, 10));
+
   const data = employees.map((e) => {
     const summary = e.monthlyAttendance[0] ?? null;
     const job = e.jobInfos[0];
@@ -106,6 +117,7 @@ export async function GET(request: NextRequest) {
       employeeCode: e.employeeCode,
       oldEmployeeCode: e.oldEmployeeCode,
       name: `${e.firstName} ${e.lastName}`.trim(),
+      weeklyOffDates: monthDates.filter((iso) => weeklyOff.isWeeklyOff(e.id, new Date(`${iso}T00:00:00.000Z`))),
       department: job?.department?.name ?? null,
       designation: job?.designation?.name ?? null,
       employeeType: job?.employeeType?.name ?? null,
@@ -125,5 +137,5 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  return NextResponse.json({ data, year, month });
+  return NextResponse.json({ data, year, month, holidays });
 }

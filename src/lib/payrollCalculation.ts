@@ -9,7 +9,9 @@
  * TDSSlab.
  *
  * Dynamic config wiring (2026-09-11):
- * - PF wage base: sums only SalaryComponent rows where includeInPf = true.
+ * - PF wage base: the active PF rate's own component list (Masters > PF Rates),
+ *   each employee component's amount x the listed percentage (or the fixed INR
+ *   value). A rate with no components falls back to full gross.
  *   Falls back to full gross when no component is flagged (preserves the
  *   Phase 1 behavior for catalogs that haven't been configured yet).
  * - ESI wage base: same convention using includeInEsi.
@@ -116,7 +118,11 @@ export async function calculatePayrollRun(payrollRunId: number) {
         },
       },
     }),
-    prisma.pfRate.findFirst({ where: { effectiveTo: null, isActive: true } }),
+    prisma.pfRate.findFirst({
+      where: { effectiveTo: null, isActive: true },
+      orderBy: { effectiveFrom: 'desc' },
+      include: { components: { select: { salaryComponentId: true, calculationType: true, value: true } } },
+    }),
     prisma.esiRate.findFirst({ where: { effectiveTo: null, isActive: true } }),
     prisma.professionalTaxSlab.findMany({ where: { effectiveTo: null, isActive: true } }),
     prisma.tDSSlab.findMany({ where: { effectiveTo: null, isActive: true } }),
@@ -359,18 +365,34 @@ export async function calculatePayrollRun(payrollRunId: number) {
       // 0 is treated the same as unset — a zero restriction would otherwise
       // cap PF wage at 0 instead of meaning "no restriction" (see the field's
       // help text).
-      const pfWageCap = jobInfo?.pfRestrictionAmount != null && Number(jobInfo.pfRestrictionAmount) > 0
-        ? Math.min(Number(pfRate.wageCeilingMonthly), Number(jobInfo.pfRestrictionAmount))
-        : Number(pfRate.wageCeilingMonthly);
-      // PF wage base: sum only components flagged includeInPf = true. Falls
-      // back to full gross when no component is flagged, preserving the
-      // Phase 1 behavior for catalogs that haven't been configured yet.
-      const pfFlagged = revision.components.filter(
-        (c) => c.salaryComponent.type === 'earning' && c.salaryComponent.includeInPf
-      );
-      const pfWageBase = pfFlagged.length > 0
-        ? pfFlagged.reduce((sum, c) => sum + Number(c.amount) * lopFactor, 0)
-        : grossEarnings;
+      // A wage ceiling of 0 (or blank) on the PF rate means "no ceiling" —
+      // the same convention as the restriction above — so PF is then
+      // calculated on the full component sum instead of being capped to 0.
+      const rateCeiling = Number(pfRate.wageCeilingMonthly);
+      const employeeRestriction = jobInfo?.pfRestrictionAmount != null ? Number(jobInfo.pfRestrictionAmount) : 0;
+      const caps = [rateCeiling, employeeRestriction].filter((v) => v > 0);
+      const pfWageCap = caps.length > 0 ? Math.min(...caps) : Number.POSITIVE_INFINITY;
+      // PF wage base: the components listed on the active PF rate
+      // (Masters > PF Rates), each employee component's amount x the
+      // percentage given there (or the fixed INR value), LOP-prorated like
+      // every other amount. A rate with no components listed falls back to
+      // full gross. The sum is then capped by pfWageCap above.
+      const pfRateComponents = pfRate.components ?? [];
+      let pfWageBase: number;
+      if (pfRateComponents.length === 0) {
+        pfWageBase = grossEarnings;
+      } else {
+        const rateByComponent = new Map(pfRateComponents.map((rc) => [rc.salaryComponentId, rc]));
+        pfWageBase = 0;
+        for (const c of revision.components) {
+          const rc = rateByComponent.get(c.salaryComponent.id);
+          if (!rc || c.salaryComponent.type !== 'earning') continue;
+          const contribution = rc.calculationType === 'inr'
+            ? Number(rc.value)
+            : Number(c.amount) * (Number(rc.value) / 100);
+          pfWageBase += contribution * lopFactor;
+        }
+      }
       const pfWage = Math.min(pfWageBase, pfWageCap);
       pfEmployee = round(pfWage * (Number(pfRate.employeeContributionRate) / 100));
       // Employer: total employerContributionRate (12%) split into EPF (3.67%) + EPS (8.33%)

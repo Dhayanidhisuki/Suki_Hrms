@@ -3,7 +3,7 @@
 import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
 
-export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
+export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
 
 export interface FieldOption {
   label: string;
@@ -60,6 +60,10 @@ export interface FieldDef {
   repeaterConfig?: { columns: FieldDef[]; addLabel?: string };
   /** For type 'stepper': trailing label after the +/- input, e.g. 'days / year'. */
   unit?: string;
+  /** For type 'select': opt-in only — renders the trigger as a typable text
+   * input (type straight in to filter) instead of the default click-to-open
+   * button. Every other select keeps the existing click-first behavior. */
+  typeToSearch?: boolean;
 }
 
 /** One row of a repeater field — column name to that column's value. */
@@ -184,6 +188,7 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           onChange={(v) => onChange(v === '' ? '' : v)}
           disabled={def.disabled}
           error={Boolean(error)}
+          typeToSearch={def.typeToSearch}
         />
       ) : def.type === 'repeater' ? (
         <RepeaterField
@@ -268,7 +273,14 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           placeholder={def.placeholder}
           required={def.required}
           disabled={def.disabled || Boolean(def.compute)}
-          autoComplete="off"
+          // Chrome ignores autocomplete="off" on password fields (and the
+          // field next to it) and offers a saved credential anyway — this is
+          // what filled in the logged-in admin's own email/password on a
+          // brand-new "Add User" form. "new-password" is the token Chrome
+          // actually honors: it means "this creates a new credential, don't
+          // suggest an existing one," which also stops it pairing a saved
+          // username into the adjacent field.
+          autoComplete={def.type === 'password' ? 'new-password' : 'off'}
           min={def.min}
           max={def.max}
           maxLength={def.maxLength}

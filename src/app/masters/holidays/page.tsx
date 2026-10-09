@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  DataTable, FormModal, ConfirmDialog, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, useToast,
+  DataTable, FormModal, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, useToast,
   type Column, type FieldDef } from '@/components/ui';
 import { exportToPDF } from '@/lib/export-utils';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -117,20 +117,6 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
-  const [deleteId, setDeleteId] = useState<number | null>(null);
-
-  // Holidays are scoped to the signed-in company by the API; there is no
-  // company picker because a user must never write another company's calendar.
-  const fields: FieldDef[] = [
-    { name: 'date', label: 'Date', type: 'date', required: true },
-    { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Diwali' },
-    { name: 'holidayType', label: 'Holiday Type', type: 'select', required: true, options: HOLIDAY_TYPE_OPTIONS, defaultValue: 'OTHER' },
-    { name: 'description', label: 'Description', type: 'textarea', placeholder: 'Optional' },
-    { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
-  ];
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -233,48 +219,6 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
     });
   };
 
-  const handleAdd = () => {
-    setEditingId(null);
-    setInitialValues({ isActive: true, holidayType: 'OTHER' });
-    setModalOpen(true);
-  };
-
-  const handleEdit = (row: Holiday) => {
-    setEditingId(row.id);
-    setInitialValues({
-      date: row.date.slice(0, 10),
-      name: row.name,
-      holidayType: row.holidayType,
-      description: row.description ?? '',
-      isActive: row.isActive,
-    });
-    setModalOpen(true);
-  };
-
-  const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    const payload = { ...values, description: values.description || null };
-    const url = editingId ? `/api/masters/holidays/${editingId}` : '/api/masters/holidays';
-    const method = editingId ? 'PUT' : 'POST';
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error ?? 'Save failed');
-    }
-    fetchData();
-    toast.success(editingId ? 'Holiday updated successfully.' : 'Holiday created successfully.');
-  };
-
-  const handleDelete = async (id: number) => {
-    const res = await fetch(`/api/masters/holidays/${id}`, { method: 'DELETE' });
-    if (!res.ok) {
-      const err = await res.json();
-      toast.error(err.error ?? 'Delete failed');
-      return;
-    }
-    fetchData();
-    toast.success('Holiday deleted successfully.');
-  };
-
   const columns: Column<DeclaredHolidayRow>[] = [
     {
       key: 'date',
@@ -350,7 +294,7 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
 
       <SectionCard
       title="Declared Holidays"
-      description="Declared holidays feed the OT Approval weekly-off/holiday Comp-Off choice and the Attendance Overview day status. Dates marked on the Yearly Leave Calendar are shown here too (read-only — manage those on that tab)."
+      description="A read-only view of every holiday. Declare a new holiday on the Yearly Leave Calendar tab — it appears here automatically and drives attendance status, OT eligibility and comp-off."
       count={loading ? undefined : mergedRows.length}
       actions={
         <div className="flex items-center gap-2">
@@ -365,7 +309,6 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
             ))}
           </select>
           <Button size="sm" onClick={handleDownloadPdf}>Download PDF</Button>
-          <Button variant="primary" size="sm" onClick={handleAdd}>+ Add Holiday</Button>
         </div>
       }
       flush
@@ -388,11 +331,8 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
           searchPlaceholder="Search holidays…"
           onSearchChange={setSearch}
           renderRowActions={(row) =>
-            row.source === 'holiday' && row.holiday ? (
-              <>
-                <button onClick={() => handleEdit(row.holiday!)} className="text-xs font-medium mr-3 hover:underline" style={{ color: 'var(--primary)' }}>Edit</button>
-                <button onClick={() => setDeleteId(row.holiday!.id)} className="text-xs font-medium hover:underline text-red-500">Delete</button>
-              </>
+            row.source === 'holiday' ? (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>View only</span>
             ) : (
               <button onClick={onGoToYearlyCalendar} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
                 Managed on Yearly Leave Calendar →
@@ -402,8 +342,6 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
           emptyMessage="No holidays declared yet."
         />
       )}
-      <FormModal title={editingId ? 'Edit Holiday' : 'Add Holiday'} fields={fields} initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />
-      <ConfirmDialog title="Delete Holiday" message="Are you sure you want to soft-delete this holiday?" isOpen={deleteId !== null} onConfirm={() => deleteId && handleDelete(deleteId)} onClose={() => setDeleteId(null)} />
       </SectionCard>
     </div>
   );
@@ -635,6 +573,8 @@ function YearlyLeaveCalendarTab() {
   const toast = useToast();
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [entries, setEntries] = useState<YearlyLeaveEntry[]>([]);
+  // Holidays declared on the Declared Holidays tab — shown on this calendar too, read-only.
+  const [declared, setDeclared] = useState<Holiday[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [year, setYear] = useState(new Date().getUTCFullYear());
@@ -646,9 +586,10 @@ function YearlyLeaveCalendarTab() {
     setLoading(true);
     setError(null);
     try {
-      const [ltRes, calRes] = await Promise.all([
+      const [ltRes, calRes, declaredRes] = await Promise.all([
         fetch('/api/masters/leave-types'),
         fetch(`/api/masters/yearly-leave-calendar?year=${year}`),
+        fetch('/api/masters/holidays?limit=1000'),
       ]);
       if (!ltRes.ok) throw new Error('Failed to load leave types');
       if (!calRes.ok) throw new Error('Failed to load the yearly leave calendar');
@@ -656,6 +597,8 @@ function YearlyLeaveCalendarTab() {
       const calJson = await calRes.json();
       setLeaveTypes(ltJson.data ?? []);
       setEntries(calJson.data ?? []);
+      // Declared holidays are secondary here — if that call fails the calendar still works.
+      setDeclared(declaredRes.ok ? ((await declaredRes.json()).data ?? []) : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -664,6 +607,15 @@ function YearlyLeaveCalendarTab() {
   }, [year]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Declared holidays for dates that have no Yearly Leave entry of their own
+  // (when both exist for a date, the colour-coded yearly entry wins).
+  const declaredMap = useMemo(() => {
+    const m = new Map<string, Holiday>();
+    declared.filter((h) => h.isActive && h.date.slice(0, 4) === String(year)).forEach((h) => m.set(h.date.slice(0, 10), h));
+    entries.forEach((e) => m.delete(e.date.slice(0, 10)));
+    return m;
+  }, [declared, entries, year]);
 
   const entryMap = useMemo(() => {
     const m = new Map<string, YearlyLeaveEntry>();
@@ -691,9 +643,19 @@ function YearlyLeaveCalendarTab() {
     [entries, year, month],
   );
 
+  const monthDeclared = useMemo(
+    () => Array.from(declaredMap.values()).filter((h) => new Date(h.date).getUTCMonth() === month).sort((a, b) => a.date.localeCompare(b.date)),
+    [declaredMap, month],
+  );
+
   const handleDateClick = (day: number | null) => {
     if (day === null) return;
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const declaredHoliday = declaredMap.get(dateStr);
+    if (declaredHoliday) {
+      toast.info(`${declaredHoliday.name} is a declared holiday — edit it on the Declared Holidays tab.`);
+      return;
+    }
     setSelectedDate(dateStr);
   };
 
@@ -804,6 +766,7 @@ function YearlyLeaveCalendarTab() {
                   if (day === null) return <div key={`e${idx}`} className="h-20 rounded-lg" style={{ backgroundColor: 'var(--bg-subtle)', opacity: 0.5 }} />;
                   const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                   const entry = entryMap.get(dateStr);
+                  const declaredHoliday = declaredMap.get(dateStr);
                   const isToday = dateStr === todayStr;
                   const dow = idx % 7;
                   const isWeekend = dow === 0 || dow === 6;
@@ -813,11 +776,11 @@ function YearlyLeaveCalendarTab() {
                       key={dateStr}
                       type="button"
                       onClick={() => handleDateClick(day)}
-                      title={entry ? `${entry.name} · ${entry.leaveTypeMaster.name}` : 'Click to mark as yearly leave'}
+                      title={entry ? `${entry.name} · ${entry.leaveTypeMaster.name}` : declaredHoliday ? `${declaredHoliday.name} · Declared holiday` : 'Click to mark as yearly leave'}
                       className="group relative flex h-20 flex-col rounded-lg border p-1.5 text-left transition hover:shadow-md"
                       style={{
-                        backgroundColor: color ? `${color}1f` : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-card)',
-                        borderColor: isToday ? 'var(--primary)' : color ? `${color}66` : 'var(--border-main)',
+                        backgroundColor: color ? `${color}1f` : declaredHoliday ? 'var(--primary-light)' : isWeekend ? 'var(--bg-subtle)' : 'var(--bg-card)',
+                        borderColor: isToday ? 'var(--primary)' : color ? `${color}66` : declaredHoliday ? 'var(--primary)' : 'var(--border-main)',
                         boxShadow: isToday ? '0 0 0 1px var(--primary) inset' : undefined,
                       }}
                     >
@@ -835,7 +798,12 @@ function YearlyLeaveCalendarTab() {
                           <span className="truncate">{entry.name}</span>
                         </span>
                       )}
-                      {!entry && (
+                      {!entry && declaredHoliday && (
+                        <span className="mt-auto flex items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-tight" style={{ backgroundColor: 'var(--primary)', color: '#fff' }}>
+                          <span className="truncate">{declaredHoliday.name}</span>
+                        </span>
+                      )}
+                      {!entry && !declaredHoliday && (
                         <span className="mt-auto hidden text-[10px] group-hover:block" style={{ color: 'var(--text-muted)' }}>+ add</span>
                       )}
                     </button>
@@ -869,8 +837,8 @@ function YearlyLeaveCalendarTab() {
             )}
           </SectionCard>
 
-          <SectionCard title={`${MONTH_NAMES[month]} ${year}`} description="Leave entries in the selected month." count={monthEntries.length} flush>
-            {monthEntries.length === 0 ? (
+          <SectionCard title={`${MONTH_NAMES[month]} ${year}`} description="Leave entries in the selected month." count={monthEntries.length + monthDeclared.length} flush>
+            {monthEntries.length === 0 && monthDeclared.length === 0 ? (
               <EmptyState compact title="No leave this month" description="Click a date on the calendar to add one." />
             ) : (
               <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
@@ -889,6 +857,23 @@ function YearlyLeaveCalendarTab() {
                         </div>
                       </div>
                       <Button variant="ghost" size="xs" onClick={() => handleDeleteEntry(e.id)} style={{ color: 'var(--color-danger)' }}>Delete</Button>
+                    </li>
+                  );
+                })}
+                {monthDeclared.map((h) => {
+                  const d = new Date(h.date);
+                  return (
+                    <li key={`d-${h.id}`} className="flex items-center justify-between gap-2 px-4 py-2.5" style={{ borderColor: 'var(--border-main)' }}>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-md text-white leading-none" style={{ backgroundColor: 'var(--primary)' }}>
+                          <span className="text-[9px] font-semibold uppercase opacity-90">{d.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })}</span>
+                          <span className="text-sm font-bold tabular-nums">{d.getUTCDate()}</span>
+                        </div>
+                        <div className="min-w-0 leading-tight">
+                          <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{h.name}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Declared holiday · edit on Declared Holidays</div>
+                        </div>
+                      </div>
                     </li>
                   );
                 })}
@@ -952,9 +937,9 @@ type HolidayTab = 'holidays' | 'weeklyOff' | 'leaveCalendar';
  * tab strip so it's clear up front why the same date can show up in two
  * places, instead of only discovering that while editing. */
 const TAB_DESCRIPTION: Record<HolidayTab, string> = {
-  holidays: 'Company-wide holidays that apply to every employee. Dates added on the Yearly Leave Calendar show up here too, read-only — edit those on that tab.',
+  holidays: 'Read-only list of holidays that apply to every employee. Holidays are declared on the Yearly Leave Calendar tab and show up here automatically.',
   weeklyOff: "Each department's day(s) off, set independently of the holiday calendar. A department with nothing set here falls back to Sunday.",
-  leaveCalendar: 'Colour-coded calendar for dates that need a specific leave type (festival, government, etc.). Anything added here also appears on Declared Holidays.',
+  leaveCalendar: 'Where holidays are declared: colour-coded calendar for dates that need a specific leave type (festival, government, etc.). Anything added here appears on Declared Holidays.',
 };
 
 export default function HolidaysPage() {

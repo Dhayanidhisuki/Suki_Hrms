@@ -153,9 +153,14 @@ export default function FnFPage() {
     fetchData();
   }, [fetchData]);
 
+  const [openId, setOpenId] = useState<number | undefined>(undefined);
+
   useEffect(() => {
     const id = Number(new URLSearchParams(window.location.search).get('open'));
-    if (Number.isFinite(id) && id > 0) void refreshSelected(id);
+    if (Number.isFinite(id) && id > 0) {
+      setOpenId(id);
+      void refreshSelected(id);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -294,6 +299,7 @@ export default function FnFPage() {
             Open
           </Button>
         )}
+        highlightKey={openId}
       />
 
       {selected && (

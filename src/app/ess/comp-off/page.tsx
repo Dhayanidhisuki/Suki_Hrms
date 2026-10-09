@@ -9,7 +9,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface CompOffRow {
@@ -48,7 +50,9 @@ const STATUS_LABEL: Record<string, string> = {
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—');
 
-export default function EssCompOffPage() {
+function EssCompOffInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const [records, setRecords] = useState<CompOffRow[]>([]);
   const [balance, setBalance] = useState<CompOffBalance | null>(null);
   const [loading, setLoading] = useState(true);
@@ -111,7 +115,18 @@ export default function EssCompOffPage() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No comp-off history yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No comp-off history yet." highlightKey={openId} />
+
+      <OtConversionPanel />
     </div>
+  );
+}
+
+export default function EssCompOffPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <EssCompOffInner />
+    </Suspense>
   );
 }

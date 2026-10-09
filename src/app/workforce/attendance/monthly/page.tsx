@@ -39,6 +39,8 @@ interface EmployeeMonth {
   employeeCode: string;
   oldEmployeeCode: string | null;
   name: string;
+  /** This employee's weekly-off dates for the month (department setting, else Sunday). */
+  weeklyOffDates?: string[];
   department?: string | null;
   designation?: string | null;
   employeeType?: string | null;
@@ -57,6 +59,8 @@ interface GridResponse {
   data: EmployeeMonth[];
   year: number;
   month: number;
+  /** Declared holiday dates in the month, YYYY-MM-DD. */
+  holidays?: string[];
 }
 
 interface MasterOption {
@@ -127,6 +131,16 @@ function daysInMonth(year: number, month: number) {
 
 function isoDate(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * A day declared in the Holiday Master reads as Holiday (HO) unless the
+ * employee actually worked it (a punch) or has approved leave / on-duty on it.
+ * A stored Absent/LOP/Present-without-punch row on a holiday is not real work.
+ */
+function dayBucket(rec: DayRecord, isHoliday: boolean): DayStatusBucket {
+  if (isHoliday && !rec.inTime && !rec.outTime && rec.status !== 'Leave' && rec.status !== 'OnDuty' && rec.status !== 'Permission') return 'holiday';
+  return dayStatus(rec);
 }
 
 /** Wall-clock time stored via setUTCHours — read back in UTC, never the viewer's timezone. */
@@ -214,7 +228,8 @@ export default function MonthlyAttendancePage() {
   const isFutureMonth = !!today && (year > today.y || (year === today.y && month > today.m));
   /** Last day that has already happened in this month (0 for a future month). */
   const elapsedDays = !today ? numDays : isFutureMonth ? 0 : isCurrentMonth ? today.d : numDays;
-  const atLatestMonth = !!today && year === today.y && month === today.m;
+  // Future months can be browsed (to see declared holidays and weekly offs ahead of time), up to a year out.
+  const atLatestMonth = !!today && (year - today.y) * 12 + (month - today.m) >= 12;
 
   /** Display-only guess; finalise resolves each employee's real weekly off server-side. */
   const isSunday = useCallback((d: number) => new Date(year, month - 1, d).getDay() === 0, [year, month]);
@@ -230,6 +245,8 @@ export default function MonthlyAttendancePage() {
       const json: GridResponse = await res.json();
       if (seq !== fetchSeqRef.current) return;
       setData(json.data);
+      // Declared holidays for this month (Holiday Master + Yearly Leave Calendar).
+      if (json.holidays) setHolidays((prev) => new Set([...prev, ...json.holidays!]));
     } catch (err) {
       if (seq !== fetchSeqRef.current) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');
@@ -284,10 +301,11 @@ export default function MonthlyAttendancePage() {
       for (let d = 1; d <= numDays; d++) {
         const rec = byDay.get(d);
         if (!rec) {
-          if (d <= elapsedDays && !isOffDay(d)) t.noRecord++;
+          const wo = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoDate(year, month, d)) : isSunday(d);
+          if (d <= elapsedDays && !wo && !holidays.has(isoDate(year, month, d))) t.noRecord++;
           continue;
         }
-        const b = dayStatus(rec);
+        const b = dayBucket(rec, holidays.has(isoDate(year, month, d)));
         const live = isCurrentMonth && d === today?.d && !!rec.inTime && !rec.outTime;
         if (b !== 'weekly-off' && b !== 'holiday') lastRecordDay = d;
         if (live || b === 'present' || b === 'overtime' || b === 'early-out' || b === 'permission') t.present += 1;
@@ -303,7 +321,7 @@ export default function MonthlyAttendancePage() {
       else if (lastRecordDay > 0 && lastRecordDay < elapsedDays - 7) flag = `No records since ${lastRecordDay + 1} ${monthAbbr}`;
       return { emp, byDay, t, flag };
     });
-  }, [data, numDays, elapsedDays, isOffDay, isCurrentMonth, today?.d, monthAbbr]);
+  }, [data, numDays, elapsedDays, isSunday, isCurrentMonth, today?.d, monthAbbr, holidays, year, month]);
 
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -589,7 +607,7 @@ export default function MonthlyAttendancePage() {
             </div>
             <Button onClick={() => downloadUrl(`/api/biometric/export?year=${year}&month=${month}`)}>Export CSV</Button>
             {monthStatus === 'OPEN' && (
-              <Button variant="primary" disabled={busy || loading || !data.length} onClick={() => setFinaliseOpen(true)}>
+              <Button variant="primary" disabled={busy || loading || !data.length || isFutureMonth} title={isFutureMonth ? 'A month can only be finalised once it has started' : undefined} onClick={() => setFinaliseOpen(true)}>
                 Finalise month
               </Button>
             )}
@@ -858,10 +876,10 @@ export default function MonthlyAttendancePage() {
                       {dayList.map((d) => {
                         const rec = byDay.get(d);
                         const future = d > elapsedDays;
-                        const sunday = isSunday(d);
+                        const sunday = emp.weeklyOffDates ? emp.weeklyOffDates.includes(isoDate(year, month, d)) : isSunday(d);
                         let bucket: DayStatusBucket;
                         let muted = false;
-                        if (rec) bucket = dayStatus(rec);
+                        if (rec) { bucket = dayBucket(rec, holidays.has(isoDate(year, month, d))); muted = bucket === 'holiday'; }
                         else if (sunday) { bucket = 'weekly-off'; muted = true; }
                         else if (holidays.has(isoDate(year, month, d))) { bucket = 'holiday'; muted = true; }
                         else bucket = 'none';
@@ -869,7 +887,8 @@ export default function MonthlyAttendancePage() {
                         const v = cellVisual(bucket, muted);
                         const ot = rec ? otMinutes(rec) : 0;
                         const perm = bucket === 'permission';
-                        const blank = !rec && future;
+                        // Future days stay empty — except weekly offs and holidays, which are already known.
+                        const blank = !rec && future && bucket === 'none';
                         return (
                           <td key={d} className="border-b border-r p-0" style={{ borderColor: 'var(--border-main)', minWidth: DAY_W, width: DAY_W }}>
                             {blank ? (
@@ -1105,7 +1124,7 @@ function PopBody({ rec, isSunday, isHoliday, future, live }: { rec: DayRecord | 
           : 'No punches or leave found for this day. Finalising marks it Loss of pay.';
     return <p className="mb-3" style={{ color: 'var(--text-secondary)' }}>{msg}</p>;
   }
-  const bucket = dayStatus(rec);
+  const bucket = dayBucket(rec, isHoliday);
   const c = CELL[bucket];
   const fg = c.tone ? toneColors(c.tone).fg : 'var(--text-muted)';
   const ot = otMinutes(rec);

@@ -84,7 +84,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId: app.id,
       period: formatPeriod(row.date),
       reason: `Leave stands for ${formatPeriod(row.date)}${note ? ` — ${note}` : ''}`,
-      linkPath: '/ess/leave',
+      linkPath: `/ess/leave?open=${app.id}`,
     });
     return NextResponse.json({ decision, restoredStatus: null });
   }
@@ -151,7 +151,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     requestId: app.id,
     period: formatPeriod(row.date),
     reason: `${formatPeriod(row.date)} counted as worked; ${daysBack} day(s) returned to your balance${note ? ` — ${note}` : ''}`,
-    linkPath: '/ess/leave',
+    linkPath: `/ess/leave?open=${app.id}`,
   });
 
   return NextResponse.json({ decision, ...outcome, daysReturned: refundable || app.leaveMaster.code === 'COMPOFF' ? daysBack : 0 });

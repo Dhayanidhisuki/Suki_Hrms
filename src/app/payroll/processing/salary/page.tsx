@@ -622,6 +622,16 @@ export default function PayrollSalaryPage() {
                 </Link>
               )}
               {canEdit && (
+                <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                  title: 'Remove LOM Deduction',
+                  message: `Remove the LOM (Loss of Minutes) deduction for every employee in the ${monthName(run.month)} ${run.year} run and add it back to their net salary? This can't be undone from here.`,
+                  confirmLabel: 'Remove LOM',
+                  run: () => runAction(`/api/payroll/runs/${run.id}/lines/zero-lom`, 'POST'),
+                })}>
+                  Remove LOM (All)
+                </Button>
+              )}
+              {canEdit && (
                 <Link href={`/payroll/processing/salary/bulk-adhoc?runId=${run.id}`} className="inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:brightness-95" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}>
                   Bulk Upload Benefits
                 </Link>
@@ -664,6 +674,14 @@ export default function PayrollSalaryPage() {
               {run.status === 'APPROVED' && (
                 <>
                   <span className="mx-1 h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
+                  <Button size="sm" disabled={busy} onClick={() => setConfirm({
+                    title: 'Reopen Payroll Run',
+                    message: `Reopen the ${monthName(run.month)} ${run.year} run? This reverts it to Calculated so it can be recalculated and re-approved.`,
+                    confirmLabel: 'Reopen',
+                    run: () => runAction(`/api/payroll/runs/${run.id}/reopen`, 'POST'),
+                  })}>
+                    Reopen
+                  </Button>
                   <Button variant="danger" size="sm" disabled={busy} onClick={() => setConfirm({
                     title: 'Lock Payroll Run',
                     message: `Lock the ${monthName(run.month)} ${run.year} run? A locked run can't be edited — this is the point of no return before posting.`,

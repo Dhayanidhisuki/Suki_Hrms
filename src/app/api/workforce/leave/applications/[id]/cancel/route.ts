@@ -48,7 +48,7 @@ export async function POST(
     employeeId: application.employeeId,
     requestId: applicationId,
     period: formatPeriod(application.fromDate, application.toDate),
-    linkPath: '/ess/leave',
+    linkPath: `/ess/leave?open=${applicationId}`,
   });
 
   return NextResponse.json({ message: 'Leave application cancelled', ...result });

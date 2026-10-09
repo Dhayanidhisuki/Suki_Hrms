@@ -182,7 +182,7 @@ export async function POST(request: NextRequest) {
     requestId: record.id,
     period: formatPeriod(fromDate, toDate),
     reason: reason ?? undefined,
-    linkPath: '/workforce/leave/approval',
+    linkPath: `/workforce/leave/approval?open=${record.id}`,
   });
 
   return NextResponse.json({ ...record, plan: planSummary(checked.plan) }, { status: 201 });

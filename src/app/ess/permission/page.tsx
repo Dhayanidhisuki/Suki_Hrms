@@ -7,7 +7,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 
 interface PermissionRow {
@@ -67,7 +68,9 @@ function computeHours(fromTime: string, toTime: string): number | null {
   return Math.round((minutes / 60) * 100) / 100;
 }
 
-export default function PermissionRequestsPage() {
+function PermissionRequestsInner() {
+  const searchParams = useSearchParams();
+  const highlightKey = Number(searchParams.get('open')) || undefined;
   const [records, setRecords] = useState<PermissionRow[]>([]);
   const [allowance, setAllowance] = useState<Allowance | null>(null);
   const [loading, setLoading] = useState(true);
@@ -164,7 +167,7 @@ export default function PermissionRequestsPage() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No permission requests yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} highlightKey={highlightKey} emptyMessage="No permission requests yet." />
 
       <PermissionModal
         isOpen={modalOpen}
@@ -173,6 +176,15 @@ export default function PermissionRequestsPage() {
         remainingHours={allowance?.remainingHours ?? null}
       />
     </div>
+  );
+}
+
+export default function PermissionRequestsPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <PermissionRequestsInner />
+    </Suspense>
   );
 }
 

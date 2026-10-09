@@ -11,7 +11,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { DataTable, FormModal, Button, PageBreadcrumb, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface OTRequestRow {
@@ -39,7 +41,9 @@ const STATUS_LABEL: Record<string, string> = {
 
 const hrs = (minutes: number) => `${(minutes / 60).toFixed(2).replace(/\.00$/, '')}h`;
 
-export default function OTRequestsPage() {
+function OTRequestsInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const [records, setRecords] = useState<OTRequestRow[]>([]);
   const [overtimeAllowed, setOvertimeAllowed] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -138,8 +142,10 @@ export default function OTRequestsPage() {
           <Button variant="primary" onClick={() => setModalOpen(true)} disabled={!loading && !overtimeAllowed}>Submit Request</Button>
         </div>
 
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No OT requests yet." />
+        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No OT requests yet." highlightKey={openId} />
       </div>
+
+      <OtConversionPanel />
 
       <FormModal
         title="Request OT"
@@ -150,5 +156,14 @@ export default function OTRequestsPage() {
         submitLabel="Submit Request"
       />
     </div>
+  );
+}
+
+export default function OTRequestsPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <OTRequestsInner />
+    </Suspense>
   );
 }

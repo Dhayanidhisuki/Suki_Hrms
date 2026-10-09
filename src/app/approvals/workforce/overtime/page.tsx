@@ -18,7 +18,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
+import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OtRow {
@@ -45,18 +47,16 @@ function isSundayOrHoliday(iso: string, holidaySet: Set<string>): boolean {
   return new Date(iso).getUTCDay() === 0 || holidaySet.has(iso.slice(0, 10));
 }
 
-/** This company's declared holidays, for the same Sunday-or-Holiday Comp-Off choice the API enforces server-side. */
+/** This company's declared holidays and yearly leave days, for the same Sunday-or-Holiday Comp-Off choice the API enforces server-side. */
 function useHolidaySet(): Set<string> {
   const [holidaySet, setHolidaySet] = useState<Set<string>>(new Set());
   useEffect(() => {
-    fetch('/api/auth/me')
-      .then((r) => r.json())
-      .then((me: { companyId: number | null }) => {
-        if (!me.companyId) return;
-        return fetch(`/api/masters/holidays?companyId=${me.companyId}&limit=500`)
-          .then((r) => r.json())
-          .then((json: { data: { date: string }[] }) => setHolidaySet(new Set(json.data.map((h) => h.date.slice(0, 10)))));
-      })
+    // Declared Holidays + Yearly Leave Calendar (the server checks both), this year and last.
+    const year = new Date().getUTCFullYear();
+    Promise.all([year - 1, year].map((y) => fetch(`/api/workforce/my-holidays?year=${y}`).then((r) => (r.ok ? r.json() : { holidays: [], yearlyLeave: [] }))))
+      .then((results: { holidays: { date: string }[]; yearlyLeave: { date: string }[] }[]) =>
+        setHolidaySet(new Set(results.flatMap((r) => [...(r.holidays ?? []), ...(r.yearlyLeave ?? [])]).map((h) => h.date.slice(0, 10))))
+      )
       .catch(() => {});
   }, []);
   return holidaySet;
@@ -132,12 +132,14 @@ function OtQueueSection({
   description,
   holidaySet,
   onCount,
+  highlightKey,
 }: {
   title: string;
   scope: 'manager' | 'hr';
   description: string;
   holidaySet: Set<string>;
   onCount?: (scope: 'manager' | 'hr', count: number, minutes: number) => void;
+  highlightKey?: number;
 }) {
   const { records, loading, visible, refetch } = useOtQueue(scope);
   const toast = useToast();
@@ -313,6 +315,7 @@ function OtQueueSection({
         loading={loading}
         emptyMessage="Nothing pending here."
         variant="card"
+        highlightKey={highlightKey}
         renderRowActions={(row) => (
           <ApprovalActions
             onApprove={() => {
@@ -437,7 +440,7 @@ const HIST_LABEL: Record<string, string> = {
  * the moment it is actioned, so without this the approver has no record of
  * what they settled.
  */
-function OtHistorySection() {
+function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useOtQueue('actioned');
   if (!visible) return null;
 
@@ -459,12 +462,14 @@ function OtHistorySection() {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any overtime yet." />
+      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any overtime yet." highlightKey={highlightKey} />
     </SectionCard>
   );
 }
 
-export default function OvertimeApprovalPage() {
+function OvertimeApprovalInner() {
+  const searchParams = useSearchParams();
+  const openId = Number(searchParams.get('open')) || undefined;
   const holidaySet = useHolidaySet();
   const [counts, setCounts] = useState<Record<'manager' | 'hr', { count: number; minutes: number }>>({
     manager: { count: 0, minutes: 0 },
@@ -496,6 +501,7 @@ export default function OvertimeApprovalPage() {
         description="Overtime worked by your direct reports, awaiting your review."
         holidaySet={holidaySet}
         onCount={onCount}
+        highlightKey={openId}
       />
 
       <OtQueueSection
@@ -504,9 +510,21 @@ export default function OvertimeApprovalPage() {
         description="Overtime already reviewed by the Reporting Manager, awaiting final HR approval and settlement."
         holidaySet={holidaySet}
         onCount={onCount}
+        highlightKey={openId}
       />
 
-      <OtHistorySection />
+      <OtConversionApprovals />
+
+      <OtHistorySection highlightKey={openId} />
     </div>
+  );
+}
+
+export default function OvertimeApprovalPage() {
+  // useSearchParams needs a Suspense boundary for static prerendering.
+  return (
+    <Suspense fallback={null}>
+      <OvertimeApprovalInner />
+    </Suspense>
   );
 }

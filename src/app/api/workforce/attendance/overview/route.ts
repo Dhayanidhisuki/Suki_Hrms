@@ -94,11 +94,21 @@ export async function GET(request: NextRequest) {
   const shiftConfig = await resolveEmployeeShiftConfig(employee.id);
   const byDate = new Map(employee.dailyAttendances.map((r) => [r.date.toISOString().slice(0, 10), r]));
 
-  const holidays = await prisma.holidayMaster.findMany({
-    where: { companyId: scope.companyId, isActive: true, deletedAt: null, date: { gte: monthStart, lt: monthEnd } },
-    select: { date: true, name: true },
-  });
-  const holidayByIso = new Map(holidays.map((h) => [h.date.toISOString().slice(0, 10), h.name]));
+  // Declared Holidays and the Yearly Leave Calendar both count (a declared holiday wins on a shared date).
+  const [holidays, yearlyLeaves] = await Promise.all([
+    prisma.holidayMaster.findMany({
+      where: { companyId: scope.companyId, isActive: true, deletedAt: null, date: { gte: monthStart, lt: monthEnd } },
+      select: { date: true, name: true },
+    }),
+    prisma.yearlyLeaveCalendar.findMany({
+      where: { companyId: scope.companyId, isActive: true, deletedAt: null, date: { gte: monthStart, lt: monthEnd } },
+      select: { date: true, name: true },
+    }),
+  ]);
+  const holidayByIso = new Map<string, string>([
+    ...yearlyLeaves.map((y) => [y.date.toISOString().slice(0, 10), y.name] as [string, string]),
+    ...holidays.map((h) => [h.date.toISOString().slice(0, 10), h.name] as [string, string]),
+  ]);
 
   const numDays = daysInMonth(year, month);
   const shiftIds = new Set<number>();

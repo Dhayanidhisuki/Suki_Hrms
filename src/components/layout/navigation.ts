@@ -118,7 +118,10 @@ export const navigation: NavModule[] = [
           { label: "Sub Departments", href: "/masters/sub-departments", ready: true },
           { label: "Branch / Unit", href: "/masters/units", ready: true },
           { label: "Site Master", href: "/masters/sites", ready: true },
-          { label: "Gate Locations", href: "/masters/gate-locations", ready: true },
+          // Gate Locations removed from Masters nav 2026-10-07 (unused empty
+          // master per admin) — the API route and page still exist because
+          // the Visitor module's gate-scan dropdown
+          // (src/components/visitor/GateScanBox.tsx) still reads from it.
           // Employee Master BRD §5 also defines Business Unit and Location,
           // but Unit already serves that role in this app — kept out of the
           // menu to avoid two masters for the same concept (2026-09-15).

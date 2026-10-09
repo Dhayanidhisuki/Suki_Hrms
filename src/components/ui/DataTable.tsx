@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, ReactNode, useMemo, useState, type CSSProperties } from 'react';
+import { Fragment, ReactNode, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { guessColumnIcon } from '@/lib/columnIcon';
 import EmptyState from './EmptyState';
@@ -82,6 +82,14 @@ interface DataTableProps<T> {
    * selection on id-less data.
    */
   rowKey?: (row: T) => string | number;
+  /**
+   * Scroll to and briefly highlight the row whose `rowKey`/`id` matches this
+   * value — e.g. the `?open=123` a notification's deep link lands on, so
+   * clicking it drops the admin onto the exact pending request instead of
+   * just the queue page it's in. Compared as a string so a numeric id and a
+   * URL query string both match. No-op when unset or nothing matches.
+   */
+  highlightKey?: string | number;
   emptyMessage?: string;
   /**
    * `default` — the original look (plain search input, bordered table,
@@ -239,6 +247,7 @@ export default function DataTable<T extends { id?: number | string }>({
   onDelete,
   onRowClick,
   rowKey,
+  highlightKey,
   renderRowActions,
   renderExpandedRow,
   emptyMessage = 'No records found.',
@@ -351,6 +360,19 @@ export default function DataTable<T extends { id?: number | string }>({
   // which is why the rowKey doc makes it required for id-less selected rows).
   const keyOf = (row: T, index?: number): string | number => rowKey?.(row) ?? row.id ?? index ?? 0;
   const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(keyOf(row)));
+
+  // Scroll the highlighted row into view once per highlightKey — re-running
+  // on `displayedData` too since the match may not exist yet on first paint
+  // (e.g. the page's own fetch hasn't resolved when this mounts).
+  const scrolledToKey = useRef<string | number | undefined>(undefined);
+  useEffect(() => {
+    if (highlightKey === undefined || scrolledToKey.current === highlightKey) return;
+    const match = displayedData.some((row, idx) => String(keyOf(row, idx)) === String(highlightKey));
+    if (!match) return;
+    scrolledToKey.current = highlightKey;
+    document.getElementById(`datatable-row-${String(highlightKey)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlightKey, displayedData]);
 
   const statusFilterControl = clientPaging && statusFilterKey && (
     <select
@@ -466,13 +488,20 @@ export default function DataTable<T extends { id?: number | string }>({
           </tr>
         ) : (
           displayedData.map((row, idx) => {
-            const zebraBg = zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
+            const rowId = keyOf(row, idx);
+            const isHighlighted = highlightKey !== undefined && String(rowId) === String(highlightKey);
+            const zebraBg = isHighlighted ? 'var(--primary-light)' : zebra && idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent';
             const expanded = renderExpandedRow?.(row);
             return (
-            <Fragment key={keyOf(row, idx)}>
+            <Fragment key={rowId}>
             <tr
+              id={`datatable-row-${String(rowId)}`}
               className={`transition-colors hover:bg-[var(--bg-hover)] ${onRowClick ? 'cursor-pointer' : ''}`}
-              style={{ borderTop: '1px solid var(--border-main)', backgroundColor: zebraBg }}
+              style={{
+                borderTop: '1px solid var(--border-main)',
+                backgroundColor: zebraBg,
+                ...(isHighlighted ? { boxShadow: 'inset 0 0 0 1px var(--primary)' } : {}),
+              }}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = zebraBg)}

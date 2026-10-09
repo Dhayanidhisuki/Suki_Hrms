@@ -428,7 +428,19 @@ export default function BiometricAttendancePage() {
     try {
       const res = await fetch('/api/biometric/sync');
       if (!res.ok) return;
-      setSync((await res.json()) as SyncStatus);
+      const json = (await res.json()) as SyncStatus;
+      setSync(json);
+      // "Sync Now" should catch up everything since the last successful run,
+      // not be capped at a fixed lookback window — a device/network outage
+      // longer than that window used to mean missed days nobody noticed
+      // until someone manually widened the date pickers. Only widens the
+      // default start backwards (never forwards past today); the fields
+      // stay editable for a deliberately narrower/custom range.
+      const lastSuccess = json.runs?.find((r) => r.status === 'success');
+      if (lastSuccess) {
+        const sinceStart = lastSuccess.rangeEnd.slice(0, 10);
+        setSyncRange((prev) => (sinceStart < prev.start ? { ...prev, start: sinceStart } : prev));
+      }
     } catch {
       /* status card is best-effort */
     }

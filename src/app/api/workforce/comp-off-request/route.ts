@@ -216,7 +216,7 @@ export async function POST(request: NextRequest) {
     requestId: created.id,
     period: formatPeriod(created.requestedDate),
     reason: created.reason ?? undefined,
-    linkPath: '/workforce/comp-off-request',
+    linkPath: `/workforce/comp-off-request?open=${created.id}`,
   });
 
   return NextResponse.json(created);

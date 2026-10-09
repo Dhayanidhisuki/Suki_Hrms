@@ -62,7 +62,7 @@ export async function POST(
   });
 
   await emitFnfEvent(scope.companyId, 'FNF_MANAGER_APPROVED', updated, {
-    linkPath: '/approvals/payroll/full-and-final',
+    linkPath: `/approvals/payroll/full-and-final?open=${updated.id}`,
   });
   return NextResponse.json(updated);
 }

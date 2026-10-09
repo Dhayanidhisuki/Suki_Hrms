@@ -29,6 +29,14 @@ export async function POST(
     return NextResponse.json({ error: 'Calculate the run before approving it' }, { status: 400 });
   }
 
+  const holdCount = await prisma.payrollLine.count({ where: { payrollRunId: runId, status: 'HOLD' } });
+  if (holdCount > 0) {
+    return NextResponse.json(
+      { error: `Cannot approve: ${holdCount} employee line(s) are on HOLD. Resolve them (e.g. finalize attendance, fix the underlying issue) and recalculate before approving.` },
+      { status: 409 }
+    );
+  }
+
   const userId = Number(request.headers.get('x-user-id'));
   const updated = await prisma.payrollRun.update({
     where: { id: runId },

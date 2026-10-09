@@ -95,7 +95,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const config = await resolveEmployeeShiftConfig(record.employeeId);
     const shift = await resolveDailyShiftWithOverride(record.employeeId, record.date, config);
-    const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, config.otThresholdMinutes, config.maxOtMinutesPerDay);
+    const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, config.otThresholdMinutes, config.maxOtMinutesPerDay, config.overtimeAllowed);
 
     // A lone punch is a mispunch, not an absence — same rule as the sync.
     const status = inTime && outTime ? derived.status : 'MissingPunch';
@@ -143,7 +143,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       requestId: mispunchId,
       period: formatPeriod(record.date),
       reason: record.reason,
-      linkPath: '/ess/mis-punch',
+      linkPath: `/ess/mis-punch?open=${mispunchId}`,
     });
 
     return NextResponse.json(updated);

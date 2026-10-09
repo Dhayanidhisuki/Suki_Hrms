@@ -56,7 +56,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     requestId: reqId,
     period: formatPeriod(req.requestedDate),
     reason: req.reason ?? undefined,
-    linkPath: '/ess/comp-off',
+    linkPath: `/ess/comp-off?open=${reqId}`,
   });
 
   return NextResponse.json(updated);
