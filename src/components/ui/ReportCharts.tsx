@@ -17,7 +17,6 @@ import {
   AreaChart,
   Bar,
   BarChart,
-  CartesianGrid,
   Cell,
   Legend,
   Line,
@@ -134,6 +133,7 @@ export function ReportBarChart({
   xTickAngle,
   xTickHeight,
   xTickFontSize,
+  onBarClick,
 }: {
   data: Row[];
   xKey?: string;
@@ -165,6 +165,8 @@ export function ReportBarChart({
   xTickAngle?: number;
   xTickHeight?: number;
   xTickFontSize?: number;
+  /** Called with the clicked bar's row — for drill-down affordances. */
+  onBarClick?: (row: Row, index: number) => void;
 }) {
   const accent = useAccent();
   const fill = color ?? accent;
@@ -181,14 +183,13 @@ export function ReportBarChart({
         margin={{ top: 8, right: 16, left: horizontal ? 4 : -8, bottom: 4 }}
         barCategoryGap="28%"
         onMouseLeave={() => setActiveIndex(null)}
+        onClick={(state) => {
+          // Whole-band click: anywhere in the category column counts, not just
+          // the bar pixels — thin sliver bars were nearly impossible to hit.
+          const i = Number((state as { activeTooltipIndex?: unknown })?.activeTooltipIndex);
+          if (onBarClick && Number.isInteger(i) && data[i] != null) onBarClick(data[i], i);
+        }}
       >
-        <CartesianGrid
-          strokeDasharray="4 4"
-          vertical={horizontal}
-          horizontal={!horizontal}
-          stroke="var(--border-main)"
-          strokeOpacity={0.85}
-        />
         {horizontal ? (
           <>
             <XAxis
@@ -245,11 +246,13 @@ export function ReportBarChart({
         <Bar
           dataKey={yKey}
           fill={fill}
+          className={horizontal ? "grow-x" : undefined}
           radius={horizontal ? [0, 10, 10, 0] : [10, 10, 0, 0]}
           maxBarSize={28}
           minPointSize={2}
           {...BAR_ANIMATION}
           onMouseEnter={(_, index) => setActiveIndex(index)}
+          cursor={onBarClick ? 'pointer' : undefined}
         >
           {data.map((row, index) => {
             const own = colorKey ? (row as Record<string, unknown>)[colorKey] : undefined;
@@ -292,7 +295,6 @@ export function ReportStackedBarChart({
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }} barCategoryGap="28%">
-        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-main)" strokeOpacity={0.85} />
         <XAxis dataKey={xKey} axisLine={false} tickLine={false} tick={tick} />
         <YAxis axisLine={false} tickLine={false} tick={tick} allowDecimals={false} />
         <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--bg-hover)" }} isAnimationActive={false} />
@@ -353,7 +355,6 @@ export function ReportGroupedBarChart({
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 16, left: -4, bottom: 4 }} barCategoryGap="22%">
-        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-main)" strokeOpacity={0.85} />
         <XAxis dataKey="label" axisLine={false} tickLine={false} tick={tick} />
         <YAxis axisLine={false} tickLine={false} tick={tick} tickFormatter={axisFormatter} />
         <Tooltip
@@ -412,7 +413,6 @@ export function ReportLineChart({
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-main)" strokeOpacity={0.85} />
         <XAxis dataKey={xKey} axisLine={false} tickLine={false} tick={tick} />
         <YAxis axisLine={false} tickLine={false} tick={tick} allowDecimals={false} />
         <Tooltip
@@ -482,7 +482,6 @@ export function ReportMultiLineChart({
     return (
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }}>
-          <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-main)" strokeOpacity={0.85} />
           <XAxis dataKey="label" axisLine={false} tickLine={false} tick={tick} interval="preserveStartEnd" />
           <YAxis
             axisLine={false}
@@ -530,7 +529,6 @@ export function ReportMultiLineChart({
             );
           })}
         </defs>
-        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-main)" strokeOpacity={0.85} />
         <XAxis dataKey="label" axisLine={false} tickLine={false} tick={tick} interval="preserveStartEnd" />
         <YAxis
           axisLine={false}
@@ -607,7 +605,6 @@ export function ReportAreaChart({
             <stop offset="100%" stopColor={stroke} stopOpacity={0.02} />
           </linearGradient>
         </defs>
-        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-main)" strokeOpacity={0.85} />
         <XAxis dataKey={xKey} axisLine={false} tickLine={false} tick={tick} />
         <YAxis
           axisLine={false}

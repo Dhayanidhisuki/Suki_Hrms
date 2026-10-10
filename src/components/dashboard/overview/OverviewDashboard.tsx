@@ -17,17 +17,21 @@
 
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { AttendanceGauge } from '@/components/ui/AttendanceGauge';
 import {
-  ReportAreaChart,
   ReportBarChart,
   ReportLineChart,
   ReportStackedBarChart,
 } from '@/components/ui/ReportCharts';
+import { OverlayModal } from '@/components/ui/OverlayModal';
+import { StatusBadge, statusTone, toneColors } from '@/components/ui';
 import { Panel, PanelEmpty, Row } from './Panel';
 import { DashboardStatCard } from './DashboardStatCard';
 import { AttendanceOverviewChart } from './AttendanceOverviewChart';
+import { AttendanceTodayPanel } from './AttendanceTodayPanel';
+import { DepartmentHeadcountPanel } from './DepartmentHeadcountPanel';
+import { OvertimePanel } from './OvertimePanel';
 import type { OverviewData } from './types';
 
 /**
@@ -61,13 +65,6 @@ const nf = new Intl.NumberFormat('en-IN');
  * rejected regardless of which theme is on.
  */
 const SUCCESS = '#10b981';
-/** Gauge slices. Meaning-carrying, so they do not follow the theme accent. */
-const GAUGE_PRESENT = '#6d4aff';
-const GAUGE_LATE = '#a3e635';
-const GAUGE_LEAVE = '#facc15';
-const GAUGE_ABSENT = '#f26b6b';
-/** Weekly-off / holiday / missing punch — neutral, carries no verdict. */
-const GAUGE_OTHER = '#94a3b8';
 const WARNING = '#f59e0b';
 const DANGER = '#f43f5e';
 
@@ -88,12 +85,29 @@ function inr(n: number) {
   return `₹${nf.format(Math.round(n))}`;
 }
 
+/** 'Sep 2026' — same label the payroll pages print for a run period. */
+function runMonth(year: number, month: number) {
+  return new Date(Date.UTC(year, month - 1, 1))
+    .toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 // ── page ─────────────────────────────────────────────────────────────────────
 
 export default function OverviewDashboard() {
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Clicked bar in the Salary Cost Trend — drives the run-breakdown dialog.
+  const [salarySel, setSalarySel] = useState<{
+    label: string; gross: number; totalEarnings: number; net: number; ot: number;
+  } | null>(null);
+  // The overview payload only details the newest run; the processing-status
+  // list comes from the same endpoint the real page uses, fetched in
+  // parallel so the payroll panel mirrors it (status badge, employees, hold).
+  const [payrollRuns, setPayrollRuns] = useState<Array<{
+    id: number; year: number; month: number; status: string;
+    _count: { lines: number }; holdCount?: number;
+  }> | null>(null);
   // Bumped by Retry — the effect below is the only place that fetches, so a
   // retry is a re-run of it rather than a second code path.
   const [attempt, setAttempt] = useState(0);
@@ -127,6 +141,20 @@ export default function OverviewDashboard() {
     return () => { cancelled = true; };
   }, [attempt]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/payroll/runs')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j) => {
+        if (!cancelled) setPayrollRuns((j.data ?? []).slice(0, 5));
+      })
+      .catch(() => {
+        // Keep the single-run overview view as the fallback on any failure.
+        if (!cancelled) setPayrollRuns([]);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
   const retry = useCallback(() => {
     setLoading(true);
     setAttempt((a) => a + 1);
@@ -134,8 +162,8 @@ export default function OverviewDashboard() {
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[1440px] space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="w-full space-y-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {[1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="card h-[132px] animate-pulse" />
           ))}
@@ -149,7 +177,7 @@ export default function OverviewDashboard() {
 
   if (error || !data) {
     return (
-      <div className="mx-auto w-full max-w-[1440px]">
+      <div className="w-full">
         <div className="card p-6">
           <h2 className="text-[15px] font-bold" style={{ color: 'var(--text-primary)' }}>
             Dashboard unavailable
@@ -170,7 +198,7 @@ export default function OverviewDashboard() {
     );
   }
 
-  const { headcount, attendanceToday, pendingApprovals, attendanceTrend,
+  const { headcount, attendanceToday, pendingApprovals,
           leaveByStatus, salaryCost, statutory,
           settledRun, payrollRun, attrition } = data;
 
@@ -183,22 +211,8 @@ export default function OverviewDashboard() {
   const asOf = new Date(data.asOf).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
-
-  // Late is a subset of present, so it is carved out rather than added — the
-  // five slices have to sum to the number of people actually marked today.
-  const lateToday = Math.min(attendanceToday.late ?? 0, attendanceToday.present);
-  const otherToday =
-    attendanceToday.other ??
-    Math.max(0, attendanceToday.marked - attendanceToday.present - attendanceToday.onLeave - attendanceToday.absent);
   // Rate denominator: marked rows minus weekly-offs and holidays.
   const countedToday = attendanceToday.counted ?? attendanceToday.marked;
-  const gaugeSegments = [
-    { label: 'Present', value: attendanceToday.present - lateToday, color: GAUGE_PRESENT },
-    { label: 'Late', value: lateToday, color: GAUGE_LATE },
-    { label: 'On Leave', value: attendanceToday.onLeave, color: GAUGE_LEAVE },
-    { label: 'Absent', value: attendanceToday.absent, color: GAUGE_ABSENT },
-    { label: 'Other', value: otherToday, color: GAUGE_OTHER },
-  ];
 
   // Employer PF = EPF (pfEmployer) + EPS (epsEmployer, its own column).
   const pfEmployerTotal = statutory ? statutory.pfEmployer + (statutory.epsEmployer ?? 0) : 0;
@@ -206,11 +220,15 @@ export default function OverviewDashboard() {
     ? statutory.pfEmployee + pfEmployerTotal + statutory.esiEmployee +
       statutory.esiEmployer + statutory.professionalTax + statutory.tds
     : 0;
+  const statutoryEmployeeShare = statutory
+    ? statutory.pfEmployee + statutory.esiEmployee + statutory.professionalTax + statutory.tds
+    : 0;
+  const statutoryEmployerShare = statutoryTotal - statutoryEmployeeShare;
 
   const hasAttrition = attrition.months.some((m) => m.exits > 0);
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-5">
+    <div className="w-full space-y-5">
       {/* Greeting */}
       <div>
         <h1 className="text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
@@ -222,12 +240,13 @@ export default function OverviewDashboard() {
       </div>
 
       {/* KPI row */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <DashboardStatCard
           label="Total Headcount"
           value={headcount.total}
           count={headcount.total}
           hint={`${headcount.byDepartment.length} department${headcount.byDepartment.length === 1 ? '' : 's'}`}
+          href="/employees"
         />
         <DashboardStatCard
           label="Present Today"
@@ -240,12 +259,14 @@ export default function OverviewDashboard() {
                 ? 'Week-off / holiday for everyone marked'
                 : 'Attendance not marked for today yet'
           }
+          href="/workforce/attendance/daily"
         />
         <DashboardStatCard
           label="Pending Approvals"
           value={pendingApprovals.total}
           count={pendingApprovals.total}
           hint={`${pendingApprovals.leave} leave · ${pendingApprovals.overtime} OT · ${pendingApprovals.compOff} comp-off`}
+          href="/approvals"
         />
         <DashboardStatCard
           label="Monthly Salary Cost"
@@ -259,6 +280,7 @@ export default function OverviewDashboard() {
                 : `${latestCost.label} gross · excl. ${inrShort(latestCost.ot)} OT`
               : 'No payroll run calculated yet'
           }
+          href="/payroll/outputs/summary"
         />
         <DashboardStatCard
           label="Attrition (12 mo)"
@@ -272,6 +294,7 @@ export default function OverviewDashboard() {
                 : `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} vs headcount today`
               : 'No exit records in the last 12 months'
           }
+          href="/employees/separation/exit-interview"
         />
       </div>
 
@@ -279,78 +302,24 @@ export default function OverviewDashboard() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <AttendanceOverviewChart overview={data.attendanceOverview} />
 
-        <Panel title="Attendance" caption="Track real-time attendance">
-          <AttendanceGauge
-            segments={gaugeSegments}
-            height={210}
-            centerValue={
-              attendanceToday.marked > 0
-                ? attendanceToday.rate != null
-                  ? `${nf.format(attendanceToday.present)} (${attendanceToday.rate}%)`
-                  : nf.format(attendanceToday.present)
-                : '—'
-            }
-            centerCaption={
-              attendanceToday.marked > 0
-                ? `present of ${nf.format(countedToday)} due · ${nf.format(attendanceToday.marked)} marked`
-                : undefined
-            }
-          />
-          <div className="mt-auto pt-3">
-            <Row label={<Legend color={GAUGE_LATE}>Late arrivals</Legend>} value={nf.format(lateToday)} />
-            <Row
-              label={<Legend color={GAUGE_OTHER}>Other (week-off / holiday / missing punch)</Legend>}
-              value={nf.format(otherToday)}
-            />
-            <Row label="Not marked yet" value={nf.format(attendanceToday.unmarked)} />
-          </div>
-        </Panel>
+        <AttendanceTodayPanel today={attendanceToday} asOf={data.asOf} />
       </div>
 
-      {/* Headcount + attendance trend */}
+      {/* Headcount + overtime */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-        <Panel title="Headcount by Department" caption={`Active employees · ${nf.format(headcount.total)} total`}>
-          {headcount.byDepartment.length === 0 ? (
-            <PanelEmpty message="No active employees with a department assigned." />
-          ) : (
-            <div style={{ height: Math.max(220, headcount.byDepartment.length * 34) }}>
-              <ReportBarChart
-                data={headcount.byDepartment}
-                xKey="department"
-                yKey="count"
-                horizontal
-                categoryWidth={132}
-                seriesName="Employees"
-              />
-            </div>
-          )}
-        </Panel>
-
-        <Panel title="Attendance %" caption="Weekly average · last 12 weeks">
-          {attendanceTrend.length === 0 ? (
-            <PanelEmpty message="No attendance marked in the last 12 weeks." />
-          ) : (
-            <div style={{ height: 300 }}>
-              <ReportAreaChart
-                data={attendanceTrend}
-                xKey="label"
-                yKey="rate"
-                color={SUCCESS}
-                seriesName="Present"
-                domain={[0, 100]}
-                axisFormatter={(v) => `${v}%`}
-                valueFormatter={(v) => `${v}%`}
-              />
-            </div>
-          )}
-        </Panel>
+        <DepartmentHeadcountPanel headcount={headcount} />
+        <OvertimePanel asOf={data.asOf} />
       </div>
 
       {/* Leave / cost / attrition */}
       <div className="grid gap-5 lg:grid-cols-3">
         <Panel title="Leave Applications by Status" caption="Last 6 months">
           {leaveByStatus.length === 0 ? (
-            <PanelEmpty message="No leave applied for in the last 6 months." />
+            <PanelEmpty
+              message="No leave applications on record yet."
+              href="/workforce/leave/history"
+              linkLabel="Open leave applications"
+            />
           ) : (
             <>
               <div style={{ height: 240 }}>
@@ -360,13 +329,20 @@ export default function OverviewDashboard() {
                   series={LEAVE_SERIES}
                 />
               </div>
-              <div className="mt-3 flex flex-wrap gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+              <div className="mt-3 flex flex-wrap items-center gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
                 {LEAVE_SERIES.map((l) => (
                   <span key={l.label} className="flex items-center gap-1.5">
                     <i className="h-2.5 w-2.5 rounded-sm" style={{ background: l.color }} />
                     {l.label}
                   </span>
                 ))}
+                <Link
+                  href="/workforce/leave/history"
+                  className="ml-auto font-semibold hover:underline"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  All applications →
+                </Link>
               </div>
             </>
           )}
@@ -374,36 +350,76 @@ export default function OverviewDashboard() {
 
         <Panel title="Salary Cost Trend" caption="Total earnings (gross + OT & other) · last 6 payroll runs">
           {salaryCost.length === 0 ? (
-            <PanelEmpty message="No payroll run has been calculated yet." />
+            <PanelEmpty
+              message="No payroll run has been created yet."
+              href="/payroll/outputs/summary"
+              linkLabel="Open payroll summary"
+            />
           ) : (
-            <div style={{ height: 280 }}>
-              <ReportBarChart
-                data={salaryCost.map((c) => ({ ...c, totalEarnings: earningsOf(c) }))}
-                xKey="label"
-                yKey="totalEarnings"
-                seriesName="Total earnings"
-                yAxisWidth={62}
-                axisFormatter={inrShort}
-                valueFormatter={inr}
-              />
-            </div>
+            <>
+              <div style={{ height: 240 }} className="chart-clickable">
+                <ReportBarChart
+                  data={salaryCost.map((c) => ({
+                    ...c,
+                    totalEarnings: earningsOf(c),
+                    // Runs opened but never populated stay as faded hairlines —
+                    // the eye reads them as "exists, no money" not "missing".
+                    dim: earningsOf(c) > 0 ? 1 : 0.3,
+                  }))}
+                  xKey="label"
+                  yKey="totalEarnings"
+                  opacityKey="dim"
+                  seriesName="Total earnings"
+                  yAxisWidth={62}
+                  axisFormatter={inrShort}
+                  valueFormatter={inr}
+                  onBarClick={(row) => {
+                    const r = row as typeof salarySel;
+                    if (r) setSalarySel(r);
+                  }}
+                />
+              </div>
+              <p className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Click a bar for the run breakdown · faded runs were opened but not populated
+              </p>
+            </>
           )}
         </Panel>
 
         <Panel title="Attrition" caption="Exits per month · last 12 months">
           {!hasAttrition ? (
-            <PanelEmpty message="No exit records in the last 12 months." />
+            <PanelEmpty
+              message="No exit records in the last 12 months — headcount is stable."
+              href="/employees/separation/exit-interview"
+              linkLabel="Open exit interviews"
+            />
           ) : (
-            <div style={{ height: 280 }}>
-              <ReportLineChart
-                data={attrition.months}
-                xKey="label"
-                yKey="exits"
-                color={DANGER}
-                seriesName="Exits"
-                valueFormatter={(v) => nf.format(v)}
-              />
-            </div>
+            <>
+              <div style={{ height: 240 }}>
+                <ReportLineChart
+                  data={attrition.months}
+                  xKey="label"
+                  yKey="exits"
+                  color={DANGER}
+                  seriesName="Exits"
+                  valueFormatter={(v) => nf.format(v)}
+                />
+              </div>
+              <p className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {attrition.totalExits12m} exit{attrition.totalExits12m === 1 ? '' : 's'} in 12 months
+                {attrition.averageHeadcount != null
+                  ? ` · ${attrition.rate}% of avg headcount ${nf.format(attrition.averageHeadcount)}`
+                  : ''}
+                {' · '}
+                <Link
+                  href="/employees/separation/exit-interview"
+                  className="font-semibold hover:underline"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  Exit interviews →
+                </Link>
+              </p>
+            </>
           )}
         </Panel>
       </div>
@@ -417,95 +433,297 @@ export default function OverviewDashboard() {
           {!statutory || statutoryTotal === 0 ? (
             <PanelEmpty message="No statutory amounts calculated yet." />
           ) : (
-            <table className="w-full text-[12.5px]">
-              <thead>
-                <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
-                  <th className="pb-2 text-left text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Head</th>
-                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Employee</th>
-                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Employer</th>
-                  <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  {
-                    head: statutory.epsEmployer != null ? 'Provident Fund (PF) · er incl. EPS' : 'Provident Fund (PF)',
-                    ee: statutory.pfEmployee,
-                    er: pfEmployerTotal,
-                  },
-                  { head: 'ESI', ee: statutory.esiEmployee, er: statutory.esiEmployer },
-                  { head: 'Professional Tax', ee: statutory.professionalTax, er: null },
-                  { head: 'TDS (Income Tax)', ee: statutory.tds, er: null },
-                ].map((r) => (
-                  <tr key={r.head} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
-                    <td className="py-2.5" style={{ color: 'var(--text-muted)' }}>{r.head}</td>
-                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(r.ee)}</td>
-                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.er === null ? '—' : inr(r.er)}</td>
-                    <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(r.ee + (r.er ?? 0))}</td>
-                  </tr>
-                ))}
-                <tr>
-                  <td className="pt-2.5 font-bold" style={{ color: 'var(--text-primary)' }}>Total Statutory</td>
-                  <td colSpan={3} className="pt-2.5 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+            <>
+              {/* Headline total with the EE/ER split it is made of — the two
+                  contributions are what an employer actually pays out. */}
+              <div
+                className="mb-3 flex items-end justify-between gap-3 rounded-xl border px-4 py-3"
+                style={{ borderColor: 'var(--border-main)', background: 'var(--bg-subtle)' }}
+              >
+                <div>
+                  <p className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    Total payable{settledRun ? ` · ${settledRun.label}` : ''}
+                  </p>
+                  <p className="mt-0.5 text-[20px] font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
                     {inr(statutoryTotal)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                  </p>
+                </div>
+                <div className="text-right text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  <p>
+                    <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: 'var(--primary)' }} />
+                    Employee <b className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(statutoryEmployeeShare)}</b>
+                  </p>
+                  <p>
+                    <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: 'var(--color-info)' }} />
+                    Employer <b className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(statutoryEmployerShare)}</b>
+                  </p>
+                </div>
+              </div>
+              <div className="mb-4 flex h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--bg-subtle)' }}>
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${statutoryTotal > 0 ? (statutoryEmployeeShare / statutoryTotal) * 100 : 0}%`,
+                    background: 'var(--primary)',
+                  }}
+                />
+                <div className="h-full flex-1" style={{ background: 'var(--color-info)' }} />
+              </div>
+              <table className="w-full text-[12.5px]">
+                <thead>
+                  <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                    <th className="pb-2 text-left text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Head</th>
+                    <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Employee</th>
+                    <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Employer</th>
+                    <th className="pb-2 text-right text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    {
+                      head: statutory.epsEmployer != null ? 'Provident Fund (PF) · er incl. EPS' : 'Provident Fund (PF)',
+                      ee: statutory.pfEmployee,
+                      er: pfEmployerTotal,
+                    },
+                    { head: 'ESI', ee: statutory.esiEmployee, er: statutory.esiEmployer },
+                    { head: 'Professional Tax', ee: statutory.professionalTax, er: null },
+                    { head: 'TDS (Income Tax)', ee: statutory.tds, er: null },
+                  ].map((r) => {
+                    // Heads with nothing owed stay in the table for
+                    // completeness but visually recede behind the real figures.
+                    const zero = r.ee + (r.er ?? 0) === 0;
+                    return (
+                      <tr key={r.head} className={`border-b ${zero ? 'opacity-45' : ''}`} style={{ borderColor: 'var(--border-main)' }}>
+                        <td className="py-2.5" style={{ color: 'var(--text-muted)' }}>{r.head}</td>
+                        <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(r.ee)}</td>
+                        <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.er === null ? '—' : inr(r.er)}</td>
+                        <td className="py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(r.ee + (r.er ?? 0))}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
           )}
+          <p className="mt-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            <Link
+              href="/payroll/statutory"
+              className="font-semibold hover:underline"
+              style={{ color: 'var(--primary)' }}
+            >
+              Statutory reports →
+            </Link>
+          </p>
         </Panel>
 
         <Panel
           title="Payroll Processing Status"
-          caption={payrollRun ? `Run #${payrollRun.id} · ${payrollRun.label}` : undefined}
+          caption={payrollRuns && payrollRuns.length > 0
+            ? `Latest ${payrollRuns.length} run${payrollRuns.length === 1 ? '' : 's'}`
+            : payrollRun ? `Run #${payrollRun.id} · ${payrollRun.label}` : undefined}
         >
-          {!payrollRun ? (
+          {payrollRuns === null ? (
+            <div className="flex flex-1 items-center justify-center py-10 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+              Loading payroll runs…
+            </div>
+          ) : payrollRuns.length > 0 ? (
+            <>
+              {/* Same shape as the Payroll Processing Status page: period,
+                  workflow status, employees (with holds), open-in-run link —
+                  plus a mini track showing how far each run is in the chain. */}
+              <div
+                className="flex items-center gap-3 border-b pb-2 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
+              >
+                <span className="flex-1">Period · Run</span>
+                <span className="w-[104px]">Stage</span>
+                <span className="w-14 text-right">Status</span>
+                <span className="w-[68px] text-right">Employees</span>
+                <span className="w-11 text-right" />
+              </div>
+              <div>
+                {payrollRuns.map((r) => {
+                  const stageIdx = STAGES.indexOf(r.status);
+                  const pct = stageIdx >= 0 ? ((stageIdx + 1) / STAGES.length) * 100 : 0;
+                  const empty = r._count.lines === 0;
+                  return (
+                    <div
+                      key={r.id}
+                      className="flex items-center gap-3 border-b py-2.5 text-[12.5px] last:border-b-0"
+                      style={{ borderColor: 'var(--border-main)' }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
+                          {runMonth(r.year, r.month)}
+                        </p>
+                        <p className="text-[10.5px] leading-tight" style={{ color: 'var(--text-muted)' }}>
+                          Run #{r.id}
+                        </p>
+                      </div>
+                      <div className="w-[104px]">
+                        <div
+                          className="h-1.5 w-full overflow-hidden rounded-full"
+                          style={{ background: 'var(--bg-subtle)' }}
+                          title={`${r.status} — stage ${stageIdx + 1} of ${STAGES.length}`}
+                        >
+                          <div
+                            className="h-full rounded-full"
+                            style={{ width: `${pct}%`, background: toneColors(statusTone(r.status)).fg }}
+                          />
+                        </div>
+                        <p className="mt-1 text-[9.5px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                          {stageIdx + 1}/{STAGES.length}
+                        </p>
+                      </div>
+                      <span className="w-14 text-right">
+                        <StatusBadge tone={statusTone(r.status)}>{r.status.slice(0, 4)}</StatusBadge>
+                      </span>
+                      <span
+                        className={`w-[68px] text-right tabular-nums ${empty ? 'opacity-50' : ''}`}
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {nf.format(r._count.lines)}
+                        {(r.holdCount ?? 0) > 0 ? (
+                          <span style={{ color: 'var(--color-warning)' }}> ·{r.holdCount}h</span>
+                        ) : null}
+                      </span>
+                      <Link
+                        href={`/payroll/processing/salary?runId=${r.id}`}
+                        className="w-11 shrink-0 text-right font-semibold hover:underline"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        Open →
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <Link
+                  href="/dashboard/payroll-processing-status"
+                  className="font-semibold hover:underline"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  All payroll runs →
+                </Link>
+              </p>
+            </>
+          ) : !payrollRun ? (
             <PanelEmpty message="No payroll run created yet." />
           ) : (
             <>
               <Stages current={payrollRun.status} />
-              <div className="mt-4">
-                <Row label="Employees in run" value={nf.format(payrollRun.totalLines)} />
-                <Row label="Salary cleared" value={nf.format(payrollRun.clearedLines)} />
-                <Row
-                  label="Employees on hold"
-                  value={
-                    <span style={{ color: payrollRun.holdLines > 0 ? 'var(--color-warning)' : undefined }}>
-                      {nf.format(payrollRun.holdLines)}
-                    </span>
-                  }
-                />
-                {payrollRun.payAtRiskEstimate != null ? (
+              {payrollRun.totalLines === 0 ? (
+                <div
+                  className="mt-4 rounded-xl border border-dashed px-4 py-4 text-[12.5px]"
+                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
+                >
+                  Run opened for {payrollRun.label} — no employee lines calculated
+                  into it yet.
+                  {settledRun && settledRun.label !== payrollRun.label ? (
+                    <>
+                      {' '}Last run with pay data:{' '}
+                      <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                        {settledRun.label}
+                      </span>
+                      .
+                    </>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="mt-4">
+                  <Row label="Employees in run" value={nf.format(payrollRun.totalLines)} />
+                  <Row label="Salary cleared" value={nf.format(payrollRun.clearedLines)} />
                   <Row
-                    label="Net pay at risk (hold, est.)"
+                    label="Employees on hold"
                     value={
-                      <span title="Estimated from each held employee's last OK payroll line — attendance holds zero the held line's own amounts">
-                        {inr(payrollRun.payAtRiskEstimate)}
+                      <span style={{ color: payrollRun.holdLines > 0 ? 'var(--color-warning)' : undefined }}>
+                        {nf.format(payrollRun.holdLines)}
                       </span>
                     }
                   />
-                ) : (
-                  <Row label="Gross at risk (hold)" value={inr(payrollRun.grossAtRisk)} />
-                )}
-              </div>
+                  {payrollRun.payAtRiskEstimate != null ? (
+                    <Row
+                      label="Net pay at risk (hold, est.)"
+                      value={
+                        <span title="Estimated from each held employee's last OK payroll line — attendance holds zero the held line's own amounts">
+                          {inr(payrollRun.payAtRiskEstimate)}
+                        </span>
+                      }
+                    />
+                  ) : (
+                    <Row label="Gross at risk (hold)" value={inr(payrollRun.grossAtRisk)} />
+                  )}
+                </div>
+              )}
+              <p className="mt-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <Link
+                  href="/dashboard/payroll-processing-status"
+                  className="font-semibold hover:underline"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  Payroll processing →
+                </Link>
+              </p>
             </>
           )}
         </Panel>
       </div>
 
+      <OverlayModal
+        open={salarySel != null}
+        onClose={() => setSalarySel(null)}
+        title={salarySel ? `${salarySel.label} payroll` : 'Payroll run'}
+        subtitle="Earnings breakdown for this payroll run"
+        size="md"
+      >
+        {!salarySel ? null : salarySel.totalEarnings <= 0 ? (
+          <p className="pb-6 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+            This run was opened but no earnings were calculated into it — its
+            lines are empty or were never populated.
+          </p>
+        ) : (
+          <table className="w-full text-[12.5px]">
+            <tbody>
+              {[
+                { label: 'Gross earnings', value: inr(salarySel.gross) },
+                {
+                  label: 'Other earnings (OT, allowances, bonus)',
+                  value: inr(salarySel.totalEarnings - salarySel.gross),
+                },
+                { label: 'of which overtime', value: inr(salarySel.ot), muted: true },
+                { label: 'Total earnings', value: inr(salarySel.totalEarnings), bold: true },
+                { label: 'Net payable', value: inr(salarySel.net) },
+              ].map((r) => (
+                <tr key={r.label} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                  <td className="py-2.5" style={{ color: 'var(--text-muted)' }}>{r.label}</td>
+                  <td
+                    className={`py-2.5 text-right tabular-nums ${r.bold ? 'font-bold' : 'font-medium'}`}
+                    style={{ color: r.muted ? 'var(--text-muted)' : 'var(--text-primary)' }}
+                  >
+                    {r.value}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="pb-6 pt-3 text-[11px]">
+          <Link
+            href="/payroll/outputs/summary"
+            className="font-semibold hover:underline"
+            style={{ color: 'var(--primary)' }}
+            onClick={() => setSalarySel(null)}
+          >
+            Open payroll summary →
+          </Link>
+        </p>
+      </OverlayModal>
+
       <p className="pb-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
         Live data from your HRMS database · as on {asOf}
       </p>
     </div>
-  );
-}
-
-function Legend({ color, children }: { color: string; children: React.ReactNode }) {
-  return (
-    <span className="flex items-center gap-2">
-      <i className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
-      {children}
-    </span>
   );
 }
 

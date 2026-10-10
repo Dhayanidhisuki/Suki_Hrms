@@ -67,7 +67,7 @@ export function OverlayModal({
       <button
         type="button"
         aria-label="Close overlay"
-        className="absolute inset-0 bg-slate-900/40"
+        className="absolute inset-0 bg-slate-900/45 backdrop-blur-sm"
         onClick={onClose}
       />
 
@@ -75,7 +75,7 @@ export function OverlayModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="overlay-modal-title"
-        className={`relative w-full ${SIZE[size]} max-h-[min(92vh,900px)] flex flex-col bg-[var(--bg-card)] rounded-2xl shadow-[0_25px_50px_-12px_rgba(15,23,42,0.35)] animate-fade-in overflow-hidden`}
+        className={`relative w-full ${SIZE[size]} max-h-[min(92vh,900px)] flex flex-col bg-[var(--bg-card)] rounded-2xl border border-[var(--border-main)] shadow-[0_25px_60px_-12px_rgba(15,23,42,0.5)] animate-fade-in overflow-hidden`}
       >
         <div className="shrink-0 flex items-start justify-between gap-4 px-6 sm:px-8 pt-6 pb-4">
           <div className="min-w-0">

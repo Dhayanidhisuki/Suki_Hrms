@@ -77,16 +77,23 @@ export function AttendanceGauge({
                   paddingAngle={drawn.length > 1 ? 1 : 0}
                   // Not 999: on a slice only a degree or two wide, a corner
                   // radius larger than the arc is longer than the sector and
-                  // Recharts renders it as a blob detached from the ring. A
-                  // value near half the ring thickness caps the ends cleanly
-                  // and degrades gracefully on a thin slice.
+                  // Recharts renders it as a blob detached from the ring. The
+                  // per-Cell radius below scales the rounding to each slice's
+                  // own angle, so thin slices square off instead of blobbing.
                   cornerRadius={cornerRadius}
                   stroke="none"
-                  isAnimationActive
+                  // CSS chart-series-in (globals.css) supplies the entrance —
+                  // Recharts' rAF tween can freeze mid-frame in a hidden tab.
+                  isAnimationActive={false}
                 >
-                  {drawn.map((s) => (
-                    <Cell key={s.label} fill={s.color} stroke="none" />
-                  ))}
+                  {drawn.map((s) => {
+                    const sliceAngle = total > 0 ? (s.value / total) * 180 : 0;
+                    const sliceCorner = Math.min(
+                      cornerRadius,
+                      Math.max(0, Math.floor(sliceAngle / 3))
+                    );
+                    return <Cell key={s.label} fill={s.color} stroke="none" cornerRadius={sliceCorner} />;
+                  })}
                 </Pie>
                 <Tooltip
                   contentStyle={tooltipStyle}

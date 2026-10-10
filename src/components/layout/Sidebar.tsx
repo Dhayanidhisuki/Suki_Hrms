@@ -383,17 +383,15 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
           type="button"
           onClick={() => handleModuleClick(mod)}
           aria-expanded={expanded}
-          className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-all duration-150 ${
+          className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-[12.5px] font-semibold transition-all duration-150 ${
             active
-              ? "bg-white/10 text-white"
+              ? "text-white"
               : "text-slate-400 hover:bg-[var(--sidebar-hover)] hover:text-slate-200"
           }`}
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <ModIcon className="h-4 w-4 shrink-0 opacity-80" />
-            <span className="truncate text-[11px] font-bold uppercase tracking-wider">
-              {mod.short ?? mod.label}
-            </span>
+            <span className="truncate">{mod.short ?? mod.label}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {isApprovalsModule && pendingTotal > 0 && moduleBadge(pendingTotal)}
@@ -405,9 +403,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
           </div>
         </button>
 
-        {expanded && (
-          <div className="ml-2 mt-1 space-y-2 border-l border-white/10 pl-2">{renderGroups(mod)}</div>
-        )}
+        {expanded && <div className="mt-1 space-y-2">{renderGroups(mod)}</div>}
       </div>
     );
   };
@@ -434,10 +430,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       )}
 
       <aside
-        className={`fixed z-40 m-4 mr-0 flex shrink-0 flex-col self-start overflow-visible rounded-3xl bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] shadow-xl transition-[transform,width] duration-300 ease-in-out md:sticky md:top-4 ${
+        className={`fixed z-40 flex shrink-0 flex-col self-start overflow-visible border-r border-white/10 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] transition-[transform,width] duration-300 ease-in-out md:sticky md:top-0 ${
           open ? "translate-x-0" : "-translate-x-[120%] md:translate-x-0"
         }`}
-        style={{ width: collapsed ? "72px" : "252px", height: "calc(100vh - 2rem)" }}
+        style={{ width: collapsed ? "72px" : "252px", height: "100vh" }}
       >
         {/* Brand */}
         <div
@@ -445,9 +441,12 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             collapsed ? "px-0 py-4" : "px-3 py-4"
           }`}
         >
-          <Link
-            href="/"
+          <a
+            href="https://sukisoft.com/"
+            target="_blank"
+            rel="noopener noreferrer"
             onClick={onClose}
+            title="Suki Software Solutions — sukisoft.com"
             className={`flex items-center justify-center ${collapsed ? "" : "w-full"}`}
           >
             <BrandLogo
@@ -455,7 +454,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
               gradient
               className={collapsed ? "text-white" : "w-full justify-center text-white"}
             />
-          </Link>
+          </a>
         </div>
 
         {/* Module search */}
@@ -540,10 +539,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         </nav>
 
         {/* Signed-in user */}
-        <div className="mt-auto shrink-0 px-2.5 pb-3 pt-4">
+        <div className="mt-auto shrink-0 border-t border-white/10 px-3 py-3">
           <div
-            className={`flex items-center gap-3 rounded-2xl bg-white/5 ${
-              collapsed ? "flex-col justify-center gap-2 p-2" : "px-2.5 py-2.5"
+            className={`flex items-center gap-3 ${
+              collapsed ? "flex-col justify-center gap-2" : ""
             }`}
           >
             <div className="group/tip relative">

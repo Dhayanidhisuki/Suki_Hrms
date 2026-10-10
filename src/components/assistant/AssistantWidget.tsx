@@ -82,6 +82,8 @@ export default function AssistantWidget() {
   const pathname = usePathname();
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [open, setOpen] = useState(false);
+  const [teaserVisible, setTeaserVisible] = useState(true);
+  const [teaserFading, setTeaserFading] = useState(false);
   const [input, setInput] = useState('');
   const [speaking, setSpeaking] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -103,6 +105,17 @@ export default function AssistantWidget() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, open]);
+
+  // Greeting bubble: shows for the first ~10s after the shell mounts (i.e.
+  // after login), fades out, then stays gone until the next login.
+  useEffect(() => {
+    const fade = setTimeout(() => setTeaserFading(true), 9_500);
+    const gone = setTimeout(() => setTeaserVisible(false), 10_000);
+    return () => {
+      clearTimeout(fade);
+      clearTimeout(gone);
+    };
+  }, []);
 
   const registry = buildRouteRegistry(me);
 
@@ -149,6 +162,17 @@ export default function AssistantWidget() {
           </svg>
         )}
       </button>
+
+      {!open && teaserVisible && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`assistant-teaser fixed bottom-[6.75rem] right-6 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
+        >
+          <span className="assistant-teaser__dot" aria-hidden="true" />
+          Hi! I will help you — ask me anything
+        </button>
+      )}
 
       {open && (
         <div className="fixed bottom-24 right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl">

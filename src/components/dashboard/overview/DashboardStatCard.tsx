@@ -7,6 +7,7 @@
  * the whole app.
  */
 
+import Link from 'next/link';
 import { AnimatedCountUp } from '@/components/ui/AnimatedCountUp';
 
 export function DashboardStatCard({
@@ -15,6 +16,7 @@ export function DashboardStatCard({
   count,
   format,
   hint,
+  href,
 }: {
   label: string;
   value: string | number;
@@ -23,9 +25,11 @@ export function DashboardStatCard({
   format?: (n: number) => string;
   /** Short highlighted line under the value, e.g. "93% marked". */
   hint?: React.ReactNode;
+  /** Where the card drills to on click — the screen owning this KPI's data. */
+  href?: string;
 }) {
-  return (
-    <div className="card p-4">
+  const body = (
+    <>
       <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
         {label}
       </p>
@@ -40,6 +44,19 @@ export function DashboardStatCard({
           {hint}
         </p>
       )}
-    </div>
+    </>
   );
+
+  if (href) {
+    return (
+      <Link
+        href={href}
+        title={`Open ${label}`}
+        className="card block p-4 transition-shadow hover:shadow-md"
+      >
+        {body}
+      </Link>
+    );
+  }
+  return <div className="card p-4">{body}</div>;
 }

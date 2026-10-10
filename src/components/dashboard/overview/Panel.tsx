@@ -11,38 +11,64 @@
 export function Panel({
   title,
   caption,
+  action,
   children,
   className = '',
 }: {
   title: string;
   caption?: string;
+  /** Optional control on the header row (e.g. a date picker). */
+  action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
   return (
     <section className={`card flex flex-col p-5 ${className}`}>
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
           {title}
         </h2>
-        {caption && (
-          <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-            {caption}
-          </span>
-        )}
+        <div className="flex items-center gap-3">
+          {caption && (
+            <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+              {caption}
+            </span>
+          )}
+          {action}
+        </div>
       </div>
       {children}
     </section>
   );
 }
 
-export function PanelEmpty({ message }: { message: string }) {
+import Link from 'next/link';
+
+export function PanelEmpty({
+  message,
+  href,
+  linkLabel,
+}: {
+  message: string;
+  /** Optional destination — turns the dead-end empty box into a way forward. */
+  href?: string;
+  linkLabel?: string;
+}) {
   return (
     <div
-      className="flex flex-1 items-center justify-center rounded-xl border border-dashed px-4 py-10 text-center text-[12.5px]"
+      className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-4 py-10 text-center text-[12.5px]"
       style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
     >
-      {message}
+      <span>{message}</span>
+      {href ? (
+        <Link
+          href={href}
+          className="font-semibold transition-colors hover:underline"
+          style={{ color: 'var(--primary)' }}
+        >
+          {linkLabel ?? 'Open'} →
+        </Link>
+      ) : null}
     </div>
   );
 }
