@@ -61,7 +61,7 @@ export default async function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: antiFoucScript }} />
       </head>
-      <body className="min-h-full font-sans">
+      <body className="min-h-full font-sans antialiased">
         <ThemeProvider initialTheme={theme} initialMode={mode}>
           <ToastProvider>
             <ConfirmProvider>

@@ -4,7 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: var(--font-poppins), system-ui, sans-serif;
+  --font-sans: var(--font-poppins), system-ui, -apple-system, sans-serif;
 
   --color-primary-50: var(--primary-light);
   --color-primary-100: var(--primary-light);
@@ -40,7 +40,7 @@
 }
 
 body {
-  font-family: var(--font-poppins), system-ui, sans-serif;
+  font-family: var(--font-poppins), system-ui, -apple-system, sans-serif !important;
   background-color: var(--bg-app);
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;

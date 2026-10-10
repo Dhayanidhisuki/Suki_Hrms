@@ -467,10 +467,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search modules... (⌘K)"
+                placeholder="Search modules..."
                 className="h-8 w-full rounded-xl border border-white/10 bg-white/5 pl-8 pr-7 text-xs text-[var(--sidebar-text)] transition-all placeholder:text-slate-500 focus:border-white/20 focus:outline-none focus:ring-1 focus:ring-white/30"
               />
-              {query ? (
+              {query && (
                 <button
                   type="button"
                   onClick={() => setQuery("")}
@@ -479,10 +479,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
                 >
                   <X className="h-3 w-3" />
                 </button>
-              ) : (
-                <span className="absolute right-2 top-1/2 -translate-y-1/2 select-none rounded border border-white/10 bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
-                  ⌘K
-                </span>
               )}
             </div>
           </div>
