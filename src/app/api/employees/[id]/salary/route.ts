@@ -37,7 +37,7 @@ export async function GET(
       where: { id: employeeId },
       select: {
         companyId: true,
-        jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, pfRestrictionAmount: true, bonusApplicable: true } },
+        jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, pfRestrictionAmount: true, bonusApplicable: true, professionalTaxApplicable: true, unitId: true } },
       },
     }),
   ]);
@@ -55,13 +55,20 @@ export async function GET(
     // PfRate/EsiRate are NOT company-scoped in this schema (no companyId
     // column — matches how payrollCalculation.ts already queries them);
     // only DeductionRate is.
-    const [pfRate, esiRate, deductionRates, exclusions, bonusRate] = await Promise.all([
+    const [pfRate, esiRate, deductionRates, exclusions, bonusRate, ptSlabs, statePtConfigs] = await Promise.all([
       prisma.pfRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
       prisma.esiRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
       prisma.deductionRate.findMany({ where: { companyId, isActive: true, effectiveTo: null } }),
       prisma.employeeDeductionExclusion.findMany({ where: { employeeId }, select: { deductionCode: true, excluded: true, overrideAmount: true } }),
       prisma.bonusRate.findFirst({ where: { companyId, isActive: true, effectiveTo: null } }),
+      prisma.professionalTaxSlab.findMany({ where: { isActive: true, effectiveTo: null }, select: { code: true, minSalary: true, maxSalary: true, monthlyAmount: true } }),
+      prisma.statePtConfig.findMany({ where: { companyId, isActive: true, effectiveTo: null }, select: { state: true, slabCode: true } }),
     ]);
+    // State-wise PT — same resolution payrollCalculation.ts does: the
+    // employee's work-unit state maps to a slab-code pool via StatePtConfig.
+    const unitId = employee.jobInfos[0]?.unitId ?? null;
+    const unit = unitId ? await prisma.unit.findUnique({ where: { id: unitId }, select: { state: true } }) : null;
+    const stateSlabCode = unit?.state ? (statePtConfigs.find((c) => c.state === unit.state)?.slabCode ?? null) : null;
     const overrideByCode = new Map(exclusions.map((e) => [e.deductionCode, { excluded: e.excluded, overrideAmount: e.overrideAmount != null ? Number(e.overrideAmount) : null }]));
     const drCodes = deductionRates.map((d) => d.code);
     const drComponents = drCodes.length
@@ -139,6 +146,14 @@ export async function GET(
             wageCeilingMonthly: Number(esiRate.wageCeilingMonthly),
           }
         : null,
+      professionalTaxApplicable: employee.jobInfos[0]?.professionalTaxApplicable ?? false,
+      ptSlabs: ptSlabs.map((s) => ({
+        code: s.code,
+        minSalary: Number(s.minSalary),
+        maxSalary: s.maxSalary == null ? null : Number(s.maxSalary),
+        monthlyAmount: Number(s.monthlyAmount),
+      })),
+      stateSlabCode,
       // Bonus (report) = avgMonthlyEarnedBasic × 12 × Rate %. Null
       // avgMonthlyEarnedBasic (no processed payroll months this FY yet)
       // means no figure to show, not a fabricated projection.

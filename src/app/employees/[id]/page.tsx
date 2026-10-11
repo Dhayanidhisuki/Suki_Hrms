@@ -621,6 +621,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                             rows={[
                               ...(d.pfEmployee > 0 ? [{ key: 'pf', label: 'PF', monthly: d.pfEmployee }] : []),
                               ...(d.esiEmployee > 0 ? [{ key: 'esi', label: 'ESI', monthly: d.esiEmployee }] : []),
+                              ...(d.ptEligible ? [{ key: 'pt', label: 'Professional Tax', monthly: d.ptEmployee }] : []),
                               ...d.otherDeductions.filter((o) => o.amount > 0).map((o) => ({ key: o.code, label: o.name, monthly: o.amount })),
                             ]}
                           />
@@ -817,6 +818,11 @@ interface DeductionContext {
   pfRateComponentIds: number[];
   pfRate: { employeeContributionRate: number; employerContributionRate: number; wageCeilingMonthly: number } | null;
   esiRate: { employeeContributionRate: number; employerContributionRate: number; wageCeilingMonthly: number } | null;
+  professionalTaxApplicable: boolean;
+  ptSlabs: { code: string; minSalary: number; maxSalary: number | null; monthlyAmount: number }[];
+  // Mirrors payrollCalculation.ts's state-wise PT resolution — when the
+  // employee's work-unit state maps to a slab code, only that slab pool applies.
+  stateSlabCode: string | null;
   bonusRate: { ratePercent: number; calculationWageCeiling: number } | null;
   // Average of this employee's actual monthly Earned Basic (already
   // prorated by real attendance/LOP) across every processed payroll month
@@ -869,24 +875,27 @@ function computeDeductionsShared(
   }, 0);
   const actual = (Number(gross) || 0) + additionalEarnings;
 
-  // If the employee has a PF Restriction Amount set (Job Profile), PF is
-  // calculated against that fixed amount directly instead of the summed
-  // PF-Rate-attached components — a per-employee override for someone whose
-  // PF should be capped/fixed below what their actual components add up to.
-  // Falls back to the normal component-sum flow when no restriction is set.
+  // Same rule payrollCalculation.ts uses for a real run: wage base = the
+  // PF-Rate-attached component sum (full Actual Gross when the rate has no
+  // components), then CAPPED by the lower of the rate's statutory ceiling and
+  // the employee's own PF Restriction Amount. Restriction is a cap, not a
+  // fixed base — components below it are used as-is, above it they're cut.
+  // 0 means "no cap" for both, matching the engine's convention.
   const pfComponentIds = new Set((deductionContext?.pfRateComponentIds ?? []).map(String));
   const pfComponentSum = rowsIn.reduce((sum, r) => (pfComponentIds.has(r.salaryComponentId) ? sum + (Number(r.amount) || 0) : sum), 0);
-  const pfWageBase = deductionContext?.pfRestrictionAmount ?? pfComponentSum;
-  const pfApplies = Boolean(deductionContext?.pfApplicable && deductionContext?.pfRate && pfWageBase > 0);
+  const pfCaps = [deductionContext?.pfRate?.wageCeilingMonthly ?? 0, deductionContext?.pfRestrictionAmount ?? 0].filter((v) => v > 0);
+  const pfWageCap = pfCaps.length > 0 ? Math.min(...pfCaps) : Number.POSITIVE_INFINITY;
+  const pfWage = Math.min(pfComponentIds.size > 0 ? pfComponentSum : actual, pfWageCap);
+  const pfApplies = Boolean(deductionContext?.pfApplicable && deductionContext?.pfRate && pfWage > 0);
   const pfEmployee = pfApplies
-    ? round2(pfWageBase * (deductionContext!.pfRate!.employeeContributionRate / 100))
+    ? round2(pfWage * (deductionContext!.pfRate!.employeeContributionRate / 100))
     : 0;
   // Employer's PF cost — same wage base as the employee side above, so the
   // two always agree on what "PF wage" means for this employee. This is a
   // cost line, not a deduction — it's never subtracted from Net Pay, only
   // added into Total CTC.
   const pfEmployer = pfApplies
-    ? round2(pfWageBase * (deductionContext!.pfRate!.employerContributionRate / 100))
+    ? round2(pfWage * (deductionContext!.pfRate!.employerContributionRate / 100))
     : 0;
 
   const esiEligible = Boolean(
@@ -894,6 +903,19 @@ function computeDeductionsShared(
   );
   const esiEmployee = esiEligible ? round2(actual * (deductionContext!.esiRate!.employeeContributionRate / 100)) : 0;
   const esiEmployer = esiEligible ? round2(actual * (deductionContext!.esiRate!.employerContributionRate / 100)) : 0;
+
+  // Professional Tax — same rule payrollCalculation.ts uses for a real run:
+  // employee flagged professionalTaxApplicable, then the slab whose
+  // [minSalary, maxSalary] range contains the Actual Gross. State-wise
+  // configs narrow the pool to a single slab code when mapped.
+  const ptPool = deductionContext?.stateSlabCode
+    ? (deductionContext?.ptSlabs ?? []).filter((s) => s.code === deductionContext.stateSlabCode)
+    : (deductionContext?.ptSlabs ?? []);
+  const ptSlab = deductionContext?.professionalTaxApplicable
+    ? ptPool.find((s) => actual >= s.minSalary && (s.maxSalary === null || actual <= s.maxSalary))
+    : undefined;
+  const ptEligible = Boolean(deductionContext?.professionalTaxApplicable && ptSlab != null);
+  const ptEmployee = ptSlab ? round2(ptSlab.monthlyAmount) : 0;
 
   const otherDeductions = (deductionContext?.deductionRates ?? []).map((dr) => ({
     code: dr.code,
@@ -903,9 +925,9 @@ function computeDeductionsShared(
     overrideAmount: dr.overrideAmount,
   }));
 
-  const total = round2(pfEmployee + esiEmployee + otherDeductions.reduce((s, d) => s + d.amount, 0));
+  const total = round2(pfEmployee + esiEmployee + ptEmployee + otherDeductions.reduce((s, d) => s + d.amount, 0));
   const employerTotal = round2(pfEmployer + esiEmployer);
-  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, otherDeductions, total, pfEmployer, esiEmployer, employerTotal };
+  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, ptEmployee, ptEligible, otherDeductions, total, pfEmployer, esiEmployer, employerTotal };
 }
 
 function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; onDirtyChange?: (dirty: boolean) => void }) {
@@ -1399,7 +1421,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
           {(() => {
             const d = computeDeductions(grossSalary, compRows);
             const visibleOther = d.otherDeductions.filter((o) => o.amount > 0 || o.excluded);
-            const hasAny = d.pfEmployee > 0 || d.esiEmployee > 0 || visibleOther.length > 0;
+            const hasAny = d.pfEmployee > 0 || d.esiEmployee > 0 || d.ptEligible || visibleOther.length > 0;
             return (
               <div className="space-y-2">
                 <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Deductions</span>
@@ -1423,6 +1445,13 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                             ESI{!d.esiEligible && <span style={{ color: 'var(--text-secondary)' }}> (not eligible — Actual Gross above ESI wage ceiling)</span>}
                           </td>
                           <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.esiEmployee}</td>
+                          <td className="py-1.5" />
+                        </tr>
+                      )}
+                      {d.ptEligible && (
+                        <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>Professional Tax</td>
+                          <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.ptEmployee}</td>
                           <td className="py-1.5" />
                         </tr>
                       )}
@@ -1545,7 +1574,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
         const d = computeDeductions(String(fixedGross), revCompRows);
 
         const netSalary = round2(actualGross - d.total);
-        const hasDeductions = d.pfEmployee > 0 || d.esiEmployee > 0 || d.otherDeductions.some((o) => o.amount > 0);
+        const hasDeductions = d.pfEmployee > 0 || d.esiEmployee > 0 || d.ptEligible || d.otherDeductions.some((o) => o.amount > 0);
 
         const fmt = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
@@ -1640,6 +1669,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                       ? [
                           ...(d.pfEmployee > 0 ? [{ key: 'pf', label: 'PF', amount: d.pfEmployee }] : []),
                           ...(d.esiEmployee > 0 ? [{ key: 'esi', label: 'ESI', amount: d.esiEmployee }] : []),
+                          ...(d.ptEligible ? [{ key: 'pt', label: 'Professional Tax', amount: d.ptEmployee }] : []),
                           ...d.otherDeductions.filter((o) => o.amount > 0).map((o) => ({ key: o.code, label: o.name, amount: o.amount })),
                         ]
                       : []
