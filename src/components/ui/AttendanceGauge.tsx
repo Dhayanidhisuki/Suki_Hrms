@@ -38,6 +38,16 @@ export function AttendanceGauge({
   const total = segments.reduce((sum, s) => sum + (Number(s.value) || 0), 0);
   const drawn = useMemo(() => segments.filter((s) => s.value > 0), [segments]);
 
+  // Not 999: on a slice only a degree or two wide, a corner radius larger
+  // than the arc is longer than the sector and Recharts renders it as a blob
+  // detached from the ring. Cell takes no cornerRadius in this recharts
+  // version, so the Pie radius is capped by the thinnest slice's own angle —
+  // thin slices square off instead of blobbing.
+  const minSliceAngle = drawn.length
+    ? Math.min(...drawn.map((s) => (s.value / total) * 180))
+    : 0;
+  const pieCorner = Math.min(cornerRadius, Math.max(0, Math.floor(minSliceAngle / 3)));
+
   return (
     <div className="flex w-full flex-col">
       {/* Legend above the arc, as in the reference. */}
@@ -75,25 +85,15 @@ export function AttendanceGauge({
                   innerRadius="112%"
                   outerRadius="165%"
                   paddingAngle={drawn.length > 1 ? 1 : 0}
-                  // Not 999: on a slice only a degree or two wide, a corner
-                  // radius larger than the arc is longer than the sector and
-                  // Recharts renders it as a blob detached from the ring. The
-                  // per-Cell radius below scales the rounding to each slice's
-                  // own angle, so thin slices square off instead of blobbing.
-                  cornerRadius={cornerRadius}
+                  cornerRadius={pieCorner}
                   stroke="none"
                   // CSS chart-series-in (globals.css) supplies the entrance —
                   // Recharts' rAF tween can freeze mid-frame in a hidden tab.
                   isAnimationActive={false}
                 >
-                  {drawn.map((s) => {
-                    const sliceAngle = total > 0 ? (s.value / total) * 180 : 0;
-                    const sliceCorner = Math.min(
-                      cornerRadius,
-                      Math.max(0, Math.floor(sliceAngle / 3))
-                    );
-                    return <Cell key={s.label} fill={s.color} stroke="none" cornerRadius={sliceCorner} />;
-                  })}
+                  {drawn.map((s) => (
+                    <Cell key={s.label} fill={s.color} stroke="none" />
+                  ))}
                 </Pie>
                 <Tooltip
                   contentStyle={tooltipStyle}
