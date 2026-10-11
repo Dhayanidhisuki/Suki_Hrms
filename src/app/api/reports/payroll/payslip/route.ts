@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `attachment; filename="payslip-${data.employeeCode}-${year}-${String(month).padStart(2, '0')}.pdf"`,
+        'Cache-Control': 'no-store',
       },
     });
   }

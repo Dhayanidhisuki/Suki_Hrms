@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
-const OVERRIDABLE = { isActive: true, deletedAt: null, isPaid: true, code: { not: 'COMPOFF' } } as const;
+const OVERRIDABLE = { isActive: true, deletedAt: null, isPaid: true } as const;
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.leave.view');

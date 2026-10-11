@@ -1,0 +1,154 @@
+  planning dbo.Employee
+  planning dbo.Employee > dbo.AnnouncementRead
+  planning dbo.Employee > dbo.AttendanceSourceDay
+  planning dbo.Employee > dbo.BonusRecord
+  planning dbo.Employee > dbo.CanteenToken
+  planning dbo.Employee > dbo.CompOffBalance
+  planning dbo.Employee > dbo.CompOffRequest
+  planning dbo.Employee > dbo.CompOffTransaction
+  planning dbo.Employee > dbo.DailyAttendance
+  planning dbo.Employee > dbo.DailyAttendanceHistory
+  planning dbo.Employee > dbo.DoubleMachineEntry
+  planning dbo.Employee > dbo.DoubleMachineIncentive
+  planning dbo.Employee > dbo.EmployeeActivity
+  planning dbo.Employee > dbo.EmployeeAssetAllocation
+  planning dbo.Employee > dbo.EmployeeBankDetail
+  planning dbo.Employee > dbo.EmployeeBenefit
+  planning dbo.Employee > dbo.EmployeeContactDetails
+  planning dbo.Employee > dbo.EmployeeCtc
+  planning dbo.Employee > dbo.EmployeeCtc > dbo.EmployeeCtcComponent
+  planning dbo.Employee > dbo.EmployeeDeductionExclusion
+  planning dbo.Employee > dbo.EmployeeDependent
+  planning dbo.Employee > dbo.EmployeeDocument
+  planning dbo.Employee > dbo.EmployeeEducation
+  planning dbo.Employee > dbo.EmployeeEmergencyContact
+  planning dbo.Employee > dbo.EmployeeExperience
+  planning dbo.Employee > dbo.EmployeeKyc
+  planning dbo.Employee > dbo.EmployeePassport
+  planning dbo.Employee > dbo.EmployeeProjectAllocation
+  planning dbo.Employee > dbo.EmployeeSalaryRevision
+  planning dbo.Employee > dbo.EmployeeSalaryRevision > dbo.EmployeeSalaryComponent
+  planning dbo.Employee > dbo.EmployeeSkill
+  planning dbo.Employee > dbo.ExitInterview
+  planning dbo.Employee > dbo.ExitInterview > dbo.FnFSettlement
+  planning dbo.Employee > dbo.ExitInterview > dbo.GratuityRecord
+  planning dbo.Employee > dbo.FnFSettlement
+  planning dbo.Employee > dbo.GratuityRecord
+  planning dbo.Employee > dbo.InterviewPanel
+  planning dbo.Employee > dbo.InterviewSchedule
+  planning dbo.Employee > dbo.InterviewSchedule > dbo.InterviewEvaluation
+  planning dbo.Employee > dbo.InterviewSchedule > dbo.InterviewEvaluationSummary
+  planning dbo.Employee > dbo.JobInfo
+  planning dbo.Employee > dbo.JoiningApprovalMatrix
+  planning dbo.Employee > dbo.LeaveApplication
+  planning dbo.Employee > dbo.LeaveBalance
+  planning dbo.Employee > dbo.Loan
+  planning dbo.Employee > dbo.Loan > dbo.LoanInstallment
+  planning dbo.Employee > dbo.ManualArrear
+  planning dbo.Employee > dbo.MispunchCorrection
+  planning dbo.Employee > dbo.MonthlyAttendanceSummary
+  planning dbo.Employee > dbo.OnDutyRequest
+  planning dbo.Employee > dbo.OTRequest
+  planning dbo.Employee > dbo.PayrollLine
+  planning dbo.Employee > dbo.PayrollLine > dbo.PayrollLineComponent
+  planning dbo.Employee > dbo.PermissionRequest
+  planning dbo.Employee > dbo.PersonalDetails
+  planning dbo.Employee > dbo.PetrolAllowanceEntry
+  planning dbo.Employee > dbo.PmsIncentive
+  planning dbo.Employee > dbo.SalaryArrear
+  planning dbo.Employee > dbo.SalaryArrear > dbo.SalaryArrearMonth
+  planning dbo.Employee > dbo.SalaryRevisionRequest
+  planning dbo.Employee > dbo.SalaryRevisionRequest > dbo.SalaryArrear
+  planning dbo.Employee > dbo.SalaryRevisionRequest > dbo.SalaryArrear > dbo.SalaryArrearMonth
+  planning dbo.Employee > dbo.SalaryRevisionRequest > dbo.SalaryRevisionComponent
+  planning dbo.Employee > dbo.SalaryStructure
+  planning dbo.Employee > dbo.ShiftAssignmentOverride
+  planning dbo.Employee > dbo.ShiftChangeNotification
+  planning dbo.Employee > dbo.ShiftChangeRequest
+  planning dbo.Employee > dbo.TdsInvestmentDeclaration
+  planning dbo.Employee > dbo.TdsInvestmentDeclaration > dbo.TdsInvestmentProof
+  planning dbo.Employee > dbo.VisitorGatePass
+  counting delete AnnouncementRead
+  counting delete AttendanceSourceDay
+  counting nullify BiometricAttendanceImport.matchedEmployeeId
+  counting delete BonusRecord
+  counting nullify CallInterview.recruiterId
+  counting nullify Candidate.convertedEmployeeId
+  counting nullify CandidateChecklistItem.updatedById
+  counting nullify CandidateDocument.verifiedById
+  counting nullify CandidateJoining.approverId
+  counting delete CanteenToken
+  counting delete CompOffBalance
+  counting delete CompOffRequest
+  counting delete CompOffTransaction
+  counting delete DailyAttendance
+  counting delete DailyAttendanceHistory
+  counting nullify DesignationLevel.defaultApproverId
+  counting delete DoubleMachineEntry
+  counting delete DoubleMachineIncentive
+  counting nullify Employee.reportingManagerId
+  counting nullify Employee.secondReportingManagerId
+  counting delete EmployeeActivity
+  counting delete EmployeeAssetAllocation
+  counting delete EmployeeBankDetail
+  counting delete EmployeeBenefit
+  counting delete EmployeeContactDetails
+  counting delete EmployeeCtcComponent
+  counting delete EmployeeCtc
+  counting delete EmployeeDeductionExclusion
+  counting delete EmployeeDependent
+  counting delete EmployeeDocument
+  counting delete EmployeeEducation
+  counting delete EmployeeEmergencyContact
+  counting delete EmployeeExperience
+  counting delete EmployeeKyc
+  counting delete EmployeePassport
+  counting delete EmployeeProjectAllocation
+  counting delete EmployeeSalaryComponent
+  counting nullify SalaryRevisionRequest.appliedRevisionId
+  counting delete EmployeeSalaryRevision
+  counting delete EmployeeSkill
+  counting delete FnFSettlement
+  counting delete GratuityRecord
+  counting delete ExitInterview
+  counting delete FnFSettlement
+  counting delete GratuityRecord
+  counting nullify Internship.mentorId
+  counting nullify InterviewEvaluation.submittedById
+  counting delete InterviewPanel
+  counting delete InterviewEvaluation
+  counting delete InterviewEvaluationSummary
+  counting delete InterviewSchedule
+  counting delete JobInfo
+  counting delete JoiningApprovalMatrix
+  counting nullify JoiningForm.verifiedById
+  counting nullify DailyAttendance.leaveApplicationId
+  counting delete LeaveApplication
+  counting delete LeaveBalance
+  counting delete LoanInstallment
+  counting delete Loan
+  counting delete ManualArrear
+  counting delete MispunchCorrection
+  counting delete MonthlyAttendanceSummary
+  counting nullify OfferLetter.reportingManagerId
+  counting delete OnDutyRequest
+  counting delete OTRequest
+  counting delete PayrollLineComponent
+  counting delete PayrollLine
+  counting delete PermissionRequest
+  counting delete PersonalDetails
+  counting delete PetrolAllowanceEntry
+  counting delete PmsIncentive
+  counting delete SalaryArrearMonth
+  counting delete SalaryArrear
+  counting delete SalaryArrearMonth
+  counting delete SalaryArrear
+  counting delete SalaryRevisionComponent
+  counting delete SalaryRevisionRequest
+  counting delete SalaryStructure
+  counting delete ShiftAssignmentOverride
+  counting delete ShiftChangeNotification
+  counting delete ShiftChangeRequest
+  counting delete TdsInvestmentProof
+  counting delete TdsInvestmentDeclaration
+  counting delete VisitorGatePass

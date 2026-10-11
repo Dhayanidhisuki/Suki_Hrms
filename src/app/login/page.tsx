@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { Checkbox, useToast } from '@/components/ui';
+import { clearCurrentUser } from '@/lib/currentUser';
 
 const BLUE = '#1d6fbf';
 const BLUE_DEEP = '#0c4ea3';
@@ -60,6 +61,7 @@ export default function LoginPage() {
         throw new Error(message);
       }
 
+      clearCurrentUser();
       router.push('/');
       router.refresh();
     } catch (err) {

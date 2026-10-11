@@ -37,7 +37,15 @@ const W = {
 export async function generateFnfStatementPdf(settlementId: number): Promise<Uint8Array> {
   const stmt = await loadKunFnfStatement(settlementId);
   if (!stmt) throw new Error('Settlement not found');
+  return renderFnfStatementPdf(stmt);
+}
 
+/**
+ * Draw the statement for an already-loaded KunFnfStatement. Split from the
+ * DB loader so document-template uploads can sit under the same layout (and
+ * so a sample statement can be rendered without a real settlement row).
+ */
+export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   // The statement's own dates are display strings, so there is no date to
   // anchor to — the fixed fallback still makes the bytes reproducible, which

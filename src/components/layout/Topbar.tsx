@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import NotificationDropdown from "./NotificationDropdown";
+import TopbarCalendar from "./TopbarCalendar";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
 import VoiceSearchButton from "@/components/assistant/VoiceSearchButton";
@@ -60,8 +61,10 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
   // null = closed; [] = searched but nothing matched; entries = ambiguous, pick one
   const [suggestions, setSuggestions] = useState<RegistryEntry[] | null>(null);
   const [now, setNow] = useState<Date | null>(null);
+  const [calOpen, setCalOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
+  const calRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,10 +86,6 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
       cancelled = true;
     };
   }, []);
-
-  // Voice search + typed navigation is reporting-manager-only for now — see
-  // the plan for the one-line removal of this gate once rolled out fully.
-  const isManager = !!fullMe?.isManager;
 
   const goTo = (entry: RegistryEntry) => {
     router.push(entry.route);
@@ -122,20 +121,30 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setSuggestions(null);
       }
+      if (calRef.current && !calRef.current.contains(e.target as Node)) {
+        setCalOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCalOpen(false);
     };
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const formattedDate = now
     ? now.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
     : "";
   const formattedTime = now
-    ? now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
+    ? now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
     : "";
 
   return (
-    <header className="relative z-40 mx-4 mt-4 flex h-14 shrink-0 items-center justify-between gap-3 rounded-3xl border border-[var(--topbar-border)] bg-[var(--topbar-bg)] px-4 text-[var(--text-primary)] shadow-[0_1px_3px_rgba(0,0,0,0.03)] md:px-5">
+    <header className="relative z-40 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--topbar-border)] bg-[var(--topbar-bg)] px-4 text-[var(--text-primary)] md:px-5">
       {/* Left: sidebar toggle + global search */}
       <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
         <button
@@ -161,19 +170,17 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
               if (e.key === "Enter") runSearch();
               if (e.key === "Escape") setSuggestions(null);
             }}
-            placeholder={isManager ? "Search or ask, e.g. \"open attendance\"..." : "Search employees, leave, payroll, reports..."}
-            className={`h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 ${isManager ? "pr-9" : "pr-3"} font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]`}
+            placeholder={'Search or ask, e.g. "open attendance"...'}
+            className="h-8 w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] pl-8 pr-9 font-sans text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] transition-all focus:border-[var(--primary)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
           />
-          {isManager && (
-            <VoiceSearchButton
-              className="absolute right-2 top-1/2 -translate-y-1/2"
-              onInterim={(text) => setQuery(text)}
-              onTranscript={(text) => {
-                setQuery(text);
-                runSearch(text);
-              }}
-            />
-          )}
+          <VoiceSearchButton
+            className="absolute right-2 top-1/2 -translate-y-1/2"
+            onInterim={(text) => setQuery(text)}
+            onTranscript={(text) => {
+              setQuery(text);
+              runSearch(text);
+            }}
+          />
           {suggestions !== null && (
             <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] py-1 shadow-xl">
               {suggestions.length === 0 ? (
@@ -199,10 +206,19 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
       <div className="flex shrink-0 items-center gap-2.5">
         <ThemeSwitcher />
 
-        <div className="hidden items-center gap-2 rounded-full border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-xs lg:flex">
-          <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-          <span>{formattedDate}</span>
-          <span className="font-mono font-bold text-[var(--text-primary)]">{formattedTime}</span>
+        <div className="relative hidden lg:block" ref={calRef}>
+          <button
+            type="button"
+            onClick={() => setCalOpen((v) => !v)}
+            aria-expanded={calOpen}
+            title="Open calendar — pick a date to see that day's data"
+            className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-xs transition-colors hover:bg-[var(--primary-light)] hover:text-[var(--primary)]"
+          >
+            <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <span>{formattedDate}</span>
+            <span className="font-mono font-bold text-[var(--text-primary)]">{formattedTime}</span>
+          </button>
+          {calOpen && <TopbarCalendar />}
         </div>
 
         <NotificationDropdown />

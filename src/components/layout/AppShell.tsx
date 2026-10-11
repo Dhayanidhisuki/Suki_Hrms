@@ -6,27 +6,19 @@ import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import AssistantWidget from "@/components/assistant/AssistantWidget";
 import { AnnouncementPopup } from "@/components/ess/AnnouncementPopup";
-import { fetchCurrentUser } from "@/lib/currentUser";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [isManager, setIsManager] = useState(false);
   const pathname = usePathname();
 
-  // Assistant is reporting-manager-only for now — remove this gate (and the
-  // isManager check below) to enable it project-wide once proven.
-  useEffect(() => {
-    let cancelled = false;
-    fetchCurrentUser().then((me) => {
-      if (!cancelled) setIsManager(!!me?.isManager);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const isAuthPage =
+    pathname === "/login" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname.startsWith("/portal");
 
   // Restore the rail state after mount — reading localStorage during render
   // would desync the server-rendered markup.
@@ -53,12 +45,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  if (
-    pathname === "/login" ||
-    pathname === "/forgot-password" ||
-    pathname === "/reset-password" ||
-    pathname.startsWith("/portal")
-  ) {
+  if (isAuthPage) {
     return <>{children}</>;
   }
 
@@ -73,8 +60,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onMenuClick={handleMenuClick} />
         <main className="min-w-0 flex-1 overflow-x-auto px-4 py-4 md:py-5">{children}</main>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-main)] px-4 py-3 text-[11px] text-[var(--text-muted)] md:px-5">
+          <span>© {new Date().getFullYear()} Suki Software Solutions Pvt Ltd. All rights reserved</span>
+          <span className="flex items-center gap-5">
+            <a
+              href="https://sukisoft.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-[var(--primary)]"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="https://sukisoft.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-[var(--primary)]"
+            >
+              Terms of Use
+            </a>
+          </span>
+        </footer>
       </div>
-      {isManager && <AssistantWidget />}
+      <AssistantWidget />
       {/* Unread-announcement card for EVERY signed-in user — it was ESS-
           dashboard-only, so admin/HR logins never saw it. Renders nothing
           when there's nothing unread (or the login has no employee row to

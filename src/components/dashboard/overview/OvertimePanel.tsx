@@ -1,0 +1,451 @@
+'use client';
+
+/**
+ * Overtime panel — replaces the old "Attendance %" trend.
+ *
+ * OT hours per day / month / year for the picked range, built entirely
+ * client-side from /api/reports/attendance/overtime?detail=1 (one request per
+ * month in range, cached). Clicking a bar opens the people behind it: for a
+ * day that's check-in / check-out / OT minutes per employee; for a month or
+ * year it's each person's rolled-up totals.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { OverlayModal } from '@/components/ui/OverlayModal';
+import { ReportBarChart } from '@/components/ui/ReportCharts';
+import { Panel, PanelEmpty } from './Panel';
+
+const nf = new Intl.NumberFormat('en-IN');
+const ALL = 'All';
+
+type OtGranularity = 'day' | 'month' | 'year';
+
+const GRAN_TITLE: Record<OtGranularity, string> = {
+  day: 'Daily',
+  month: 'Monthly',
+  year: 'Yearly',
+};
+
+interface OtDayRow {
+  employeeCode: string;
+  employeeName: string;
+  department: string;
+  date: string; // YYYY-MM-DD
+  dayOfWeek: string;
+  shiftCode: string;
+  status: string;
+  inTime: string; // HH:MM:SS or '—'
+  outTime: string;
+  otMinutesCalculated: number;
+  otMinutesApproved: number | null;
+  payableOtMinutes: number;
+  payableStatus: string;
+  dayType: string;
+}
+
+interface Bucket {
+  key: string;
+  label: string;
+  /** OT minutes (calculated) summed over the bucket. */
+  minutes: number;
+  /** Raw rows inside the bucket — used by the detail dialog. */
+  rows: OtDayRow[];
+}
+
+function minLabel(m: number): string {
+  const h = Math.floor(m / 60);
+  const r = Math.round(m % 60);
+  return h > 0 ? `${h}h ${String(r).padStart(2, '0')}m` : `${r}m`;
+}
+
+function hoursLabel(m: number): string {
+  return `${(m / 60).toFixed(1)}h`;
+}
+
+/** 'YYYY-MM-DD' → '12 Oct'. */
+function dayLabel(iso: string): string {
+  const d = new Date(`${iso}T00:00:00`);
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+function monthLabel(ym: string): string {
+  const d = new Date(`${ym}-01T00:00:00`);
+  return d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+}
+
+/** Every 'YYYY-MM' between two ISO dates (inclusive), capped at 14. */
+function monthsBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  const d = new Date(`${from.slice(0, 7)}-01T00:00:00Z`);
+  const end = new Date(`${to.slice(0, 7)}-01T00:00:00Z`);
+  while (d <= end && out.length < 14) {
+    out.push(d.toISOString().slice(0, 7));
+    d.setUTCMonth(d.getUTCMonth() + 1);
+  }
+  return out;
+}
+
+/** Every 'YYYY-MM-DD' between two ISO dates (inclusive), capped at 62. */
+function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  const d = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  while (d <= end && out.length < 62) {
+    out.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+
+function empKey(r: OtDayRow): string {
+  return `${r.employeeCode} · ${r.employeeName}`;
+}
+
+const PAYABLE_LABEL: Record<string, string> = {
+  payable_cash: 'Payable',
+  payable_no_workflow: 'Payable',
+  comp_off: 'Comp-off',
+  pending: 'Pending',
+  rejected: 'Rejected',
+  not_payable: '—',
+};
+
+export function OvertimePanel({ asOf }: { asOf: string }) {
+  const todayIso = asOf.slice(0, 10);
+  const [granularity, setGranularity] = useState<OtGranularity>('day');
+  const [from, setFrom] = useState(`${todayIso.slice(0, 7)}-01`);
+  const [to, setTo] = useState(todayIso);
+  const [employee, setEmployee] = useState(ALL);
+  const [rowsByMonth, setRowsByMonth] = useState<Record<string, OtDayRow[]>>({});
+  const [loadingMonths, setLoadingMonths] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Bucket | null>(null);
+  const fetchedMonths = useRef(new Set<string>());
+
+  // Fetch ?detail=1 for every month the range touches. Months are immutable
+  // enough to cache for the session (today's can only grow, and re-selecting
+  // it refetches anyway since the range moves).
+  useEffect(() => {
+    if (!from || !to || from > to) return;
+    const months = monthsBetween(from, to);
+    const missing = months.filter((m) => !fetchedMonths.current.has(m));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    setLoadingMonths(true);
+    setFetchError(null);
+    Promise.all(
+      missing.map(async (m) => {
+        const [y, mo] = m.split('-').map(Number);
+        const res = await fetch(
+          `/api/reports/attendance/overtime?year=${y}&month=${mo}&detail=1`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error ?? `Request failed (${res.status})`);
+        }
+        const json = await res.json();
+        return [m, (json.rows ?? []) as OtDayRow[]] as const;
+      })
+    )
+      .then((results) => {
+        if (cancelled) return;
+        for (const [m] of results) fetchedMonths.current.add(m);
+        setRowsByMonth((prev) => {
+          const next = { ...prev };
+          for (const [m, rows] of results) next[m] = rows;
+          return next;
+        });
+      })
+      .catch((e) => {
+        if (!cancelled) setFetchError(e instanceof Error ? e.message : 'Could not load OT data');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMonths(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to]);
+
+  const allRows = useMemo(
+    () => monthsBetween(from, to).flatMap((m) => rowsByMonth[m] ?? []),
+    [rowsByMonth, from, to]
+  );
+
+  const employees = useMemo(
+    () => Array.from(new Set(allRows.map(empKey))).sort(),
+    [allRows]
+  );
+
+  const scoped = useMemo(
+    () =>
+      allRows.filter(
+        (r) =>
+          r.date >= from &&
+          r.date <= to &&
+          (employee === ALL || empKey(r) === employee)
+      ),
+    [allRows, from, to, employee]
+  );
+
+  const buckets = useMemo<Bucket[]>(() => {
+    if (granularity === 'day') {
+      return daysBetween(from, to).map((d) => {
+        const rows = scoped.filter((r) => r.date === d);
+        return {
+          key: d,
+          label: dayLabel(d),
+          minutes: rows.reduce((s, r) => s + r.otMinutesCalculated, 0),
+          rows,
+        };
+      });
+    }
+    const map = new Map<string, Bucket>();
+    for (const r of scoped) {
+      const key = granularity === 'month' ? r.date.slice(0, 7) : r.date.slice(0, 4);
+      let b = map.get(key);
+      if (!b) {
+        b = {
+          key,
+          label: granularity === 'month' ? monthLabel(key) : key,
+          minutes: 0,
+          rows: [],
+        };
+        map.set(key, b);
+      }
+      b.minutes += r.otMinutesCalculated;
+      b.rows.push(r);
+    }
+    return Array.from(map.values()).sort((a, b) => (a.key < b.key ? -1 : 1));
+  }, [scoped, granularity, from, to]);
+
+  const chartData = useMemo(
+    () => buckets.map((b) => ({ ...b, hours: Number((b.minutes / 60).toFixed(1)) })),
+    [buckets]
+  );
+
+  const totals = useMemo(
+    () => ({
+      minutes: scoped.reduce((s, r) => s + r.otMinutesCalculated, 0),
+      people: new Set(scoped.map(empKey)).size,
+    }),
+    [scoped]
+  );
+
+  /** Per-employee rollup inside the clicked bucket (month/year dialogs). */
+  const detailRows = useMemo(() => {
+    if (!selected) return [];
+    const map = new Map<
+      string,
+      { name: string; days: number; calc: number; approved: number; payable: number }
+    >();
+    for (const r of selected.rows) {
+      const key = empKey(r);
+      let x = map.get(key);
+      if (!x) {
+        x = { name: key, days: 0, calc: 0, approved: 0, payable: 0 };
+        map.set(key, x);
+      }
+      x.days += 1;
+      x.calc += r.otMinutesCalculated;
+      x.approved += r.otMinutesApproved ?? 0;
+      x.payable += r.payableOtMinutes;
+    }
+    return Array.from(map.values()).sort((a, b) => b.calc - a.calc);
+  }, [selected]);
+
+  const rangeInvalid = from > to;
+
+  return (
+    <Panel
+      title="Overtime"
+      caption={
+        rangeInvalid
+          ? 'From date is after To date'
+          : `${GRAN_TITLE[granularity]} OT · ${hoursLabel(totals.minutes)} · ${totals.people} employee${totals.people === 1 ? '' : 's'}`
+      }
+      action={
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
+            {(['day', 'month', 'year'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setGranularity(g)}
+                className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
+                  granularity === g
+                    ? 'bg-[var(--primary)] text-white'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {g === 'day' ? 'Daily' : g === 'month' ? 'Monthly' : 'Yearly'}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      {/* Filters: employee + from/to range. */}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <select
+          value={employee}
+          onChange={(e) => setEmployee(e.target.value)}
+          aria-label="Filter OT by employee"
+          className="h-8 max-w-[200px] cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
+        >
+          <option value={ALL}>All Employees</option>
+          {employees.map((e) => (
+            <option key={e} value={e}>{e}</option>
+          ))}
+        </select>
+        <input
+          type="date"
+          value={from}
+          max={to}
+          onChange={(e) => e.target.value && setFrom(e.target.value)}
+          aria-label="OT from date"
+          className="h-8 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
+        />
+        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>to</span>
+        <input
+          type="date"
+          value={to}
+          min={from}
+          max={todayIso}
+          onChange={(e) => e.target.value && setTo(e.target.value)}
+          aria-label="OT to date"
+          className="h-8 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
+        />
+        {loadingMonths && (
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Loading…</span>
+        )}
+      </div>
+
+      {rangeInvalid ? (
+        <PanelEmpty message="Pick a valid date range — From must be on or before To." />
+      ) : fetchError && chartData.length === 0 ? (
+        <PanelEmpty message={`Could not load overtime: ${fetchError}`} />
+      ) : loadingMonths && chartData.length === 0 ? (
+        <div style={{ height: 280 }}>
+          <ReportBarChart data={[]} loading />
+        </div>
+      ) : chartData.every((b) => b.minutes === 0) && !loadingMonths ? (
+        <PanelEmpty message="No overtime recorded in this range." />
+      ) : (
+        <div style={{ height: 280 }} className="chart-clickable">
+          <ReportBarChart
+            data={chartData}
+            xKey="label"
+            yKey="hours"
+            seriesName="OT hours"
+            axisFormatter={(v) => `${v}h`}
+            valueFormatter={(v) => `${v}h`}
+            xTickFontSize={10}
+            xTickAngle={chartData.length > 14 ? -30 : 0}
+            xTickHeight={chartData.length > 14 ? 52 : 30}
+            onBarClick={(row) => {
+              const b = row as unknown as Bucket;
+              if (b && Array.isArray(b.rows)) setSelected(b);
+            }}
+          />
+        </div>
+      )}
+
+      <OverlayModal
+        open={selected != null}
+        onClose={() => setSelected(null)}
+        title={selected ? `${selected.label} overtime` : 'Overtime'}
+        subtitle={`${GRAN_TITLE[granularity]} view · ${employee === ALL ? 'all employees' : employee}`}
+        size="lg"
+      >
+        {!selected ? null : selected.rows.length === 0 ? (
+          <p className="pb-6 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+            No OT rows in this period.
+          </p>
+        ) : granularity === 'day' ? (
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr
+                className="border-b text-left text-[11px] uppercase tracking-wide"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
+              >
+                <th className="pb-2 font-semibold">Employee</th>
+                <th className="pb-2 text-right font-semibold">Check-in</th>
+                <th className="pb-2 text-right font-semibold">Check-out</th>
+                <th className="pb-2 text-right font-semibold">OT worked</th>
+                <th className="pb-2 text-right font-semibold">Approved</th>
+                <th className="pb-2 text-right font-semibold">Payable</th>
+                <th className="pb-2 text-right font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...selected.rows]
+                .sort((a, b) => b.otMinutesCalculated - a.otMinutesCalculated)
+                .map((r, i) => (
+                  <tr key={`${r.employeeCode}-${r.date}-${i}`} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                    <td className="py-2.5 pr-3 font-medium" style={{ color: 'var(--text-primary)' }}>
+                      {empKey(r)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {r.inTime.slice(0, 5)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {r.outTime.slice(0, 5)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                      {minLabel(r.otMinutesCalculated)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {r.otMinutesApproved != null ? minLabel(r.otMinutesApproved) : '—'}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                      {r.payableOtMinutes > 0 ? minLabel(r.payableOtMinutes) : '—'}
+                    </td>
+                    <td className="py-2.5 text-right" style={{ color: 'var(--text-muted)' }}>
+                      {PAYABLE_LABEL[r.payableStatus] ?? r.payableStatus}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        ) : (
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr
+                className="border-b text-left text-[11px] uppercase tracking-wide"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
+              >
+                <th className="pb-2 font-semibold">Employee</th>
+                <th className="pb-2 text-right font-semibold">OT days</th>
+                <th className="pb-2 text-right font-semibold">OT worked</th>
+                <th className="pb-2 text-right font-semibold">Approved</th>
+                <th className="pb-2 text-right font-semibold">Payable</th>
+              </tr>
+            </thead>
+            <tbody>
+              {detailRows.map((r) => (
+                <tr key={r.name} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                  <td className="py-2.5 pr-3 font-medium" style={{ color: 'var(--text-primary)' }}>
+                    {r.name}
+                  </td>
+                  <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    {nf.format(r.days)}
+                  </td>
+                  <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    {minLabel(r.calc)}
+                  </td>
+                  <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {r.approved > 0 ? minLabel(r.approved) : '—'}
+                  </td>
+                  <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    {r.payable > 0 ? minLabel(r.payable) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </OverlayModal>
+    </Panel>
+  );
+}

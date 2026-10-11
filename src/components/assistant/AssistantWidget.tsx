@@ -72,21 +72,25 @@ function answerFor(query: string, registry: RegistryEntry[], pathname: string): 
 }
 
 /**
- * Floating bottom-right assistant — reporting-manager-only for now (see
- * isManager gate at the mount site in AppShell.tsx). Purely deterministic:
- * matches the question against the app's own route registry, no LLM call.
+ * Floating bottom-right assistant — shown to every signed-in user; its
+ * answers stay scoped because the route registry filters out pages the
+ * caller can't see. Purely deterministic: matches the question against the
+ * app's own route registry, no LLM call.
  */
 export default function AssistantWidget() {
   const router = useRouter();
   const pathname = usePathname();
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [open, setOpen] = useState(false);
+  const [teaserVisible, setTeaserVisible] = useState(true);
+  const [teaserFading, setTeaserFading] = useState(false);
   const [input, setInput] = useState('');
   const [speaking, setSpeaking] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: 0, from: 'assistant', text: GREETING_TEXT },
   ]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const nextMsgId = useRef(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,12 +106,23 @@ export default function AssistantWidget() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, open]);
 
+  // Greeting bubble: shows for the first ~10s after the shell mounts (i.e.
+  // after login), fades out, then stays gone until the next login.
+  useEffect(() => {
+    const fade = setTimeout(() => setTeaserFading(true), 9_500);
+    const gone = setTimeout(() => setTeaserVisible(false), 10_000);
+    return () => {
+      clearTimeout(fade);
+      clearTimeout(gone);
+    };
+  }, []);
+
   const registry = buildRouteRegistry(me);
 
   const send = (text: string, viaVoice = false) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const userMsg: ChatMessage = { id: Date.now() - 1, from: 'user', text: trimmed };
+    const userMsg: ChatMessage = { id: nextMsgId.current++, from: 'user', text: trimmed };
     const reply = answerFor(trimmed, registry, pathname);
     setMessages((prev) => [...prev, userMsg, reply]);
     setInput('');
@@ -147,6 +162,17 @@ export default function AssistantWidget() {
           </svg>
         )}
       </button>
+
+      {!open && teaserVisible && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`assistant-teaser fixed bottom-[6.75rem] right-6 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
+        >
+          <span className="assistant-teaser__dot" aria-hidden="true" />
+          Hi! I will help you — ask me anything
+        </button>
+      )}
 
       {open && (
         <div className="fixed bottom-24 right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl">

@@ -882,6 +882,7 @@ export const navigation: NavModule[] = [
           { label: "Branch Configuration", short: "Branch Config", href: "/admin/branch-configuration", ready: true },
           { label: "Salary Logic", href: "/admin/salary-logic", ready: true },
           { label: "Organization Chart", short: "Org Chart", href: "/admin/organization-chart", ready: true },
+          { label: "Document Templates", short: "Templates", href: "/admin/document-templates", ready: true },
         ],
       },
       {
