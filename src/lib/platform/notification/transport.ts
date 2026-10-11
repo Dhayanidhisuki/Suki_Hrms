@@ -41,7 +41,24 @@ export function setTransport(channel: ExternalChannel | string, transport: Notif
 export function getTransport(channel: string): NotificationTransport {
   let t = transports.get(channel);
   if (!t) {
-    t = new ConsoleTransport(channel);
+    // EMAIL resolves its real sender here — the same module instance the
+    // dispatcher reads. Boot-time setTransport() can't reach this map in dev
+    // (instrumentation compiles to a separate Turbopack bundle), so the
+    // provider check is done lazily where it's actually used.
+    if (channel === 'EMAIL') {
+      t = {
+        async send(d: DeliveryRow): Promise<TransportResult> {
+          const { isMailConfigured } = await import('@/lib/email/mailTransport');
+          if (isMailConfigured()) {
+            const { smtpTransport } = await import('@/lib/email/smtpTransport');
+            return smtpTransport.send(d);
+          }
+          return new ConsoleTransport('EMAIL').send(d);
+        },
+      };
+    } else {
+      t = new ConsoleTransport(channel);
+    }
     transports.set(channel, t);
   }
   return t;

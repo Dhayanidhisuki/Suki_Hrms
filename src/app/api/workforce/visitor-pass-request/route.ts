@@ -8,16 +8,19 @@ import { z } from 'zod';
 const requestSchema = z.object({
   visitorName: z.string().min(1).max(100),
   mobileNo: z.string().regex(/^\d{10}$/, 'Must be 10 digits'),
-  // The form submits '' for an untouched optional field, which .optional()
-  // does not treat as absent — so a blank email failed .email() and blocked
-  // every request. Normalise empty to undefined before validating.
-  email: z.preprocess((v) => (v === '' ? undefined : v), z.string().email().optional()),
+  // Required — the QR pass, mini pass and checkout reminder all go to the
+  // visitor's mailbox. Normalise '' to undefined before validating so a
+  // blank field reports "required" rather than "invalid email".
+  email: z.preprocess((v) => (v === '' ? undefined : v), z.string().email('Enter a valid visitor email')),
   address: z.string().max(500).optional(),
   visitorTypeValue: z.string().min(1),
   purposeValue: z.string().min(1),
-  visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  passType: z.enum(['GATE_PASS', 'WORK_PERMIT']).optional().default('GATE_PASS'),
+  // GATE_PASS → single-day visit: visitDate + planned in/out times, window is
+  // derived from them. WORK_PERMIT → a date range: validFrom → validTo.
+  visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   plannedInTime: z.string().optional().nullable(),
   plannedOutTime: z.string().optional().nullable(),
   noOfPersons: z.number().int().min(1).optional().default(1),
@@ -57,7 +60,14 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { createdAt: 'desc' },
     });
-    return NextResponse.json({ data });
+
+    // Same dropdown sources the admin "Add Visitor Details" form uses, so
+    // the ESS request collects identical fields instead of hardcoding them.
+    const [visitorTypes, purposes] = await Promise.all([
+      prisma.dropdownMaster.findMany({ where: { category: 'visitor_type', isActive: true, deletedAt: null }, orderBy: { sortOrder: 'asc' }, select: { label: true, value: true } }),
+      prisma.dropdownMaster.findMany({ where: { category: 'visitor_purpose', isActive: true, deletedAt: null }, orderBy: { sortOrder: 'asc' }, select: { label: true, value: true } }),
+    ]);
+    return NextResponse.json({ data, options: { visitorTypes, purposes } });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to fetch visitor passes' },
@@ -99,6 +109,29 @@ export async function POST(request: NextRequest) {
     const data = parsed.data;
     const qrValidMinutes = Math.round(data.qrValidHours * 60);
 
+    // Work permit → explicit date range. Gate pass → the visit day carries
+    // the planned times; fall back to the whole day when they're missing.
+    const isPermit = data.passType === 'WORK_PERMIT';
+    const anchor = isPermit ? data.validFrom : data.visitDate;
+    if (!anchor) {
+      return NextResponse.json(
+        { error: isPermit ? 'Valid From is required for a permit' : 'Visit Date is required for a pass' },
+        { status: 400 }
+      );
+    }
+    if (isPermit && !data.validTo) {
+      return NextResponse.json({ error: 'Valid To is required for a permit' }, { status: 400 });
+    }
+    const atTime = (time: string | null | undefined, fallback: string) =>
+      new Date(`${anchor}T${time ?? fallback}:00`);
+    const validFrom = data.validFrom
+      ? new Date(`${data.validFrom}T00:00:00`)
+      : atTime(data.plannedInTime, '00:00');
+    const validTo = data.validTo
+      ? new Date(`${data.validTo}T23:59:59`)
+      : atTime(data.plannedOutTime, '23:59');
+    const visitDate = data.visitDate ? new Date(data.visitDate) : validFrom;
+
     const pass = await prisma.$transaction(async (tx) => {
       const gatePassNo = await generateGatePassNo(tx, employee.companyId, data.visitorTypeValue);
       const qrToken = generateQrToken();
@@ -108,7 +141,7 @@ export async function POST(request: NextRequest) {
           companyId: employee.companyId,
           gatePassNo,
           qrToken,
-          passType: 'VISITOR',
+          passType: data.passType,
           status: 'PENDING_APPROVAL',
           visitorName: data.visitorName,
           mobileNo: data.mobileNo,
@@ -116,9 +149,9 @@ export async function POST(request: NextRequest) {
           address: data.address || null,
           visitorTypeValue: data.visitorTypeValue,
           purposeValue: data.purposeValue,
-          visitDate: new Date(data.visitDate),
-          validFrom: new Date(data.validFrom),
-          validTo: new Date(data.validTo),
+          visitDate,
+          validFrom,
+          validTo,
           plannedInTime: data.plannedInTime || null,
           plannedOutTime: data.plannedOutTime || null,
           noOfPersons: data.noOfPersons,

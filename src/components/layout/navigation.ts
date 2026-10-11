@@ -531,6 +531,7 @@ export const navigation: NavModule[] = [
       {
         label: "Gate",
         items: [
+          { label: "Security Desk", href: "/visitor/security-desk", ready: true },
           { label: "Gate Inward", href: "/visitor/gate-inward", ready: true },
           { label: "Gate Outward", href: "/visitor/gate-outward", ready: true },
         ],
@@ -730,7 +731,6 @@ export const navigation: NavModule[] = [
         label: "Visitor Pass",
         items: [
           { label: "Visitor Pass Request", short: "Pass Request", href: "/ess/visitor-request", ready: true },
-          { label: "Visitor Pass Approval", short: "Pass Approval", href: "/ess/visitor-approval", ready: true },
         ],
       },
     ],

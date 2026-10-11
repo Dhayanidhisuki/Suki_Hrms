@@ -14,6 +14,9 @@ const schema = z.object({
   defaultQrMaxScans: z.coerce.number().int().min(1).max(500).optional(),
   allowEmergencyWalkIn: z.boolean().optional(),
   photoRequiredOnCheckIn: z.boolean().optional(),
+  earlyCheckInGraceMinutes: z.coerce.number().int().min(0).max(240).optional(),
+  checkOutGraceMinutes: z.coerce.number().int().min(0).max(480).optional(),
+  checkoutReminderMinutes: z.coerce.number().int().min(0).max(240).optional(),
   overdueEscalationEmpId: z.preprocess((v) => (v === '' || v == null ? null : v), z.coerce.number().int().positive().nullable()).optional(),
 });
 

@@ -75,8 +75,12 @@ export default function GatePassFormModal({
     if (!values.purposeValue) errs.purposeValue = 'Purpose is required';
     if (!values.personToMeetId) errs.personToMeetId = 'Person to meet is required';
     if (!values.visitDate) errs.visitDate = 'Visit date is required';
-    if (!values.validFrom) errs.validFrom = 'Valid from is required';
-    if (!values.validTo) errs.validTo = 'Valid to is required';
+    // Same rule as the ESS request: a Pass derives its window from the visit
+    // date + planned times; a Permit asks for the date range explicitly.
+    if (values.passType === 'WORK_PERMIT') {
+      if (!values.validFrom) errs.validFrom = 'Valid from is required';
+      if (!values.validTo) errs.validTo = 'Valid to is required';
+    }
     if (values.qrValidHours === undefined || values.qrValidHours === '') errs.qrValidHours = 'QR validity is required';
     if (walkIn && !String(values.walkInReason ?? '').trim()) errs.walkInReason = 'Walk-in reason is required';
     setErrors(errs);
@@ -89,6 +93,13 @@ export default function GatePassFormModal({
     setSubmitting(true);
     try {
       const payload = { ...values };
+      // For a Pass the window comes from the visit date + planned times —
+      // same derivation the ESS request API does.
+      if (payload.passType !== 'WORK_PERMIT' && payload.visitDate) {
+        const d = String(payload.visitDate).slice(0, 10);
+        payload.validFrom = `${d}T${payload.plannedInTime || '09:00'}`;
+        payload.validTo = `${d}T${payload.plannedOutTime || '23:59'}`;
+      }
       if (walkIn) {
         payload.isWalkIn = true;
         payload.status = 'PENDING_APPROVAL';
@@ -260,30 +271,32 @@ export default function GatePassFormModal({
                 {errors.visitDate && <span className="text-xs text-red-500">{errors.visitDate}</span>}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={labelClass}>Valid From *</label>
-                  <input
-                    type="datetime-local"
-                    value={values.validFrom as string | undefined}
-                    onChange={(e) => handleChange('validFrom', e.target.value)}
-                    className={inputClass}
-                    style={baseStyle}
-                  />
-                  {errors.validFrom && <span className="text-xs text-red-500">{errors.validFrom}</span>}
+              {values.passType === 'WORK_PERMIT' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>Valid From *</label>
+                    <input
+                      type="datetime-local"
+                      value={values.validFrom as string | undefined}
+                      onChange={(e) => handleChange('validFrom', e.target.value)}
+                      className={inputClass}
+                      style={baseStyle}
+                    />
+                    {errors.validFrom && <span className="text-xs text-red-500">{errors.validFrom}</span>}
+                  </div>
+                  <div>
+                    <label className={labelClass}>Valid To *</label>
+                    <input
+                      type="datetime-local"
+                      value={values.validTo as string | undefined}
+                      onChange={(e) => handleChange('validTo', e.target.value)}
+                      className={inputClass}
+                      style={baseStyle}
+                    />
+                    {errors.validTo && <span className="text-xs text-red-500">{errors.validTo}</span>}
+                  </div>
                 </div>
-                <div>
-                  <label className={labelClass}>Valid To *</label>
-                  <input
-                    type="datetime-local"
-                    value={values.validTo as string | undefined}
-                    onChange={(e) => handleChange('validTo', e.target.value)}
-                    className={inputClass}
-                    style={baseStyle}
-                  />
-                  {errors.validTo && <span className="text-xs text-red-500">{errors.validTo}</span>}
-                </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

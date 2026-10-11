@@ -26,6 +26,19 @@ export async function register() {
   const { startVisitorOverdueScheduler } = await import('./lib/visitorOverdue');
   startVisitorOverdueScheduler();
 
+  const { startCheckoutReminderScheduler } = await import('./lib/visitorCheckoutReminder');
+  startCheckoutReminderScheduler();
+
+  // Real email for the notification engine when a provider is configured
+  // (MS365 XOAUTH2 or classic SMTP); otherwise it keeps logging to console.
+  const { isMailConfigured } = await import('./lib/email/mailTransport');
+  if (isMailConfigured()) {
+    const { setTransport } = await import('./lib/platform/notification/transport');
+    const { smtpTransport } = await import('./lib/email/smtpTransport');
+    setTransport('EMAIL', smtpTransport);
+    console.log('[notification] EMAIL transport →', process.env.MS365_TENANT_ID ? 'MS365 XOAUTH2' : `SMTP ${process.env.SMTP_HOST}`);
+  }
+
   const { startAnnouncementScheduler } = await import('./lib/platform/announcement/scheduler');
   startAnnouncementScheduler();
 }

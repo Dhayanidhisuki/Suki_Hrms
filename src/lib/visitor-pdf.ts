@@ -94,6 +94,62 @@ export async function generateVisitorPassPdf(pass: PassWithIncludes): Promise<Ui
   return doc.save();
 }
 
+/**
+ * Mini pass — ID-card badge issued at the gate right after check-in.
+ * Carries the live gate photo + QR so reception/security can match face to
+ * pass. Emailed to the visitor on check-in and printed at the desk.
+ */
+export async function generateVisitorMiniPassPdf(pass: PassWithIncludes): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([340, 215]); // CR80-ish landscape badge
+  const { width, height } = page.getSize();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const accent = rgb(0.12, 0.62, 0.38);
+
+  page.drawRectangle({ x: 0, y: height - 34, width, height: 34, color: accent });
+  page.drawText(pass.company?.name ?? 'Suki HRMS', {
+    x: 14, y: height - 22, size: 11, font: bold, color: rgb(1, 1, 1),
+  });
+  page.drawText('VISITOR', { x: 14, y: height - 32, size: 7, font, color: rgb(1, 1, 1) });
+
+  // Gate photo, top-left block under the header.
+  if (pass.photoUrl) {
+    try {
+      const { readStoredFile } = await import('@/lib/file-storage');
+      const buf = await readStoredFile(pass.photoUrl.replace(/^\/api\/uploads\//, ''));
+      const img = /\.png$/i.test(pass.photoUrl) ? await doc.embedPng(buf) : await doc.embedJpg(buf);
+      page.drawImage(img, { x: 14, y: height - 130, width: 76, height: 88 });
+    } catch {
+      // photo unreadable — the badge still prints, just without the image
+    }
+  }
+
+  const tx = 100;
+  let ty = height - 52;
+  const put = (label: string, value: string, opts?: { size?: number; bold?: boolean }) => {
+    page.drawText(label, { x: tx, y: ty, size: 6.5, font, color: rgb(0.45, 0.45, 0.45) });
+    ty -= 11;
+    page.drawText(value || '—', { x: tx, y: ty, size: opts?.size ?? 9, font: opts?.bold ? bold : font, color: rgb(0.08, 0.08, 0.08) });
+    ty -= 12;
+  };
+
+  put('VISITOR', pass.visitorName, { size: 11, bold: true });
+  put('TO MEET', `${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}`.trim());
+  put('PURPOSE', pass.purposeValue ?? '—');
+  put('PASS NO', pass.gatePassNo, { bold: true });
+  put('VALID TILL', formatDateTime(pass.validTo), { size: 8 });
+
+  const qrImg = await embedQrPng(doc, pass.qrToken, 140);
+  page.drawImage(qrImg, { x: width - 78, y: height - 132, width: 66, height: 66 });
+
+  page.drawText('Show this pass at reception. Check out at the gate when leaving.', {
+    x: 14, y: 12, size: 6.5, font, color: rgb(0.45, 0.45, 0.45),
+  });
+
+  return doc.save();
+}
+
 export async function generateGatePassPdf(pass: PassWithIncludes): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([595, 842]); // A4

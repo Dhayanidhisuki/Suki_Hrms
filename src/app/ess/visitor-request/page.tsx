@@ -33,20 +33,24 @@ export default function VisitorPassRequestPage() {
   const [passes, setPasses] = useState<VisitorPass[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => ({
+    passType: 'GATE_PASS',
     visitorName: '',
     mobileNo: '',
     email: '',
     address: '',
-    visitorTypeValue: 'VENDOR',
-    purposeValue: 'BUSINESS',
+    visitorTypeValue: '',
+    purposeValue: '',
     visitDate: new Date().toISOString().split('T')[0],
     validFrom: new Date().toISOString().split('T')[0],
     validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    plannedInTime: '09:00',
+    plannedOutTime: '18:00',
     qrValidHours: 24,
     noOfPersons: 1,
-  });
+  }));
   const [submitting, setSubmitting] = useState(false);
+  const [options, setOptions] = useState<{ visitorTypes: { label: string; value: string }[]; purposes: { label: string; value: string }[] }>({ visitorTypes: [], purposes: [] });
 
   useEffect(() => {
     const fetchPasses = async () => {
@@ -59,6 +63,7 @@ export default function VisitorPassRequestPage() {
         }
         const data = await res.json();
         setPasses(data.data ?? []);
+        if (data.options) setOptions(data.options);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Failed to load visitor passes');
       } finally {
@@ -96,15 +101,18 @@ export default function VisitorPassRequestPage() {
       setPasses([newPass, ...passes]);
       setShowForm(false);
       setFormData({
+        passType: 'GATE_PASS',
         visitorName: '',
         mobileNo: '',
         email: '',
         address: '',
-        visitorTypeValue: 'VENDOR',
-        purposeValue: 'BUSINESS',
+        visitorTypeValue: '',
+        purposeValue: '',
         visitDate: new Date().toISOString().split('T')[0],
         validFrom: new Date().toISOString().split('T')[0],
         validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        plannedInTime: '09:00',
+        plannedOutTime: '18:00',
         qrValidHours: 24,
         noOfPersons: 1,
       });
@@ -158,6 +166,19 @@ export default function VisitorPassRequestPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Type <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={formData.passType}
+                  onChange={(e) => setFormData({ ...formData, passType: e.target.value })}
+                  className="form-control"
+                >
+                  <option value="GATE_PASS">Pass</option>
+                  <option value="WORK_PERMIT">Permit</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   Visitor Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -184,40 +205,124 @@ export default function VisitorPassRequestPage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Visit Date <span className="text-red-500">*</span>
+                  Visitor Email <span className="text-red-500">*</span>
                 </label>
                 <input
-                  type="date"
+                  type="email"
                   required
-                  value={formData.visitDate}
-                  onChange={(e) => setFormData({ ...formData, visitDate: e.target.value })}
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="form-control"
+                  placeholder="QR pass and mini pass are emailed here"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Valid From <span className="text-red-500">*</span>
+                  Visitor Type <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="date"
+                <select
                   required
-                  value={formData.validFrom}
-                  onChange={(e) => setFormData({ ...formData, validFrom: e.target.value })}
+                  value={formData.visitorTypeValue}
+                  onChange={(e) => setFormData({ ...formData, visitorTypeValue: e.target.value })}
                   className="form-control"
-                />
+                >
+                  <option value="" disabled>Select visitor type</option>
+                  {options.visitorTypes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Valid To <span className="text-red-500">*</span>
+                  Purpose <span className="text-red-500">*</span>
+                </label>
+                <select
+                  required
+                  value={formData.purposeValue}
+                  onChange={(e) => setFormData({ ...formData, purposeValue: e.target.value })}
+                  className="form-control"
+                >
+                  <option value="" disabled>Select purpose</option>
+                  {options.purposes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Visitor Address
                 </label>
                 <input
-                  type="date"
-                  required
-                  value={formData.validTo}
-                  onChange={(e) => setFormData({ ...formData, validTo: e.target.value })}
+                  type="text"
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   className="form-control"
+                  placeholder="Visitor's address (optional)"
                 />
               </div>
+              {formData.passType === 'GATE_PASS' ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Visit Date <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.visitDate}
+                      onChange={(e) => setFormData({ ...formData, visitDate: e.target.value })}
+                      className="form-control"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Planned Check-In Time <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={formData.plannedInTime}
+                      onChange={(e) => setFormData({ ...formData, plannedInTime: e.target.value })}
+                      className="form-control"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Planned Check-Out Time <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={formData.plannedOutTime}
+                      onChange={(e) => setFormData({ ...formData, plannedOutTime: e.target.value })}
+                      className="form-control"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Valid From <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.validFrom}
+                      onChange={(e) => setFormData({ ...formData, validFrom: e.target.value })}
+                      className="form-control"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Valid To <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.validTo}
+                      onChange={(e) => setFormData({ ...formData, validTo: e.target.value })}
+                      className="form-control"
+                    />
+                  </div>
+                </>
+              )}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   Number of Persons

@@ -9,6 +9,8 @@ export type VisitorNotificationEvent =
   | 'VISITOR_CHECKED_IN'
   | 'VISITOR_CHECKED_OUT'
   | 'VISITOR_OVERDUE'
+  | 'VISITOR_QR_EXTENSION'
+  | 'VISITOR_CHECKOUT_REMINDER'
   | 'GNR_CREATED'
   | 'GNR_AUTHORIZED'
   | 'GNR_INWARD'
@@ -31,6 +33,8 @@ const EVENT_TITLES: Record<VisitorNotificationEvent, string> = {
   VISITOR_CHECKED_IN: 'Visitor checked in',
   VISITOR_CHECKED_OUT: 'Visitor checked out',
   VISITOR_OVERDUE: 'Visitor overdue',
+  VISITOR_QR_EXTENSION: 'QR extension',
+  VISITOR_CHECKOUT_REMINDER: 'Visitor checkout reminder',
   GNR_CREATED: 'GNR created',
   GNR_AUTHORIZED: 'GNR authorized',
   GNR_INWARD: 'Material inward recorded',
@@ -50,6 +54,8 @@ const EVENT_LINK: Partial<Record<VisitorNotificationEvent, string>> = {
   VISITOR_CHECKED_IN: '/visitor/gate-inward',
   VISITOR_CHECKED_OUT: '/visitor/gate-outward',
   VISITOR_OVERDUE: '/reports/visitor/current-inside',
+  VISITOR_QR_EXTENSION: '/visitor/pass',
+  VISITOR_CHECKOUT_REMINDER: '/visitor/security-desk',
   GNR_CREATED: '/visitor/gnr',
   GNR_AUTHORIZED: '/visitor/gnr',
   GNR_INWARD: '/visitor/material-inward',

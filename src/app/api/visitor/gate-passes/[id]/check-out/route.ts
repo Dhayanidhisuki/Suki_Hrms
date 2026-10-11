@@ -26,8 +26,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (pass.status !== 'CHECKED_IN') return NextResponse.json({ error: 'Pass is not checked in' }, { status: 400 });
 
-  const userId = Number(request.headers.get('x-user-id')) || null;
+  const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
+  const cfg = await loadVisitorGateConfig(scope.companyId);
   const now = new Date();
+  // Check-out stays open checkOutGraceMinutes past the approved window's end;
+  // beyond that the pass needs a QR extension from the original approver.
+  const latestOut = new Date(pass.validTo.getTime() + cfg.checkOutGraceMinutes * 60 * 1000);
+  if (now > latestOut) {
+    return NextResponse.json(
+      { error: 'Pass checkout window has expired — request a QR extension', canExtend: true },
+      { status: 400 }
+    );
+  }
+
+  const userId = Number(request.headers.get('x-user-id')) || null;
 
   const updated = await prisma.visitorGatePass.update({
     where: { id: pass.id },

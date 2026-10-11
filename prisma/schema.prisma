@@ -3954,6 +3954,16 @@ model VisitorGatePass {
   qrScanCount    Int    @default(0)   // each verify/scan attempt increments
   qrMaxScans     Int    @default(10)  // BRD: maximum permitted scans
 
+  // QR expiry extension — Security flags an expired pass at the desk; the
+  // pass's original approver (approvedBy) grants the extra minutes.
+  qrExtensionPending      Boolean   @default(false)
+  qrExtensionMinutes      Int?                                // minutes requested
+  qrExtensionRequestedAt  DateTime?
+  qrExtensionRequestedBy  Int?
+
+  // Dedupe guard for the pre-checkout reminder mail (fires once per visit).
+  checkoutReminderSentAt  DateTime?
+
   // walk-in exception (BRD §4) — created by Security, needs approval before
   // inward is allowed; enforced by the existing status flow.
   isWalkIn     Boolean @default(false)
@@ -4238,6 +4248,14 @@ model VisitorGateConfig {
   allowEmergencyWalkIn     Boolean @default(false) // walk-in bypasses approval
   photoRequiredOnCheckIn   Boolean @default(false)
   overdueEscalationEmpId   Int?
+
+  // Gate grace windows (minutes): early check-in is allowed this far ahead
+  // of validFrom; check-out stays open this long past validTo/plannedOut.
+  earlyCheckInGraceMinutes Int @default(0)
+  checkOutGraceMinutes     Int @default(0)
+  // Email the visitor this many minutes before planned out-time reminding
+  // them to check out at the gate. 0 disables the reminder.
+  checkoutReminderMinutes  Int @default(30)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

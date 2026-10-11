@@ -184,6 +184,19 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     const disabled = new Set(me?.disabledModules ?? []);
     const moduleOff = (mod: NavModule) => mod.key !== undefined && disabled.has(mod.key);
 
+    // Gate security sees the Security Desk and nothing else — their login
+    // holds visitor.gate.* grants (hasHrAccess) but the desk is their job.
+    if (me?.roleCode === 'security') {
+      const visitor = navigation.find((mod) => mod.label === "Visitor");
+      if (!visitor) return [];
+      return [{
+        ...visitor,
+        groups: visitor.groups
+          .map((g) => ({ ...g, items: g.items.filter((i) => i.href === "/visitor/security-desk") }))
+          .filter((g) => g.items.length > 0),
+      }];
+    }
+
     if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
       const employeeNav = navigation.filter(isEmployeeModule);
       // A plain employee who manages someone still has approval queues to

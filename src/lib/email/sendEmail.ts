@@ -1,64 +1,48 @@
 /**
- * Outgoing transactional email (password reset, etc.) — a dedicated,
- * minimal sender, separate from the in-app notification/delivery pipeline
- * (src/lib/platform/notification), which is built for audience-resolved,
- * audit-logged feed items (announcements, approvals). A password-reset
- * email is point-to-point and security-sensitive, not a feed item, so it
- * doesn't belong in that system.
+ * Outgoing transactional email (password reset, visitor passes, etc.) — a
+ * dedicated, minimal sender, separate from the in-app notification/delivery
+ * pipeline (src/lib/platform/notification), which is built for
+ * audience-resolved, audit-logged feed items (announcements, approvals).
+ * Point-to-point mail like a gate badge doesn't belong in that system.
  *
- * No SMTP_HOST set → logs the email to the console instead of sending it,
- * same "no provider configured" fallback the notification transport uses.
- * Set SMTP_HOST/PORT/USER/PASSWORD/FROM in .env and it starts sending for
- * real with no code changes.
+ * Provider is resolved by mailTransport.ts: MS365 XOAUTH2 when MS365_* envs
+ * are set, classic SMTP when SMTP_HOST is set. Neither → logs to the console.
  */
 
-import nodemailer, { type Transporter } from 'nodemailer';
+import type { Transporter } from 'nodemailer';
+import { getMailTransport, mailFrom } from './mailTransport';
 
 export interface SendEmailInput {
   to: string;
   subject: string;
   text: string;
   html?: string;
-}
-
-let cachedTransporter: Transporter | null | undefined;
-
-function getTransporter(): Transporter | null {
-  if (cachedTransporter !== undefined) return cachedTransporter;
-
-  const host = process.env.SMTP_HOST;
-  if (!host) {
-    cachedTransporter = null;
-    return cachedTransporter;
-  }
-
-  cachedTransporter = nodemailer.createTransport({
-    host,
-    port: Number(process.env.SMTP_PORT ?? 587),
-    secure: process.env.SMTP_SECURE === 'true',
-    auth: process.env.SMTP_USER
-      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-      : undefined,
-  });
-  return cachedTransporter;
+  attachments?: { filename: string; content: Buffer; contentType?: string; cid?: string }[];
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | { ok: false; error: string }> {
-  const transporter = getTransporter();
+  let transporter: Transporter | null = null;
+  try {
+    transporter = await getMailTransport();
+  } catch (err) {
+    console.error('[email] transport init failed:', err);
+    return { ok: false, error: err instanceof Error ? err.message : 'Transport init failed' };
+  }
 
   if (!transporter) {
-    // Dev-safe fallback — no SMTP configured for this deployment yet.
+    // Dev-safe fallback — no mail provider configured for this deployment yet.
     console.log(`[email] → ${input.to} | ${input.subject}\n${input.text}`);
     return { ok: true };
   }
 
   try {
     await transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      from: mailFrom(),
       to: input.to,
       subject: input.subject,
       text: input.text,
       html: input.html,
+      attachments: input.attachments,
     });
     return { ok: true };
   } catch (err) {

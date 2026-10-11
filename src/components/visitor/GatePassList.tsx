@@ -33,6 +33,8 @@ interface Pass {
   foodType: string | null;
   gadgets: string | null;
   qrValidMinutes: number;
+  qrExtensionPending?: boolean;
+  qrExtensionMinutes?: number | null;
   checkInBy: number | null;
   checkInTime: string | null;
   checkOutBy: number | null;
@@ -271,7 +273,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     fetchPasses();
   };
 
-  const performAction = async (id: number, action: 'submit' | 'approve' | 'reject' | 'check-in' | 'check-out' | 'cancel' | 'return', body?: Record<string, unknown>) => {
+  const performAction = async (id: number, action: 'submit' | 'approve' | 'reject' | 'check-in' | 'check-out' | 'cancel' | 'return' | 'extend-approve', body?: Record<string, unknown>) => {
     const res = await fetch(`/api/visitor/gate-passes/${id}/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -451,6 +453,25 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
                 <button onClick={() => handleEdit(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Edit</button>
                 <button onClick={() => performAction(row.id, 'submit')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>{row.status === 'RETURNED' ? 'Resubmit' : 'Submit'}</button>
                 <button onClick={() => setDeleteId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Delete</button>
+              </>
+            )}
+            {row.qrExtensionPending && (
+              <>
+                <button
+                  onClick={() => performAction(row.id, 'extend-approve', { approve: true })}
+                  className="rounded-md px-2 py-1 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}
+                  title={`Grant +${row.qrExtensionMinutes ?? 120} min QR validity`}
+                >
+                  Extend QR +{row.qrExtensionMinutes ?? 120}m
+                </button>
+                <button
+                  onClick={() => performAction(row.id, 'extend-approve', { approve: false })}
+                  className="rounded-md px-2 py-1 text-xs font-medium"
+                  style={{ color: 'var(--color-danger)' }}
+                >
+                  Decline
+                </button>
               </>
             )}
             {row.status === 'PENDING_APPROVAL' && (

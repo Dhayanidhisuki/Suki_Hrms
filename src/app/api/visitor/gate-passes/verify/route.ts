@@ -51,7 +51,12 @@ export async function GET(request: NextRequest) {
   }
 
   const now = new Date();
-  const windowOk = now >= pass.validFrom && now <= pass.validTo;
+  // Early check-in grace: the pass reads valid earlyCheckInGraceMinutes before
+  // validFrom so a slightly-early visitor doesn't show as a denial.
+  const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
+  const cfg = await loadVisitorGateConfig(scope.companyId);
+  const earliestIn = new Date(pass.validFrom.getTime() - cfg.earlyCheckInGraceMinutes * 60 * 1000);
+  const windowOk = now >= earliestIn && now <= pass.validTo;
   const qrStart = pass.approvedAt ?? pass.createdAt;
   const qrExpiresAt = new Date(qrStart.getTime() + pass.qrValidMinutes * 60 * 1000);
   const qrOk = now <= qrExpiresAt;
@@ -92,9 +97,13 @@ export async function GET(request: NextRequest) {
       photoUrl: pass.photoUrl,
       validFrom: pass.validFrom,
       validTo: pass.validTo,
+      plannedInTime: pass.plannedInTime,
+      plannedOutTime: pass.plannedOutTime,
       checkInTime: pass.checkInTime,
       checkOutTime: pass.checkOutTime,
       scansLeft: Math.max(0, counted.qrMaxScans - counted.qrScanCount),
+      qrExtensionPending: pass.qrExtensionPending,
+      qrExpired: !qrOk,
     },
   });
 }

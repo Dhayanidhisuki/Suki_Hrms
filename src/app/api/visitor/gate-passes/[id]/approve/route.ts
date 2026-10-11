@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
-import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
 import { logVisitorAudit } from '@/lib/visitor-audit';
@@ -24,19 +23,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  // The host approving a visit to themselves never needs the HR-level
-  // visitor.gate.approve grant — same self-service convention as every other
-  // ESS surface here. Acting on anyone else's pass still requires it.
-  // (Role EMP does not hold that grant, so without this the ESS Visitor Pass
-  // Approval page could list a pass but 403 on the approve button.)
-  const ownEmployeeId = await resolveOwnEmployeeId(Number(request.headers.get('x-user-id')));
-  const isHost = ownEmployeeId != null && ownEmployeeId === pass.personToMeetId;
-  // A configured approval rule can also name the approver for this pass.
-  const isAssignedApprover = ownEmployeeId != null && ownEmployeeId === pass.pendingApproverEmpId;
-  if (!isHost && !isAssignedApprover) {
-    const permErr = await checkVisitorPermission(request, 'approve');
-    if (permErr) return permErr;
-  }
+  // HR-only approvals: every pass approval requires the visitor.gate.approve
+  // grant, which only HR-side roles hold. Host/assigned-approver bypass is
+  // deliberately gone — the original pass always lands in HR's queue.
+  const permErr = await checkVisitorPermission(request, 'approve');
+  if (permErr) return permErr;
   if (pass.status !== 'PENDING_APPROVAL') {
     return NextResponse.json({ error: 'Only PENDING_APPROVAL requests can be approved' }, { status: 400 });
   }
@@ -80,29 +71,36 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'APPROVED', userId, `Pass ${updated.gatePassNo} approved`);
 
-  // BRD §3: the QR pass goes to the VISITOR on the configured channel — the
-  // visitor is external (no login), so the platform engine sends to the
-  // pass's own email via an EXTERNAL: recipient.
+  // The QR pass goes to the VISITOR's email directly via sendEmail — not the
+  // notification engine's queued dispatcher. In dev the dispatcher's worker
+  // context doesn't reliably see the mail envs, so queued mails could fall
+  // back to console logging; this is the same proven path the mini-pass and
+  // checkout-reminder mails already take. The mail carries the QR as an
+  // inline image so the visitor can present it at the gate.
   if (updated.email) {
     try {
-      const { notify } = await import('@/lib/platform/notification/service');
-      await notify(scope.companyId, 'VISITOR_QR_PASS', {
-        recipients: [`EXTERNAL:${updated.email}`],
-        sourceEntityType: 'VISITOR_PASS',
-        sourceEntityId: updated.id,
-        data: {
-          Visitor: {
-            Name: updated.visitorName,
-            PassNo: updated.gatePassNo,
-            Host: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`,
-            Date: updated.visitDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-            Purpose: updated.purposeValue ?? '',
-            QrToken: updated.qrToken,
-            ValidFrom: updated.validFrom.toLocaleString('en-IN'),
-            ValidTo: updated.validTo.toLocaleString('en-IN'),
-          },
-        },
+      const { sendEmail } = await import('@/lib/email/sendEmail');
+      const QRCode = (await import('qrcode')).default;
+      const qrPng = await QRCode.toBuffer(updated.qrToken, { width: 320, margin: 2 });
+      const host = `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`;
+      const date = updated.visitDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const valid = `${updated.validFrom.toLocaleString('en-IN')} to ${updated.validTo.toLocaleString('en-IN')}`;
+      const details = [
+        ['Visitor', updated.visitorName],
+        ['Pass No', updated.gatePassNo],
+        ['To meet', host],
+        ['Date', date],
+        ['Purpose', updated.purposeValue ?? '—'],
+        ['Valid', valid],
+      ];
+      const result = await sendEmail({
+        to: updated.email,
+        subject: `Your visit is approved — ${updated.gatePassNo}`,
+        text: `Dear ${updated.visitorName},\n\nYour visit has been approved. Present the attached QR pass at the gate.\n\n${details.map(([k, v]) => `${k.padEnd(8)}: ${v}`).join('\n')}\nQR Code : ${updated.qrToken}\n\nRegards,\nSuki HRMS`,
+        html: `<p>Dear ${updated.visitorName},</p><p>Your visit has been approved. Present this QR pass at the gate.</p><p><img src="cid:qr" alt="QR pass" width="180" /></p><table cellpadding="4">${details.map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join('')}</table><p>Regards,<br>Suki HRMS</p>`,
+        attachments: [{ filename: 'qr.png', content: qrPng, contentType: 'image/png', cid: 'qr' }],
       });
+      if (!result.ok) console.error('[visitor-qr] send failed for pass', updated.id, result.error);
     } catch (err) {
       console.error('[visitor-qr] send failed for pass', updated.id, err);
     }

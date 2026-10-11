@@ -9,6 +9,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/ui';
+import LiveCameraCapture from './LiveCameraCapture';
+import QrCameraScanner from './QrCameraScanner';
 
 interface VerifiedPass {
   id: number;
@@ -23,9 +25,13 @@ interface VerifiedPass {
   photoUrl?: string | null;
   validFrom: string;
   validTo: string;
+  plannedInTime?: string | null;
+  plannedOutTime?: string | null;
   checkInTime: string | null;
   checkOutTime: string | null;
   scansLeft: number;
+  qrExpired?: boolean;
+  qrExtensionPending?: boolean;
 }
 
 interface VerifyResponse {
@@ -44,7 +50,9 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
   const [result, setResult] = useState<VerifyResponse | null>(null);
   const [acting, setActing] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoRequired, setPhotoRequired] = useState(false);
+  const [extending, setExtending] = useState(false);
+  const [checkedInPass, setCheckedInPass] = useState<{ id: number; gatePassNo: string; visitorName: string; email: string | null } | null>(null);
+  const [scanning, setScanning] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -52,17 +60,11 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => setGates((j.data as { name: string }[]).map((g) => ({ label: g.name, value: g.name }))))
       .catch(() => {});
-    if (mode === 'check-in') {
-      fetch('/api/visitor/config')
-        .then((r) => (r.ok ? r.json() : {}))
-        .then((cfg: { photoRequiredOnCheckIn?: boolean }) => setPhotoRequired(!!cfg.photoRequiredOnCheckIn))
-        .catch(() => {});
-    }
     inputRef.current?.focus();
   }, [mode]);
 
-  const verify = async () => {
-    const t = token.trim();
+  const verify = async (tokenOverride?: string) => {
+    const t = (tokenOverride ?? token).trim();
     if (!t) return;
     setVerifying(true);
     try {
@@ -104,10 +106,41 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
         return;
       }
       toast.success(mode === 'check-in' ? `${result.pass.visitorName} checked in` : `${result.pass.visitorName} checked out`);
-      reset();
+      // Check-in leaves the pass card up with a Print-mini-pass offer — the
+      // mini pass PDF carries the gate photo that was just captured.
+      if (mode === 'check-in') {
+        setCheckedInPass({ id: result.pass.id, gatePassNo: result.pass.gatePassNo, visitorName: result.pass.visitorName, email: (json as { email?: string }).email ?? null });
+        setResult(null);
+        setPhotoFile(null);
+        setToken('');
+        inputRef.current?.focus();
+      } else {
+        reset();
+      }
       onDone?.();
     } finally {
       setActing(false);
+    }
+  };
+
+  const requestExtension = async () => {
+    if (!pass) return;
+    setExtending(true);
+    try {
+      const res = await fetch(`/api/visitor/gate-passes/${pass.id}/extend-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minutes: 120 }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error ?? 'Extension request failed');
+        return;
+      }
+      toast.success('Extension requested — the pass approver has been notified');
+      setResult({ ...result!, pass: { ...pass, qrExtensionPending: true } });
+    } finally {
+      setExtending(false);
     }
   };
 
@@ -115,13 +148,17 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
     setToken('');
     setResult(null);
     setPhotoFile(null);
+    setScanning(false);
     inputRef.current?.focus();
   };
 
   const pass = result?.pass;
+  // Photo is mandatory for check-in — it lands on the mini pass.
+  const photoReady = mode !== 'check-in' || !!photoFile || !!pass?.photoUrl;
   const actionAllowed =
     !!pass &&
     !!result?.ok &&
+    photoReady &&
     (mode === 'check-in' ? pass.status === 'APPROVED' : pass.status === 'CHECKED_IN');
 
   return (
@@ -155,12 +192,33 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
         >
           {verifying ? 'Verifying…' : 'Verify'}
         </button>
+        <button
+          type="button"
+          onClick={() => setScanning((s) => !s)}
+          className="rounded-lg border px-3 py-2 text-sm font-medium"
+          style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+          title="Scan the QR code with the camera"
+        >
+          {scanning ? 'Close camera' : 'Scan QR'}
+        </button>
         {result && (
           <button onClick={reset} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
             Clear
           </button>
         )}
       </div>
+
+      {scanning && (
+        <QrCameraScanner
+          onDetect={(t) => {
+            setScanning(false);
+            setToken(t);
+            setResult(null);
+            void verify(t);
+          }}
+          onClose={() => setScanning(false)}
+        />
+      )}
 
       {result && !pass && (
         <p className="mt-3 text-sm font-medium" style={{ color: 'var(--color-danger)' }}>
@@ -181,30 +239,61 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
               <p style={{ color: 'var(--text-muted)' }}>
                 Valid: {new Date(pass.validFrom).toLocaleString()} → {new Date(pass.validTo).toLocaleString()} · Status: {pass.status}
               </p>
+              {(pass.plannedInTime || pass.plannedOutTime) && (
+                <p style={{ color: 'var(--text-muted)' }}>
+                  Planned: in {pass.plannedInTime ?? '—'} · out {pass.plannedOutTime ?? '—'}
+                </p>
+              )}
               {result.watchlist && (
                 <p className="font-medium" style={{ color: 'var(--color-danger)' }}>Watchlist match: {result.watchlist}</p>
               )}
               {!result.ok && (
-                <p className="font-medium" style={{ color: 'var(--color-danger)' }}>{result.reason}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium" style={{ color: 'var(--color-danger)' }}>{result.reason}</p>
+                  {pass.qrExpired && !pass.qrExtensionPending && (
+                    <button
+                      type="button"
+                      onClick={() => void requestExtension()}
+                      disabled={extending}
+                      className="rounded-lg border px-3 py-1 text-xs font-semibold disabled:opacity-50"
+                      style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+                    >
+                      {extending ? 'Requesting…' : 'Request QR extension (+2h)'}
+                    </button>
+                  )}
+                  {pass.qrExtensionPending && (
+                    <span className="text-xs font-medium" style={{ color: 'var(--color-warning)' }}>
+                      Extension pending with approver
+                    </span>
+                  )}
+                </div>
               )}
               {mode === 'check-in' && pass.status === 'APPROVED' && (
                 <div className="pt-1">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Visitor photo {photoRequired ? '(required)' : '(optional)'}
+                    Visitor photo <span style={{ color: 'var(--color-danger)' }}>(required — goes on the mini pass)</span>
                   </label>
-                  <div className="mt-1 flex items-center gap-3">
-                    {pass.photoUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={pass.photoUrl} alt="Visitor" className="h-12 w-12 rounded-lg object-cover" />
-                    )}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      capture="environment"
-                      onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
-                      className="text-xs"
-                      style={{ color: 'var(--text-muted)' }}
-                    />
+                  <div className="mt-1.5 flex flex-wrap items-start gap-4">
+                    <LiveCameraCapture onCapture={setPhotoFile} />
+                    <div className="space-y-1.5">
+                      {pass.photoUrl && !photoFile && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={pass.photoUrl} alt="Visitor" className="h-16 w-16 rounded-lg object-cover" />
+                      )}
+                      {photoFile && (
+                        <p className="text-xs font-medium" style={{ color: 'var(--color-success)' }}>
+                          Photo captured — will be saved on check-in
+                        </p>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
+                        className="text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -216,6 +305,49 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
               style={{ backgroundColor: 'var(--color-success, var(--primary))' }}
             >
               {acting ? 'Saving…' : mode === 'check-in' ? 'Check In' : 'Check Out'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'check-in' && !photoReady && pass?.status === 'APPROVED' && result?.ok && (
+        <p className="mt-2 text-xs" style={{ color: 'var(--color-warning)' }}>
+          Capture a photo to enable Check In
+        </p>
+      )}
+
+      {checkedInPass && (
+        <div
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
+          style={{ borderColor: 'var(--color-success)', backgroundColor: 'var(--bg-card)' }}
+        >
+          <div className="text-sm">
+            <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {checkedInPass.visitorName} checked in — {checkedInPass.gatePassNo}
+            </p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {checkedInPass.email
+                ? `Mini pass emailed to ${checkedInPass.email}`
+                : 'No visitor email on the pass — print the mini pass to hand over'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={`/api/visitor/gate-passes/${checkedInPass.id}/mini-pass.pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              Print mini pass
+            </a>
+            <button
+              type="button"
+              onClick={() => setCheckedInPass(null)}
+              className="rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
+            >
+              Done
             </button>
           </div>
         </div>

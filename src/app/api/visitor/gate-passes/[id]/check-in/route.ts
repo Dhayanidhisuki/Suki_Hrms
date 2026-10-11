@@ -20,25 +20,28 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const pass = await prisma.visitorGatePass.findFirst({
     where: { id: passId, companyId: scope.companyId, deletedAt: null },
     include: {
-      personToMeet: { select: { firstName: true, lastName: true, user: { select: { email: true } } } },
+      company: { select: { name: true } },
+      personToMeet: { select: { firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true, user: { select: { email: true } } } },
     },
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (pass.status !== 'APPROVED') return NextResponse.json({ error: 'Pass is not approved' }, { status: 400 });
 
+  const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
+  const cfg = await loadVisitorGateConfig(scope.companyId);
+
   const now = new Date();
-  if (now < pass.validFrom || now > pass.validTo) {
+  // Early check-in grace: security can let a visitor in up to
+  // cfg.earlyCheckInGraceMinutes before the approved window opens.
+  const earliestIn = new Date(pass.validFrom.getTime() - cfg.earlyCheckInGraceMinutes * 60 * 1000);
+  if (now < earliestIn || now > pass.validTo) {
     return NextResponse.json({ error: 'Pass is outside the valid visit window' }, { status: 400 });
   }
 
-  // BRD §4: when the company requires gate photo capture, inward is blocked
-  // until a photo is on the pass (uploaded via .../photo before this call).
+  // Photo is always required — the mini pass (print + post-check-in mail)
+  // is built from the gate photo, so inward cannot proceed without one.
   if (!pass.photoUrl) {
-    const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
-    const cfg = await loadVisitorGateConfig(scope.companyId);
-    if (cfg.photoRequiredOnCheckIn) {
-      return NextResponse.json({ error: 'Visitor photo is required before check-in' }, { status: 400 });
-    }
+    return NextResponse.json({ error: 'Visitor photo is required before check-in' }, { status: 400 });
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
@@ -65,6 +68,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   });
 
   logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'CHECKED_IN', userId, `In at ${updated.checkInGate ?? 'gate'}`);
+
+  // Mini pass → the visitor's mailbox. Generated after the photo lands on the
+  // pass so the badge carries the live gate photo.
+  if (updated.email) {
+    try {
+      const { generateVisitorMiniPassPdf } = await import('@/lib/visitor-pdf');
+      const { sendEmail } = await import('@/lib/email/sendEmail');
+      const pdf = await generateVisitorMiniPassPdf({ ...updated, company: pass.company, personToMeet: pass.personToMeet });
+      await sendEmail({
+        to: updated.email,
+        subject: `Your visitor pass — ${updated.gatePassNo}`,
+        text: `Dear ${updated.visitorName},\n\nYou have been checked in. Your visitor pass is attached — show it at reception. Remember to check out at the gate when you leave.\n\nPass: ${updated.gatePassNo}\nValid till: ${updated.validTo.toLocaleString('en-IN')}`,
+        attachments: [{ filename: `visitor-pass-${updated.gatePassNo.replace(/\//g, '-')}.pdf`, content: Buffer.from(pdf), contentType: 'application/pdf' }],
+      });
+      logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'PASS_EMAILED', userId, `Mini pass mailed to ${updated.email}`);
+    } catch (err) {
+      console.error('[visitor-mini-pass] email failed for pass', updated.id, err);
+    }
+  }
 
   return NextResponse.json(updated);
 }
