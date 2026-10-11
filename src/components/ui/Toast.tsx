@@ -8,13 +8,22 @@ interface ToastItem {
   id: number;
   tone: ToastTone;
   message: string;
+  body?: string;
+  action?: { label: string; onClick: () => void };
+}
+
+export interface ToastOptions {
+  /** Secondary line under the title (notification body, extra detail). */
+  body?: string;
+  /** Action button — e.g. { label: 'View', onClick: openTheThing }. */
+  action?: { label: string; onClick: () => void };
 }
 
 export interface ToastApi {
-  success: (message: string) => void;
-  error: (message: string) => void;
-  warning: (message: string) => void;
-  info: (message: string) => void;
+  success: (message: string, opts?: ToastOptions) => void;
+  error: (message: string, opts?: ToastOptions) => void;
+  warning: (message: string, opts?: ToastOptions) => void;
+  info: (message: string, opts?: ToastOptions) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -90,10 +99,11 @@ export default function ToastProvider({ children }: ToastProviderProps) {
   }, []);
 
   const push = useCallback(
-    (tone: ToastTone, message: string) => {
+    (tone: ToastTone, message: string, opts?: ToastOptions) => {
       const id = ++nextId.current;
-      setItems((prev) => [...prev, { id, tone, message }]);
-      const duration = tone === 'danger' ? ERROR_DURATION : DEFAULT_DURATION;
+      setItems((prev) => [...prev, { id, tone, message, body: opts?.body, action: opts?.action }]);
+      // A toast with a button is a call to act on — give the reader longer.
+      const duration = opts?.action ? 10_000 : tone === 'danger' ? ERROR_DURATION : DEFAULT_DURATION;
       setTimeout(() => dismiss(id), duration);
     },
     [dismiss],
@@ -101,10 +111,10 @@ export default function ToastProvider({ children }: ToastProviderProps) {
 
   const api = useMemo<ToastApi>(
     () => ({
-      success: (m) => push('success', m),
-      error: (m) => push('danger', m),
-      warning: (m) => push('warning', m),
-      info: (m) => push('info', m),
+      success: (m, o) => push('success', m, o),
+      error: (m, o) => push('danger', m, o),
+      warning: (m, o) => push('warning', m, o),
+      info: (m, o) => push('info', m, o),
     }),
     [push],
   );
@@ -119,11 +129,12 @@ export default function ToastProvider({ children }: ToastProviderProps) {
         <style>{`@keyframes toast-in { from { opacity: 0; transform: translateX(16px) scale(0.98); } to { opacity: 1; transform: translateX(0) scale(1); } }`}</style>
         {items.map((t) => {
           const tone = tones[t.tone];
+          const rich = !!t.body || !!t.action;
           return (
             <div
               key={t.id}
               role={t.tone === 'danger' ? 'alert' : 'status'}
-              className="pointer-events-auto flex items-center gap-3 rounded-2xl px-4 py-3.5 shadow-lg"
+              className={`pointer-events-auto flex gap-3 rounded-2xl px-4 py-3.5 shadow-lg ${rich ? 'items-start' : 'items-center'}`}
               style={{
                 backgroundColor: tone.bg,
                 animation: 'toast-in 0.2s ease-out',
@@ -135,8 +146,38 @@ export default function ToastProvider({ children }: ToastProviderProps) {
               >
                 {tone.icon}
               </span>
-              <div className="min-w-0 flex-1 text-[15px] font-semibold" style={{ color: tone.fg }}>
-                {t.message}
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px] font-semibold" style={{ color: tone.fg }}>
+                  {t.message}
+                </div>
+                {t.body && (
+                  <div className="mt-0.5 line-clamp-2 text-xs leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                    {t.body}
+                  </div>
+                )}
+                {t.action && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => dismiss(t.id)}
+                      className="rounded-lg border px-2.5 py-1 text-xs font-semibold transition hover:bg-[color:var(--bg-hover)]"
+                      style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-card)' }}
+                    >
+                      Dismiss
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismiss(t.id);
+                        t.action!.onClick();
+                      }}
+                      className="rounded-lg px-2.5 py-1 text-xs font-bold text-white transition hover:opacity-90"
+                      style={{ backgroundColor: tone.fg }}
+                    >
+                      {t.action.label}
+                    </button>
+                  </div>
+                )}
               </div>
               <button
                 type="button"

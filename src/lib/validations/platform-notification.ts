@@ -105,6 +105,10 @@ const pageQuery = {
 
 export const ntfInboxQuerySchema = z.object({
   unread: z.enum(['1', '0', 'true', 'false']).optional(),
+  read: z.enum(['1', '0', 'true', 'false']).optional(),
+  // Comma-separated eventCode prefixes — e.g. ?event=LEAVE_,OT_,WF_ filters the
+  // inbox to the matching module families (used by the history page's category tabs).
+  event: z.string().trim().regex(/^[A-Z0-9_,]+$/).max(500).optional(),
   ...pageQuery,
 });
 

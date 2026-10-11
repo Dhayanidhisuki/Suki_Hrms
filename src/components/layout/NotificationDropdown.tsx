@@ -4,104 +4,57 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './NavIcons';
 import { useToast } from '../ui/Toast';
-
-/** A row from /api/platform/notification/inbox (NotificationInApp). */
-interface Notification {
-  id: number;
-  eventCode: string;
-  title: string;
-  body: string | null;
-  linkPath: string | null;
-  isRead: boolean;
-  createdAt: string;
-}
+import {
+  eventLabel,
+  relativeTime,
+  routeFor,
+  toastMethodFor,
+  type InAppNotification,
+} from '@/lib/notificationMeta';
 
 const PAGE_SIZE = 10;
 /** How often the bell re-checks the inbox without a page reload. */
 const POLL_MS = 60_000;
 
-// Only the codes whose raw form reads badly. Anything unmapped falls back to
-// a title-cased version of the code, so a newly added event still renders
-// sensibly without a deploy.
-const EVENT_LABELS: Record<string, string> = {
-  VISITOR_SUBMITTED: 'Visitor Submitted',
-  VISITOR_APPROVED: 'Visitor Approved',
-  VISITOR_REJECTED: 'Visitor Rejected',
-  VISITOR_CHECKED_IN: 'Checked In',
-  VISITOR_CHECKED_OUT: 'Checked Out',
-  VISITOR_OVERDUE: 'Visitor Overdue',
-  GNR_CREATED: 'GNR Created',
-  GNR_AUTHORIZED: 'GNR Authorized',
-  GNR_INWARD: 'GNR Inward',
-  GNR_OUTWARD: 'GNR Outward',
-  ANNOUNCEMENT_PUBLISHED: 'Announcement',
-  LEAVE_CONFLICT: 'Punch on leave day',
-  LEAVE_CONFLICT_RESOLVED: 'Leave day reviewed',
-};
-
-function eventLabel(code: string): string {
-  return EVENT_LABELS[code] ?? code.toLowerCase().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-}
-
-/**
- * Where a notification takes the reader. The event's own linkPath (set by
- * the module that raised it) wins; otherwise the module is inferred from
- * the event code so an older row without a link still lands somewhere
- * useful: a SUBMITTED event goes to the approver's queue, an outcome event
- * to the employee's own page.
- */
-const MODULE_ROUTES: Record<string, { queue: string; mine: string }> = {
-  LEAVE: { queue: '/approvals/workforce/leave', mine: '/ess/leave' },
-  PERMISSION: { queue: '/approvals/workforce/permission', mine: '/ess/permission' },
-  MISPUNCH: { queue: '/approvals/workforce/mispunch', mine: '/ess/mis-punch' },
-  OT: { queue: '/approvals/workforce/overtime', mine: '/ess/ot-request' },
-  COMP_OFF: { queue: '/workforce/comp-off-request', mine: '/ess/comp-off' },
-  SHIFT_CHANGE: { queue: '/workforce/shift-change-request', mine: '/ess/shift-change' },
-  WFH: { queue: '/approvals/workforce/wfh', mine: '/ess/wfh' },
-  ON_DUTY: { queue: '/approvals/workforce/on-duty', mine: '/ess/on-duty' },
-  VISITOR_PASS: { queue: '/ess/visitor-approval', mine: '/ess/visitor-request' },
-  VISITOR: { queue: '/ess/visitor-approval', mine: '/ess/visitor-request' },
-  ANNOUNCEMENT: { queue: '/ess/announcements', mine: '/ess/announcements' },
-  PAYSLIP: { queue: '/ess/payslip', mine: '/ess/payslip' },
-};
-
-export function routeFor(n: Pick<Notification, 'eventCode' | 'linkPath'>): string | null {
-  if (n.linkPath) return n.linkPath;
-  const match = Object.keys(MODULE_ROUTES)
-    .sort((a, b) => b.length - a.length)
-    .find((k) => n.eventCode.startsWith(`${k}_`));
-  if (!match) return null;
-  const action = n.eventCode.slice(match.length + 1);
-  return action === 'SUBMITTED' || action === 'CONFLICT' ? MODULE_ROUTES[match].queue : MODULE_ROUTES[match].mine;
-}
-
-/**
- * Which useToast() method every notification pops as — every event code
- * gets a toast now, not just outcome events; only the tone varies:
- *   success — an approval
- *   error   — a rejection
- *   warning — sent back for changes (not a flat rejection)
- *   info    — everything else (submitted, cancelled, reminders, document/
- *             training/visitor/workflow-admin activity, announcements, ...)
- */
-function toastMethodFor(eventCode: string): 'success' | 'error' | 'warning' | 'info' {
-  if (eventCode.endsWith('_APPROVED')) return 'success';
-  if (eventCode.endsWith('_REJECTED')) return 'error';
-  if (eventCode.endsWith('_RETURNED')) return 'warning';
-  return 'info';
-}
-
 const TOASTED_IDS_KEY = 'hrms_notif_toasted_ids';
 // Bounded so the sessionStorage entry can't grow without limit across a long day.
 const MAX_REMEMBERED = 200;
+
+type Tab = 'incoming' | 'cleared';
+
+/** Reference-style empty state: circled check, headline, sub-line. */
+function AllCaughtUp({ cleared }: { cleared: boolean }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+      <span
+        className="mb-3 flex h-14 w-14 items-center justify-center rounded-full"
+        style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+      >
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="4" y="5" width="16" height="15" rx="3" />
+          <path d="m9 12.5 2.2 2.2 4.3-4.7" />
+        </svg>
+      </span>
+      <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+        {cleared ? 'Nothing cleared yet' : "You're all caught up!"}
+      </p>
+      <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+        {cleared ? 'Notifications you read move here.' : 'New updates will appear here.'}
+      </p>
+    </div>
+  );
+}
 
 export default function NotificationDropdown() {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [tab, setTab] = useState<Tab>('incoming');
+  const [notifications, setNotifications] = useState<InAppNotification[]>([]);
+  const [cleared, setCleared] = useState<InAppNotification[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [clearedLoading, setClearedLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -119,6 +72,22 @@ export default function NotificationDropdown() {
     }
   }, []);
 
+  /** Open the module the notification is about, marking it read on the way. */
+  const openNotification = useCallback(
+    (n: InAppNotification) => {
+      const target = routeFor(n);
+      setOpen(false);
+      if (!n.isRead) {
+        // Optimistic: drop it from the list and the count now, confirm in the background.
+        setNotifications((prev) => prev.filter((x) => x.id !== n.id));
+        setTotal((t) => Math.max(0, t - 1));
+        void fetch(`/api/platform/notification/inbox/${n.id}/read`, { method: 'POST' }).catch(() => {});
+      }
+      if (target) router.push(target);
+    },
+    [router],
+  );
+
   // Discards a stale response rather than letting it clobber a later one —
   // this dropdown is mounted on every page via the shared layout, so React
   // dev-mode's StrictMode double-invoke fired two real requests on every
@@ -126,61 +95,90 @@ export default function NotificationDropdown() {
   // Notifications.
   const fetchSeqRef = useRef(0);
 
-  const fetchNotifications = useCallback(async (silent = false) => {
-    const seq = ++fetchSeqRef.current;
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      // The platform inbox — every module's notifications (announcements,
-      // approvals awaiting the reader, outcomes on their own requests).
-      const res = await fetch(`/api/platform/notification/inbox?unread=true&limit=${PAGE_SIZE}`);
-      const json = await res.json().catch(() => null);
-      if (seq !== fetchSeqRef.current) return;
-      if (!res.ok) {
-        // An error response used to be treated the same as "zero
-        // notifications" — the bell just quietly showed "No new
-        // notifications," with no signal that the request had actually
-        // failed. Surface it like the exception-catch below does.
-        throw new Error(json?.error ?? 'Failed to load notifications');
-      }
-      const rows: Notification[] = json?.data ?? [];
-      setNotifications(rows);
-      setTotal(json?.unreadCount ?? 0);
-
-      // Pop a toast for whichever of these haven't been shown yet this session —
-      // this is what makes every notification surface "like a mobile push"
-      // instead of waiting for the reader to open the bell.
-      const freshlyToasted: number[] = [];
-      for (const n of rows) {
-        if (toastedIdsRef.current.has(n.id)) continue;
-        toast[toastMethodFor(n.eventCode)](n.title || eventLabel(n.eventCode));
-        toastedIdsRef.current.add(n.id);
-        freshlyToasted.push(n.id);
-      }
-      if (freshlyToasted.length > 0) {
-        try {
-          const ids = Array.from(toastedIdsRef.current).slice(-MAX_REMEMBERED);
-          toastedIdsRef.current = new Set(ids);
-          sessionStorage.setItem(TOASTED_IDS_KEY, JSON.stringify(ids));
-        } catch {
-          // best-effort persistence only
+  const fetchNotifications = useCallback(
+    async (silent = false) => {
+      const seq = ++fetchSeqRef.current;
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        // The platform inbox — every module's notifications (announcements,
+        // approvals awaiting the reader, outcomes on their own requests).
+        const res = await fetch(`/api/platform/notification/inbox?unread=true&limit=${PAGE_SIZE}`);
+        const json = await res.json().catch(() => null);
+        if (seq !== fetchSeqRef.current) return;
+        if (!res.ok) {
+          // An error response used to be treated the same as "zero
+          // notifications" — the bell just quietly showed "No new
+          // notifications," with no signal that the request had actually
+          // failed. Surface it like the exception-catch below does.
+          throw new Error(json?.error ?? 'Failed to load notifications');
         }
+        const rows: InAppNotification[] = json?.data ?? [];
+        setNotifications(rows);
+        setTotal(json?.unreadCount ?? 0);
+
+        // Pop a toast for whichever of these haven't been shown yet this session —
+        // this is what makes every notification surface "like a mobile push"
+        // instead of waiting for the reader to open the bell. The View button
+        // jumps straight to the module the event came from.
+        const freshlyToasted: number[] = [];
+        for (const n of rows) {
+          if (toastedIdsRef.current.has(n.id)) continue;
+          const target = routeFor(n);
+          toast[toastMethodFor(n.eventCode)](n.title || eventLabel(n.eventCode), {
+            body: n.body ?? eventLabel(n.eventCode),
+            action: target ? { label: 'View', onClick: () => openNotification(n) } : undefined,
+          });
+          toastedIdsRef.current.add(n.id);
+          freshlyToasted.push(n.id);
+        }
+        if (freshlyToasted.length > 0) {
+          try {
+            const ids = Array.from(toastedIdsRef.current).slice(-MAX_REMEMBERED);
+            toastedIdsRef.current = new Set(ids);
+            sessionStorage.setItem(TOASTED_IDS_KEY, JSON.stringify(ids));
+          } catch {
+            // best-effort persistence only
+          }
+        }
+      } catch (err) {
+        if (seq !== fetchSeqRef.current) return;
+        if (!silent) setError(err instanceof Error ? err.message : 'Failed to load');
+      } finally {
+        if (seq === fetchSeqRef.current && !silent) setLoading(false);
       }
-    } catch (err) {
-      if (seq !== fetchSeqRef.current) return;
-      if (!silent) setError(err instanceof Error ? err.message : 'Failed to load');
+    },
+    [toast, openNotification],
+  );
+
+  // The Cleared tab — read history, loaded lazily the first time it's opened.
+  const clearedSeqRef = useRef(0);
+  const fetchCleared = useCallback(async (silent = false) => {
+    const seq = ++clearedSeqRef.current;
+    if (!silent) setClearedLoading(true);
+    try {
+      const res = await fetch(`/api/platform/notification/inbox?read=1&limit=${PAGE_SIZE}`);
+      const json = await res.json().catch(() => null);
+      if (seq !== clearedSeqRef.current) return;
+      if (res.ok) setCleared(json?.data ?? []);
+    } catch {
+      // cleared list stays as-is
     } finally {
-      if (seq === fetchSeqRef.current && !silent) setLoading(false);
+      if (seq === clearedSeqRef.current) setClearedLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchNotifications();
 
     // Keep the bell live: a poll while the tab is visible, and a refresh the
     // moment the reader comes back to it.
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') fetchNotifications(true);
+      if (document.visibilityState === 'visible') {
+        fetchNotifications(true);
+        if (cleared !== null) fetchCleared(true);
+      }
     }, POLL_MS);
     const onVisible = () => {
       if (document.visibilityState === 'visible') fetchNotifications(true);
@@ -198,35 +196,75 @@ export default function NotificationDropdown() {
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('mousedown', handleClick);
     };
-  }, [fetchNotifications]);
+  }, [fetchNotifications, fetchCleared, cleared]);
 
   const markRead = async (id: number) => {
     const res = await fetch(`/api/platform/notification/inbox/${id}/read`, { method: 'POST' });
     if (!res.ok) return;
     fetchNotifications(true);
+    if (cleared !== null) fetchCleared(true);
   };
 
   const markAllRead = async () => {
     const res = await fetch('/api/platform/notification/inbox/read-all', { method: 'POST' });
     if (!res.ok) return;
+    setCleared(null); // force a reload next time the Cleared tab opens
     fetchNotifications(true);
   };
 
-  /** Open the module the notification is about, marking it read on the way. */
-  const openNotification = async (n: Notification) => {
-    const target = routeFor(n);
-    setOpen(false);
-    if (!n.isRead) {
-      // Optimistic: drop it from the list and the count now, confirm in the background.
-      setNotifications((prev) => prev.filter((x) => x.id !== n.id));
-      setTotal((t) => Math.max(0, t - 1));
-      void fetch(`/api/platform/notification/inbox/${n.id}/read`, { method: 'POST' }).catch(() => {});
-    }
-    if (target) router.push(target);
+  const switchTab = (t: Tab) => {
+    setTab(t);
+    if (t === 'cleared' && cleared === null) void fetchCleared();
   };
 
   const countText = total > 99 ? '99+' : total > 0 ? String(total) : null;
   const hasUnread = total > 0;
+
+  const renderRow = (n: InAppNotification) => {
+    const target = routeFor(n);
+    return (
+      <div
+        key={n.id}
+        className="group border-b px-3 py-2.5 last:border-b-0"
+        style={{ borderColor: 'var(--border-main)' }}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {!n.isRead && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: 'var(--color-info)' }} />}
+              <span className="truncate">{n.title || eventLabel(n.eventCode)}</span>
+            </p>
+            <p className="mt-0.5 line-clamp-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {eventLabel(n.eventCode)} · {relativeTime(n.createdAt)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!n.isRead && (
+              <button
+                type="button"
+                onClick={() => markRead(n.id)}
+                className="rounded-md px-1.5 py-1 text-[10px] font-medium opacity-0 transition group-hover:opacity-100"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Mark read
+              </button>
+            )}
+            {target && (
+              <button
+                type="button"
+                onClick={() => openNotification(n)}
+                title={`Open ${target}`}
+                className="rounded-md px-2 py-1 text-[10px] font-bold text-white transition hover:opacity-90"
+                style={{ backgroundColor: 'var(--primary)' }}
+              >
+                View
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div ref={ref} className="relative hidden sm:block">
@@ -252,71 +290,94 @@ export default function NotificationDropdown() {
 
       {open && (
         <div
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-80 rounded-xl border p-2 shadow-lg"
+          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border shadow-lg"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
         >
+          {/* Header: Incoming / Cleared tabs + mark-all action */}
           <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Notifications</h3>
-            {notifications.length > 0 && (
+            <div className="flex items-center gap-1" role="tablist">
+              {(
+                [
+                  { key: 'incoming', label: 'Incoming' },
+                  { key: 'cleared', label: 'Cleared' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.key}
+                  onClick={() => switchTab(t.key)}
+                  className="rounded-lg px-2.5 py-1 text-xs font-semibold transition"
+                  style={
+                    tab === t.key
+                      ? { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }
+                      : { color: 'var(--text-muted)' }
+                  }
+                >
+                  {t.label}
+                  {t.key === 'incoming' && total > 0 && (
+                    <span className="ml-1.5 rounded-full px-1.5 text-[10px] font-bold" style={{ backgroundColor: 'var(--color-danger)', color: '#fff' }}>
+                      {countText}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            {tab === 'incoming' && notifications.length > 0 && (
               <button
+                type="button"
                 onClick={markAllRead}
-                className="text-xs font-medium"
+                title="Mark all as read"
+                aria-label="Mark all as read"
+                className="rounded-lg p-1.5 transition hover:bg-[color:var(--bg-hover)]"
                 style={{ color: 'var(--primary)' }}
               >
-                Mark all read
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m3 12 4 4L17 6" />
+                  <path d="m13 16 2 2 6-6" />
+                  <path d="m13 8 2 2 4-4" />
+                </svg>
               </button>
             )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto">
-            {loading && (
+          {/* Body */}
+          <div className="max-h-96 overflow-y-auto">
+            {tab === 'incoming' ? (
+              loading ? (
+                <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>
+              ) : error ? (
+                <div className="px-3 py-4 text-sm" style={{ color: 'var(--color-danger)' }}>{error}</div>
+              ) : notifications.length === 0 ? (
+                <AllCaughtUp cleared={false} />
+              ) : (
+                notifications.map(renderRow)
+              )
+            ) : clearedLoading || cleared === null ? (
               <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>
+            ) : cleared.length === 0 ? (
+              <AllCaughtUp cleared />
+            ) : (
+              cleared.map(renderRow)
             )}
-            {!loading && error && (
-              <div className="px-3 py-4 text-sm" style={{ color: 'var(--color-danger)' }}>{error}</div>
-            )}
-            {!loading && !error && notifications.length === 0 && (
-              <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>No new notifications.</div>
-            )}
-            {!loading &&
-              notifications.map((n) => {
-                const target = routeFor(n);
-                return (
-                  <div
-                    key={n.id}
-                    className="group flex items-start justify-between gap-2 border-b px-3 py-2 last:border-b-0"
-                    style={{ borderColor: 'var(--border-main)' }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openNotification(n)}
-                      className="min-w-0 flex-1 rounded-md text-left transition hover:bg-[color:var(--bg-hover)]"
-                      title={target ? `Open ${target}` : undefined}
-                    >
-                      <p className="truncate text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {eventLabel(n.eventCode)}
-                        {target && <span className="ml-1 font-normal" style={{ color: 'var(--primary)' }}>›</span>}
-                      </p>
-                      <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {n.title ?? n.body ?? ''}
-                      </p>
-                      <p className="mt-0.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {new Date(n.createdAt).toLocaleString('en-IN')}
-                      </p>
-                    </button>
-                    {!n.isRead && (
-                      <button
-                        onClick={() => markRead(n.id)}
-                        className="shrink-0 text-[10px] font-medium opacity-0 group-hover:opacity-100"
-                        style={{ color: 'var(--primary)' }}
-                      >
-                        Mark read
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
           </div>
+
+          {/* Footer: full history page */}
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              router.push('/notifications');
+            }}
+            className="flex w-full items-center justify-center gap-1 border-t px-3 py-2 text-xs font-semibold transition hover:bg-[color:var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
+          >
+            View all notifications
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
         </div>
       )}
     </div>

@@ -79,6 +79,7 @@ export const navigation: NavModule[] = [
         label: "Overview",
         items: [
           { label: "My Dashboard", href: "/", ready: true },
+          { label: "Notifications", href: "/notifications", ready: true },
         ],
       },
       {
