@@ -41,7 +41,7 @@ interface VerifyResponse {
   pass?: VerifiedPass;
 }
 
-export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'check-out'; onDone?: () => void }) {
+export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-in' | 'check-out' | 'auto'; onDone?: () => void }) {
   const toast = useToast();
   const [token, setToken] = useState('');
   const [gate, setGate] = useState('');
@@ -82,10 +82,15 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
 
   const act = async () => {
     if (!result?.pass) return;
+    // Auto mode: the pass status picks the action — APPROVED scans check in,
+    // CHECKED_IN scans check out. A checked-out pass never verifies again.
+    const action = mode === 'auto'
+      ? (result.pass.status === 'CHECKED_IN' ? 'check-out' : 'check-in')
+      : mode;
     setActing(true);
     try {
       // Photo first when captured or required — check-in validates it.
-      if (mode === 'check-in' && photoFile) {
+      if (action === 'check-in' && photoFile) {
         const fd = new FormData();
         fd.append('file', photoFile);
         const up = await fetch(`/api/visitor/gate-passes/${result.pass.id}/photo`, { method: 'POST', body: fd });
@@ -95,7 +100,7 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
           return;
         }
       }
-      const res = await fetch(`/api/visitor/gate-passes/${result.pass.id}/${mode}`, {
+      const res = await fetch(`/api/visitor/gate-passes/${result.pass.id}/${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gate: gate || undefined }),
@@ -105,10 +110,10 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
         toast.error(json.error ?? 'Action failed');
         return;
       }
-      toast.success(mode === 'check-in' ? `${result.pass.visitorName} checked in` : `${result.pass.visitorName} checked out`);
+      toast.success(action === 'check-in' ? `${result.pass.visitorName} checked in` : `${result.pass.visitorName} checked out`);
       // Check-in leaves the pass card up with a Print-mini-pass offer — the
       // mini pass PDF carries the gate photo that was just captured.
-      if (mode === 'check-in') {
+      if (action === 'check-in') {
         setCheckedInPass({ id: result.pass.id, gatePassNo: result.pass.gatePassNo, visitorName: result.pass.visitorName, email: (json as { email?: string }).email ?? null });
         setResult(null);
         setPhotoFile(null);
@@ -153,13 +158,15 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
   };
 
   const pass = result?.pass;
-  // Photo is mandatory for check-in — it lands on the mini pass.
-  const photoReady = mode !== 'check-in' || !!photoFile || !!pass?.photoUrl;
+  // Auto: APPROVED → check-in (photo mandatory — it lands on the mini pass),
+  // CHECKED_IN → check-out.
+  const isCheckIn = mode === 'auto' ? pass?.status === 'APPROVED' : mode === 'check-in';
+  const photoReady = !isCheckIn || !!photoFile || !!pass?.photoUrl;
   const actionAllowed =
     !!pass &&
     !!result?.ok &&
     photoReady &&
-    (mode === 'check-in' ? pass.status === 'APPROVED' : pass.status === 'CHECKED_IN');
+    (isCheckIn ? pass.status === 'APPROVED' : pass.status === 'CHECKED_IN');
 
   return (
     <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
@@ -171,7 +178,7 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
             onChange={(e) => { setToken(e.target.value); setResult(null); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void verify(); } }}
             placeholder="Scan or paste visitor QR token, then Enter"
-            className="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+            className="w-full rounded-lg border px-3 py-3 text-base font-medium focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
             style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
           />
         </div>
@@ -187,7 +194,7 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
         <button
           onClick={() => void verify()}
           disabled={verifying || !token.trim()}
-          className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
           style={{ backgroundColor: 'var(--primary)' }}
         >
           {verifying ? 'Verifying…' : 'Verify'}
@@ -195,8 +202,8 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
         <button
           type="button"
           onClick={() => setScanning((s) => !s)}
-          className="rounded-lg border px-3 py-2 text-sm font-medium"
-          style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+          className="rounded-lg px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+          style={{ backgroundColor: 'var(--primary)' }}
           title="Scan the QR code with the camera"
         >
           {scanning ? 'Close camera' : 'Scan QR'}
@@ -268,7 +275,7 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
                   )}
                 </div>
               )}
-              {mode === 'check-in' && pass.status === 'APPROVED' && (
+              {isCheckIn && pass.status === 'APPROVED' && (
                 <div className="pt-1">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Visitor photo <span style={{ color: 'var(--color-danger)' }}>(required — goes on the mini pass)</span>
@@ -304,13 +311,13 @@ export default function GateScanBox({ mode, onDone }: { mode: 'check-in' | 'chec
               className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
               style={{ backgroundColor: 'var(--color-success, var(--primary))' }}
             >
-              {acting ? 'Saving…' : mode === 'check-in' ? 'Check In' : 'Check Out'}
+              {acting ? 'Saving…' : isCheckIn ? 'Check In' : 'Check Out'}
             </button>
           </div>
         </div>
       )}
 
-      {mode === 'check-in' && !photoReady && pass?.status === 'APPROVED' && result?.ok && (
+      {isCheckIn && !photoReady && pass?.status === 'APPROVED' && result?.ok && (
         <p className="mt-2 text-xs" style={{ color: 'var(--color-warning)' }}>
           Capture a photo to enable Check In
         </p>

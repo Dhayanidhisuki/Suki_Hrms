@@ -31,7 +31,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     select: {
       id: true, gatePassNo: true, visitorName: true, approvedBy: true,
       qrExtensionPending: true, qrExtensionMinutes: true, qrExtensionRequestedBy: true,
-      qrValidMinutes: true, email: true,
+      qrValidMinutes: true, email: true, validTo: true,
     },
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -57,6 +57,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       ? {
           qrExtensionPending: false,
           qrValidMinutes: pass.qrValidMinutes + grantMinutes,
+          // Extend the visit window too — a late checkout scans inside the
+          // new validTo + grace instead of staying blocked after approval.
+          validTo: new Date(pass.validTo.getTime() + grantMinutes * 60 * 1000),
           updatedBy: userId,
         }
       : {

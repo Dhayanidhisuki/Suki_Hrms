@@ -19,6 +19,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: passId, companyId: scope.companyId, deletedAt: null },
     include: {
       personToMeet: { select: { firstName: true, lastName: true, user: { select: { email: true } } } },
+      company: { select: { name: true } },
     },
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -82,22 +83,34 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const { sendEmail } = await import('@/lib/email/sendEmail');
       const QRCode = (await import('qrcode')).default;
       const qrPng = await QRCode.toBuffer(updated.qrToken, { width: 320, margin: 2 });
+      const { visitorMailHtml, foodLine } = await import('@/lib/visitor-mail');
+      const companyName = pass.company?.name ?? 'Suki HRMS';
       const host = `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`;
       const date = updated.visitDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
       const valid = `${updated.validFrom.toLocaleString('en-IN')} to ${updated.validTo.toLocaleString('en-IN')}`;
+      const food = foodLine(updated.foodRequired, updated.foodCategory, updated.foodType);
       const details = [
         ['Visitor', updated.visitorName],
         ['Pass No', updated.gatePassNo],
         ['To meet', host],
         ['Date', date],
         ['Purpose', updated.purposeValue ?? '—'],
+        ['Food', food],
         ['Valid', valid],
       ];
       const result = await sendEmail({
         to: updated.email,
         subject: `Your visit is approved — ${updated.gatePassNo}`,
-        text: `Dear ${updated.visitorName},\n\nYour visit has been approved. Present the attached QR pass at the gate.\n\n${details.map(([k, v]) => `${k.padEnd(8)}: ${v}`).join('\n')}\nQR Code : ${updated.qrToken}\n\nRegards,\nSuki HRMS`,
-        html: `<p>Dear ${updated.visitorName},</p><p>Your visit has been approved. Present this QR pass at the gate.</p><p><img src="cid:qr" alt="QR pass" width="180" /></p><table cellpadding="4">${details.map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join('')}</table><p>Regards,<br>Suki HRMS</p>`,
+        text: `Dear ${updated.visitorName},\n\nYour visit has been approved. Present the attached QR pass at the gate.\n\n${details.map(([k, v]) => `${k.padEnd(8)}: ${v}`).join('\n')}\nQR Code : ${updated.qrToken}\n\nRegards,\n${companyName}`,
+        html: visitorMailHtml({
+          companyName,
+          heading: 'Visit Approved',
+          greeting: `Dear ${updated.visitorName},`,
+          intro: 'your visit has been approved. Present the QR below at the gate — it allows one check-in and one check-out.',
+          qrCid: 'qr',
+          rows: details.map(([label, value]) => ({ label, value })),
+          footer: 'Check out at the gate when you leave — the same QR closes the visit.',
+        }),
         attachments: [{ filename: 'qr.png', content: qrPng, contentType: 'image/png', cid: 'qr' }],
       });
       if (!result.ok) console.error('[visitor-qr] send failed for pass', updated.id, result.error);

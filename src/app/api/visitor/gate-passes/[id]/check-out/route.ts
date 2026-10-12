@@ -48,6 +48,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       checkOutBy: userId,
       checkOutTime: now,
       checkOutGate: body?.gate ? String(body.gate) : null,
+      // Burn the QR: once the visit is done the token must not verify again —
+      // a rescan now reports "scan limit exceeded" (expired), not the pass.
+      qrScanCount: pass.qrMaxScans,
       updatedBy: userId,
     },
   });

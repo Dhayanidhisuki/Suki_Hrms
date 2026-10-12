@@ -33,6 +33,8 @@ export default function VisitorPassRequestPage() {
   const [passes, setPasses] = useState<VisitorPass[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const nowHhMm = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
   const [formData, setFormData] = useState(() => ({
     passType: 'GATE_PASS',
     visitorName: '',
@@ -40,6 +42,7 @@ export default function VisitorPassRequestPage() {
     email: '',
     address: '',
     visitorTypeValue: '',
+    partyName: '',
     purposeValue: '',
     visitDate: new Date().toISOString().split('T')[0],
     validFrom: new Date().toISOString().split('T')[0],
@@ -50,7 +53,11 @@ export default function VisitorPassRequestPage() {
     noOfPersons: 1,
   }));
   const [submitting, setSubmitting] = useState(false);
-  const [options, setOptions] = useState<{ visitorTypes: { label: string; value: string }[]; purposes: { label: string; value: string }[] }>({ visitorTypes: [], purposes: [] });
+  const [options, setOptions] = useState<{
+    visitorTypes: { label: string; value: string }[];
+    purposes: { label: string; value: string }[];
+    directory: Record<string, string[]>;
+  }>({ visitorTypes: [], purposes: [], directory: {} });
 
   useEffect(() => {
     const fetchPasses = async () => {
@@ -107,6 +114,7 @@ export default function VisitorPassRequestPage() {
         email: '',
         address: '',
         visitorTypeValue: '',
+        partyName: '',
         purposeValue: '',
         visitDate: new Date().toISOString().split('T')[0],
         validFrom: new Date().toISOString().split('T')[0],
@@ -223,7 +231,7 @@ export default function VisitorPassRequestPage() {
                 <select
                   required
                   value={formData.visitorTypeValue}
-                  onChange={(e) => setFormData({ ...formData, visitorTypeValue: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, visitorTypeValue: e.target.value, partyName: '' })}
                   className="form-control"
                 >
                   <option value="" disabled>Select visitor type</option>
@@ -244,6 +252,22 @@ export default function VisitorPassRequestPage() {
                   {options.purposes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
+              {(options.directory[formData.visitorTypeValue]?.length ?? 0) > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {formData.visitorTypeValue.charAt(0) + formData.visitorTypeValue.slice(1).toLowerCase()} <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    required
+                    value={formData.partyName}
+                    onChange={(e) => setFormData({ ...formData, partyName: e.target.value })}
+                    className="form-control"
+                  >
+                    <option value="" disabled>Select {formData.visitorTypeValue.toLowerCase()}</option>
+                    {(options.directory[formData.visitorTypeValue] ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+              )}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   Visitor Address
@@ -265,6 +289,7 @@ export default function VisitorPassRequestPage() {
                     <input
                       type="date"
                       required
+                      min={todayIso}
                       value={formData.visitDate}
                       onChange={(e) => setFormData({ ...formData, visitDate: e.target.value })}
                       className="form-control"
@@ -277,6 +302,7 @@ export default function VisitorPassRequestPage() {
                     <input
                       type="time"
                       required
+                      min={formData.visitDate === todayIso ? nowHhMm : undefined}
                       value={formData.plannedInTime}
                       onChange={(e) => setFormData({ ...formData, plannedInTime: e.target.value })}
                       className="form-control"
@@ -304,6 +330,7 @@ export default function VisitorPassRequestPage() {
                     <input
                       type="date"
                       required
+                      min={todayIso}
                       value={formData.validFrom}
                       onChange={(e) => setFormData({ ...formData, validFrom: e.target.value })}
                       className="form-control"
@@ -316,6 +343,7 @@ export default function VisitorPassRequestPage() {
                     <input
                       type="date"
                       required
+                      min={formData.validFrom || todayIso}
                       value={formData.validTo}
                       onChange={(e) => setFormData({ ...formData, validTo: e.target.value })}
                       className="form-control"

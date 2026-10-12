@@ -92,6 +92,12 @@ export default function AssistantWidget() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const nextMsgId = useRef(1);
 
+  // Edge-docked launcher: parked half off the right screen edge — only its
+  // curved face shows — so it never covers content. Hover (or an open
+  // panel) slides it out fully; the motion gives the "runs out from the
+  // edge" effect.
+  const launchRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     let cancelled = false;
     fetchCurrentUser().then((data) => {
@@ -148,10 +154,13 @@ export default function AssistantWidget() {
   return (
     <>
       <button
+        ref={launchRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Suki Assistant"
-        className="assistant-launcher fixed bottom-6 right-6 z-50 flex items-center justify-center"
+        className={`assistant-launcher fixed bottom-6 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
+          open ? 'translate-x-0' : 'translate-x-1/2 hover:translate-x-0 focus-visible:translate-x-0'
+        }`}
       >
         {open ? (
           <X className="h-6 w-6" />

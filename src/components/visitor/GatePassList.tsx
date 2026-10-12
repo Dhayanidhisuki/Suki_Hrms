@@ -7,6 +7,7 @@ import DataTable, { type Column, type Pagination } from '@/components/ui/DataTab
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import { formatStatus, statusTone, STATUS_OPTIONS } from '@/lib/visitor-form-fields';
 import GatePassFormModal from './GatePassFormModal';
+import VisitorRequestModal from './VisitorRequestModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { ReportChartCard, ReportLineChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 
@@ -51,6 +52,11 @@ interface GatePassListProps {
   primaryAction?: 'check-in' | 'check-out' | 'none';
   readOnly?: boolean;
   showAdd?: boolean;
+  /** Label for the create button — "Request" on the main pass list. */
+  addLabel?: string;
+  /** When set, the create button opens the slim request-format modal
+   * (VisitorRequestModal) instead of the full admin form. */
+  requestForm?: boolean;
   showExport?: boolean;
   headerAction?: React.ReactNode;
   // Gate-inward only: Security can register a walk-in visitor — the pass goes
@@ -108,7 +114,7 @@ function toDateTimeLocal(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-export default function GatePassList({ title, subtitle, defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, allowWalkIn = false, showChart = false }: GatePassListProps) {
+export default function GatePassList({ title, subtitle, defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, addLabel = 'Add', requestForm = false, showExport = false, headerAction, allowWalkIn = false, showChart = false }: GatePassListProps) {
   const toast = useToast();
   const [passes, setPasses] = useState<Pass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,6 +131,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [requestOpen, setRequestOpen] = useState(false);
   const [walkInMode, setWalkInMode] = useState(false);
   const [returnId, setReturnId] = useState<number | null>(null);
 
@@ -201,6 +208,11 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   };
 
   const handleAdd = () => {
+    if (requestForm) {
+      setEditingId(null);
+      setRequestOpen(true);
+      return;
+    }
     setEditingId(null);
     setWalkInMode(false);
     setInitialValues({
@@ -329,6 +341,15 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
       render: (row) => row.personToMeet ? `${row.personToMeet.firstName} ${row.personToMeet.lastName}` : '—',
     },
     { key: 'purposeValue', label: 'Purpose' },
+    {
+      key: 'foodRequired',
+      label: 'Food',
+      render: (row) => row.foodRequired ? (
+        <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-600">
+          Yes{[row.foodCategory, row.foodType].filter(Boolean).length ? ` · ${[row.foodCategory, row.foodType].filter(Boolean).join('/')}` : ''}
+        </span>
+      ) : <span className="text-xs" style={{ color: 'var(--text-muted)' }}>No</span>,
+    },
     { key: 'plannedInTime', label: 'In Time' },
     { key: 'plannedOutTime', label: 'Out Time' },
     { key: 'checkInBy', label: 'Check-In By', render: () => '—' },
@@ -372,7 +393,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
           )}
           {showAdd && !readOnly && (
             <button onClick={handleAdd} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ backgroundColor: 'var(--primary)' }}>
-              <Icon.Plus /> Add
+              <Icon.Plus /> {addLabel}
             </button>
           )}
         </div>
@@ -503,6 +524,12 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
         title={walkInMode ? 'Walk-In Visitor' : editingId ? 'Edit Visitor Details' : 'Add Visitor Details'}
         submitLabel={walkInMode ? 'Send for Approval' : editingId ? 'Update' : 'Save'}
         walkIn={walkInMode}
+      />
+
+      <VisitorRequestModal
+        isOpen={requestOpen}
+        onClose={() => setRequestOpen(false)}
+        onSubmit={async (values) => { await handleSubmit(values); setRequestOpen(false); }}
       />
 
       <FormModal

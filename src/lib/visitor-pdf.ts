@@ -139,9 +139,20 @@ export async function generateVisitorMiniPassPdf(pass: PassWithIncludes): Promis
   put('PURPOSE', pass.purposeValue ?? '—');
   put('PASS NO', pass.gatePassNo, { bold: true });
   put('VALID TILL', formatDateTime(pass.validTo), { size: 8 });
+  // Food eligibility — clear YES/NO, with the category/type when entitled.
+  const foodText = pass.foodRequired
+    ? `YES${[pass.foodCategory, pass.foodType].filter(Boolean).length ? ` — ${[pass.foodCategory, pass.foodType].filter(Boolean).join(' / ')}` : ''}`
+    : 'NO';
+  put('FOOD', foodText, { bold: pass.foodRequired });
 
   const qrImg = await embedQrPng(doc, pass.qrToken, 140);
   page.drawImage(qrImg, { x: width - 78, y: height - 132, width: 66, height: 66 });
+
+  if (pass.foodRequired) {
+    // Green FOOD pill so the pantry/gate staff spots the entitlement fast.
+    page.drawRectangle({ x: width - 78, y: height - 148, width: 66, height: 12, color: rgb(0.12, 0.62, 0.38) });
+    page.drawText('FOOD YES', { x: width - 68, y: height - 144.5, size: 6.5, font: bold, color: rgb(1, 1, 1) });
+  }
 
   page.drawText('Show this pass at reception. Check out at the gate when leaving.', {
     x: 14, y: 12, size: 6.5, font, color: rgb(0.45, 0.45, 0.45),

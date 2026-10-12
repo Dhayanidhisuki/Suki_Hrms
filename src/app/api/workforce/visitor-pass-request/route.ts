@@ -13,6 +13,7 @@ const requestSchema = z.object({
   // blank field reports "required" rather than "invalid email".
   email: z.preprocess((v) => (v === '' ? undefined : v), z.string().email('Enter a valid visitor email')),
   address: z.string().max(500).optional(),
+  partyName: z.string().max(200).optional().nullable(),
   visitorTypeValue: z.string().min(1),
   purposeValue: z.string().min(1),
   passType: z.enum(['GATE_PASS', 'WORK_PERMIT']).optional().default('GATE_PASS'),
@@ -43,6 +44,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const emp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } });
     const data = await prisma.visitorGatePass.findMany({
       where: { personToMeetId: employeeId },
       select: {
@@ -63,11 +65,18 @@ export async function GET(request: NextRequest) {
 
     // Same dropdown sources the admin "Add Visitor Details" form uses, so
     // the ESS request collects identical fields instead of hardcoding them.
-    const [visitorTypes, purposes] = await Promise.all([
+    // Directory = admin-maintained name lists per visitor type — when the
+    // requester picks Supplier/Customer, the party field offers these names.
+    const [visitorTypes, purposes, directoryRows] = await Promise.all([
       prisma.dropdownMaster.findMany({ where: { category: 'visitor_type', isActive: true, deletedAt: null }, orderBy: { sortOrder: 'asc' }, select: { label: true, value: true } }),
       prisma.dropdownMaster.findMany({ where: { category: 'visitor_purpose', isActive: true, deletedAt: null }, orderBy: { sortOrder: 'asc' }, select: { label: true, value: true } }),
+      prisma.visitorDirectoryEntry.findMany({ where: { companyId: emp?.companyId ?? -1, isActive: true, deletedAt: null }, orderBy: { name: 'asc' }, select: { visitorType: true, name: true } }),
     ]);
-    return NextResponse.json({ data, options: { visitorTypes, purposes } });
+    const directory: Record<string, string[]> = {};
+    for (const d of directoryRows) {
+      (directory[d.visitorType] ??= []).push(d.name);
+    }
+    return NextResponse.json({ data, options: { visitorTypes, purposes, directory } });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to fetch visitor passes' },
@@ -119,6 +128,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    // No backdated requests — passes can only start from today/now
+    // (5-min buffer so a "now" entry is not rejected).
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (anchor < todayIso) {
+      return NextResponse.json({ error: 'Visitor pass can only be requested from the current date and time' }, { status: 400 });
+    }
     if (isPermit && !data.validTo) {
       return NextResponse.json({ error: 'Valid To is required for a permit' }, { status: 400 });
     }
@@ -127,6 +142,9 @@ export async function POST(request: NextRequest) {
     const validFrom = data.validFrom
       ? new Date(`${data.validFrom}T00:00:00`)
       : atTime(data.plannedInTime, '00:00');
+    if (validFrom.getTime() < Date.now() - 5 * 60 * 1000) {
+      return NextResponse.json({ error: 'Visitor pass can only be requested from the current date and time' }, { status: 400 });
+    }
     const validTo = data.validTo
       ? new Date(`${data.validTo}T23:59:59`)
       : atTime(data.plannedOutTime, '23:59');
@@ -148,6 +166,7 @@ export async function POST(request: NextRequest) {
           email: data.email || null,
           address: data.address || null,
           visitorTypeValue: data.visitorTypeValue,
+          partyName: data.partyName || null,
           purposeValue: data.purposeValue,
           visitDate,
           validFrom,

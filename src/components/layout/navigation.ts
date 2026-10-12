@@ -527,7 +527,10 @@ export const navigation: NavModule[] = [
     groups: [
       {
         label: "Overview",
-        items: [{ label: "Security Dashboard", href: "/dashboard/security", ready: true }],
+        items: [
+          { label: "Visitor Dashboard", href: "/visitor/dashboard", ready: true },
+          { label: "Security Dashboard", href: "/dashboard/security", ready: true },
+        ],
       },
       {
         label: "Gate",
@@ -548,6 +551,7 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Vendor", href: "/visitor/vendor", requiredRole: "company-admin", ready: true },
           { label: "Visitor Pass", href: "/visitor/pass", ready: true },
+          { label: "Directory", href: "/visitor/directory", ready: true },
         ],
       },
       {
@@ -556,7 +560,6 @@ export const navigation: NavModule[] = [
           { label: "Watchlist", href: "/visitor/watchlist", requiredRole: "company-admin", ready: true },
           { label: "Approval Rules", href: "/visitor/approval-rules", requiredRole: "company-admin", ready: true },
           { label: "GNR Routing", href: "/visitor/gnr-routing", requiredRole: "company-admin", ready: true },
-          { label: "Settings", href: "/visitor/settings", requiredRole: "company-admin", ready: true },
         ],
       },
     ],

@@ -76,10 +76,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const { generateVisitorMiniPassPdf } = await import('@/lib/visitor-pdf');
       const { sendEmail } = await import('@/lib/email/sendEmail');
       const pdf = await generateVisitorMiniPassPdf({ ...updated, company: pass.company, personToMeet: pass.personToMeet });
+      const { visitorMailHtml, foodLine } = await import('@/lib/visitor-mail');
+      const companyName = pass.company?.name ?? 'Suki HRMS';
+      const food = foodLine(updated.foodRequired, updated.foodCategory, updated.foodType);
+      const rows = [
+        { label: 'Pass', value: updated.gatePassNo },
+        { label: 'Valid till', value: updated.validTo.toLocaleString('en-IN') },
+        { label: 'Food', value: food },
+      ];
       await sendEmail({
         to: updated.email,
         subject: `Your visitor pass — ${updated.gatePassNo}`,
-        text: `Dear ${updated.visitorName},\n\nYou have been checked in. Your visitor pass is attached — show it at reception. Remember to check out at the gate when you leave.\n\nPass: ${updated.gatePassNo}\nValid till: ${updated.validTo.toLocaleString('en-IN')}`,
+        text: `Dear ${updated.visitorName},\n\nYou have been checked in. Your visitor pass is attached — show it at reception. Remember to check out at the gate when you leave.\n\nPass: ${updated.gatePassNo}\nValid till: ${updated.validTo.toLocaleString('en-IN')}\nFood: ${food}\n\nRegards,\n${companyName}`,
+        html: visitorMailHtml({
+          companyName,
+          heading: 'You are checked in',
+          greeting: `Dear ${updated.visitorName},`,
+          intro: 'welcome — your visitor pass is attached as a PDF badge. Show it at reception and remember to check out at the gate when you leave.',
+          rows,
+          footer: 'Your pass badge is attached. The QR from your approval mail closes the visit at check-out.',
+        }),
         attachments: [{ filename: `visitor-pass-${updated.gatePassNo.replace(/\//g, '-')}.pdf`, content: Buffer.from(pdf), contentType: 'application/pdf' }],
       });
       logVisitorAudit(scope.companyId, 'VISITOR', updated.id, 'PASS_EMAILED', userId, `Mini pass mailed to ${updated.email}`);

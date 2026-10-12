@@ -48,16 +48,26 @@ export default function GatePassFormModal({
     visitor_food_type: [],
     visitor_gadgets: [],
   });
+  const [directory, setDirectory] = useState<Record<string, string[]>>({});
 
-  // Load dropdown options + employee list when modal opens
+  // Load dropdown options + employee list + party directory when modal opens
   useEffect(() => {
     if (!isOpen) return;
     setValues(initialValues ?? {});
     setErrors({});
 
-    Promise.all([fetchVisitorOptions(), fetchEmployeeRefs()]).then(([opts, emps]) => {
+    Promise.all([
+      fetchVisitorOptions(),
+      fetchEmployeeRefs(),
+      fetch('/api/visitor/directory').then((r) => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+    ]).then(([opts, emps, dir]) => {
       setOptions(opts);
       setEmployeeOptions(toReportingManagerOptions(emps));
+      const map: Record<string, string[]> = {};
+      for (const d of (dir.data ?? []) as { visitorType: string; name: string }[]) {
+        (map[d.visitorType] ??= []).push(d.name);
+      }
+      setDirectory(map);
     });
   }, [isOpen, initialValues]);
 
@@ -121,6 +131,7 @@ export default function GatePassFormModal({
   const baseInputClass = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
   const inputClass = `${baseInputClass} w-full`;
   const baseStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
+  const todayIso = new Date().toISOString().slice(0, 10);
   const labelClass = 'text-sm font-medium';
 
   return (
@@ -215,7 +226,7 @@ export default function GatePassFormModal({
                 <SearchableSelect
                   value={values.visitorTypeValue as string | undefined}
                   options={toFieldOptions(options.visitor_type)}
-                  onChange={(v) => handleChange('visitorTypeValue', v)}
+                  onChange={(v) => { handleChange('visitorTypeValue', v); handleChange('partyName', ''); }}
                   placeholder="—"
                 />
                 {errors.visitorTypeValue && <span className="text-xs text-red-500">{errors.visitorTypeValue}</span>}
@@ -223,13 +234,22 @@ export default function GatePassFormModal({
 
               <div>
                 <label className={labelClass}>Party Name</label>
-                <input
-                  type="text"
-                  value={values.partyName as string | undefined}
-                  onChange={(e) => handleChange('partyName', e.target.value)}
-                  className={inputClass}
-                  style={baseStyle}
-                />
+                {(directory[String(values.visitorTypeValue)]?.length ?? 0) > 0 ? (
+                  <SearchableSelect
+                    value={values.partyName as string | undefined}
+                    options={(directory[String(values.visitorTypeValue)] ?? []).map((n) => ({ label: n, value: n }))}
+                    onChange={(v) => handleChange('partyName', v)}
+                    placeholder={`Select ${String(values.visitorTypeValue).toLowerCase()}`}
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={values.partyName as string | undefined}
+                    onChange={(e) => handleChange('partyName', e.target.value)}
+                    className={inputClass}
+                    style={baseStyle}
+                  />
+                )}
               </div>
 
               <div>
@@ -263,6 +283,7 @@ export default function GatePassFormModal({
                 <label className={labelClass}>Gate Pass Date *</label>
                 <input
                   type="date"
+                  min={todayIso}
                   value={values.visitDate as string | undefined}
                   onChange={(e) => handleChange('visitDate', e.target.value)}
                   className={inputClass}
@@ -277,6 +298,7 @@ export default function GatePassFormModal({
                     <label className={labelClass}>Valid From *</label>
                     <input
                       type="datetime-local"
+                      min={todayIso + "T00:00"}
                       value={values.validFrom as string | undefined}
                       onChange={(e) => handleChange('validFrom', e.target.value)}
                       className={inputClass}
@@ -288,6 +310,7 @@ export default function GatePassFormModal({
                     <label className={labelClass}>Valid To *</label>
                     <input
                       type="datetime-local"
+                      min={(values.validFrom as string) || todayIso + "T00:00"}
                       value={values.validTo as string | undefined}
                       onChange={(e) => handleChange('validTo', e.target.value)}
                       className={inputClass}

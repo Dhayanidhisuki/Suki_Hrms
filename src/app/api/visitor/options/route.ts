@@ -61,3 +61,24 @@ export async function POST(request: NextRequest) {
   });
   return NextResponse.json(row, { status: 201 });
 }
+
+/**
+ * DELETE /api/visitor/options?category=visitor_type&value=FOO
+ * Soft-remove one dropdown value — same admin-only gate as POST.
+ */
+export async function DELETE(request: NextRequest) {
+  const roleCode = request.headers.get('x-role-code');
+  if (roleCode !== 'company-admin') {
+    return NextResponse.json({ error: 'Forbidden — admin role required' }, { status: 403 });
+  }
+  const category = request.nextUrl.searchParams.get('category');
+  const value = request.nextUrl.searchParams.get('value');
+  if (!category || !value || !VISITOR_CATEGORIES.includes(category)) {
+    return NextResponse.json({ error: 'Invalid category or value' }, { status: 400 });
+  }
+  await prisma.dropdownMaster.updateMany({
+    where: { category, value, deletedAt: null },
+    data: { isActive: false, deletedAt: new Date() },
+  });
+  return NextResponse.json({ ok: true });
+}

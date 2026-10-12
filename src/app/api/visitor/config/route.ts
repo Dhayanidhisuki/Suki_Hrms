@@ -17,6 +17,7 @@ const schema = z.object({
   earlyCheckInGraceMinutes: z.coerce.number().int().min(0).max(240).optional(),
   checkOutGraceMinutes: z.coerce.number().int().min(0).max(480).optional(),
   checkoutReminderMinutes: z.coerce.number().int().min(0).max(240).optional(),
+  financeEmails: z.string().max(500).nullable().optional(),
   overdueEscalationEmpId: z.preprocess((v) => (v === '' || v == null ? null : v), z.coerce.number().int().positive().nullable()).optional(),
 });
 

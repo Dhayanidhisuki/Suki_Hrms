@@ -192,7 +192,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       return [{
         ...visitor,
         groups: visitor.groups
-          .map((g) => ({ ...g, items: g.items.filter((i) => i.href === "/visitor/security-desk") }))
+          .map((g) => ({ ...g, items: g.items.filter((i) => ["/visitor/security-desk", "/visitor/dashboard"].includes(i.href)) }))
           .filter((g) => g.items.length > 0),
       }];
     }
@@ -219,6 +219,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         if (mod.label === "Superadmin") return false;
         if (moduleOff(mod)) return false;
         if (mod.label === "Administration") return me ? me.hasAdminAccess : false;
+        // "Visitors" is the ESS request entry — admin/HR raise passes from
+        // Visitor → Visitor Pass instead, so the duplicate module is only
+        // for plain employees.
+        if (mod.label === "Visitors") return !(me?.hasAdminAccess || me?.hasHrAccess);
         // An HR user with no employee record has no self-service data to show,
         // so those modules stay hidden for them and only for them.
         if (isEmployeeModule(mod)) return me ? me.hasEmployeeAccess : false;

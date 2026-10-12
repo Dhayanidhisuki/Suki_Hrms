@@ -4256,11 +4256,35 @@ model VisitorGateConfig {
   // Email the visitor this many minutes before planned out-time reminding
   // them to check out at the gate. 0 disables the reminder.
   checkoutReminderMinutes  Int @default(30)
+  // Comma-separated finance-team emails — the visitor dashboard's
+  // "Send to Finance" mails the food-count summary here.
+  financeEmails            String? @db.NVarChar(500)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("VisitorGateConfig")
+}
+
+// Admin-maintained name lists per visitor type — when a pass is created
+// with visitorTypeValue=SUPPLIER (or CUSTOMER etc.) the form offers these
+// names as the party dropdown, and the dashboard counts passes/food per
+// entry for finance's deduction calculation.
+model VisitorDirectoryEntry {
+  id          Int    @id @default(autoincrement())
+  companyId   Int
+  visitorType String @db.NVarChar(100) // DropdownMaster visitor_type value
+  name        String @db.NVarChar(200)
+  contact     String? @db.NVarChar(200) // phone/email — free text
+  isActive    Boolean @default(true)
+  deletedAt   DateTime?
+  createdBy   Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, visitorType, name])
+  @@index([companyId, visitorType, isActive])
+  @@map("VisitorDirectoryEntry")
 }
 
 // Material-inward routing (BRD §5): notify this employee when a GNR of the

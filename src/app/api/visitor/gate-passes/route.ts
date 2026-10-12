@@ -109,6 +109,16 @@ export async function POST(request: NextRequest) {
   const data = parsed.data;
   const userId = Number(request.headers.get('x-user-id')) || null;
 
+  // No backdated passes — a request can only start from the current
+  // date/time (5-min clock-skew buffer so a "now" entry isn't rejected).
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (data.visitDate < todayIso || new Date(data.validFrom).getTime() < Date.now() - 5 * 60 * 1000) {
+    return NextResponse.json(
+      { error: 'Visitor pass can only be requested from the current date and time' },
+      { status: 400 }
+    );
+  }
+
   // Verify the employee belongs to this company
   const employee = await prisma.employee.findFirst({
     where: { id: data.personToMeetId, companyId, deletedAt: null },
