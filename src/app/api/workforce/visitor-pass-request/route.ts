@@ -148,6 +148,9 @@ export async function POST(request: NextRequest) {
     const validTo = data.validTo
       ? new Date(`${data.validTo}T23:59:59`)
       : atTime(data.plannedOutTime, '23:59');
+    if (validTo.getTime() <= validFrom.getTime()) {
+      return NextResponse.json({ error: 'Check-out time must be after check-in time' }, { status: 400 });
+    }
     const visitDate = data.visitDate ? new Date(data.visitDate) : validFrom;
 
     const pass = await prisma.$transaction(async (tx) => {

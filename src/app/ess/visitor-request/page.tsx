@@ -47,7 +47,7 @@ export default function VisitorPassRequestPage() {
     visitDate: new Date().toISOString().split('T')[0],
     validFrom: new Date().toISOString().split('T')[0],
     validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    plannedInTime: '09:00',
+    plannedInTime: nowHhMm > '09:00' ? nowHhMm : '09:00',
     plannedOutTime: '18:00',
     qrValidHours: 24,
     noOfPersons: 1,
@@ -83,6 +83,15 @@ export default function VisitorPassRequestPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Same-day request — the in-time can't already be past.
+    if (formData.visitDate === todayIso && formData.plannedInTime < nowHhMm) {
+      toast.error('Planned check-in time must be from now onwards for today');
+      return;
+    }
+    if (formData.plannedOutTime <= formData.plannedInTime) {
+      toast.error('Planned check-out time must be after check-in time');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/workforce/visitor-pass-request', {
@@ -119,7 +128,7 @@ export default function VisitorPassRequestPage() {
         visitDate: new Date().toISOString().split('T')[0],
         validFrom: new Date().toISOString().split('T')[0],
         validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        plannedInTime: '09:00',
+        plannedInTime: nowHhMm > '09:00' ? nowHhMm : '09:00',
         plannedOutTime: '18:00',
         qrValidHours: 24,
         noOfPersons: 1,
@@ -291,7 +300,13 @@ export default function VisitorPassRequestPage() {
                       required
                       min={todayIso}
                       value={formData.visitDate}
-                      onChange={(e) => setFormData({ ...formData, visitDate: e.target.value })}
+                      onChange={(e) => {
+                        const d = e.target.value;
+                        // Picking today — move the in-time to the next
+                        // half-hour if the default is already past.
+                        const inTime = d === todayIso && formData.plannedInTime < nowHhMm ? nowHhMm : formData.plannedInTime;
+                        setFormData({ ...formData, visitDate: d, plannedInTime: inTime });
+                      }}
                       className="form-control"
                     />
                   </div>
@@ -315,6 +330,7 @@ export default function VisitorPassRequestPage() {
                     <input
                       type="time"
                       required
+                      min={formData.plannedInTime || undefined}
                       value={formData.plannedOutTime}
                       onChange={(e) => setFormData({ ...formData, plannedOutTime: e.target.value })}
                       className="form-control"

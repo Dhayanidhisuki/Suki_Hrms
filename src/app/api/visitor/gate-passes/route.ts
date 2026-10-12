@@ -118,6 +118,9 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+  if (new Date(data.validTo).getTime() <= new Date(data.validFrom).getTime()) {
+    return NextResponse.json({ error: 'Valid To must be after Valid From' }, { status: 400 });
+  }
 
   // Verify the employee belongs to this company
   const employee = await prisma.employee.findFirst({

@@ -91,6 +91,9 @@ export default function GatePassFormModal({
       if (!values.validFrom) errs.validFrom = 'Valid from is required';
       if (!values.validTo) errs.validTo = 'Valid to is required';
     }
+    if (values.passType !== 'WORK_PERMIT' && values.plannedInTime && values.plannedOutTime && String(values.plannedOutTime) <= String(values.plannedInTime)) {
+      errs.plannedOutTime = 'Check-out must be after check-in';
+    }
     if (values.qrValidHours === undefined || values.qrValidHours === '') errs.qrValidHours = 'QR validity is required';
     if (walkIn && !String(values.walkInReason ?? '').trim()) errs.walkInReason = 'Walk-in reason is required';
     setErrors(errs);
@@ -336,11 +339,13 @@ export default function GatePassFormModal({
                   <label className={labelClass}>Planned Out Time</label>
                   <input
                     type="time"
+                    min={(values.plannedInTime as string) || undefined}
                     value={values.plannedOutTime as string | undefined}
                     onChange={(e) => handleChange('plannedOutTime', e.target.value)}
                     className={inputClass}
                     style={baseStyle}
                   />
+                    {errors.plannedOutTime && <span className="text-xs text-red-500">{errors.plannedOutTime}</span>}
                 </div>
               </div>
 

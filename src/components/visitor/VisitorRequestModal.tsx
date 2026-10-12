@@ -22,6 +22,8 @@ interface Props {
 
 const YES_NO = [{ label: 'YES', value: 'YES' }, { label: 'NO', value: 'NO' }];
 
+const currentHhMm = () => `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+
 export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title = 'Visitor Pass Request' }: Props) {
   const [v, setV] = useState<Record<string, string | number>>({
     passType: 'GATE_PASS',
@@ -39,7 +41,7 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
     visitDate: new Date().toISOString().slice(0, 10),
     validFrom: '',
     validTo: '',
-    plannedInTime: '09:00',
+    plannedInTime: currentHhMm() > '09:00' ? currentHhMm() : '09:00',
     plannedOutTime: '18:00',
     noOfPersons: 1,
   });
@@ -98,6 +100,9 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
     if (startDate && startDate < todayIso) e.visitDate = 'Cannot be a past date';
     if (!isPermit && v.visitDate === todayIso && v.plannedInTime && String(v.plannedInTime) < nowHhMm) {
       e.visitDate = 'Pick a time from now onwards';
+    }
+    if (!isPermit && v.plannedOutTime && v.plannedInTime && String(v.plannedOutTime) <= String(v.plannedInTime)) {
+      e.visitDate = 'Check-out must be after check-in';
     }
     setErrs(e);
     if (Object.keys(e).length) return;
@@ -237,7 +242,7 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Planned Check-Out Time <span className="text-red-500">*</span></label>
-                <input type="time" className={inputCls} style={base} value={v.plannedOutTime} onChange={(e) => set('plannedOutTime', e.target.value)} />
+                <input type="time" className={inputCls} style={base} value={v.plannedOutTime} min={String(v.plannedInTime) || undefined} onChange={(e) => set('plannedOutTime', e.target.value)} />
               </div>
             </>
           )}
