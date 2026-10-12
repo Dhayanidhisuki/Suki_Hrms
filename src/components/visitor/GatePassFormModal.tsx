@@ -10,6 +10,7 @@ import {
   type VisitorOption,
 } from '@/lib/visitor-form-fields';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import TimeSelect from '@/components/ui/TimeSelect';
 import { type FieldOption } from '@/components/ui/Field';
 
 interface GatePassFormModalProps {
@@ -327,23 +328,24 @@ export default function GatePassFormModal({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass}>Planned In Time</label>
-                  <input
-                    type="time"
+                  <TimeSelect
                     value={values.plannedInTime as string | undefined}
-                    onChange={(e) => handleChange('plannedInTime', e.target.value)}
-                    className={inputClass}
-                    style={baseStyle}
+                    onChange={(v) => {
+                      const [h, m] = v.split(':').map(Number);
+                      const d = new Date(); d.setHours(h, m + 30, 0, 0);
+                      const bump = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                      handleChange('plannedInTime', v);
+                      if (String(values.plannedOutTime ?? '') <= v) handleChange('plannedOutTime', bump);
+                    }}
                   />
                 </div>
                 <div>
                   <label className={labelClass}>Planned Out Time</label>
-                  <input
-                    type="time"
-                    min={(values.plannedInTime as string) || undefined}
+                  <TimeSelect
                     value={values.plannedOutTime as string | undefined}
-                    onChange={(e) => handleChange('plannedOutTime', e.target.value)}
-                    className={inputClass}
-                    style={baseStyle}
+                    min={(values.plannedInTime as string) || undefined}
+                    strict
+                    onChange={(v) => handleChange('plannedOutTime', v)}
                   />
                     {errors.plannedOutTime && <span className="text-xs text-red-500">{errors.plannedOutTime}</span>}
                 </div>

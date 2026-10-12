@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import TimeSelect from '@/components/ui/TimeSelect';
 
 interface VisitorPass {
   id: number;
@@ -314,26 +315,25 @@ export default function VisitorPassRequestPage() {
                     <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Planned Check-In Time <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="time"
-                      required
-                      min={formData.visitDate === todayIso ? nowHhMm : undefined}
+                    <TimeSelect
                       value={formData.plannedInTime}
-                      onChange={(e) => setFormData({ ...formData, plannedInTime: e.target.value })}
-                      className="form-control"
+                      min={formData.visitDate === todayIso ? nowHhMm : undefined}
+                      onChange={(v) => {
+                        // Keep out > in — bump it 30 min past a moved in-time.
+                        const bump = (() => { const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m + 30, 0, 0); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; })();
+                        setFormData((f) => ({ ...f, plannedInTime: v, plannedOutTime: f.plannedOutTime <= v ? bump : f.plannedOutTime }));
+                      }}
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Planned Check-Out Time <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="time"
-                      required
-                      min={formData.plannedInTime || undefined}
+                    <TimeSelect
                       value={formData.plannedOutTime}
-                      onChange={(e) => setFormData({ ...formData, plannedOutTime: e.target.value })}
-                      className="form-control"
+                      min={formData.plannedInTime || undefined}
+                      strict
+                      onChange={(v) => setFormData({ ...formData, plannedOutTime: v })}
                     />
                   </div>
                 </>

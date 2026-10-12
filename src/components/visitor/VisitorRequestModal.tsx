@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import TimeSelect from '@/components/ui/TimeSelect';
 import { fetchVisitorOptions } from '@/lib/visitor-form-fields';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import type { FieldOption } from '@/components/ui/Field';
@@ -238,11 +239,18 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Planned Check-In Time <span className="text-red-500">*</span></label>
-                <input type="time" className={inputCls} style={base} value={v.plannedInTime} min={v.visitDate === todayIso ? nowHhMm : undefined} onChange={(e) => set('plannedInTime', e.target.value)} />
+                <TimeSelect value={String(v.plannedInTime)} min={v.visitDate === todayIso ? nowHhMm : undefined}
+                  onChange={(val) => {
+                    const [h, m] = val.split(':').map(Number);
+                    const d = new Date(); d.setHours(h, m + 30, 0, 0);
+                    const bump = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                    setV((p) => ({ ...p, plannedInTime: val, plannedOutTime: String(p.plannedOutTime) <= val ? bump : p.plannedOutTime }));
+                  }} />
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Planned Check-Out Time <span className="text-red-500">*</span></label>
-                <input type="time" className={inputCls} style={base} value={v.plannedOutTime} min={String(v.plannedInTime) || undefined} onChange={(e) => set('plannedOutTime', e.target.value)} />
+                <TimeSelect value={String(v.plannedOutTime)} min={String(v.plannedInTime) || undefined} strict
+                  onChange={(val) => set('plannedOutTime', val)} />
               </div>
             </>
           )}
