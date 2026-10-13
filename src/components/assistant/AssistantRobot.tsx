@@ -43,20 +43,43 @@ export default function AssistantRobot({ className, excited, forceMood }: { clas
 
   // Eyes follow the cursor; fall back to the idle glance after 2.5s still.
   useEffect(() => {
+    // Throttled to one update per animation frame, rounded to a tenth, and
+    // skipped when unchanged: the raw mousemove rate (hundreds/sec) was
+    // re-rendering the whole SVG and forcing layout on every pointer move.
     let idle: ReturnType<typeof setTimeout>;
-    const onMove = (e: MouseEvent) => {
+    let raf = 0;
+    let lastX = NaN;
+    let lastY = NaN;
+    let pending: { x: number; y: number } | null = null;
+    const flush = () => {
+      raf = 0;
+      if (!pending) return;
       const r = ref.current?.getBoundingClientRect();
       if (!r) return;
-      const dx = e.clientX - (r.left + r.width / 2);
-      const dy = e.clientY - (r.top + r.height * 0.3);
+      const dx = pending.x - (r.left + r.width / 2);
+      const dy = pending.y - (r.top + r.height * 0.3);
       const d = Math.hypot(dx, dy) || 1;
       const k = Math.min(1, d / 260);
-      setLook({ x: (dx / d) * 3.4 * k, y: (dy / d) * 2.6 * k });
+      const x = Math.round((dx / d) * 3.4 * k * 10) / 10;
+      const y = Math.round((dy / d) * 2.6 * k * 10) / 10;
+      if (x !== lastX || y !== lastY) {
+        lastX = x;
+        lastY = y;
+        setLook({ x, y });
+      }
       clearTimeout(idle);
-      idle = setTimeout(() => setLook(null), 2500);
+      idle = setTimeout(() => { lastX = NaN; lastY = NaN; setLook(null); }, 2500);
+    };
+    const onMove = (e: MouseEvent) => {
+      pending = { x: e.clientX, y: e.clientY };
+      if (!raf) raf = requestAnimationFrame(flush);
     };
     window.addEventListener('mousemove', onMove, { passive: true });
-    return () => { window.removeEventListener('mousemove', onMove); clearTimeout(idle); };
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      clearTimeout(idle);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, []);
 
   const active = forceMood ?? (excited ? 'excited' : mood);
