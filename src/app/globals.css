@@ -1139,7 +1139,7 @@ textarea.form-control {
 }
 
 .assistant-launcher::after {
-  content: "Suki Assistant";
+  content: "Pluto";
   position: absolute;
   right: calc(100% + 0.65rem);
   top: 50%;

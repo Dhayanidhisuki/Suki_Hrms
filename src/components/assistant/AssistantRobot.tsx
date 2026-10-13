@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * Suki Assistant mascot — a chunky toy robot (green shell, warm orange
- * plating, big goggle eyes) that lives on the chat launcher.
+ * Pluto, the assistant mascot — a glossy black toy robot with electric-blue
+ * trim and big goggle eyes that lives on the chat launcher.
  *
  * Always: bobs, blinks, and its eyes follow the cursor.
  * Every few seconds it plays a short reaction — wave, hop, heart-eyes,

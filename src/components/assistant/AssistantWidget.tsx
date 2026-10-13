@@ -113,12 +113,21 @@ export default function AssistantWidget() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, open]);
 
-  // Greeting bubble: shows for the first ~10s after the shell mounts (i.e.
-  // after login), fades out, then stays gone until the next login.
+  // "Pluto is here!!!" bubble: pops up every 10 seconds, stays ~4s, fades out.
+  // (Hidden while the chat is open — see the render below.)
   useEffect(() => {
-    const fade = setTimeout(() => setTeaserFading(true), 9_500);
-    const gone = setTimeout(() => setTeaserVisible(false), 10_000);
+    let fade: ReturnType<typeof setTimeout>;
+    let gone: ReturnType<typeof setTimeout>;
+    const show = () => {
+      setTeaserFading(false);
+      setTeaserVisible(true);
+      fade = setTimeout(() => setTeaserFading(true), 4_000);
+      gone = setTimeout(() => setTeaserVisible(false), 4_500);
+    };
+    show();
+    const every = setInterval(show, 10_000);
     return () => {
+      clearInterval(every);
       clearTimeout(fade);
       clearTimeout(gone);
     };
@@ -162,7 +171,7 @@ export default function AssistantWidget() {
         onBlur={() => setHovered(false)}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Suki Assistant"
+        aria-label="Pluto"
         className={`assistant-launcher fixed z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
           open ? 'bottom-6 right-6' : 'assistant-launcher--robot bottom-2 right-0'
         }`}
@@ -177,7 +186,7 @@ export default function AssistantWidget() {
           className={`assistant-teaser fixed bottom-[6.25rem] right-4 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
         >
           <span className="assistant-teaser__dot" aria-hidden="true" />
-          Hi! I will help you — ask me anything
+          Pluto is here!!!
         </button>
       )}
 
@@ -185,7 +194,7 @@ export default function AssistantWidget() {
         <div className="fixed bottom-24 right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl">
           <div className="flex items-center gap-2 border-b border-[var(--border-main)] px-4 py-3">
             <Bot className="h-4 w-4 text-[var(--primary)]" />
-            <span className="text-sm font-bold text-[var(--text-primary)]">HRMS Assistant</span>
+            <span className="text-sm font-bold text-[var(--text-primary)]">Pluto</span>
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
