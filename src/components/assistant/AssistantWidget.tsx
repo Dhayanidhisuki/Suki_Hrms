@@ -129,9 +129,9 @@ export default function AssistantWidget() {
         try { sessionStorage.setItem('pluto-intro-at', String(Date.now())); } catch { /* ignore */ }
         setIntro('drop');
       }, 400),
-      setTimeout(() => setIntro('hang'), 3_000),
-      setTimeout(() => setIntro('cut'), 5_200),
-      setTimeout(() => setIntro('off'), 6_500),
+      setTimeout(() => setIntro('hang'), 3_400), // 0.4s delay + the 3s web descent
+      setTimeout(() => setIntro('cut'), 5_600),
+      setTimeout(() => setIntro('off'), 6_900),
     ];
     return () => timers.forEach(clearTimeout);
   }, []);
@@ -207,7 +207,7 @@ export default function AssistantWidget() {
           <div className="pluto-intro__rig">
             <div className="pluto-intro__thread" />
             <div className="pluto-intro__bubble">Pluto is here!!!</div>
-            <AssistantRobot className="pluto-intro__robot" excited />
+            <AssistantRobot className="pluto-intro__robot" forceMood={intro === 'cut' ? 'wave' : 'webshot'} />
           </div>
         </div>
       )}

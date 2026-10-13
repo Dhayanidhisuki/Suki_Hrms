@@ -13,12 +13,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-type Mood = 'idle' | 'wave' | 'jump' | 'love' | 'surprised' | 'think' | 'happy' | 'dance';
+type Mood = 'idle' | 'wave' | 'jump' | 'love' | 'surprised' | 'think' | 'happy' | 'dance' | 'webshot';
 const REACTIONS: Mood[] = ['wave', 'jump', 'love', 'surprised', 'think', 'happy', 'dance'];
 const REACTION_MS = 2600;
 const GAP_MS = 4200;
 
-export default function AssistantRobot({ className, excited }: { className?: string; excited?: boolean }) {
+export default function AssistantRobot({ className, excited, forceMood }: { className?: string; excited?: boolean; /** Hold one pose instead of cycling (the entrance holds the web-shooting pose). */ forceMood?: Mood }) {
   const [mood, setMood] = useState<Mood>('wave');
   const [look, setLook] = useState<{ x: number; y: number } | null>(null);
   const ref = useRef<SVGSVGElement>(null);
@@ -59,7 +59,7 @@ export default function AssistantRobot({ className, excited }: { className?: str
     return () => { window.removeEventListener('mousemove', onMove); clearTimeout(idle); };
   }, []);
 
-  const active = excited ? 'excited' : mood;
+  const active = forceMood ?? (excited ? 'excited' : mood);
   const pupilStyle = look ? { transform: `translate(${look.x}px, ${look.y}px)` } : undefined;
 
   return (
@@ -175,6 +175,17 @@ export default function AssistantRobot({ className, excited }: { className?: str
             <line x1="89" y1="80" x2="101" y2="94" stroke="#1b1f28" strokeWidth="9" strokeLinecap="round" />
             <circle cx="103" cy="98" r="6.5" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="1" />
           </g>
+          {/* Spider-Man pose: arm up beside the head, two-finger gesture, web bursting from the hand */}
+          <g className="robot-arm-web">
+            <line x1="31" y1="80" x2="6" y2="68" stroke="#1b1f28" strokeWidth="9" strokeLinecap="round" />
+            <line x1="6" y1="68" x2="-1" y2="34" stroke="#1b1f28" strokeWidth="9" strokeLinecap="round" />
+            <rect x="-5.8" y="10" width="3.8" height="11" rx="1.9" transform="rotate(-20 -3.9 16)" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="0.9" />
+            <rect x="2.2" y="10" width="3.8" height="11" rx="1.9" transform="rotate(20 4.1 16)" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="0.9" />
+            <circle cx="-1" cy="27" r="8" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="1.2" />
+            <g className="robot-web-burst" stroke="#9fd2ff" strokeWidth="2" strokeLinecap="round" fill="none">
+              <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" />
+            </g>
+          </g>
           <g className="robot-arm-left">
             {/* upper arm, out from the shoulder */}
             <line x1="31" y1="80" x2="13" y2="76" stroke="#1b1f28" strokeWidth="9" strokeLinecap="round" />
@@ -223,6 +234,11 @@ export default function AssistantRobot({ className, excited }: { className?: str
         <text className="robot-float robot-float--a" x="-30" y="26" fontSize="52">❗</text>
         <text className="robot-float robot-float--b" x="-6" y="-8" fontSize="38">😮</text>
         <text className="robot-float robot-float--c" x="-48" y="2" fontSize="30">⚡</text>
+      </g>
+      <g className="robot-emo robot-emo--webshot">
+        <text className="robot-float robot-float--a" x="-46" y="14" fontSize="40">🕸️</text>
+        <text className="robot-float robot-float--b" x="-6" y="-16" fontSize="34">⚡</text>
+        <text className="robot-float robot-float--c" x="22" y="-6" fontSize="30">✨</text>
       </g>
       <g className="robot-emo robot-emo--think">
         <text className="robot-float robot-float--a" x="-34" y="28" fontSize="46">💭</text>

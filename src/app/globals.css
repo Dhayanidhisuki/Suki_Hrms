@@ -1354,7 +1354,20 @@ textarea.form-control {
 .robot--wave .robot-emo--wave,
 .robot--jump .robot-emo--jump,
 .robot--surprised .robot-emo--surprised,
-.robot--think .robot-emo--think { opacity: 1; }
+.robot--think .robot-emo--think,
+.robot--webshot .robot-emo--webshot { opacity: 1; }
+
+/* Spider-Man pose: raised arm in front, the normal left arm hidden, the right arm out for balance. */
+.robot-arm-web { opacity: 0; transform-origin: 31px 80px; }
+.robot--webshot .robot-arm-web { opacity: 1; animation: robot-web-flick 0.55s ease-in-out infinite alternate; }
+.robot--webshot .robot-arm-left { opacity: 0; }
+.robot--webshot .robot-arm-right { transform: rotate(-28deg); }
+.robot--webshot .robot-mouth--grille { opacity: 0; }
+.robot--webshot .robot-mouth--smile { opacity: 1; }
+.robot-web-burst { transform-box: fill-box; transform-origin: 50% 100%; }
+.robot--webshot .robot-web-burst { animation: robot-web-burst 0.55s ease-out infinite; }
+@keyframes robot-web-flick { from { transform: rotate(-3deg); } to { transform: rotate(4deg); } }
+@keyframes robot-web-burst { 0% { transform: scale(0.5); opacity: 0.2; } 60% { opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
 
 @keyframes robot-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes robot-shadow { 0%, 100% { transform: scaleX(1); opacity: 0.18; } 50% { transform: scaleX(0.8); opacity: 0.1; } }
@@ -1442,7 +1455,7 @@ textarea.form-control {
   z-index: 80;
   pointer-events: none;
 }
-.pluto-intro--drop { animation: pluto-descend 2.6s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+.pluto-intro--drop { animation: pluto-descend 3s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
 .pluto-intro--hang { transform: translateY(0); }
 .pluto-intro--cut { animation: pluto-leave 0.8s ease-in 0.45s both; }
 .pluto-intro__rig {
@@ -1454,10 +1467,13 @@ textarea.form-control {
   transform-origin: 50% 0;
   position: relative;
 }
-.pluto-intro--drop .pluto-intro__rig { animation: pluto-swing 2.6s ease-in-out both; }
+.pluto-intro--drop .pluto-intro__rig { animation: pluto-swing 3s ease-in-out both; }
 .pluto-intro--hang .pluto-intro__rig { animation: pluto-idle-swing 1.8s ease-in-out infinite; }
 .pluto-intro__thread {
   flex: 1;
+  align-self: flex-start;
+  margin-left: 0.8rem;
+  margin-bottom: -2.15rem; /* runs down to the raised hand */
   width: 2px;
   background: #8fa3c2;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75), 0 0 6px rgba(47, 140, 245, 0.45);
@@ -1468,7 +1484,7 @@ textarea.form-control {
 .pluto-intro__bubble {
   position: absolute;
   bottom: 6.2rem;
-  right: calc(100% - 1.6rem);
+  right: 100%;
   white-space: nowrap;
   padding: 0.55rem 1rem;
   border-radius: 0.95rem 0.95rem 0.2rem 0.95rem;
