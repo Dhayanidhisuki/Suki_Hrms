@@ -1,5 +1,5 @@
 /**
- * GET /api/payroll/pms/approvals?tab=pending|history
+ * GET /api/payroll/pms/approvals?tab=pending|hold|history
  *
  * The approver's view of Performance Incentive (PMS) amounts:
  *   pending — amounts HR has sent for approval, waiting for the Admin
@@ -22,17 +22,18 @@ export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const tab = request.nextUrl.searchParams.get('tab') === 'history' ? 'history' : 'pending';
+  const tabParam = request.nextUrl.searchParams.get('tab');
+  const tab = tabParam === 'history' ? 'history' : tabParam === 'hold' ? 'hold' : 'pending';
   const userId = Number(request.headers.get('x-user-id')) || null;
   const exempt = request.headers.get('x-role-code') === 'company-admin';
 
   const rows = await prisma.pmsIncentive.findMany({
     where: {
       employee: { companyId: scope.companyId, deletedAt: null },
-      status: tab === 'pending' ? { in: PENDING } : { in: ['approved', 'finalized', 'rejected', 'returned'] },
+      status: tab === 'pending' ? { in: PENDING } : tab === 'hold' ? 'rejected' : { in: ['approved', 'finalized', 'rejected', 'returned'] },
     },
-    orderBy: tab === 'pending' ? [{ year: 'asc' }, { month: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }],
-    take: tab === 'pending' ? 1000 : 150,
+    orderBy: tab !== 'history' ? [{ year: 'asc' }, { month: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }],
+    take: tab !== 'history' ? 1000 : 150,
     include: {
       employee: {
         select: {

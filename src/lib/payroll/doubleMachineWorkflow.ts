@@ -29,8 +29,8 @@ export type DmStatus = (typeof DM_STATUSES)[number];
 /** submit → submitted. Sends entered amounts to the approver's queue. */
 export const CAN_SUBMIT: ReadonlySet<DmStatus> = new Set(['process']);
 
-/** approve → complete. Only a submitted row — a row must be sent for approval first. */
-export const CAN_APPROVE: ReadonlySet<DmStatus> = new Set(['submitted']);
+/** approve → complete. A submitted row, or one the Admin put on hold and now wants to release. */
+export const CAN_APPROVE: ReadonlySet<DmStatus> = new Set(['submitted', 'hold']);
 
 /** hold → hold. The explicit "do not pay", honoured by payroll and the register. */
 export const CAN_HOLD: ReadonlySet<DmStatus> = new Set(['draft', 'process', 'submitted', 'complete']);

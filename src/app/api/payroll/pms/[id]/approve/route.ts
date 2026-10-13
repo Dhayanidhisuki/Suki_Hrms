@@ -23,7 +23,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'PMS incentive submission not found' }, { status: 404 });
   }
-  if (record.status !== 'pending_admin') {
+  // pending_admin = waiting for the Admin; rejected = the Admin's "on hold", which they can release.
+  if (!['pending_admin', 'rejected'].includes(record.status)) {
     return NextResponse.json({
       error: ['draft', 'submitted', 'under_review', 'returned', 'pending_hr'].includes(record.status)
         ? 'HR has not sent this row for approval yet'

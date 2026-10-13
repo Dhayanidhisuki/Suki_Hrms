@@ -34,7 +34,7 @@ const reasonFields: FieldDef[] = [{ name: 'reason', label: 'Reason', type: 'text
 
 export default function PerformanceIncentiveApprovalPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<'pending' | 'history'>('pending');
+  const [tab, setTab] = useState<'pending' | 'hold' | 'history'>('pending');
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -111,7 +111,7 @@ export default function PerformanceIncentiveApprovalPage() {
       />
 
       <div role="tablist" className="flex w-fit rounded-xl p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-        {([['pending', 'Awaiting approval'], ['history', 'History']] as const).map(([k, label]) => (
+        {([['pending', 'Awaiting approval'], ['hold', 'On hold'], ['history', 'History']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className="rounded-lg px-4 py-1.5 text-xs font-semibold transition-all"
             style={tab === k ? { backgroundColor: 'var(--bg-card)', color: 'var(--primary)', boxShadow: '0 1px 3px rgba(0,0,0,0.08)' } : { color: 'var(--text-secondary)' }}>
@@ -120,7 +120,7 @@ export default function PerformanceIncentiveApprovalPage() {
         ))}
       </div>
 
-      {tab === 'pending' && (
+      {tab !== 'history' && (
         <KPIGrid columns={3}>
           <KPICard label="Awaiting approval" value={rows.length} tone="warning" icon={<Users className="h-5 w-5" />} subtitle={periods.join(' · ') || 'Nothing in the queue'} />
           <KPICard label="Total amount" value={`₹${money(allTotal)}`} tone="info" icon={<Wallet className="h-5 w-5" />} subtitle="Across everything in the queue" />
@@ -129,14 +129,14 @@ export default function PerformanceIncentiveApprovalPage() {
       )}
 
       <SectionCard
-        title={tab === 'pending' ? 'Waiting for approval' : 'Recent decisions'}
-        description={tab === 'pending' ? 'Tick the rows to act on. Approved rows are paid in payroll.' : 'Approved, held and returned rows, latest first'}
+        title={tab === 'pending' ? 'Waiting for approval' : tab === 'hold' ? 'On hold' : 'Recent decisions'}
+        description={tab === 'pending' ? 'Tick the rows to act on. Approved rows are paid in payroll.' : tab === 'hold' ? 'Rows you put on hold. Approve to release them for payment, or return them to HR to correct.' : 'Approved, held and returned rows, latest first'}
         count={rows.length || undefined}
         flush={rows.length > 0}
-        actions={tab === 'pending' && rows.length > 0 ? (
+        actions={tab !== 'history' && rows.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="primary" leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />} disabled={picked.length === 0 || busy} onClick={() => setConfirm(true)}>Approve{picked.length ? ` (${picked.length})` : ''}</Button>
-            <Button size="sm" variant="secondary" leftIcon={<PauseCircle className="h-3.5 w-3.5" />} disabled={picked.length === 0 || busy} onClick={() => setReasonFor('hold')}>Hold</Button>
+            {tab === 'pending' && <Button size="sm" variant="secondary" leftIcon={<PauseCircle className="h-3.5 w-3.5" />} disabled={picked.length === 0 || busy} onClick={() => setReasonFor('hold')}>Hold</Button>}
             <Button size="sm" variant="secondary" leftIcon={<RotateCcw className="h-3.5 w-3.5" />} disabled={picked.length === 0 || busy} onClick={() => setReasonFor('return')}>Return</Button>
           </div>
         ) : undefined}
@@ -144,14 +144,14 @@ export default function PerformanceIncentiveApprovalPage() {
         {loading && rows.length === 0 ? (
           <p className="py-6 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
         ) : rows.length === 0 ? (
-          <EmptyState compact title={tab === 'pending' ? 'Nothing waiting' : 'No decisions yet'}
-            description={tab === 'pending' ? 'When HR sends performance incentive amounts for approval they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
+          <EmptyState compact title={tab === 'hold' ? 'Nothing on hold' : tab === 'pending' ? 'Nothing waiting' : 'No decisions yet'}
+            description={tab === 'hold' ? 'Rows you put on hold appear here so you can approve them later.' : tab === 'pending' ? 'When HR sends performance incentive amounts for approval they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
-                  {tab === 'pending' && (
+                  {tab !== 'history' && (
                     <th className={th} style={{ width: 40 }}>
                       <Checkbox aria-label="Select all" checked={allSelected} indeterminate={selected.size > 0}
                         onChange={(c) => setSelected(c ? new Set(approvable.map((r) => r.id)) : new Set())} />
@@ -164,13 +164,13 @@ export default function PerformanceIncentiveApprovalPage() {
                   <th className={`${th} text-right`}>Total %</th>
                   <th className={`${th} text-right`}>Present days</th>
                   <th className={`${th} text-right`}>Amount</th>
-                  <th className={th}>{tab === 'pending' ? 'Sent by HR' : 'Decision'}</th>
+                  <th className={th}>{tab === 'pending' ? 'Sent by HR' : tab === 'hold' ? 'Held by' : 'Decision'}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border-main)', opacity: r.blockedReason ? 0.7 : 1 }}>
-                    {tab === 'pending' && (
+                    {tab !== 'history' && (
                       <td className="px-3 py-2.5" title={r.blockedReason ?? undefined}>
                         <Checkbox aria-label={`Select ${r.employeeName}`} checked={selected.has(r.id)} disabled={!!r.blockedReason} onChange={() => toggle(r.id)} />
                       </td>
@@ -200,7 +200,7 @@ export default function PerformanceIncentiveApprovalPage() {
                   </tr>
                 ))}
               </tbody>
-              {tab === 'pending' && (
+              {tab !== 'history' && (
                 <tfoot>
                   <tr className="border-t font-semibold" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                     <td colSpan={7} className="px-3 py-2.5 text-right text-xs uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Queue total</td>

@@ -1,5 +1,5 @@
 /**
- * GET /api/payroll/double-machine/approvals?tab=pending|history[&year=&month=]
+ * GET /api/payroll/double-machine/approvals?tab=pending|hold|history[&year=&month=]
  *
  * The approver's view of Double Machine & Other Incentives:
  *   pending — rows submitted for approval, with per-row totals and whether the
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   const q = request.nextUrl.searchParams;
-  const tab = q.get('tab') === 'history' ? 'history' : 'pending';
+  const tab = q.get('tab') === 'history' ? 'history' : q.get('tab') === 'hold' ? 'hold' : 'pending';
   const year = parseInt(q.get('year') ?? '') || null;
   const month = parseInt(q.get('month') ?? '') || null;
   const userId = Number(request.headers.get('x-user-id')) || null;
@@ -35,13 +35,15 @@ export async function GET(request: NextRequest) {
     ...(month ? { month } : {}),
     ...(tab === 'pending'
       ? { status: 'submitted' }
+      : tab === 'hold'
+      ? { status: 'hold' }
       : { OR: [{ status: { in: ['complete', 'hold'] } }, { rejectionReason: { not: null } }] }),
   };
 
   const rows = await prisma.doubleMachineIncentive.findMany({
     where,
-    orderBy: tab === 'pending' ? [{ year: 'asc' }, { month: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }],
-    take: tab === 'pending' ? 1000 : 150,
+    orderBy: tab !== 'history' ? [{ year: 'asc' }, { month: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }],
+    take: tab !== 'history' ? 1000 : 150,
     include: {
       employee: {
         select: {
@@ -88,7 +90,7 @@ export async function GET(request: NextRequest) {
       updatedBy: r.updatedByUserId ? nameOf.get(r.updatedByUserId) ?? null : null,
       updatedAt: r.updatedAt,
       // Why this caller can't approve the row, or null when they can.
-      blockedReason: tab === 'pending' ? approverConflict(r, userId, exempt) : null,
+      blockedReason: tab !== 'history' ? approverConflict(r, userId, exempt) : null,
     };
   });
 
