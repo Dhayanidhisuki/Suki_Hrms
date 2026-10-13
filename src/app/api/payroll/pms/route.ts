@@ -319,8 +319,15 @@ export async function POST(request: NextRequest) {
     where: { employeeId_year_month: { employeeId, year: period.year, month: period.month } },
   });
 
-  if (existing && existing.status !== PMS_STATUSES.DRAFT && existing.status !== PMS_STATUSES.RETURNED) {
-    return NextResponse.json({ error: `This record is already ${existing.status} and cannot be saved as a draft.` }, { status: 409 });
+  // The reporting manager (Individual %) and HR (Company %) each fill their half of the
+  // same row, so it stays editable until HR sends it for approval.
+  const EDITABLE = [PMS_STATUSES.DRAFT, PMS_STATUSES.RETURNED, PMS_STATUSES.SUBMITTED, PMS_STATUSES.UNDER_REVIEW, 'pending_hr'];
+  if (existing && !EDITABLE.includes(existing.status as never)) {
+    return NextResponse.json({
+      error: existing.status === 'pending_admin'
+        ? 'This record is waiting for the Admin — ask for it to be returned before changing it.'
+        : `This record is already ${existing.status} and cannot be changed.`,
+    }, { status: 409 });
   }
 
   const basisMap = await resolveBasisAmounts([employeeId], config);
