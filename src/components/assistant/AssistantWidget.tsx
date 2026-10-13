@@ -118,15 +118,15 @@ export default function AssistantWidget() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let last = 0;
-    try { last = Number(sessionStorage.getItem('pluto-intro-at') ?? 0); } catch { /* storage blocked */ }
-    if (Date.now() - last < 30 * 60 * 1000) return;
-    // The "played" mark is written only when the drop really starts. Writing it up
-    // front broke the intro in dev: React runs effects twice, the first run marked
-    // it played, and the second run then skipped it.
+    // Plays on every login: the login page sets this flag, and it is cleared only
+    // when the drop really starts. Clearing it up front broke the intro in dev:
+    // React runs effects twice, the first run cleared it, the second then skipped.
+    let pending = false;
+    try { pending = sessionStorage.getItem('pluto-intro-pending') === '1'; } catch { /* storage blocked */ }
+    if (!pending) return;
     const timers = [
       setTimeout(() => {
-        try { sessionStorage.setItem('pluto-intro-at', String(Date.now())); } catch { /* ignore */ }
+        try { sessionStorage.removeItem('pluto-intro-pending'); } catch { /* ignore */ }
         setIntro('drop');
       }, 400),
       setTimeout(() => setIntro('hang'), 3_400), // 0.4s delay + the 3s web descent
