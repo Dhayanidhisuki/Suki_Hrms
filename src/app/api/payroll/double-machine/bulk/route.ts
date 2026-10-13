@@ -10,6 +10,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { doubleMachineBulkSchema } from '@/lib/validations/payroll';
 import { logActivity } from '@/lib/activity-log';
 import { checkPeriodEditable } from '@/lib/payrollGuard';
+import { amountsChanged, RESET_TO_PROCESS } from '@/lib/payroll/doubleMachineWorkflow';
 
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.edit');
@@ -41,6 +42,10 @@ export async function POST(request: NextRequest) {
 
   const results = await prisma.$transaction(async (tx) => {
     const saved = [];
+    const existingRows = await tx.doubleMachineIncentive.findMany({
+      where: { companyId: scope.companyId, year, month, employeeId: { in: toSave.map((r) => r.employeeId) } },
+    });
+    const existingByEmp = new Map(existingRows.map((e) => [e.employeeId, e]));
     for (const r of toSave) {
       const amounts = {
         doubleMachine: r.doubleMachine,
@@ -69,7 +74,9 @@ export async function POST(request: NextRequest) {
         },
         update: {
           ...amounts,
-          status: 'process',
+          // Re-uploading identical figures must not undo an approval; a row
+          // only goes back to process (sign-off cleared) when an amount changed.
+          ...(existingByEmp.get(r.employeeId) && !amountsChanged(existingByEmp.get(r.employeeId)!, amounts) ? {} : RESET_TO_PROCESS),
           updatedByUserId: userId,
         },
       });

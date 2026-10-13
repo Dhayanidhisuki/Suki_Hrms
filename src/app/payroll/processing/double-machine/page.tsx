@@ -88,6 +88,7 @@ const STATUS_FILTERS = [
   { value: '', label: 'All Statuses' },
   { value: 'draft', label: 'Draft' },
   { value: 'process', label: 'Process' },
+  { value: 'submitted', label: 'Awaiting approval' },
   { value: 'hold', label: 'Hold' },
   { value: 'complete', label: 'Complete' },
 ];
@@ -95,11 +96,17 @@ const STATUS_FILTERS = [
 const STATUS_TONES: Record<string, BadgeTone> = {
   draft: 'neutral',
   process: 'warning',
+  submitted: 'info',
   hold: 'danger',
   complete: 'success',
 };
 
-const BULK_CONFIRM: Record<'approve' | 'hold' | 'return', { title: string; message: (n: number) => string; confirmLabel: string }> = {
+const BULK_CONFIRM: Record<'submit' | 'approve' | 'hold' | 'return', { title: string; message: (n: number) => string; confirmLabel: string }> = {
+  submit: {
+    title: 'Submit for Approval',
+    message: (n) => `Send ${n} record(s) to the approver? They appear under Approvals → Payroll → Incentive Approval, and you can't approve them yourself. Nothing is paid until they are approved.`,
+    confirmLabel: 'Submit',
+  },
   approve: {
     title: 'Approve Records',
     message: (n) => `Approve ${n} records for payment?`,
@@ -134,7 +141,7 @@ const EMPTY_AMOUNTS: Record<AmountKey, string> = {
  * `hold` is a branch off the main line rather than a step on it — it is the
  * only status that stops payment, and a held row can be returned to process.
  */
-const WORKFLOW_STEPS = ['draft', 'process', 'complete'] as const;
+const WORKFLOW_STEPS = ['draft', 'process', 'submitted', 'complete'] as const;
 
 /** Which salary component each amount field reaches the payslip as. */
 const FIELD_TO_COMPONENT: Record<AmountKey, string> = {
@@ -156,7 +163,7 @@ function StatusPipeline({ status }: { status: string }) {
   }
   const at = WORKFLOW_STEPS.indexOf(status as (typeof WORKFLOW_STEPS)[number]);
   return (
-    <span className="inline-flex items-center gap-0.5 text-[11px]" title={`Draft → Process → Complete (currently ${status})`}>
+    <span className="inline-flex items-center gap-0.5 text-[11px]" title={`Draft → Process → Submitted → Complete (currently ${status})`}>
       {WORKFLOW_STEPS.map((step, i) => (
         <span key={step} className="inline-flex items-center gap-0.5">
           <span
@@ -196,11 +203,18 @@ function payrollImpact(row: IncentiveRow): { tone: 'paid' | 'blocked' | 'none'; 
       detail: row.rejectionReason ? `Reason: ${row.rejectionReason}` : 'No reason recorded.',
     };
   }
+  if (row.status === 'submitted') {
+    return {
+      tone: 'none',
+      headline: 'Waiting for the approver — not paid yet',
+      detail: 'It is in the Incentive Approval queue (Approvals → Payroll). Once approved, recalculate the run.',
+    };
+  }
   if (row.status !== 'complete') {
     return {
       tone: 'none',
       headline: `Will NOT be paid — status is ${row.status}`,
-      detail: 'Payroll pays complete rows only. Approve it, then recalculate the run.',
+      detail: 'Submit it for approval. Payroll pays only approved rows.',
     };
   }
   if (nonzero.length === 0) {
@@ -246,7 +260,7 @@ export default function DoubleMachineIncentivePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<IncentiveRow | null>(null);
-  const [bulkAction, setBulkAction] = useState<'approve' | 'hold' | 'return' | null>(null);
+  const [bulkAction, setBulkAction] = useState<'submit' | 'approve' | 'hold' | 'return' | null>(null);
 
   // Add / Edit modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -373,7 +387,7 @@ export default function DoubleMachineIncentivePage() {
   // which is exactly how the old empty state misled.
   const filtersActive = departmentId !== '' || statusFilter !== '' || search.trim() !== '';
   const periodRecordCount =
-    (statusCounts.process ?? 0) + (statusCounts.hold ?? 0) + (statusCounts.complete ?? 0);
+    (statusCounts.process ?? 0) + (statusCounts.submitted ?? 0) + (statusCounts.hold ?? 0) + (statusCounts.complete ?? 0);
   const clearFilters = () => {
     setDepartmentId('');
     setStatusFilter('');
@@ -387,7 +401,7 @@ export default function DoubleMachineIncentivePage() {
    * indication of which half. `complete` is now reachable only through here —
    * it is what payroll pays.
    */
-  const bulkStatus = async (action: 'approve' | 'hold' | 'return') => {
+  const bulkStatus = async (action: 'submit' | 'approve' | 'hold' | 'return') => {
     if (selectedRecords.length === 0) return;
     setBusy(true);
     try {
@@ -403,7 +417,7 @@ export default function DoubleMachineIncentivePage() {
           : '';
         throw new Error((json.error ?? 'Action failed') + detail);
       }
-      const verb = action === 'approve' ? 'approved' : action === 'hold' ? 'put on hold' : 'returned';
+      const verb = action === 'submit' ? 'submitted for approval' : action === 'approve' ? 'approved' : action === 'hold' ? 'put on hold' : 'returned';
       toast.success(`${json.updated} record(s) ${verb}.`);
       await loadData();
     } catch (err) {
@@ -524,7 +538,7 @@ export default function DoubleMachineIncentivePage() {
       titleRows: [
         ['KUN AEROSPACE PVT LTD'],
         [`DOUBLE MACHINE & OTHER INCENTIVES — ${monthName(month).toUpperCase()} ${year}`],
-        [`Draft ${statusCounts.draft ?? 0} · Process ${statusCounts.process ?? 0} · Hold ${statusCounts.hold ?? 0} · Complete ${statusCounts.complete ?? 0} — only complete rows are paid`],
+        [`Draft ${statusCounts.draft ?? 0} · Process ${statusCounts.process ?? 0} · Awaiting approval ${statusCounts.submitted ?? 0} · Hold ${statusCounts.hold ?? 0} · Complete ${statusCounts.complete ?? 0} — only complete rows are paid`],
       ],
       header,
       rows,
@@ -709,10 +723,10 @@ export default function DoubleMachineIncentivePage() {
           <span style={{ color: 'var(--text-secondary)' }}>
             This period{filtersActive ? ' (all rows — ignores the filters below)' : ''}:
           </span>
-          {(['draft', 'process', 'hold', 'complete'] as const).map((st) => (
+          {(['draft', 'process', 'submitted', 'hold', 'complete'] as const).map((st) => (
             <span key={st} className="inline-flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
               <strong>{statusCounts[st] ?? 0}</strong>
-              <span style={{ color: 'var(--text-muted)' }}>{st}</span>
+              <span style={{ color: 'var(--text-muted)' }}>{st === 'submitted' ? 'awaiting approval' : st}</span>
             </span>
           ))}
           <span className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -771,11 +785,11 @@ export default function DoubleMachineIncentivePage() {
             <Button
               size="sm"
               variant="success"
-              onClick={() => setBulkAction('approve')}
+              onClick={() => setBulkAction('submit')}
               disabled={busy || selectedIds.size === 0 || periodLocked}
-              title="Approve for payment — payroll pays complete rows"
+              title="Send the selected rows to the approver — payroll pays only approved rows"
             >
-              {busy ? 'Working…' : `Approve${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
+              {busy ? 'Working…' : `Submit for approval${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
             </Button>
             <Button
               size="sm"

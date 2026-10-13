@@ -14,10 +14,12 @@ import { doubleMachineUpsertSchema } from '@/lib/validations/payroll';
 import { logActivity } from '@/lib/activity-log';
 import { displayName } from '@/lib/displayName';
 import { checkPeriodEditable } from '@/lib/payrollGuard';
+import { amountsChanged, RESET_TO_PROCESS } from '@/lib/payroll/doubleMachineWorkflow';
 
 const STATUS_FILTER: Record<string, string[]> = {
   draft: ['draft'],
   process: ['process'],
+  submitted: ['submitted'],
   hold: ['hold'],
   complete: ['complete'],
 };
@@ -226,7 +228,7 @@ export async function GET(request: NextRequest) {
   const withRow = statusGroups.reduce((n, g) => n + g._count._all, 0);
   const statusCounts: Record<string, number> = {
     draft: Math.max(0, activeHeadcount - withRow),
-    process: 0, hold: 0, complete: 0,
+    process: 0, submitted: 0, hold: 0, complete: 0,
   };
   for (const g of statusGroups) statusCounts[g.status] = (statusCounts[g.status] ?? 0) + g._count._all;
 
@@ -293,7 +295,10 @@ export async function POST(request: NextRequest) {
           where: { id: existing.id },
           data: {
             ...amounts,
-            status,
+            // An explicit status wins. Otherwise the row keeps its status when
+            // the amounts are unchanged, and goes back to process — sign-off
+            // cleared — only when an amount actually changed.
+            ...(parsed.data.status ? { status } : amountsChanged(existing, amounts) ? RESET_TO_PROCESS : {}),
             remarks: parsed.data.remarks ?? existing.remarks,
             updatedByUserId: userId,
           },
