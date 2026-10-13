@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarCheck, Clock, TimerOff, UserX } from 'lucide-react';
 import { Alert, EmptyState, PageHeader, SearchableSelect, SectionCard, Spinner } from '@/components/ui';
 import {
+  ReportAreaChart,
   ReportBarChart,
   ReportChartCard,
   ReportDonutChart,
@@ -249,16 +250,28 @@ export default function AttendanceSummaryDashboardPage() {
           </div>
 
           <ReportChartCard
-            title="Calculated OT Minutes by Department"
-            subtitle="System-calculated OT (before approval) against each department"
+            title="Calculated OT by Department"
+            subtitle="System-calculated OT (before approval) against each department — hover a point for minutes"
             className="mb-0"
+            height={300}
           >
-            <ReportBarChart
-              data={data.byDepartment}
+            <ReportAreaChart
+              // Hours keep the value-axis ticks neat; the tooltip converts
+              // back to minutes so the precise figure stays visible.
+              data={data.byDepartment.map((d) => ({
+                department: d.department,
+                otHours: Math.round((d.otMinutes / 60) * 10) / 10,
+                otMinutes: d.otMinutes,
+              }))}
               xKey="department"
-              yKey="otMinutes"
+              yKey="otHours"
               color={OT}
-              seriesName="OT minutes"
+              seriesName="Calculated OT"
+              axisFormatter={(v) => `${v}h`}
+              valueFormatter={(v) => hrs(Math.round(v * 60))}
+              xTickAngle={-25}
+              xTickHeight={60}
+              xTickFontSize={10}
             />
           </ReportChartCard>
 

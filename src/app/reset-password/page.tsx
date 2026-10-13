@@ -11,7 +11,22 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { Eye, EyeOff } from 'lucide-react';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
+
+function VisibilityToggle({ shown, onToggle, label }: { shown: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={shown ? `Hide ${label}` : `Show ${label}`}
+      className="shrink-0 p-0.5 transition hover:opacity-70"
+      style={{ color: MUTED }}
+    >
+      {shown ? <EyeOff size={16} /> : <Eye size={16} />}
+    </button>
+  );
+}
 
 const BLUE = '#1d6fbf';
 const INK = '#1f2a37';
@@ -32,6 +47,8 @@ function ResetPasswordForm() {
   const [tokenState, setTokenState] = useState<TokenState>('checking');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -139,7 +156,7 @@ function ResetPasswordForm() {
                 <div className={field}>
                   <input
                     id="new-password"
-                    type="password"
+                    type={showNew ? 'text' : 'password'}
                     required
                     minLength={8}
                     value={password}
@@ -150,6 +167,7 @@ function ResetPasswordForm() {
                     autoComplete="new-password"
                     autoFocus
                   />
+                  <VisibilityToggle shown={showNew} onToggle={() => setShowNew((v) => !v)} label="password" />
                 </div>
               </div>
 
@@ -160,7 +178,7 @@ function ResetPasswordForm() {
                 <div className={field}>
                   <input
                     id="confirm-password"
-                    type="password"
+                    type={showConfirm ? 'text' : 'password'}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -169,6 +187,7 @@ function ResetPasswordForm() {
                     style={{ color: INK }}
                     autoComplete="new-password"
                   />
+                  <VisibilityToggle shown={showConfirm} onToggle={() => setShowConfirm((v) => !v)} label="confirm password" />
                 </div>
               </div>
 

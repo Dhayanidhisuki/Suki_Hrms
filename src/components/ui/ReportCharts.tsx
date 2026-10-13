@@ -577,6 +577,9 @@ export function ReportAreaChart({
   axisFormatter,
   valueFormatter,
   loading = false,
+  xTickAngle,
+  xTickHeight,
+  xTickFontSize,
 }: {
   data: Row[];
   xKey?: string;
@@ -587,6 +590,11 @@ export function ReportAreaChart({
   axisFormatter?: Formatter;
   valueFormatter?: Formatter;
   loading?: boolean;
+  /** Category-tick rotation, e.g. -25 for long department names. */
+  xTickAngle?: number;
+  /** X-axis band height — raise this when ticks are angled. */
+  xTickHeight?: number;
+  xTickFontSize?: number;
 }) {
   const accent = useAccent();
   const stroke = color ?? accent;
@@ -598,14 +606,32 @@ export function ReportAreaChart({
 
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+      {/* Angled category labels extend past the first/last tick position —
+          side margins grow so edge labels are not clipped; flat ticks keep
+          the original compact margins. */}
+      <AreaChart
+        data={data}
+        margin={
+          (xTickAngle ?? 0) !== 0
+            ? { top: 8, right: 42, left: 4, bottom: 0 }
+            : { top: 8, right: 12, left: -12, bottom: 0 }
+        }
+      >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={stroke} stopOpacity={0.35} />
             <stop offset="100%" stopColor={stroke} stopOpacity={0.02} />
           </linearGradient>
         </defs>
-        <XAxis dataKey={xKey} axisLine={false} tickLine={false} tick={tick} />
+        <XAxis
+          dataKey={xKey}
+          axisLine={false}
+          tickLine={false}
+          tick={xTickFontSize ? { ...tick, fontSize: xTickFontSize } : tick}
+          angle={xTickAngle ?? 0}
+          textAnchor={(xTickAngle ?? 0) !== 0 ? 'end' : 'middle'}
+          height={xTickHeight ?? 30}
+        />
         <YAxis
           axisLine={false}
           tickLine={false}

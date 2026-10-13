@@ -695,6 +695,7 @@ export const navigation: NavModule[] = [
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },
+          { label: "Site Visit Log", short: "Visit Log", href: "/ess/visit-log", ready: true, selfService: true },
         ],
       },
       {

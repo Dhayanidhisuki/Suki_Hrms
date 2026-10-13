@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
     companyId
       ? prisma.employee.findFirst({
           where: { userId: Number(userId), companyId: Number(companyId), deletedAt: null },
-          select: { id: true, employeeCode: true, firstName: true, lastName: true },
+          select: { id: true, employeeCode: true, firstName: true, lastName: true, profilePhotoPath: true },
         })
       : Promise.resolve(null),
   ]);
@@ -92,6 +92,9 @@ export async function GET(request: NextRequest) {
     employeeId,
     employeeCode: employee?.employeeCode ?? null,
     employeeName: employee ? `${employee.firstName} ${employee.lastName}`.trim() : null,
+    employeeFirstName: employee?.firstName ?? null,
+    employeeLastName: employee?.lastName ?? null,
+    employeePhotoPath: employee?.profilePhotoPath ?? null,
     // Modules the superadmin switched off for this company — the sidebar
     // hides them and proxy.ts hard-blocks their routes. [] for superadmin
     // and for companies with no saved restrictions (the common case).

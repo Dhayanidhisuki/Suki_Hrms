@@ -8,9 +8,9 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, IdCard, Users, VenetianMask } from 'lucide-react';
-import { Alert, PageHeader, Spinner } from '@/components/ui';
+import { Alert, PageHeader, SearchableSelect, Spinner } from '@/components/ui';
 import {
   ReportBarChart,
   ReportChartCard,
@@ -35,15 +35,31 @@ const GENDER_COLORS: Record<string, string> = {
   Unknown: '#94a3b8',
 };
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 export default function HeadcountDashboardPage() {
+  const now = useMemo(() => new Date(), []);
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth() + 1);
   const [data, setData] = useState<HeadcountReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Snapshot date = end of the selected month, but never in the future —
+  // picking the current month still means "as of today".
+  const asOfDate = useMemo(() => {
+    const monthEnd = new Date(Date.UTC(year, month, 0));
+    const effective = monthEnd.getTime() > now.getTime() ? now : monthEnd;
+    return effective.toISOString().split('T')[0];
+  }, [year, month, now]);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/reports/headcount');
+      const res = await fetch(`/api/reports/headcount?asOfDate=${asOfDate}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? `Request failed (${res.status})`);
@@ -55,7 +71,7 @@ export default function HeadcountDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [asOfDate]);
 
   useEffect(() => {
     // The fetch flips `loading` on entry, which is the point: that state is
@@ -64,24 +80,33 @@ export default function HeadcountDashboardPage() {
     void fetchData();
   }, [fetchData]);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center">
-        <Spinner />
+  const periodPicker = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="w-36">
+        <SearchableSelect
+          value={month}
+          options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))}
+          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          placeholder="Month"
+        />
       </div>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Headcount" description="Department-wise headcount" eyebrow="Dashboard" />
-        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
+      <div className="w-28">
+        <SearchableSelect
+          value={year}
+          options={[0, 1, 2, 3].map((back) => {
+            const y = now.getFullYear() - back;
+            return { value: y, label: String(y) };
+          })}
+          onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+          placeholder="Year"
+        />
       </div>
-    );
-  }
+    </div>
+  );
 
-  const { byDepartment, byEmployeeType, byDesignation, byGender } = data;
+  const { byDepartment, byEmployeeType, byDesignation, byGender } = data ?? {
+    byDepartment: [], byEmployeeType: [], byDesignation: [], byGender: [],
+  };
   // Long tail of designations is noise on a dashboard; the report has them all.
   const topDesignations = [...byDesignation].sort((a, b) => b.count - a.count).slice(0, 8);
   const largestDept = [...byDepartment].sort((a, b) => b.count - a.count)[0];
@@ -90,9 +115,17 @@ export default function HeadcountDashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Headcount"
-        description={`Active employees as on ${data.asOfDate}`}
+        description={`Active employees as on ${data?.asOfDate ?? asOfDate}`}
         eyebrow="Dashboard"
+        actions={periodPicker}
       />
+
+      {loading ? (
+        <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
+      ) : error || !data ? (
+        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
+      ) : (
+        <>
 
       <ModuleKpiRow
         className="mb-0"
@@ -191,6 +224,8 @@ export default function HeadcountDashboardPage() {
           />
         </ReportChartCard>
       </div>
+        </>
+      )}
     </div>
   );
 }

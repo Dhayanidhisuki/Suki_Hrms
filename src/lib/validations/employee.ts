@@ -72,8 +72,9 @@ export const basicDetailsSchema = z.object({
   oldEmployeeCode: z.string().max(20).optional().nullable(),
   officeEmail: z.string().email().max(100).optional().nullable(),
   status: z.string().max(20).default('active'),
-  reportingManagerId: z.number().int().positive().optional().nullable(),
-  secondReportingManagerId: z.number().int().positive().optional().nullable(),
+  // '' (a cleared Select) = intentionally unassigned → null, not a 400.
+  reportingManagerId: z.preprocess((v) => (v === '' ? null : v), z.number().int().positive().nullish()),
+  secondReportingManagerId: z.preprocess((v) => (v === '' ? null : v), z.number().int().positive().nullish()),
   profilePhotoPath: z.string().max(500).optional().nullable(),
   signaturePath: z.string().max(500).optional().nullable(),
 

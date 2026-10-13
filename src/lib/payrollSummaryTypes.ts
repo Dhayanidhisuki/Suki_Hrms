@@ -43,3 +43,33 @@ export function inrShort(n: number) {
 export function inr(n: number) {
   return `₹${Math.round(n).toLocaleString('en-IN')}`;
 }
+
+/** One payroll-summary response for one month that actually has a run. */
+export interface PayrollMonthSlice {
+  month: number;
+  report: PayrollSummaryReport;
+}
+
+/**
+ * "All months" view for the payroll dashboards: payroll-summary is strictly
+ * per-run, so the year view fetches all twelve months in parallel and drops
+ * the ones that 404 (no payroll run that month). Kept client-side on purpose —
+ * the endpoint itself is unchanged.
+ */
+export async function fetchPayrollYear(year: number): Promise<PayrollMonthSlice[]> {
+  const settled = await Promise.all(
+    MONTH_NAMES.map((_, i) =>
+      fetch(`/api/reports/payroll-summary?year=${year}&month=${i + 1}`)
+        .then(async (r) => (r.ok ? ({ month: i + 1, report: (await r.json()) as PayrollSummaryReport }) : null))
+        .catch(() => null)
+    )
+  );
+  return settled.filter((s): s is PayrollMonthSlice => s !== null);
+}
+
+/** Sum a numeric field of report.totals across the year's monthly slices
+ *  (epsEmployer is returned by the endpoint but isn't on the shared type, so
+ *  the key is read loosely). */
+export function sumPayrollField(months: PayrollMonthSlice[], key: string): number {
+  return months.reduce((s, m) => s + (Number((m.report.totals as Record<string, unknown>)[key]) || 0), 0);
+}

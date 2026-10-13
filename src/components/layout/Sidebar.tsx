@@ -447,7 +447,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       )}
 
       <aside
-        className={`fixed z-40 flex shrink-0 flex-col self-start overflow-visible border-r border-white/10 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] transition-[transform,width] duration-300 ease-in-out md:sticky md:top-0 ${
+        className={`fixed left-0 top-0 z-40 flex shrink-0 flex-col self-start overflow-visible rounded-r-[44px] border-y-0 border-l-0 border-r border-white/10 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] shadow-[6px_0_24px_rgba(0,0,0,0.18)] transition-[transform,width] duration-300 ease-in-out md:sticky md:top-0 ${
           open ? "translate-x-0" : "-translate-x-[120%] md:translate-x-0"
         }`}
         style={{ width: collapsed ? "72px" : "252px", height: "100vh" }}
@@ -518,7 +518,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
           </div>
         )}
 
-        <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-visible px-2.5 py-2">
+        <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-visible px-2.5 py-2 pr-4">
           {query.trim() ? (
             <div className="space-y-0.5 pt-1">
               {searchResults.length === 0 && (
@@ -552,7 +552,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         </nav>
 
         {/* Signed-in user */}
-        <div className="mt-auto shrink-0 border-t border-white/10 px-3 py-3">
+        <div className="mt-auto shrink-0 rounded-br-[44px] border-t border-white/10 bg-black/10 px-4 py-3">
           <div
             className={`flex items-center gap-3 ${
               collapsed ? "flex-col justify-center gap-2" : ""

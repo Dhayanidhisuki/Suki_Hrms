@@ -172,8 +172,25 @@ export const benefitRateSchema = z.object({
   name: z.string().min(1).max(100),
   employeeTypeId: z.number().int().positive(),
   salaryComponentId: z.number().int().positive().optional().nullable(),
-  amount: z.coerce.number().min(0),
+  // MONTHLY = flat amount; PER_UNIT = costPerUnit × monthlyUnits (amount is
+  // recomputed server-side); PETROL_KM = km-based via PetrolAllowanceEntry,
+  // rate chosen by the entry's vehicleType from bike/carRatePerKm.
+  calcMode: z.enum(['MONTHLY', 'PER_UNIT', 'PETROL_KM']).default('MONTHLY'),
+  costPerUnit: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).nullish()),
+  unitLabel: z.preprocess((v) => (v === '' ? null : v), z.string().max(30).nullish()),
+  monthlyUnits: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).nullish()),
+  bikeRatePerKm: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).nullish()),
+  carRatePerKm: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).nullish()),
+  amount: z.coerce.number().min(0).default(0),
   isActive: z.boolean().default(true),
+});
+
+// ESS petrol-expense submission — the rate is resolved server-side from the
+// petrol benefit's per-vehicle rates; the client never sends an amount.
+export const petrolExpenseSubmitSchema = z.object({
+  travelDate: z.coerce.date(),
+  vehicleType: z.enum(['BIKE', 'CAR']),
+  km: z.coerce.number().positive('Kilometres must be greater than 0'),
 });
 
 // ─── Pattern C: ShiftMaster (code + name + times + grace) ────────────────────

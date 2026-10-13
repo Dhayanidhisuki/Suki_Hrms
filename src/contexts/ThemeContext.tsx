@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { ThemeName, ThemeMode, DEFAULT_THEME_NAME, DEFAULT_THEME_MODE } from "@/lib/theme";
 import { readThemeCookies } from "@/lib/theme-cookies";
 import { applyTheme } from "@/lib/applyTheme";
+import { runThemeTransition } from "@/lib/themeTransition";
 
 export interface ThemeContextValue {
   theme: ThemeName;
@@ -11,9 +12,11 @@ export interface ThemeContextValue {
   pendingTheme: ThemeName | null;
   isConfirmOpen: boolean;
   requestThemeChange: (newTheme: ThemeName) => void;
-  confirmThemeChange: () => void;
+  /** Optional x/y = the click point the circular reveal expands from. */
+  confirmThemeChange: (x?: number, y?: number) => void;
   cancelThemeChange: () => void;
-  toggleMode: () => void;
+  /** Optional x/y = the click point the circular reveal expands from. */
+  toggleMode: (x?: number, y?: number) => void;
   setMode: (mode: ThemeMode) => void;
 }
 
@@ -53,31 +56,44 @@ export function ThemeProvider({
     [theme]
   );
 
-  const confirmThemeChange = useCallback(() => {
-    if (pendingTheme) {
-      setThemeState(pendingTheme);
-      applyTheme(pendingTheme, mode);
-    }
-    setPendingTheme(null);
-    setIsConfirmOpen(false);
-  }, [pendingTheme, mode]);
+  const confirmThemeChange = useCallback(
+    (x?: number, y?: number) => {
+      if (pendingTheme) {
+        const next = pendingTheme;
+        runThemeTransition(() => {
+          setThemeState(next);
+          applyTheme(next, mode);
+        }, x, y);
+      }
+      setPendingTheme(null);
+      setIsConfirmOpen(false);
+    },
+    [pendingTheme, mode]
+  );
 
   const cancelThemeChange = useCallback(() => {
     setPendingTheme(null);
     setIsConfirmOpen(false);
   }, []);
 
-  const toggleMode = useCallback(() => {
-    const nextMode: ThemeMode = mode === "light" ? "dark" : "light";
-    setModeState(nextMode);
-    applyTheme(theme, nextMode);
-  }, [mode, theme]);
+  const toggleMode = useCallback(
+    (x?: number, y?: number) => {
+      const nextMode: ThemeMode = mode === "light" ? "dark" : "light";
+      runThemeTransition(() => {
+        setModeState(nextMode);
+        applyTheme(theme, nextMode);
+      }, x, y);
+    },
+    [mode, theme]
+  );
 
   const setMode = useCallback(
     (newMode: ThemeMode) => {
       if (newMode === mode) return;
-      setModeState(newMode);
-      applyTheme(theme, newMode);
+      runThemeTransition(() => {
+        setModeState(newMode);
+        applyTheme(theme, newMode);
+      });
     },
     [mode, theme]
   );

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { benefitRateSchema } from '@/lib/validations/master';
+import { deriveMonthlyAmount } from '../route';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkMasterPermission(request);
@@ -33,7 +34,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   const record = await prisma.benefitRateByEmployeeType.update({
     where: { id: parseInt(id) },
-    data: parsed.data,
+    data: { ...parsed.data, amount: deriveMonthlyAmount(parsed.data) },
     include: {
       company: { select: { id: true, name: true } },
       employeeType: { select: { id: true, name: true } },

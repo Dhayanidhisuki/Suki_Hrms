@@ -67,7 +67,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
 
   const record = await prisma.costCentre.update({
     where: { id: recordId },
-    data: { code: data.code, name: data.name, departmentId: data.departmentId ?? null, ownerEmpId: data.ownerEmpId ?? null, description: data.description ?? null, isActive: data.isActive },
+    data: { code: data.code, name: data.name, departmentId: data.departmentId ?? null, ownerEmpId: data.ownerEmpId ?? null, description: data.description ?? null, glCode: data.glCode ?? null, glName: data.glName ?? null, isActive: data.isActive },
   });
   await audit({
     companyId: scope.companyId,

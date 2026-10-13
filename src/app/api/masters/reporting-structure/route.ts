@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { wouldCreateCycle } from '@/lib/reportingManager';
+import { recordReportingChange } from '@/lib/employee/resolveJob';
 
 interface EmployeeNode {
   id: number;
@@ -192,10 +193,11 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'employeeId is required in each update' }, { status: 400 });
     }
 
-    // Verify employee belongs to this company
+    // Verify employee belongs to this company — the current pointers are
+    // also needed below to diff for the reporting-history row.
     const emp = await prisma.employee.findFirst({
       where: { id: update.employeeId, companyId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, reportingManagerId: true, secondReportingManagerId: true },
     });
     if (!emp) {
       return NextResponse.json({ error: `Employee ${update.employeeId} not found` }, { status: 404 });
@@ -232,6 +234,24 @@ export async function PUT(request: NextRequest) {
       await prisma.employee.update({
         where: { id: update.employeeId },
         data: { secondReportingManagerId: update.secondReportingManagerId },
+      });
+    }
+
+    // BRD 01 §17: this endpoint updates the same Employee pointers the Basic
+    // tab does, so it must keep EmployeeReportingHistory in sync — otherwise
+    // assignments made here silently diverge from the dated history (the
+    // "existing data overwritten" class of reporting bug).
+    const newPrimary = update.reportingManagerId !== undefined ? update.reportingManagerId : emp.reportingManagerId;
+    const newSecondary = update.secondReportingManagerId !== undefined ? update.secondReportingManagerId : emp.secondReportingManagerId;
+    if (newPrimary !== emp.reportingManagerId || newSecondary !== emp.secondReportingManagerId) {
+      await recordReportingChange({
+        companyId,
+        employeeId: update.employeeId,
+        primaryManagerId: newPrimary,
+        secondaryManagerId: newSecondary,
+        effectiveFrom: new Date(),
+        changeReason: 'REPORTING_CHANGE',
+        actor: { userId: Number(request.headers.get('x-user-id')) || null },
       });
     }
   }

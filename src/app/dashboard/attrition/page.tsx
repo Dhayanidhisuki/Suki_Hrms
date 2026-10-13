@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarX, TrendingDown, UserMinus, Users } from 'lucide-react';
-import { Alert, EmptyState, PageHeader, SectionCard, Spinner } from '@/components/ui';
+import { Alert, EmptyState, PageHeader, SearchableSelect, SectionCard, Spinner } from '@/components/ui';
 import { ReportBarChart, ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 
@@ -28,9 +28,12 @@ interface AttritionPayload {
 }
 
 const DANGER = '#f43f5e';
+const MUTED = '#cbd5e1';
 
 export default function AttritionDashboardPage() {
   const [data, setData] = useState<AttritionPayload | null>(null);
+  // Month-wise filter: '' = all trailing-12 months, else one of their labels.
+  const [selMonth, setSelMonth] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,35 +61,39 @@ export default function AttritionDashboardPage() {
     void fetchData();
   }, [fetchData]);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center">
-        <Spinner />
-      </div>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Attrition" description="Exits over the last 12 months" eyebrow="Dashboard" />
-        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
-      </div>
-    );
-  }
-
-  const { attrition, headcount } = data;
+  const { attrition, headcount } = data ?? { attrition: { months: [], totalExits12m: 0, rate: 0 }, headcount: { total: 0 } };
   const hasExits = attrition.months.some((m) => m.exits > 0);
   const worst = [...attrition.months].sort((a, b) => b.exits - a.exits)[0];
   const avgPerMonth = attrition.totalExits12m / 12;
+  // The selected month inside the trailing-12 window — exits for it come
+  // straight from the same series the charts draw.
+  const sel = attrition.months.find((m) => m.label === selMonth) ?? null;
+  const selShare = sel && attrition.totalExits12m > 0 ? Math.round((sel.exits / attrition.totalExits12m) * 100) : 0;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attrition"
-        description="Exit records over the last 12 months"
+        description={sel ? `Exit records for ${sel.label}` : 'Exit records over the last 12 months'}
         eyebrow="Dashboard"
+        actions={
+          <div className="w-44">
+            <SearchableSelect
+              value={selMonth}
+              options={attrition.months.map((m) => ({ value: m.label, label: m.label }))}
+              onChange={(v) => setSelMonth(v === '' ? '' : String(v))}
+              placeholder="All months"
+            />
+          </div>
+        }
       />
+
+      {loading ? (
+        <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
+      ) : error || !data ? (
+        <Alert tone="danger">{error ?? 'No data returned.'}</Alert>
+      ) : (
+        <>
 
       <ModuleKpiRow
         className="mb-0"
@@ -103,17 +110,21 @@ export default function AttritionDashboardPage() {
           },
           {
             id: 'exits',
-            label: 'Total Exits',
-            value: attrition.totalExits12m,
+            label: sel ? `Exits — ${sel.label}` : 'Total Exits',
+            value: sel ? sel.exits : attrition.totalExits12m,
             icon: UserMinus,
-            subtext: 'Last 12 months',
+            subtext: sel
+              ? `${selShare}% of the trailing 12-month exits`
+              : 'Last 12 months',
           },
           {
             id: 'avg',
             label: 'Average per Month',
             value: hasExits ? avgPerMonth.toFixed(1) : '—',
             icon: CalendarX,
-            subtext: hasExits ? 'Total exits ÷ 12 months' : 'No exits recorded',
+            subtext: sel
+              ? `${sel.exits} in ${sel.label} vs ${avgPerMonth.toFixed(1)}/mo average`
+              : hasExits ? 'Total exits ÷ 12 months' : 'No exits recorded',
           },
           {
             id: 'headcount',
@@ -153,18 +164,32 @@ export default function AttritionDashboardPage() {
 
           <ReportChartCard
             title="Exits by Month"
-            subtitle={worst ? `Peak: ${worst.label} (${worst.exits})` : undefined}
+            subtitle={
+              sel
+                ? `${sel.label} highlighted — click a bar to change month, click it again to clear`
+                : `${worst ? `Peak: ${worst.label} (${worst.exits}) · ` : ''}click a bar to filter that month`
+            }
             className="mb-0"
           >
             <ReportBarChart
-              data={attrition.months}
+              data={attrition.months.map((m) => ({
+                ...m,
+                _c: selMonth === '' || m.label === selMonth ? DANGER : MUTED,
+              }))}
               xKey="label"
               yKey="exits"
               color={DANGER}
+              colorKey="_c"
               seriesName="Exits"
+              onBarClick={(row) => {
+                const label = String((row as { label?: unknown }).label ?? '');
+                setSelMonth(label === selMonth ? '' : label);
+              }}
             />
           </ReportChartCard>
         </div>
+      )}
+        </>
       )}
     </div>
   );

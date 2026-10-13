@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { decryptField, maskValue } from '@/lib/crypto';
+import { tryDecryptField, maskValue } from '@/lib/crypto';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
     bank: employee.bankDetail
       ? { bankName: employee.bankDetail.bankName, accountNumber: maskValue(employee.bankDetail.accountNumber), ifscCode: employee.bankDetail.ifscCode }
       : null,
-    pan: maskValue(decryptField(employee.kyc?.panNumberEnc ?? null)),
-    aadhaar: maskValue(decryptField(employee.kyc?.aadhaarNumberEnc ?? null)),
+    pan: maskValue(tryDecryptField(employee.kyc?.panNumberEnc ?? null)),
+    aadhaar: maskValue(tryDecryptField(employee.kyc?.aadhaarNumberEnc ?? null)),
   });
 }

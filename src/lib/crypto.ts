@@ -47,6 +47,23 @@ export function decryptField(ciphertext: string | null | undefined): string | nu
 }
 
 /**
+ * decryptField for display paths only — returns null instead of throwing when
+ * the ciphertext is unreadable (e.g. rows written under a different
+ * ENCRYPTION_KEY on a restored/dev database, or truncated data). One bad row
+ * must not 500 the whole page; the field simply shows as unset.
+ *
+ * Do NOT use where the plaintext is needed for a real operation (statutory
+ * filings, employee creation from candidate) — those should fail loudly.
+ */
+export function tryDecryptField(ciphertext: string | null | undefined): string | null {
+  try {
+    return decryptField(ciphertext);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Mask a value for display, revealing only the last `visibleTailChars`
  * characters (e.g. "XXXXXXXX1234"). Never call with a decrypted value unless
  * the caller has the corresponding view permission.

@@ -47,6 +47,7 @@ export async function GET(
     officeEmail: employee.officeEmail,
     status: employee.status,
     reportingManagerId: employee.reportingManagerId,
+    secondReportingManagerId: employee.secondReportingManagerId,
     profilePhotoPath: employee.profilePhotoPath,
     signaturePath: employee.signaturePath,
     departmentId: currentJob?.departmentId ?? null,
@@ -214,8 +215,16 @@ export async function PUT(
       });
 
       // BRD 01 §17: every reporting change also writes the dated history row.
-      const newPrimary = data.reportingManagerId ?? null;
-      const newSecondary = data.secondReportingManagerId ?? null;
+      // A field ABSENT from the body means "leave it alone" — coercing it to
+      // null here would record a phantom "manager removed" history row on
+      // every save whose payload didn't carry the field (the form only sends
+      // what GET returned; see the reporting-history overwrite bug).
+      const newPrimary = data.reportingManagerId !== undefined
+        ? data.reportingManagerId
+        : existingEmployee.reportingManagerId;
+      const newSecondary = data.secondReportingManagerId !== undefined
+        ? data.secondReportingManagerId
+        : existingEmployee.secondReportingManagerId;
       if (newPrimary !== existingEmployee.reportingManagerId || newSecondary !== existingEmployee.secondReportingManagerId) {
         await recordReportingChange(
           {

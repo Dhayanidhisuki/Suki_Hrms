@@ -86,6 +86,8 @@ export async function POST(request: NextRequest) {
       departmentId: data.departmentId ?? null,
       ownerEmpId: data.ownerEmpId ?? null,
       description: data.description ?? null,
+      glCode: data.glCode ?? null,
+      glName: data.glName ?? null,
       isActive: data.isActive,
     },
   });

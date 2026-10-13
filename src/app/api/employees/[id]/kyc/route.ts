@@ -15,7 +15,7 @@ import { prisma } from '@/lib/prisma';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { kycSchema } from '@/lib/validations/employee';
 import { logActivity } from '@/lib/activity-log';
-import { encryptField, decryptField, maskValue } from '@/lib/crypto';
+import { encryptField, tryDecryptField, maskValue } from '@/lib/crypto';
 
 export async function GET(
   request: NextRequest,
@@ -35,8 +35,8 @@ export async function GET(
     pfNumber: kyc?.pfNumber ?? null,
     uanNumber: kyc?.uanNumber ?? null,
     esiNumber: kyc?.esiNumber ?? null,
-    panNumberMasked: maskValue(decryptField(kyc?.panNumberEnc)),
-    aadhaarNumberMasked: maskValue(decryptField(kyc?.aadhaarNumberEnc)),
+    panNumberMasked: maskValue(tryDecryptField(kyc?.panNumberEnc)),
+    aadhaarNumberMasked: maskValue(tryDecryptField(kyc?.aadhaarNumberEnc)),
     drivingLicenceNumber: kyc?.drivingLicenceNumber ?? null,
     drivingLicenceExpiry: kyc?.drivingLicenceExpiry ?? null,
     electionCardNumber: kyc?.electionCardNumber ?? null,
@@ -112,8 +112,8 @@ export async function PUT(
 
   return NextResponse.json({
     ...result.kyc,
-    panNumberMasked: maskValue(decryptField(result.kyc.panNumberEnc)),
-    aadhaarNumberMasked: maskValue(decryptField(result.kyc.aadhaarNumberEnc)),
+    panNumberMasked: maskValue(tryDecryptField(result.kyc.panNumberEnc)),
+    aadhaarNumberMasked: maskValue(tryDecryptField(result.kyc.aadhaarNumberEnc)),
     ...result.bank,
   });
 }

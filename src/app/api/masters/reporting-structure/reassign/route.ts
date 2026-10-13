@@ -47,7 +47,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const result = await reassignAllReports(oldManagerId, newManagerId);
+  const result = await reassignAllReports(oldManagerId, newManagerId, {
+    actorUserId: Number(request.headers.get('x-user-id')) || null,
+  });
   const newMgrName = newManagerId
     ? (await prisma.employee.findFirst({ where: { id: newManagerId }, select: { firstName: true, lastName: true } }))
     : null;

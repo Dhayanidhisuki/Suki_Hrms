@@ -25,6 +25,7 @@ import {
   ReportStackedBarChart,
 } from '@/components/ui/ReportCharts';
 import { OverlayModal } from '@/components/ui/OverlayModal';
+import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
 import { StatusBadge, statusTone, toneColors } from '@/components/ui';
 import { Panel, PanelEmpty, Row } from './Panel';
 import { DashboardStatCard } from './DashboardStatCard';
@@ -111,6 +112,29 @@ export default function OverviewDashboard() {
   // Bumped by Retry — the effect below is the only place that fetches, so a
   // retry is a re-run of it rather than a second code path.
   const [attempt, setAttempt] = useState(0);
+  // The signed-in employee — for the "Welcome back, <name>" greeting and the
+  // avatar beside it (photo when uploaded, initials disc otherwise).
+  const [firstName, setFirstName] = useState<string | null>(null);
+  const [lastName, setLastName] = useState<string>('');
+  const [photoPath, setPhotoPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j) => {
+        if (cancelled) return;
+        const full: string | null = j.employeeName ?? j.email?.split('@')[0] ?? null;
+        const first = full?.trim().split(/\s+/)[0];
+        // Employee names are stored ALL-CAPS; email prefixes are lowercase —
+        // a greeting reads better title-cased either way.
+        setFirstName(first ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : null);
+        setLastName(j.employeeLastName ?? '');
+        setPhotoPath(j.employeePhotoPath ?? null);
+      })
+      .catch(() => { /* greeting just falls back to "Welcome back" */ });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -230,13 +254,21 @@ export default function OverviewDashboard() {
   return (
     <div className="w-full space-y-5">
       {/* Greeting */}
-      <div>
-        <h1 className="text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
-          Welcome back
-        </h1>
-        <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-          Today&apos;s people operations
-        </p>
+      <div className="flex items-center gap-3">
+        <EmployeeAvatar
+          firstName={firstName ?? ''}
+          lastName={lastName}
+          photoPath={photoPath}
+          size={40}
+        />
+        <div>
+          <h1 className="text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
+            Welcome back{firstName ? `, ${firstName}` : ''}
+          </h1>
+          <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+            Today&apos;s people operations
+          </p>
+        </div>
       </div>
 
       {/* KPI row */}

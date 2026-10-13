@@ -10,6 +10,7 @@
 import { useRef, useState } from 'react';
 import { useToast } from '@/components/ui';
 import EmployeeAvatar from './EmployeeAvatar';
+import PhotoCropDialog from './PhotoCropDialog';
 
 interface Props {
   employeeId: number;
@@ -49,19 +50,27 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const url = endpoint ?? `/api/employees/${employeeId}/photo`;
 
   const handlePick = () => inputRef.current?.click();
 
-  const handleFile = async (file: File) => {
+  // File pick opens the framing dialog first — the user positions/zooms the
+  // photo inside the circular frame and the cropped result is what uploads.
+  const handleFile = (file: File) => {
     if (file.size > MAX_BYTES) {
       toast.error('File too large — max 5 MB.');
       return;
     }
+    setCropFile(file);
+  };
+
+  const upload = async (blob: Blob) => {
+    setCropFile(null);
     setBusy(true);
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
       const res = await fetch(url, { method: 'POST', body: formData });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Upload failed');
@@ -133,10 +142,20 @@ export default function EmployeeAvatarUpload({ employeeId, firstName, lastName, 
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) void handleFile(file);
+          if (file) handleFile(file);
         }}
       />
 
+      {cropFile && (
+        <PhotoCropDialog
+          file={cropFile}
+          onConfirm={upload}
+          onCancel={() => {
+            setCropFile(null);
+            if (inputRef.current) inputRef.current.value = '';
+          }}
+        />
+      )}
     </div>
   );
 }

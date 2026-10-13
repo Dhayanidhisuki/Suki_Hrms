@@ -7,7 +7,7 @@
  * goes through the permission-gated /api/uploads/[...path] route instead).
  */
 
-import { mkdir, writeFile, readFile } from 'fs/promises';
+import { mkdir, writeFile, readFile, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
@@ -53,6 +53,16 @@ export async function saveUploadedFile(
   await writeFile(fullPath, buffer);
 
   return path.join(safeSubdir, filename).replace(/\\/g, '/');
+}
+
+/** Remove a previously stored file — silent if already gone. */
+export async function deleteStoredFile(relativePath: string): Promise<void> {
+  try {
+    const safe = sanitizeSubdir(relativePath);
+    await unlink(path.join(UPLOADS_ROOT, safe));
+  } catch {
+    /* file already absent or path rejected — nothing left to remove */
+  }
 }
 
 /** Read a previously stored file by its relative path. */

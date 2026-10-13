@@ -38,6 +38,8 @@ export default function CostCentresPage() {
   const extraFields: FieldDef[] = [
     { name: 'departmentId', label: 'Owning Department', type: 'select', options: departmentOptions },
     { name: 'ownerEmpId', label: 'Budget Owner', type: 'select', options: employeeOptions, helpText: 'Optional — search by name or code' },
+    { name: 'glCode', label: 'GL Code', type: 'text', placeholder: 'e.g. 502010101001', helpText: 'General-ledger account this cost centre books to.' },
+    { name: 'glName', label: 'GL Description', type: 'text', placeholder: 'e.g. INDIRECT PROD. OVERHEAD SALARY' },
   ];
 
   return (
@@ -67,10 +69,22 @@ export default function CostCentresPage() {
               return o ? `${o.firstName} ${o.lastName} (${o.employeeCode})` : '—';
             },
           },
+          {
+            key: 'gl',
+            label: 'GL',
+            render: (row) => {
+              const code = row.glCode as string | null;
+              const name = row.glName as string | null;
+              if (!code && !name) return '—';
+              return name ? `${code ?? '—'} · ${name}` : code;
+            },
+          },
         ]}
         extraInitialValues={(row) => ({
           departmentId: (row.departmentId as number | null) ?? '',
           ownerEmpId: (row.ownerEmpId as number | null) ?? '',
+          glCode: (row.glCode as string | null) ?? '',
+          glName: (row.glName as string | null) ?? '',
         })}
       />
     </div>

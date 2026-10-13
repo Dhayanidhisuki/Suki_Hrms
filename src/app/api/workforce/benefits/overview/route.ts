@@ -20,6 +20,10 @@ export async function GET(request: NextRequest) {
       code: true,
       name: true,
       amount: true,
+      calcMode: true,
+      costPerUnit: true,
+      unitLabel: true,
+      monthlyUnits: true,
       employeeType: { select: { id: true, name: true } },
       employeeBenefits: {
         where: { employee: { deletedAt: null, isActive: true } },
@@ -45,6 +49,10 @@ export async function GET(request: NextRequest) {
     name: b.name,
     employeeType: b.employeeType?.name ?? 'All',
     amount: Number(b.amount),
+    calcMode: b.calcMode,
+    costPerUnit: b.costPerUnit === null ? null : Number(b.costPerUnit),
+    unitLabel: b.unitLabel,
+    monthlyUnits: b.monthlyUnits === null ? null : Number(b.monthlyUnits),
     employeeCount: b.employeeBenefits.length,
     employees: b.employeeBenefits.map((eb) => ({
       id: eb.employee.id,

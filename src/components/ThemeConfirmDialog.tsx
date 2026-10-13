@@ -46,7 +46,7 @@ export function ThemeConfirmDialog() {
           </button>
           <button
             type="button"
-            onClick={confirmThemeChange}
+            onClick={(e) => confirmThemeChange(e.clientX, e.clientY)}
             className="px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors shadow-sm cursor-pointer"
             style={{ backgroundColor: targetTheme?.dot }}
           >

@@ -1,13 +1,15 @@
 /**
- * Attendance Overview — one employee, one month, day by day (the per-person
- * view the Monthly Attendance grid drills into). Modelled on the client's
- * reference screen: a date × (in / out / late / early / shift / pre-ET /
- * post-ET / ET / payable ET / total / status) table with a summary panel
- * underneath. Read-only; corrections still happen on Daily Attendance,
- * which the pencil on each row links to.
+ * Attendance Overview — two views behind one toggle: a company-wide
+ * dashboard (headline KPIs, rate trend, composition, annual health band,
+ * per-employee breakdown) and the per-person day-by-day view the Monthly
+ * Attendance grid drills into (a date × (in / out / late / early / shift /
+ * pre-ET / post-ET / ET / payable ET / total / status) table with a summary
+ * panel underneath). Read-only; corrections still happen on Daily
+ * Attendance, which the pencil on each row links to.
  *
- * Data comes from /api/workforce/attendance/overview, which returns every
- * calendar day of the month whether or not a DailyAttendance row exists.
+ * Data comes from /api/workforce/attendance/overview (one employee's month;
+ * returns every calendar day whether or not a DailyAttendance row exists)
+ * and /api/workforce/attendance/overview/company (the company dashboard).
  */
 
 'use client';
@@ -15,9 +17,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tabs, PageHeader, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { Building2, Download, User } from 'lucide-react';
+import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tabs, Button, EmptyState, attendanceStatusTone, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
+import { downloadUrl } from '@/lib/downloadUrl';
 import CompanyOverviewDashboard from './CompanyOverviewDashboard';
 
 interface EmployeeOption {
@@ -26,6 +30,8 @@ interface EmployeeOption {
   oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
+  /** Current Job Profile — join date + shift fields feed the company dashboard's "+N joined" chip and per-employee shift column. */
+  jobInfos?: { joinDate: string | null; shiftMasterId: number | null; shiftAssignmentType: string | null }[] | null;
 }
 
 interface DayRow {
@@ -389,7 +395,6 @@ function OverviewInner() {
     },
     [employeeId, year, month, router]
   );
-  const setEmployeeId = (v: number | '') => updateSelection({ employeeId: v });
   const setYear = (v: number) => updateSelection({ year: v });
   const setMonth = (v: number) => updateSelection({ month: v });
 
@@ -511,6 +516,21 @@ function OverviewInner() {
 
   const [dayView, setDayView] = useState<'table' | 'calendar'>('table');
 
+  // Company-wide dashboard vs one employee's month — the header's
+  // Company-wide / Individual toggle. Picking an employee (picker here or a
+  // View Log row on the dashboard) goes through selectEmployee, which flips
+  // to Individual in the same gesture; a deep link with ?employeeId= opens
+  // Individual directly via the initial state.
+  const [viewMode, setViewMode] = useState<'company' | 'individual'>(employeeId ? 'individual' : 'company');
+  const switchView = (mode: 'company' | 'individual') => {
+    setViewMode(mode);
+    if (mode === 'company' && employeeId) updateSelection({ employeeId: '' });
+  };
+  const selectEmployee = (id: number | '') => {
+    updateSelection({ employeeId: id });
+    if (id) setViewMode('individual');
+  };
+
   const employeeOptions = useMemo(
     () => employees.map((e) => ({ label: (e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`).trim(), value: e.id })),
     [employees]
@@ -527,77 +547,164 @@ function OverviewInner() {
   return (
     <div className="space-y-4">
       <MasterGroupTabs moduleLabel="Workforce" groupLabel="Attendance" />
-      <PageHeader
-        eyebrow="Attendance"
-        title="Attendance Overview"
-        description={
-          <>
-            One employee, one month, day by day.{' '}
-            <Link href={`/workforce/attendance/monthly`} className="underline">
-              Back to monthly grid
-            </Link>
-          </>
-        }
-        actions={
+
+      {/* Context header: breadcrumb + view-state chip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide" aria-label="Breadcrumb">
+          <span style={{ color: 'var(--text-muted)' }}>Workforce</span>
+          <span style={{ color: 'var(--text-muted)' }}>/</span>
+          <span className="font-semibold" style={{ color: 'var(--primary)' }}>Attendance</span>
+          <span style={{ color: 'var(--text-muted)' }}>/</span>
+          <span style={{ color: 'var(--text-secondary)' }}>Overview</span>
+        </nav>
+        <StatusBadge tone="success" dot size="sm">
+          {viewMode === 'company' ? 'Company-wide' : 'Individual'} View · {monthLabel}
+        </StatusBadge>
+      </div>
+
+      {/* Title + view toggle + filter controls */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-              <div className="w-64">
-                <SearchableSelect
-                  value={employeeId}
-                  options={employeeOptions}
-                  onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
-                  placeholder="Select employee…"
-                />
-              </div>
-              <div className="h-6 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => shiftMonth(-1)}
-                  className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)]"
-                  style={{ color: 'var(--text-primary)' }}
-                  aria-label="Previous month"
-                >
-                  <Icon name="chevron" size={16} strokeWidth={2} style={{ transform: 'rotate(180deg)' }} />
-                </button>
-                <div className="w-32">
-                  <SearchableSelect
-                    value={month}
-                    onChange={(v) => setMonth(Number(v))}
-                    options={Array.from({ length: 12 }, (_, i) => ({
-                      label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
-                      value: i + 1,
-                    }))}
-                  />
-                </div>
-                <input
-                  type="number"
-                  value={year}
-                  onChange={(e) => setYear(Number(e.target.value))}
-                  className="w-20 rounded-lg border px-3 py-1.5 text-sm"
-                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-                />
-                <button
-                  onClick={() => shiftMonth(1)}
-                  className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)]"
-                  style={{ color: 'var(--text-primary)' }}
-                  aria-label="Next month"
-                >
-                  <Icon name="chevron" size={16} strokeWidth={2} />
-                </button>
-              </div>
+            <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              Attendance Overview
+            </h1>
+            <div
+              className="inline-flex rounded-lg border p-0.5 text-xs font-medium"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}
+              role="tablist"
+              aria-label="View mode"
+            >
+              {(
+                [
+                  { key: 'company', label: 'Company-wide', icon: <Building2 className="h-3.5 w-3.5" /> },
+                  { key: 'individual', label: 'Individual Employee', icon: <User className="h-3.5 w-3.5" /> },
+                ] as const
+              ).map((t) => {
+                const active = viewMode === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => switchView(t.key)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 transition"
+                    style={{
+                      backgroundColor: active ? 'var(--bg-card)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                      fontWeight: active ? 700 : 500,
+                      boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                    }}
+                  >
+                    {t.icon}
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
-            {data && (
-              <StatusBadge tone={periodStatusTone(data.monthStatus)} size="sm">
-                {data.monthStatus === 'FROZEN' ? '🔒 Frozen' : data.monthStatus}
-              </StatusBadge>
-            )}
           </div>
-        }
-      />
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {viewMode === 'company' ? (
+              'Real-time attendance health, leave trends & workforce compliance across the organization.'
+            ) : (
+              <>
+                One employee, one month, day by day.{' '}
+                <Link href={`/workforce/attendance/monthly`} className="underline">
+                  Back to monthly grid
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border p-1.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+            <div className="w-64">
+              <SearchableSelect
+                value={employeeId}
+                options={employeeOptions}
+                onChange={(v) => selectEmployee(v === '' ? '' : Number(v))}
+                placeholder="All employees — pick one for individual view…"
+              />
+            </div>
+            <div className="h-8 w-px self-center" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => shiftMonth(-1)}
+                className="flex h-10 w-9 items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-primary)' }}
+                aria-label="Previous month"
+              >
+                <Icon name="chevron" size={16} strokeWidth={2} style={{ transform: 'rotate(180deg)' }} />
+              </button>
+              <div className="w-32">
+                <SearchableSelect
+                  value={month}
+                  onChange={(v) => setMonth(Number(v))}
+                  options={Array.from({ length: 12 }, (_, i) => ({
+                    label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
+                    value: i + 1,
+                  }))}
+                />
+              </div>
+              <input
+                type="number"
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                className="h-10 w-20 rounded-lg border px-3 text-sm"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+              />
+              <button
+                onClick={() => shiftMonth(1)}
+                className="flex h-10 w-9 items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-primary)' }}
+                aria-label="Next month"
+              >
+                <Icon name="chevron" size={16} strokeWidth={2} />
+              </button>
+            </div>
+          </div>
+          {data && viewMode === 'individual' && (
+            <StatusBadge tone={periodStatusTone(data.monthStatus)} size="sm">
+              {data.monthStatus === 'FROZEN' ? '🔒 Frozen' : data.monthStatus}
+            </StatusBadge>
+          )}
+          <Button
+            variant="primary"
+            size="sm"
+            className="h-10"
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+            onClick={() =>
+              downloadUrl(`/api/biometric/export?year=${year}&month=${month}${employeeId ? `&employeeId=${employeeId}` : ''}`)
+            }
+          >
+            Export Report
+          </Button>
+        </div>
+      </div>
 
-      {!employeeId && !loading && <CompanyOverviewDashboard year={year} month={month} />}
+      {viewMode === 'company' && (
+        <CompanyOverviewDashboard
+          year={year}
+          month={month}
+          employees={employees}
+          onSelectEmployee={(id) => selectEmployee(id)}
+        />
+      )}
 
-      {data && s && (
+      {viewMode === 'individual' && !employeeId && !loading && (
+        <EmptyState
+          title="Pick an employee"
+          description="Choose an employee from the selector above to see their day-by-day month."
+          compact
+        />
+      )}
+
+      {viewMode === 'individual' && loading && !data && (
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
+      )}
+
+      {viewMode === 'individual' && data && s && (
         <>
           {/* Exception flags — scannable, at the top: what needs a look before scrolling to the day-by-day detail. */}
           {exceptionFlags.length > 0 ? (

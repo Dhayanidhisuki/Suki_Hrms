@@ -456,7 +456,10 @@ export default function ReportingStructurePage() {
 
   // Helper for rendering initials avatar
   const renderAvatar = (name: string, isMgr: boolean) => {
-    const parts = name.trim().split(' ');
+    // split on whitespace runs: a name like "Kishore  G" (trailing space in
+    // the stored firstName) must not produce an empty part — ''.charAt(0)
+    // is undefined and the initials render as "KUNDEFINED".
+    const parts = name.trim().split(/\s+/).filter(Boolean);
     const initials = parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : name.slice(0, 2);
     return (
       <div

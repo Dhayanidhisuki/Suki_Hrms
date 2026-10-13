@@ -17,6 +17,10 @@ interface BenefitSummary {
   name: string;
   employeeType: string;
   amount: number;
+  calcMode: 'MONTHLY' | 'PER_UNIT' | 'PETROL_KM';
+  costPerUnit: number | null;
+  unitLabel: string | null;
+  monthlyUnits: number | null;
   employeeCount: number;
   employees: BenefitEmployee[];
 }
@@ -28,12 +32,67 @@ interface OverviewResponse {
   benefits: BenefitSummary[];
 }
 
+interface PetrolEntry {
+  id: number;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  travelDate: string;
+  month: number;
+  year: number;
+  vehicleType: 'BIKE' | 'CAR' | null;
+  km: number;
+  ratePerKm: number;
+  eligibleAmount: number;
+  approvedAmount: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  rejectionReason: string | null;
+}
+
 export default function BenefitsOverviewPage() {
   const toast = useToast();
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedBenefit, setSelectedBenefit] = useState<BenefitSummary | null>(null);
+
+  const [petrolEntries, setPetrolEntries] = useState<PetrolEntry[]>([]);
+  const [petrolTab, setPetrolTab] = useState<'PENDING' | 'ALL'>('PENDING');
+  const [actingId, setActingId] = useState<number | null>(null);
+  const [rejectingEntry, setRejectingEntry] = useState<PetrolEntry | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const fetchPetrol = useCallback(async () => {
+    try {
+      const res = await fetch('/api/workforce/petrol-entries');
+      if (!res.ok) return;
+      const json: { data: PetrolEntry[] } = await res.json();
+      setPetrolEntries(json.data ?? []);
+    } catch {
+      /* section is additive — stay silent if it fails */
+    }
+  }, []);
+
+  const petrolAction = async (entry: PetrolEntry, action: 'APPROVED' | 'REJECTED', reason?: string) => {
+    setActingId(entry.id);
+    try {
+      const res = await fetch(`/api/workforce/petrol-entries/${entry.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, rejectionReason: reason }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Action failed');
+      toast.success(action === 'APPROVED' ? `Approved ₹${Number(json.approvedAmount).toFixed(2)}` : 'Entry rejected');
+      setRejectingEntry(null);
+      setRejectReason('');
+      await fetchPetrol();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setActingId(null);
+    }
+  };
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -51,7 +110,8 @@ export default function BenefitsOverviewPage() {
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+    fetchPetrol();
+  }, [fetchData, fetchPetrol]);
 
   const filteredBenefits = (data?.benefits ?? []).filter((b) => {
     if (!search) return true;
@@ -112,7 +172,11 @@ export default function BenefitsOverviewPage() {
                   </StatusBadge>
                 </div>
                 <div className="mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  ₹{b.amount.toFixed(2)}/mo per eligible employee
+                  {b.calcMode === 'PETROL_KM'
+                    ? 'KM-based — claimed via ESS petrol expense'
+                    : b.calcMode === 'PER_UNIT'
+                      ? `₹${Number(b.costPerUnit ?? 0).toFixed(2)} per ${b.unitLabel ?? 'unit'} · ₹${b.amount.toFixed(2)}/mo per eligible employee`
+                      : `₹${b.amount.toFixed(2)}/mo per eligible employee`}
                 </div>
               </button>
             ))}
@@ -120,13 +184,147 @@ export default function BenefitsOverviewPage() {
         )}
       </SectionCard>
 
+      {/* Petrol expense claims — ESS submissions; APPROVED amounts feed the
+          PETROL earning in payroll (PetrolAllowanceEntry.approvedAmount). */}
+      {petrolEntries.length > 0 && (
+        <SectionCard
+          title="Petrol Expense Claims"
+          count={petrolEntries.filter((e) => e.status === 'PENDING').length}
+          actions={
+            <div className="flex rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+              {(['PENDING', 'ALL'] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setPetrolTab(t)}
+                  className="px-3 py-1.5 text-xs font-medium"
+                  style={{
+                    backgroundColor: petrolTab === t ? 'var(--primary)' : 'transparent',
+                    color: petrolTab === t ? '#fff' : 'var(--text-secondary)',
+                  }}
+                >
+                  {t === 'PENDING' ? 'Pending' : 'All'}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                  {['Employee', 'Travel Date', 'Vehicle', 'KM', 'Rate', 'Eligible', 'Approved', 'Status', ''].map((h) => (
+                    <th key={h} className="px-3 py-2 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {petrolEntries
+                  .filter((e) => (petrolTab === 'PENDING' ? e.status === 'PENDING' : true))
+                  .map((e) => (
+                    <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)' }}>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                        {e.employeeName}
+                        <span className="ml-1.5 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{e.employeeCode}</span>
+                      </td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                        {new Date(e.travelDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })}
+                      </td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                        {e.vehicleType === 'CAR' ? 'Car' : e.vehicleType === 'BIKE' ? 'Bike' : '—'}
+                      </td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.km}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>₹{e.ratePerKm.toFixed(2)}/km</td>
+                      <td className="px-3 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>₹{e.eligibleAmount.toFixed(2)}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                        {e.status === 'APPROVED' ? `₹${e.approvedAmount.toFixed(2)}` : '—'}
+                      </td>
+                      <td className="px-3 py-2">
+                        <StatusBadge
+                          tone={e.status === 'APPROVED' ? 'success' : e.status === 'REJECTED' ? 'danger' : 'warning'}
+                          title={e.rejectionReason ?? undefined}
+                        >
+                          {e.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {e.status === 'PENDING' && (
+                          <>
+                            <button
+                              onClick={() => petrolAction(e, 'APPROVED')}
+                              disabled={actingId === e.id}
+                              className="mr-2 text-xs font-medium disabled:opacity-50"
+                              style={{ color: 'var(--color-success, #16a34a)' }}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => { setRejectingEntry(e); setRejectReason(''); }}
+                              disabled={actingId === e.id}
+                              className="text-xs font-medium disabled:opacity-50"
+                              style={{ color: 'var(--color-danger)' }}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+            {petrolEntries.filter((e) => (petrolTab === 'PENDING' ? e.status === 'PENDING' : true)).length === 0 && (
+              <div className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>No pending claims.</div>
+            )}
+          </div>
+        </SectionCard>
+      )}
+
+      {/* Reject dialog — a reason is required (server rejects blank). */}
+      {rejectingEntry && (
+        <OverlayModal
+          open
+          onClose={() => setRejectingEntry(null)}
+          title={`Reject ${rejectingEntry.employeeName}'s expense`}
+          subtitle={`${new Date(rejectingEntry.travelDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })} · ${rejectingEntry.km} km · ₹${rejectingEntry.eligibleAmount.toFixed(2)}`}
+        >
+          <div className="space-y-3 pb-4">
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Reason for rejection (required)"
+              rows={3}
+              maxLength={500}
+              className="form-control w-full"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setRejectingEntry(null)}
+                className="rounded-lg border px-4 py-2 text-sm"
+                style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => petrolAction(rejectingEntry, 'REJECTED', rejectReason)}
+                disabled={!rejectReason.trim() || actingId === rejectingEntry.id}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                style={{ backgroundColor: 'var(--color-danger)' }}
+              >
+                Reject Entry
+              </button>
+            </div>
+          </div>
+        </OverlayModal>
+      )}
+
       {/* Employee detail dialog */}
       {selectedBenefit && (
         <OverlayModal
           open
           onClose={() => setSelectedBenefit(null)}
           title={`${selectedBenefit.name} — Enrolled Employees`}
-          subtitle={`${selectedBenefit.code} · ${selectedBenefit.employeeType} · ₹${selectedBenefit.amount.toFixed(2)}/mo`}
+          subtitle={`${selectedBenefit.code} · ${selectedBenefit.employeeType} · ${selectedBenefit.calcMode === 'PETROL_KM' ? 'KM-based' : `₹${selectedBenefit.amount.toFixed(2)}/mo`}`}
           size="lg"
         >
           <div className="pb-4">

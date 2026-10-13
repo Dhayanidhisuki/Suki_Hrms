@@ -16,6 +16,12 @@ interface BenefitComponent {
   name: string;
   employeeTypeId: number;
   salaryComponentId: number | null;
+  calcMode: 'MONTHLY' | 'PER_UNIT' | 'PETROL_KM';
+  costPerUnit: number | null;
+  unitLabel: string | null;
+  monthlyUnits: number | null;
+  bikeRatePerKm: number | null;
+  carRatePerKm: number | null;
   amount: number;
   isActive: boolean;
   company: { id: number; name: string } | null;
@@ -62,7 +68,24 @@ export default function BenefitRatesPage() {
     { name: 'code', label: 'Benefit Code', type: 'text', required: true, placeholder: 'e.g. CANTEEN' },
     { name: 'name', label: 'Benefit Name', type: 'text', required: true, placeholder: 'e.g. Canteen Token' },
     { name: 'employeeTypeId', label: 'Employee Type', type: 'select', required: true, options: employeeTypeOptions },
-    { name: 'amount', label: 'Monthly Amount (₹)', type: 'number', required: true, step: '0.01', min: 0 },
+    {
+      name: 'calcMode',
+      label: 'Calculation Mode',
+      type: 'select',
+      required: true,
+      defaultValue: 'MONTHLY',
+      options: [
+        { label: 'Monthly Amount (flat)', value: 'MONTHLY' },
+        { label: 'Per-Unit (rate × units)', value: 'PER_UNIT' },
+        { label: 'Petrol Allowance (per km)', value: 'PETROL_KM' },
+      ],
+    },
+    { name: 'amount', label: 'Monthly Cost (₹)', type: 'number', required: true, step: '0.01', min: 0, showIf: (v) => !v.calcMode || v.calcMode === 'MONTHLY' },
+    { name: 'costPerUnit', label: 'Cost per Unit (₹)', type: 'number', required: true, step: '0.01', min: 0, showIf: (v) => v.calcMode === 'PER_UNIT' },
+    { name: 'unitLabel', label: 'Unit Label', type: 'text', placeholder: 'e.g. unit, token, day', maxLength: 30, showIf: (v) => v.calcMode === 'PER_UNIT' },
+    { name: 'monthlyUnits', label: 'Units per Month', type: 'number', required: true, step: '0.01', min: 0, showIf: (v) => v.calcMode === 'PER_UNIT', helpText: 'Monthly amount = cost per unit × units per month' },
+    { name: 'bikeRatePerKm', label: 'Bike Rate per KM (₹)', type: 'number', required: true, step: '0.01', min: 0, showIf: (v) => v.calcMode === 'PETROL_KM' },
+    { name: 'carRatePerKm', label: 'Car Rate per KM (₹)', type: 'number', required: true, step: '0.01', min: 0, showIf: (v) => v.calcMode === 'PETROL_KM' },
     { name: 'salaryComponentId', label: 'Payroll Salary Component (optional)', type: 'select', options: salaryComponentOptions, helpText: 'Optional: links this benefit to a salary component for payroll processing' },
     { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
   ];
@@ -89,7 +112,7 @@ export default function BenefitRatesPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true });
+    setInitialValues({ isActive: true, calcMode: 'MONTHLY' });
     setModalOpen(true);
   };
 
@@ -101,6 +124,12 @@ export default function BenefitRatesPage() {
       name: row.name,
       employeeTypeId: row.employeeTypeId,
       salaryComponentId: row.salaryComponentId ?? '',
+      calcMode: row.calcMode,
+      costPerUnit: row.costPerUnit ?? '',
+      unitLabel: row.unitLabel ?? '',
+      monthlyUnits: row.monthlyUnits ?? '',
+      bikeRatePerKm: row.bikeRatePerKm ?? '',
+      carRatePerKm: row.carRatePerKm ?? '',
       amount: row.amount,
       isActive: row.isActive,
     });
@@ -133,7 +162,34 @@ export default function BenefitRatesPage() {
     { key: 'code', label: 'Code', className: 'font-medium' },
     { key: 'name', label: 'Benefit Name' },
     { key: 'employeeType', label: 'Employee Type', render: (row) => row.employeeType?.name ?? '—' },
-    { key: 'amount', label: 'Monthly Amount', render: (row) => Number(row.amount).toFixed(2) },
+    {
+      key: 'calcMode',
+      label: 'Mode',
+      render: (row) => (
+        <span
+          className="px-2 py-0.5 text-xs font-medium rounded-full"
+          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+        >
+          {row.calcMode === 'PER_UNIT' ? 'Per Unit' : row.calcMode === 'PETROL_KM' ? 'Petrol / KM' : 'Monthly'}
+        </span>
+      ),
+    },
+    {
+      key: 'amount',
+      label: 'Rate',
+      render: (row) =>
+        row.calcMode === 'PETROL_KM' ? (
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Bike ₹{Number(row.bikeRatePerKm ?? 0).toFixed(2)}/km · Car ₹{Number(row.carRatePerKm ?? 0).toFixed(2)}/km
+          </span>
+        ) : row.calcMode === 'PER_UNIT' ? (
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            ₹{Number(row.costPerUnit ?? 0).toFixed(2)} / {row.unitLabel ?? 'unit'} × {Number(row.monthlyUnits ?? 0)} = <b>₹{Number(row.amount).toFixed(2)}/mo</b>
+          </span>
+        ) : (
+          `₹${Number(row.amount).toFixed(2)}/mo`
+        ),
+    },
     {
       key: 'employeeCount',
       label: 'Employees',

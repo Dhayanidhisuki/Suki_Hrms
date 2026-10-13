@@ -147,13 +147,26 @@ async function collectReports(
 
 /**
  * Bulk reassign: when a manager leaves, move all their direct reports
- * to a new manager. Also clears secondReportingManagerId if it points
- * to the departing manager. Returns the count of reassigned Level-1 reports.
+ * to a new manager. Second-level pointers to the departing manager are
+ * moved the same way. BRD 01 §17: every reassigned employee also gets an
+ * EmployeeReportingHistory row — without it the dated history and the live
+ * pointers silently disagree. Returns the count of reassigned Level-1 reports.
  */
 export async function reassignAllReports(
   oldManagerId: number,
-  newManagerId: number | null
+  newManagerId: number | null,
+  opts?: { actorUserId?: number | null }
 ): Promise<{ reassigned: number }> {
+  // Capture the affected employees first — updateMany returns only a count,
+  // and the history write needs each employee's prior pointers + company.
+  const affected = await prisma.employee.findMany({
+    where: {
+      deletedAt: null,
+      OR: [{ reportingManagerId: oldManagerId }, { secondReportingManagerId: oldManagerId }],
+    },
+    select: { id: true, companyId: true, reportingManagerId: true, secondReportingManagerId: true },
+  });
+
   const result = await prisma.employee.updateMany({
     where: { reportingManagerId: oldManagerId, deletedAt: null },
     data: { reportingManagerId: newManagerId },
@@ -164,6 +177,23 @@ export async function reassignAllReports(
     where: { secondReportingManagerId: oldManagerId, deletedAt: null },
     data: { secondReportingManagerId: newManagerId },
   });
+
+  if (affected.length) {
+    // Deferred import: resolveJob imports wouldCreateCycle from this file,
+    // so a top-level import here would create a module cycle.
+    const { recordReportingChange } = await import('@/lib/employee/resolveJob');
+    for (const e of affected) {
+      await recordReportingChange({
+        companyId: e.companyId,
+        employeeId: e.id,
+        primaryManagerId: e.reportingManagerId === oldManagerId ? newManagerId : e.reportingManagerId,
+        secondaryManagerId: e.secondReportingManagerId === oldManagerId ? newManagerId : e.secondReportingManagerId,
+        effectiveFrom: new Date(),
+        changeReason: 'MANAGER_REASSIGN',
+        actor: { userId: opts?.actorUserId ?? null },
+      });
+    }
+  }
 
   return { reassigned: result.count };
 }

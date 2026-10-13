@@ -63,8 +63,10 @@ function chipColor(label: string) {
   return CHIP_COLORS[h % CHIP_COLORS.length];
 }
 
-function initials(first: string, last: string) {
-  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
+function initials(first: string, last: string | null | undefined) {
+  // last may be null/empty for single-name employees — charAt on null throws,
+  // so fall back to the first-name initial only.
+  return `${first.charAt(0)}${last?.charAt(0) ?? ''}`.toUpperCase();
 }
 
 export default function OrgChartCanvas({

@@ -2,12 +2,39 @@ import { PrismaClient } from '@prisma/client';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  prismaConnectPromise: Promise<void> | undefined;
 };
 
 function createClient() {
-  return new PrismaClient({
+  const client = new PrismaClient({
     log: ['error', 'warn'],
   });
+  // Connect eagerly and store the promise so routes can await it before
+  // their first query, avoiding "Engine is not yet connected" on hot-reload.
+  globalForPrisma.prismaConnectPromise = client.$connect().catch(() => {});
+  return client;
+}
+
+/**
+ * Await this before the first Prisma query in any route that could be hit
+ * immediately after a hot-reload (before the engine finishes starting).
+ * Retries $connect() up to 3× with 500ms back-off if the engine is slow.
+ */
+export async function ensureDbConnected(): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await globalForPrisma.prismaConnectPromise;
+      return;
+    } catch {
+      if (attempt === 2) throw new Error('Database engine failed to connect');
+      // Refresh the connect promise and wait 500ms before retrying
+      globalForPrisma.prismaConnectPromise = prisma.$connect().catch((e: Error) => {
+        console.error('[prisma] $connect retry failed:', e.message);
+        throw e;
+      });
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
 }
 
 /**
@@ -25,7 +52,8 @@ function isCurrentClient(client: PrismaClient): boolean {
     typeof client.recruitmentApplicant?.findMany === 'function' &&
     typeof client.generatedHrLetter?.findMany === 'function' &&
     typeof client.fnFSettlementLine?.findMany === 'function' &&
-    typeof client.exitClearanceCheck?.findMany === 'function'
+    typeof client.exitClearanceCheck?.findMany === 'function' &&
+    typeof client.siteVisitLog?.findMany === 'function'
   );
 }
 

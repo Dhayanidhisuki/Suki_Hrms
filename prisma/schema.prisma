@@ -213,10 +213,11 @@ model Site {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  offerLetters   OfferLetter[]   @relation("OfferLocation")
-  joiningReports JoiningReport[] @relation("JoiningReportLocation")
-  jobPostings    JobPosting[]    @relation("JobPostingLocation")
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  offerLetters   OfferLetter[]    @relation("OfferLocation")
+  joiningReports JoiningReport[]  @relation("JoiningReportLocation")
+  jobPostings    JobPosting[]     @relation("JobPostingLocation")
+  siteVisitLogs  SiteVisitLog[]
 
   @@index([companyId])
   @@index([unitId])
@@ -313,6 +314,7 @@ model Company {
   utilitySettings            UtilitySettings?
   moduleAccess               CompanyModule[]
   documentTemplateFiles      DocumentTemplateFile[]
+  siteVisitLogs              SiteVisitLog[]
 
   @@map("Company")
 }
@@ -1108,6 +1110,11 @@ model Employee {
   lastName                 String  @db.NVarChar(100)
   fatherName               String? @db.NVarChar(100)
   profilePhotoPath         String? @db.NVarChar(500)
+  // Photo bytes stored in the DB itself (against the employee record), so the
+  // avatar survives deploys/filesystem loss. Served via GET on the photo
+  // routes; profilePhotoPath holds that serving URL.
+  profilePhoto             Bytes?   @db.VarBinary(max)
+  profilePhotoMime         String?  @db.NVarChar(50)
   signaturePath            String? @db.NVarChar(500)
   // E2: Status as flexible string — constrain via DropdownMaster later
   status                   String  @default("active") @db.NVarChar(20) // active | on-leave | terminated | resigned
@@ -1216,6 +1223,7 @@ model Employee {
   designationLevelApprover   DesignationLevel[]           @relation("DesigLevelApprover")
   internshipMentor           Internship[]                 @relation("InternshipMentor")
   projectAllocations         EmployeeProjectAllocation[]
+  siteVisitLogs              SiteVisitLog[]
 
   @@unique([companyId, employeeCode])
   @@index([reportingManagerId])
@@ -2043,6 +2051,17 @@ model BenefitRateByEmployeeType {
   name              String   @db.NVarChar(100)
   employeeTypeId    Int
   salaryComponentId Int?
+  // MONTHLY: flat `amount` per month (hand-entered).
+  // PER_UNIT: `amount` = costPerUnit × monthlyUnits (server-computed).
+  // PETROL_KM: no fixed monthly amount — enrolled employees submit KM
+  // entries via ESS and the rate is taken from bike/carRatePerKm by the
+  // vehicle type on each entry (see PetrolAllowanceEntry).
+  calcMode          String   @default("MONTHLY") @db.NVarChar(20)
+  costPerUnit       Decimal? @db.Decimal(18, 2)
+  unitLabel         String?  @db.NVarChar(30)
+  monthlyUnits      Decimal? @db.Decimal(10, 2)
+  bikeRatePerKm     Decimal? @db.Decimal(18, 2)
+  carRatePerKm      Decimal? @db.Decimal(18, 2)
   amount            Decimal  @db.Decimal(18, 2)
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
@@ -4752,6 +4771,7 @@ model PetrolAllowanceEntry {
   month                 Int
   year                  Int
   travelDate            DateTime  @db.Date
+  vehicleType           String?   @db.NVarChar(10) // BIKE | CAR — picks which configured km rate applies
   km                    Decimal   @db.Decimal(10, 2)
   ratePerKm             Decimal   @db.Decimal(18, 2)
   eligibleAmount        Decimal   @db.Decimal(18, 2)
@@ -5602,6 +5622,10 @@ model CostCentre {
   departmentId Int?
   ownerEmpId   Int?
   description  String?   @db.NVarChar(500)
+  // General-ledger mapping for Finance — same glCode/glName pair
+  // SalaryComponent carries for the Salary JV export.
+  glCode       String?   @db.NVarChar(30)
+  glName       String?   @db.NVarChar(150)
   isActive     Boolean   @default(true)
   deletedAt    DateTime?
   createdAt    DateTime  @default(now())
@@ -8940,4 +8964,37 @@ model UtilitySettings {
   company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@map("UtilitySettings")
+}
+
+// Implementation staff check-in/check-out at client sites.
+// Geofenced: check-in is blocked when the employee's GPS location is more
+// than Site.radiusMeters (default 200) metres from the site's centre.
+model SiteVisitLog {
+  id           Int       @id @default(autoincrement())
+  companyId    Int
+  employeeId   Int
+  siteId       Int
+  purpose      String    @db.NVarChar(300)
+  outcome      String?   @db.NVarChar(500)
+  // CHECKED_IN | CHECKED_OUT
+  status       String    @default("CHECKED_IN") @db.NVarChar(20)
+  checkInTime  DateTime  @default(now())
+  checkInLat   Decimal   @db.Decimal(9, 6)
+  checkInLon   Decimal   @db.Decimal(9, 6)
+  checkOutTime DateTime?
+  checkOutLat  Decimal?  @db.Decimal(9, 6)
+  checkOutLon  Decimal?  @db.Decimal(9, 6)
+  checkInPhoto  String?  @db.NVarChar(Max)
+  checkOutPhoto String?  @db.NVarChar(Max)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  site     Site     @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId])
+  @@index([siteId])
+  @@index([companyId])
+  @@map("SiteVisitLog")
 }

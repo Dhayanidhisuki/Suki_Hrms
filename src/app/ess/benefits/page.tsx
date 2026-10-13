@@ -7,16 +7,38 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { KPICard, KPIGrid, PageHeader, Spinner, useToast } from '@/components/ui';
+import { KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
 
 interface MyBenefit {
   id: number;
   code: string;
   name: string;
   amount: number;
+  calcMode: 'MONTHLY' | 'PER_UNIT' | 'PETROL_KM';
+  costPerUnit: number | null;
+  unitLabel: string | null;
+  monthlyUnits: number | null;
   employeeType: string | null;
   salaryComponent: string | null;
   enrolledOn: string;
+}
+
+interface PetrolEntry {
+  id: number;
+  travelDate: string;
+  vehicleType: 'BIKE' | 'CAR' | null;
+  km: number;
+  ratePerKm: number;
+  eligibleAmount: number;
+  approvedAmount: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  rejectionReason: string | null;
+}
+
+interface PetrolState {
+  eligible: boolean;
+  benefit: { code: string; name: string; bikeRatePerKm: number | null; carRatePerKm: number | null } | null;
+  entries: PetrolEntry[];
 }
 
 const money = (v: number) =>
@@ -26,6 +48,22 @@ export default function EssBenefitsPage() {
   const [benefits, setBenefits] = useState<MyBenefit[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+
+  const [petrol, setPetrol] = useState<PetrolState | null>(null);
+  const [vehicleType, setVehicleType] = useState<'BIKE' | 'CAR'>('BIKE');
+  const [travelDate, setTravelDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [km, setKm] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const fetchPetrol = async () => {
+    try {
+      const res = await fetch('/api/workforce/my-benefits/petrol');
+      if (!res.ok) return; // petrol section is optional — stay silent if it fails
+      setPetrol(await res.json());
+    } catch {
+      /* optional section */
+    }
+  };
 
   useEffect(() => {
     const fetchBenefits = async () => {
@@ -45,7 +83,42 @@ export default function EssBenefitsPage() {
       }
     };
     fetchBenefits();
+    fetchPetrol();
   }, [toast]);
+
+  const rateForVehicle = petrol?.benefit
+    ? vehicleType === 'CAR'
+      ? petrol.benefit.carRatePerKm
+      : petrol.benefit.bikeRatePerKm
+    : null;
+  const kmNum = parseFloat(km);
+  const liveAmount = rateForVehicle !== null && rateForVehicle !== undefined && !isNaN(kmNum) && kmNum > 0
+    ? rateForVehicle * kmNum
+    : null;
+
+  const submitPetrol = async () => {
+    if (!travelDate || !kmNum || kmNum <= 0) {
+      toast.warning('Enter a travel date and kilometres');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/workforce/my-benefits/petrol', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ travelDate, vehicleType, km: kmNum }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Failed to submit');
+      toast.success(`Petrol expense submitted — ₹${Number(json.eligibleAmount).toFixed(2)} pending approval`);
+      setKm('');
+      await fetchPetrol();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Submit failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const total = benefits.reduce((sum, b) => sum + b.amount, 0);
 
@@ -88,7 +161,21 @@ export default function EssBenefitsPage() {
                     <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>{b.code}</p>
                   </div>
                   <div className="text-right">
-                    <div className="text-lg font-semibold" style={{ color: 'var(--primary)' }}>{money(b.amount)}</div>
+                    <div className="text-lg font-semibold" style={{ color: 'var(--primary)' }}>
+                      {b.calcMode === 'PER_UNIT'
+                        ? `${money(b.costPerUnit ?? 0)} / ${b.unitLabel ?? 'unit'}`
+                        : b.calcMode === 'PETROL_KM'
+                          ? 'Per KM'
+                          : `${money(b.amount)}/mo`}
+                    </div>
+                    {b.calcMode === 'PER_UNIT' && (
+                      <div className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                        ≈ {money(b.amount)}/mo ({b.monthlyUnits ?? 0} × {b.unitLabel ?? 'unit'})
+                      </div>
+                    )}
+                    {b.calcMode === 'PETROL_KM' && (
+                      <div className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>claim via expense below</div>
+                    )}
                   </div>
                 </div>
 
@@ -116,6 +203,80 @@ export default function EssBenefitsPage() {
             ))}
           </div>
         </>
+      )}
+
+      {petrol?.eligible && (
+        <SectionCard title="Petrol Expense" description="Claim fuel allowance for work travel — approved entries are paid via the PETROL salary component.">
+          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Vehicle Type</label>
+                <select
+                  value={vehicleType}
+                  onChange={(e) => setVehicleType(e.target.value as 'BIKE' | 'CAR')}
+                  className="form-control"
+                >
+                  <option value="BIKE">Bike{petrol.benefit?.bikeRatePerKm != null ? ` — ₹${petrol.benefit.bikeRatePerKm}/km` : ''}</option>
+                  <option value="CAR">Car{petrol.benefit?.carRatePerKm != null ? ` — ₹${petrol.benefit.carRatePerKm}/km` : ''}</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Travel Date</label>
+                <input type="date" value={travelDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setTravelDate(e.target.value)} className="form-control" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Kilometres</label>
+                <input type="number" min={0} step="0.1" value={km} onChange={(e) => setKm(e.target.value)} placeholder="e.g. 45" className="form-control" />
+              </div>
+              <div className="flex items-end">
+                <button
+                  onClick={submitPetrol}
+                  disabled={submitting || liveAmount === null}
+                  className="w-full rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--primary)', height: 40 }}
+                >
+                  {submitting ? 'Submitting…' : liveAmount !== null ? `Submit · ${money(liveAmount)}` : 'Submit Expense'}
+                </button>
+              </div>
+            </div>
+            {liveAmount !== null && (
+              <div className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                {kmNum} km × {money(rateForVehicle ?? 0)}/km = <b>{money(liveAmount)}</b>
+              </div>
+            )}
+          </div>
+
+          {petrol.entries.length > 0 && (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                    {['Travel Date', 'Vehicle', 'KM', 'Rate', 'Eligible', 'Approved', 'Status'].map((h) => (
+                      <th key={h} className="px-3 py-2 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {petrol.entries.map((e) => (
+                    <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)' }}>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{new Date(e.travelDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.vehicleType === 'CAR' ? 'Car' : e.vehicleType === 'BIKE' ? 'Bike' : '—'}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.km}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{money(e.ratePerKm)}/km</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{money(e.eligibleAmount)}</td>
+                      <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.status === 'APPROVED' ? money(e.approvedAmount) : '—'}</td>
+                      <td className="px-3 py-2">
+                        <StatusBadge tone={e.status === 'APPROVED' ? 'success' : e.status === 'REJECTED' ? 'danger' : 'warning'} title={e.rejectionReason ?? undefined}>
+                          {e.status}
+                        </StatusBadge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
       )}
     </div>
   );

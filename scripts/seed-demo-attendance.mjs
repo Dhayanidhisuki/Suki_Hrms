@@ -14,7 +14,22 @@
  * anything but a database literally named "hrmsdemo". Idempotent: skips
  * entirely if any DailyAttendance already exists for a DEMO employee.
  *
- *   node scripts/seed-demo-attendance.mjs [days]   (default: 60)
+ *   node scripts/seed-demo-attendance.mjs [days] [anchorEndDateISO]
+ *     days: window size, default 60.
+ *     anchorEndDateISO: the window's last day (YYYY-MM-DD), default today.
+ *       Pass this explicitly when regenerating to preserve a previously
+ *       seeded window exactly (so dependent data — leave applications,
+ *       comp-off, an already-calculated payroll run — stays dated against
+ *       the same days), rather than drifting to whatever "today" is now.
+ *
+ * FIX (2026-10-07): originally built every date with LOCAL-time methods
+ * (`new Date()`, `.getDate()`, `.getDay()`, `.setHours()`). On a machine
+ * whose local timezone is ahead of UTC (this one runs IST, UTC+5:30),
+ * local midnight serializes to the PREVIOUS UTC calendar day — the whole
+ * 60-day window silently shifted back one day, so "isSunday" was computed
+ * correctly but landed on Saturday's stored date. Now entirely UTC-safe:
+ * the anchor, the per-day loop, the weekday check (`getUTCDay`), and the
+ * in/out punch times (`setUTCHours`) never touch the local clock.
  */
 
 import { readFileSync } from "node:fs";
@@ -30,6 +45,8 @@ const { PrismaClient } = await import("@prisma/client");
 const prisma = new PrismaClient();
 
 const DAYS = Number(process.argv[2]) > 0 ? Number(process.argv[2]) : 60;
+const ANCHOR_END_DATE = process.argv[3] || null; // "YYYY-MM-DD", or null = today (UTC)
+const MAX_EMPLOYEE_ID = Number(process.argv[4]) > 0 ? Number(process.argv[4]) : null; // restrict to this seed script's original cohort when re-running a correction
 
 async function assertDemoDatabase() {
   const [{ db }] = await prisma.$queryRawUnsafe("SELECT DB_NAME() AS db");
@@ -53,7 +70,7 @@ function mulberry32(seed) {
 
 function atTime(date, hh, mm) {
   const d = new Date(date);
-  d.setHours(hh, mm, 0, 0);
+  d.setUTCHours(hh, mm, 0, 0);
   return d;
 }
 
@@ -62,21 +79,28 @@ async function main() {
   const company = await prisma.company.findUnique({ where: { code: "DEMO" } });
   if (!company) { console.error('No "DEMO" company found.'); process.exit(1); }
 
-  const existing = await prisma.dailyAttendance.count({ where: { employee: { companyId: company.id } } });
+  const employeeScope = MAX_EMPLOYEE_ID ? { companyId: company.id, deletedAt: null, id: { lte: MAX_EMPLOYEE_ID } } : { companyId: company.id, deletedAt: null };
+
+  const existing = await prisma.dailyAttendance.count({ where: { employee: employeeScope } });
   if (existing > 0) {
-    console.log(`${existing} DailyAttendance rows already exist for DEMO — skipping (idempotent, not re-seeding).`);
+    console.log(`${existing} DailyAttendance rows already exist for this scope — skipping (idempotent, not re-seeding). Clear them first if you're regenerating a correction.`);
     await prisma.$disconnect();
     return;
   }
 
   const employees = await prisma.employee.findMany({
-    where: { companyId: company.id, deletedAt: null },
+    where: employeeScope,
     include: { jobInfos: { where: { effectiveTo: null }, include: { shiftMaster: true } } },
   });
   if (employees.length === 0) { console.error("No employees found — run seed-demo-full.mjs first."); process.exit(1); }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // UTC-anchored "today" — note this script's window ends the day BEFORE
+  // this anchor (the loop below starts at i=DAYS and stops at i=1, i.e.
+  // [anchor-DAYS, anchor-1]), matching the original window's inclusive
+  // last day being one day before whatever "today" was.
+  const today = ANCHOR_END_DATE
+    ? new Date(`${ANCHOR_END_DATE}T00:00:00.000Z`)
+    : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
 
   let rows = 0;
   const otByEmployeeCycle = ["none", "none", "none", "pending_manager", "pending_hr", "approved", "approved", "rejected"];
@@ -93,9 +117,8 @@ async function main() {
 
     const data = [];
     for (let i = DAYS; i >= 1; i--) {
-      const date = new Date(today);
-      date.setDate(date.getDate() - i);
-      const isSunday = date.getDay() === 0;
+      const date = new Date(today.getTime() - i * 86400000);
+      const isSunday = date.getUTCDay() === 0;
       const r = rnd();
 
       if (isSunday) {
@@ -105,8 +128,16 @@ async function main() {
           const outTime = atTime(date, endHh + 2, endMm); // worked +2h past normal end
           const otMinutes = 120;
           const stage = otByEmployeeCycle[otCycleIdx++ % otByEmployeeCycle.length];
+          // status MUST be "Present" (+ isWeeklyOffWorked: true), not
+          // "WeeklyOff" — src/lib/payroll/otCalculation.ts only queries
+          // status IN (Present, HalfDay, OnDuty) for cash OT, and prices a
+          // worked-weekly-off day at OTPlan.weeklyOffFactor only when
+          // isWeeklyOffWorked is true. A worked weekly-off stored as plain
+          // "WeeklyOff" silently never gets paid even once approved as
+          // cash OT — found live when an employee's weekly-off OT was
+          // approved as 'OT' but never appeared on their payslip.
           data.push({
-            employeeId: emp.id, date, shiftMasterId, status: "WeeklyOff",
+            employeeId: emp.id, date, shiftMasterId, status: "Present", isWeeklyOffWorked: true,
             inTime, outTime, workingMinutes: 600, otMinutesCalculated: otMinutes,
             otMinutesApproved: stage === "approved" ? otMinutes : null,
             otApprovalStatus: stage === "none" ? null : stage,

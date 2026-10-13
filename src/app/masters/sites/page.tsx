@@ -209,7 +209,6 @@ export default function SitesPage() {
   const columns: Column<Site>[] = [
     { key: 'code', label: 'Site Code', sortable: true, className: 'font-medium' },
     { key: 'name', label: 'Name' },
-    { key: 'company', label: 'Company', render: (row) => row.company?.name ?? '—' },
     {
       key: 'location',
       label: 'Location',

@@ -20,8 +20,11 @@ import {
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 import {
   MONTH_NAMES,
+  fetchPayrollYear,
   inr,
   inrShort,
+  sumPayrollField,
+  type PayrollMonthSlice,
   type PayrollSummaryReport,
 } from '@/lib/payrollSummaryTypes';
 
@@ -46,8 +49,11 @@ const EMPLOYER_COLOR = '#a3e635';
 export default function StatutorySummaryDashboardPage() {
   const now = useMemo(() => new Date(), []);
   const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  // 'all' = every payroll run in `year`, aggregated from the per-month
+  // endpoint (the per-employee breakdown uses salary-bi's year mode).
+  const [month, setMonth] = useState<number | 'all'>(now.getMonth() + 1);
   const [data, setData] = useState<PayrollSummaryReport | null>(null);
+  const [yearMonths, setYearMonths] = useState<PayrollMonthSlice[] | null>(null);
   // A1: the company-wide totals above answer "what do we remit"; this answers
   // "who did it come from". Read from the salary dashboard's endpoint rather
   // than adding a second per-employee aggregation.
@@ -58,12 +64,26 @@ export default function StatutorySummaryDashboardPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
+      if (month === 'all') {
+        // Whole-year mode: all runs of the year client-side, plus the
+        // salary-bi breakdown with `month` omitted (its documented year mode).
+        const [slices, bdRes] = await Promise.all([
+          fetchPayrollYear(year),
+          fetch(`/api/dashboard/salary-bi?year=${year}&exit=include`),
+        ]);
+        setYearMonths(slices);
+        setData(null);
+        setBreakdown(bdRes.ok ? ((await bdRes.json()).breakdown ?? []) : []);
+        setError(slices.length ? null : `No payroll runs in ${year}.`);
+        return;
+      }
       const res = await fetch(`/api/reports/payroll-summary?year=${year}&month=${month}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? `Request failed (${res.status})`);
       }
       setData(await res.json());
+      setYearMonths(null);
       setError(null);
 
       // exit=include so leavers are in, like payroll-summary; salary-bi amounts
@@ -75,6 +95,7 @@ export default function StatutorySummaryDashboardPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load statutory summary');
       setData(null);
+      setYearMonths(null);
     } finally {
       setLoading(false);
     }
@@ -92,8 +113,8 @@ export default function StatutorySummaryDashboardPage() {
       <div className="w-36">
         <SearchableSelect
           value={month}
-          options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))}
-          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          options={[{ value: 'all', label: 'All Months' }, ...MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))]}
+          onChange={(v) => { if (v !== '') setMonth(v === 'all' ? 'all' : Number(v)); }}
           placeholder="Month"
         />
       </div>
@@ -135,13 +156,19 @@ export default function StatutorySummaryDashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Statutory Summary"
-        description={`${MONTH_NAMES[month - 1]} ${year} · payable to authorities`}
+        description={month === 'all' ? `All months · ${year} · payable to authorities` : `${MONTH_NAMES[month - 1]} ${year} · payable to authorities`}
         eyebrow="Dashboard"
         actions={periodPicker}
       />
 
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
+      ) : month === 'all' ? (
+        !yearMonths?.length ? (
+          <Alert tone="danger">{error ?? `No payroll runs in ${year}.`}</Alert>
+        ) : (
+          <AllMonthsStatutoryView months={yearMonths} year={year} breakdown={breakdown} />
+        )
       ) : error || !data || !t ? (
         <Alert tone="danger">{error ?? 'No payroll run for this period.'}</Alert>
       ) : (
@@ -299,5 +326,214 @@ export default function StatutorySummaryDashboardPage() {
         </>
       )}
     </div>
+  );
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * "All Months" view — statutory liability summed across every payroll run in
+ * the year. The per-employee breakdown reuses salary-bi's documented year
+ * mode (`month` omitted), so its PF/ESI/PT/Net columns are yearly sums.
+ */
+function AllMonthsStatutoryView({ months, year, breakdown }: { months: PayrollMonthSlice[]; year: number; breakdown: BreakdownRow[] }) {
+  const pfEe = sumPayrollField(months, 'pfEmployee');
+  const pfEr = sumPayrollField(months, 'pfEmployer') + sumPayrollField(months, 'epsEmployer');
+  const esiEe = sumPayrollField(months, 'esiEmployee');
+  const esiEr = sumPayrollField(months, 'esiEmployer');
+  const pt = sumPayrollField(months, 'professionalTax');
+  const tds = sumPayrollField(months, 'tds');
+  const lwf = sumPayrollField(months, 'lwfAmount');
+
+  const heads = [
+    { head: 'Provident Fund', employee: pfEe, employer: pfEr },
+    { head: 'ESI', employee: esiEe, employer: esiEr },
+    { head: 'Professional Tax', employee: pt, employer: 0 },
+    { head: 'TDS', employee: tds, employer: 0 },
+    { head: 'LWF', employee: lwf, employer: 0 },
+  ];
+  const employeeTotal = heads.reduce((s, h) => s + h.employee, 0);
+  const employerTotal = heads.reduce((s, h) => s + h.employer, 0);
+  const grandTotal = employeeTotal + employerTotal;
+
+  const monthRows = months.map((s) => {
+    const t = s.report.totals;
+    return {
+      label: `${SHORT_MONTHS[s.month - 1]} ${year}`,
+      employee:
+        Number(t.pfEmployee) + Number(t.esiEmployee) + Number(t.professionalTax) +
+        Number(t.tds) + Number(t.lwfAmount),
+      employer:
+        Number(t.pfEmployer) + Number((t as Record<string, unknown>).epsEmployer ?? 0) + Number(t.esiEmployer),
+    };
+  });
+
+  return (
+    <>
+      <ModuleKpiRow
+        className="mb-0"
+        items={[
+          {
+            id: 'total',
+            label: 'Total Remittance',
+            value: inrShort(grandTotal),
+            icon: Landmark,
+            subtext: `${months.length} payroll run${months.length === 1 ? '' : 's'} in ${year} · paid lines only`,
+          },
+          {
+            id: 'pf',
+            label: 'Provident Fund',
+            value: inrShort(pfEe + pfEr),
+            icon: PiggyBank,
+            subtext: `${inrShort(pfEe)} employee · ${inrShort(pfEr)} employer (EPF + EPS)`,
+          },
+          {
+            id: 'esi',
+            label: 'ESI',
+            value: inrShort(esiEe + esiEr),
+            icon: ShieldPlus,
+            subtext: `${inrShort(esiEe)} employee · ${inrShort(esiEr)} employer`,
+          },
+          {
+            id: 'tax',
+            label: 'PT + TDS',
+            value: inrShort(pt + tds),
+            icon: ReceiptIndianRupee,
+            subtext: `${inrShort(pt)} PT · ${inrShort(tds)} TDS`,
+          },
+        ]}
+      />
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <ReportChartCard
+          title="Employee vs Employer Share"
+          subtitle={`Stacked per statutory head · ${year}`}
+          className="mb-0"
+          height={300}
+        >
+          <ReportStackedBarChart
+            data={heads}
+            xKey="head"
+            series={[
+              { key: 'employee', name: 'Employee', color: EMPLOYEE_COLOR },
+              { key: 'employer', name: 'Employer', color: EMPLOYER_COLOR },
+            ]}
+          />
+        </ReportChartCard>
+
+        <ReportChartCard
+          title="Share of Total"
+          subtitle="Who bears the liability · year to date"
+          className="mb-0"
+          height={300}
+        >
+          <ReportDonutChart
+            data={[
+              { name: 'Employee', value: Math.round(employeeTotal), color: EMPLOYEE_COLOR },
+              { name: 'Employer', value: Math.round(employerTotal), color: EMPLOYER_COLOR },
+            ]}
+            centerLabel={inrShort(grandTotal)}
+            centerSubtext="remittance"
+            showBadges={false}
+          />
+        </ReportChartCard>
+      </div>
+
+      <ReportChartCard
+        title="Monthly Remittance"
+        subtitle={`Employee + employer share per payroll run · ${year}`}
+        className="mb-0"
+      >
+        <ReportStackedBarChart
+          data={monthRows}
+          xKey="label"
+          series={[
+            { key: 'employee', name: 'Employee', color: EMPLOYEE_COLOR },
+            { key: 'employer', name: 'Employer', color: EMPLOYER_COLOR },
+          ]}
+        />
+      </ReportChartCard>
+
+      <SectionCard
+        title="Per-Employee Breakdown"
+        actions={
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {breakdown.length} employee{breakdown.length === 1 ? '' : 's'} · yearly sums
+          </span>
+        }
+        flush
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                {['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
+                  <th
+                    key={h}
+                    className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-main)]">
+              {breakdown.map((e) => (
+                <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
+                  <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                  <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
+                  <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.earnings ?? e.gross)}</td>
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.pf)}</td>
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.esi)}</td>
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.professionalTax)}</td>
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.totalDeductions)}</td>
+                  <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(e.net)}</td>
+                </tr>
+              ))}
+              {breakdown.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                    No per-employee lines for this year.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Statutory Heads">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+              <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Head</th>
+              {['Employee', 'Employer', 'Total'].map((h) => (
+                <th key={h} className="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-main)]">
+            {heads.map((h) => (
+              <tr key={h.head} className="transition-colors hover:bg-[var(--bg-hover)]">
+                <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{h.head}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(h.employee)}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  {h.employer > 0 ? inr(h.employer) : '—'}
+                </td>
+                <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(h.employee + h.employer)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td className="px-3 pt-3 text-xs font-bold" style={{ color: 'var(--text-primary)' }}>Total</td>
+              <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(employeeTotal)}</td>
+              <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(employerTotal)}</td>
+              <td className="px-3 pt-3 text-right text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(grandTotal)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </SectionCard>
+    </>
   );
 }

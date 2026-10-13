@@ -47,6 +47,9 @@ export const costCentreSchema = z.object({
   departmentId: optionalId.optional(),
   ownerEmpId: optionalId.optional(),
   description: optionalText(500),
+  // GL mapping shown on the masters page (same pair SalaryComponent validates).
+  glCode: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(30).nullish()),
+  glName: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(150).nullish()),
   isActive: z.boolean().default(true),
 });
 

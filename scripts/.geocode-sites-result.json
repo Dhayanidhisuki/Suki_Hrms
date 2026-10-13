@@ -1,0 +1,768 @@
+[
+ {
+  "code": "SITE001",
+  "name": "Hosur",
+  "city": null,
+  "level": "name",
+  "lat": 12.7183361,
+  "lon": 77.8229481
+ },
+ {
+  "code": "CL1035",
+  "name": "CROSS MANUFACTURING COMPANY",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1136",
+  "name": "METEXIM (SOURCING) PVT LTD",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0366446,
+  "lon": 80.2542967
+ },
+ {
+  "code": "CL1137",
+  "name": "REDBRIDGE VALVES PRIVATE LIMITED",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0366446,
+  "lon": 80.2542967
+ },
+ {
+  "code": "CL1138",
+  "name": "MANPRO EQUIPMENTS PVT LTD",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1139",
+  "name": "MERCURY FITTINGS ( UNIT-1)",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.0945178,
+  "lon": 80.1691544
+ },
+ {
+  "code": "CL1140",
+  "name": "MICROFITS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1141",
+  "name": "MERCURY FITTINGS ( UNIT-2)",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1142",
+  "name": "MERCURY FITTINGS ( UNIT-3)",
+  "city": "Thiruvallur",
+  "level": "pincode",
+  "lat": 13.1018177,
+  "lon": 79.9639705
+ },
+ {
+  "code": "CL1143",
+  "name": "MERCURY FITTINGS ( UNIT-4)",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1146",
+  "name": "HYDRO ENGINEERING PRODUCTS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1147",
+  "name": "BALAJI INDUSTRIES",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1148",
+  "name": "PIONEER NF FORGINGS INDIA PVT LTD",
+  "city": "Maraimalai Nagar",
+  "level": "city",
+  "lat": 12.7958223,
+  "lon": 80.0269097
+ },
+ {
+  "code": "CL1149",
+  "name": "SRI PRANAV WELD PRIVATE LIMITED",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1150",
+  "name": "GIDEON AUTOMOTIVE INDUSTRIES",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1151",
+  "name": "INNOVATOR TOOLING SYSTEMS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 12.9541757,
+  "lon": 80.138501
+ },
+ {
+  "code": "CL1152",
+  "name": "INDUSTRIAL RUBBER PRODUCTS",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.0161967,
+  "lon": 80.2013694
+ },
+ {
+  "code": "CL1153",
+  "name": "SRI KRISHNA INDUSTRIES",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1154",
+  "name": "NUTECH WIND PARTS PVT LTD",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1155",
+  "name": "R.K INDUSTRIES",
+  "city": null,
+  "level": "name",
+  "lat": 12.7809547,
+  "lon": 77.7407931
+ },
+ {
+  "code": "CL1156",
+  "name": "JAY ENGINEERING WORKS",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.1071416,
+  "lon": 80.1692906
+ },
+ {
+  "code": "CL1157",
+  "name": "M.R.ENGINEERING",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1158",
+  "name": "ANNAI THREAD TOOLS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1159",
+  "name": "NAGASHASTA INDUSTRIES",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1160",
+  "name": "SRI AVM INDUSTRIES",
+  "city": "Hosur",
+  "level": "city",
+  "lat": 12.7183361,
+  "lon": 77.8229481
+ },
+ {
+  "code": "CL1161",
+  "name": "SRI SAI TUBES AND PIPES",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1162",
+  "name": "SRI BALAJI ASSEMBLIES AND PLASTICS PVT LTD",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1163",
+  "name": "KARPPAGA VINAYAGAR INDUSTRIES",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1164",
+  "name": "MAAS TECK",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1165",
+  "name": "NISCO AEGIS POLYMERS PVT LTD",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1166",
+  "name": "A R AUTOMOTIVE AND ENGINEERING INDUSTRIES",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.1946575,
+  "lon": 80.308739
+ },
+ {
+  "code": "CL1167",
+  "name": "Prabhu Laser Components Pvt Ltd",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 12.9541757,
+  "lon": 80.138501
+ },
+ {
+  "code": "CL1168",
+  "name": "VERTEX AUTO COMPONENTS",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1190",
+  "name": "GOEL STEEL COMPANY",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1196",
+  "name": "ARUL RUBBERS PVT.LTD",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1197",
+  "name": "ACE ELECTRICAL ENGINEERING",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1198",
+  "name": "ACE ELECTRICAL EQUIPMENTS (INDIA) PRIVATE LIMITED",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1199",
+  "name": "ACE ENGINEERING",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1200",
+  "name": "ACE METAL PRODUCTS",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1201",
+  "name": "ARUL POLYMERS PVT.LTD",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1202",
+  "name": "BURDER AGRI IMPLEMENTS INDIA PRIVATE LIMITED",
+  "city": "Kancheepuram",
+  "level": "pincode",
+  "lat": 12.8330012,
+  "lon": 79.7054272
+ },
+ {
+  "code": "CL1203",
+  "name": "ESSKAY PRECISION ENGINEERING",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1204",
+  "name": "JKIG AUTOMOTIVE INDIA PVT LTD",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1205",
+  "name": "K.P ENGINEERING",
+  "city": null,
+  "level": "name",
+  "lat": 12.7784885,
+  "lon": 77.7419914
+ },
+ {
+  "code": "CL1206",
+  "name": "KUDUMA FASTENERS LIMITED",
+  "city": "Bengaluru",
+  "level": "pincode",
+  "lat": 12.9233858,
+  "lon": 77.592375
+ },
+ {
+  "code": "CL1207",
+  "name": "KYB Corporations",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1208",
+  "name": "LAXMI BALAJI AUTOMOTIVE PRODUCTS PRIVATE LIMITED",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1209",
+  "name": "MASTER FORGE INDIA PVT LTD ( PLANT-1)",
+  "city": "Tiruvallur",
+  "level": "pincode",
+  "lat": 13.1018177,
+  "lon": 79.9639705
+ },
+ {
+  "code": "CL1210",
+  "name": "MASTER FORGE INDIA PVT LTD ( PLANT-2)",
+  "city": "Tiruvallur",
+  "level": "pincode",
+  "lat": 13.1018177,
+  "lon": 79.9639705
+ },
+ {
+  "code": "CL1211",
+  "name": "NEO HEIGHTS BUILDERS AND PROMOTERS PVT LTD",
+  "city": "Attibele",
+  "level": "city",
+  "lat": 12.7751249,
+  "lon": 77.7709216
+ },
+ {
+  "code": "CL1212",
+  "name": "RAMSAYS CORPORATION PRIVATE LIMITED",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0337525,
+  "lon": 80.2547308
+ },
+ {
+  "code": "CL1213",
+  "name": "RITHUL INDUSTRIAL PRODUCTS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0623381,
+  "lon": 80.1663565
+ },
+ {
+  "code": "CL1214",
+  "name": "Shahnaz Bright Steel Industries Pvt Ltd",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.084889,
+  "lon": 80.2826483
+ },
+ {
+  "code": "CL1215",
+  "name": "Smp Engineers & Electricals Pvt Ltd",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1216",
+  "name": "SRI BALAJI GEARS",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1217",
+  "name": "SRINIVAS ELASTOMERS INIDA PVT LTD -UNIT 2",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1218",
+  "name": "SUKI SOFTWARE SOLUTIONS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1219",
+  "name": "THARANI INDUSTRIES",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0207275,
+  "lon": 80.1648288
+ },
+ {
+  "code": "CL1228",
+  "name": "VERTEX AUTO COMPONENTS",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1229",
+  "name": "ISHA STAMPING PRIVATE LIMITED",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0623381,
+  "lon": 80.1663565
+ },
+ {
+  "code": "CL1230",
+  "name": "A.K . INDUSTRIES",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.0970441,
+  "lon": 80.1701166
+ },
+ {
+  "code": "CL1231",
+  "name": "ULTRAVELOX PRIVATE LIMITED",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 12.9541757,
+  "lon": 80.138501
+ },
+ {
+  "code": "CL1232",
+  "name": "MicroSpring Products",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0326734,
+  "lon": 80.1604809
+ },
+ {
+  "code": "CL1233",
+  "name": "KVTS AUTOMOTIVE PRIVATE LIMITED",
+  "city": "Tiruvallur",
+  "level": "pincode",
+  "lat": 13.1018177,
+  "lon": 79.9639705
+ },
+ {
+  "code": "CL1234",
+  "name": "VAL MET ENGINEERING PRIVATE LIMITED",
+  "city": "Gummidipoondi",
+  "level": "pincode",
+  "lat": 13.42741,
+  "lon": 80.1082054
+ },
+ {
+  "code": "CL1235",
+  "name": "VAAHAN AUTO COMPONENTS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1236",
+  "name": "SVS Precision Works",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1237",
+  "name": "LENNOR AUTO TECH",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1238",
+  "name": "Manthana industries private limited",
+  "city": "Bengaluru",
+  "level": "pincode",
+  "lat": 12.9476933,
+  "lon": 77.4969822
+ },
+ {
+  "code": "CL1239",
+  "name": "SUBAJEYAM TURNERS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1240",
+  "name": "YAE CUBE EQUIPMENTS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1242",
+  "name": "Flowmat Company",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1243",
+  "name": "Mercury U1 Company",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.0945178,
+  "lon": 80.1691544
+ },
+ {
+  "code": "CL1244",
+  "name": "PNF Company",
+  "city": "Maraimalai Nagar",
+  "level": "city",
+  "lat": 12.7958223,
+  "lon": 80.0269097
+ },
+ {
+  "code": "CL1245",
+  "name": "IRP Company",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.0161967,
+  "lon": 80.2013694
+ },
+ {
+  "code": "CL1246",
+  "name": "JEW Company",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.1071416,
+  "lon": 80.1692906
+ },
+ {
+  "code": "CL1247",
+  "name": "NSI Company",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1248",
+  "name": "SSTP Company",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1249",
+  "name": "SBAP Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1250",
+  "name": "KVI Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1251",
+  "name": "MAASTECK Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1252",
+  "name": "NAPL Company",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1253",
+  "name": "A.R.AUTO Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.1946575,
+  "lon": 80.308739
+ },
+ {
+  "code": "CL1254",
+  "name": "KFL Company",
+  "city": "Bengaluru",
+  "level": "pincode",
+  "lat": 12.9233858,
+  "lon": 77.592375
+ },
+ {
+  "code": "CL1255",
+  "name": "BALAJIGEARS Company",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1256",
+  "name": "NEOHEIGHTS Company",
+  "city": "Attibele",
+  "level": "city",
+  "lat": 12.7751249,
+  "lon": 77.7709216
+ },
+ {
+  "code": "CL1257",
+  "name": "AEE Company",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1258",
+  "name": "AEEIPL Company",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7578063,
+  "lon": 77.8140682
+ },
+ {
+  "code": "CL1259",
+  "name": "ACE Engn Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1260",
+  "name": "GOELSTEEL Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0954631,
+  "lon": 80.1596
+ },
+ {
+  "code": "CL1261",
+  "name": "Laxmibalaji Company",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1262",
+  "name": "SMPHOSUR Company",
+  "city": "Hosur",
+  "level": "pincode",
+  "lat": 12.7360951,
+  "lon": 77.8728257
+ },
+ {
+  "code": "CL1263",
+  "name": "SBSI Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.084889,
+  "lon": 80.2826483
+ },
+ {
+  "code": "CL1264",
+  "name": "AKI Company",
+  "city": "Chennai",
+  "level": "address",
+  "lat": 13.0970441,
+  "lon": 80.1701166
+ },
+ {
+  "code": "CL1265",
+  "name": "VALMET Company",
+  "city": "Gummidipoondi",
+  "level": "pincode",
+  "lat": 13.42741,
+  "lon": 80.1082054
+ },
+ {
+  "code": "CL1266",
+  "name": "VAAHANAUTO Company",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0098474,
+  "lon": 80.2327816
+ },
+ {
+  "code": "CL1267",
+  "name": "SJT Company",
+  "city": null,
+  "level": "none"
+ },
+ {
+  "code": "CL1268",
+  "name": "DYNAMIC PRODUCTS",
+  "city": "Chennai",
+  "level": "pincode",
+  "lat": 13.0826724,
+  "lon": 80.1716788
+ }
+]

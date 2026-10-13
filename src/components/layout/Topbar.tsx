@@ -144,7 +144,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
     : "";
 
   return (
-    <header className="relative z-40 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--topbar-border)] bg-[var(--topbar-bg)] px-4 text-[var(--text-primary)] md:px-5">
+    <header className="relative z-40 mx-3 mt-3 flex h-14 shrink-0 items-center justify-between gap-3 rounded-[28px] border border-[var(--topbar-border)] shadow-[0_6px_20px_rgba(0,0,0,0.08)] bg-[var(--topbar-bg)] px-4 text-[var(--text-primary)] md:px-5">
       {/* Left: sidebar toggle + global search */}
       <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
         <button

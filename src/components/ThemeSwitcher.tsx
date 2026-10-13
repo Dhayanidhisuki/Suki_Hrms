@@ -38,7 +38,7 @@ export function ThemeSwitcher({ className = "" }: { className?: string }) {
       {/* Sun / Moon Mode Toggle */}
       <button
         type="button"
-        onClick={toggleMode}
+        onClick={(e) => toggleMode(e.clientX, e.clientY)}
         title={mode === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
         className="pl-2.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center justify-center"
         aria-label="Toggle light/dark mode"

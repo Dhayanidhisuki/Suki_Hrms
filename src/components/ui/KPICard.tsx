@@ -38,6 +38,12 @@ const TREND_COLOR: Record<KPITrendDirection, string> = {
   neutral: 'var(--text-muted)',
 };
 
+/** A string that is purely an integer count — "46", "2,475", "-12". Only
+ * these animate when passed as `value`; decimals / percents / currency
+ * strings ("89.2%", "₹1,200") stay static — rounding them mid-tween would
+ * corrupt the display. For those, callers should use `count` + `format`. */
+const INTEGER_STRING_RE = /^\s*-?\d{1,3}(,\d{3})*\s*$|^\s*-?\d+\s*$/;
+
 interface KPICardProps {
   label: string;
   value: string | number;
@@ -148,11 +154,12 @@ export default function KPICard({
           style={{ color: 'var(--text-primary)' }}
         >
         {/* `count` + `format` let a currency or percentage figure count up too;
-            a bare number animates on its own; anything else (an em dash for
-            "no data") is printed as-is. */}
+            a number — or a string that is plainly an integer count — animates
+            on its own; anything else (an em dash for "no data", "89.2%") is
+            printed as-is. */}
         {typeof count === 'number' ? (
           <AnimatedCountUp value={count} duration={animationDuration} format={format} />
-        ) : typeof value === 'number' ? (
+        ) : typeof value === 'number' || (typeof value === 'string' && INTEGER_STRING_RE.test(value)) ? (
           <AnimatedCountUp value={value} duration={animationDuration} />
         ) : (
             value
