@@ -1475,8 +1475,8 @@ textarea.form-control {
   margin-left: 0.8rem;
   margin-bottom: -2.15rem; /* runs down to the raised hand */
   width: 2px;
-  background: #8fa3c2;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75), 0 0 6px rgba(47, 140, 245, 0.45);
+  background: #ff0000;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85), 0 0 6px rgba(255, 0, 0, 0.45);
   transform-origin: 50% 0;
 }
 .pluto-intro--cut .pluto-intro__thread { animation: pluto-thread-cut 0.45s ease-in both; }

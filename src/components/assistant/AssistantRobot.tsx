@@ -182,8 +182,9 @@ export default function AssistantRobot({ className, excited, forceMood }: { clas
             <rect x="-5.8" y="10" width="3.8" height="11" rx="1.9" transform="rotate(-20 -3.9 16)" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="0.9" />
             <rect x="2.2" y="10" width="3.8" height="11" rx="1.9" transform="rotate(20 4.1 16)" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="0.9" />
             <circle cx="-1" cy="27" r="8" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="1.2" />
-            <g className="robot-web-burst" stroke="#9fd2ff" strokeWidth="2" strokeLinecap="round" fill="none">
-              <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" />
+            <g className="robot-web-burst" strokeLinecap="round" fill="none">
+              <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" stroke="#ffffff" strokeWidth="3.4" opacity="0.8" />
+              <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" stroke="#ff0000" strokeWidth="2" />
             </g>
           </g>
           <g className="robot-arm-left">
