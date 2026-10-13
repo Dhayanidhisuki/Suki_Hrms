@@ -1346,7 +1346,12 @@ textarea.form-control {
 .robot--excited .robot-spark { opacity: 1; }
 .robot--excited .robot-antenna-glow { animation-duration: 0.5s; }
 
-.robot-float { transform-box: fill-box !important; transform-origin: center; animation: robot-float 2.2s ease-out infinite; }
+.robot-float { transform-box: fill-box !important; transform-origin: center; }
+/* The float animation exists only inside the group that is currently shown. */
+:is(.robot--love .robot-emo--love, .robot--dance .robot-emo--dance, .robot--happy .robot-emo--happy,
+    .robot--excited .robot-emo--happy, .robot--wave .robot-emo--wave, .robot--jump .robot-emo--jump,
+    .robot--surprised .robot-emo--surprised, .robot--think .robot-emo--think, .robot--webshot .robot-emo--webshot)
+  .robot-float { animation: robot-float 2.2s ease-out infinite; }
 .robot-float--b { animation-delay: 0.55s; }
 .robot-float--c { animation-delay: 1.1s; }
 .robot-float--d { animation-delay: 1.6s; }
