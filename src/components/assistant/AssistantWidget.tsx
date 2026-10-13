@@ -121,9 +121,14 @@ export default function AssistantWidget() {
     let last = 0;
     try { last = Number(sessionStorage.getItem('pluto-intro-at') ?? 0); } catch { /* storage blocked */ }
     if (Date.now() - last < 30 * 60 * 1000) return;
-    try { sessionStorage.setItem('pluto-intro-at', String(Date.now())); } catch { /* ignore */ }
+    // The "played" mark is written only when the drop really starts. Writing it up
+    // front broke the intro in dev: React runs effects twice, the first run marked
+    // it played, and the second run then skipped it.
     const timers = [
-      setTimeout(() => setIntro('drop'), 400),
+      setTimeout(() => {
+        try { sessionStorage.setItem('pluto-intro-at', String(Date.now())); } catch { /* ignore */ }
+        setIntro('drop');
+      }, 400),
       setTimeout(() => setIntro('hang'), 3_000),
       setTimeout(() => setIntro('cut'), 5_200),
       setTimeout(() => setIntro('off'), 6_500),
