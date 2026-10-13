@@ -482,6 +482,8 @@ export const navigation: NavModule[] = [
           { label: "My Assessment", href: "/performance/my-assessment", ready: true, selfService: true },
           { label: "My Performance", href: "/performance/my-performance", ready: true, selfService: true },
           { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true },
+          // Reporting managers enter the Individual % for their team here (HR enters the Company % under Workforce → Benefits).
+          { label: "Team Incentive", short: "Team Incentive", href: "/performance/team-incentive", ready: true, selfService: true, managerOnly: true },
           { label: "HR Finalisation", short: "Finalisation", href: "/performance/hr-finalization", ready: true },
         ],
       },
