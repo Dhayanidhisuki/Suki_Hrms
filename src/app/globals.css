@@ -1184,11 +1184,152 @@ textarea.form-control {
   }
 }
 
+/* Robot mascot launcher (AssistantRobot.tsx) — no dark disc, the robot
+   itself is the button. It idles: bob, wave, blink, glance, antenna pulse. */
+/* Peeking: the robot hides behind the right screen edge and leans in so
+   only its head, eyes and waving hand show, leaving the corner's buttons
+   clickable. Every few seconds it leans out a little further for a look;
+   on hover/focus it steps out fully. */
+.assistant-launcher--robot {
+  height: 5.25rem;
+  width: 4.75rem;
+  border-radius: 1.25rem;
+  background: transparent;
+  transform-origin: 100% 100%;
+  transform: translateX(52%) rotate(-16deg);
+  animation: robot-peek 9s ease-in-out infinite;
+  transition: transform 0.45s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.assistant-launcher--robot:hover,
+.assistant-launcher--robot:focus-visible {
+  animation: none;
+  transform: translateX(0) rotate(0) scale(1.05);
+  box-shadow: none;
+}
+@keyframes robot-peek {
+  0%, 55%, 100% { transform: translateX(52%) rotate(-16deg); }
+  65%, 80% { transform: translateX(30%) rotate(-7deg); }
+}
+.assistant-launcher__robot {
+  height: 100%;
+  width: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.18));
+}
+/* Pivots are view-box px, matching AssistantRobot.tsx geometry. The root
+   carries robot--<mood>; each mood swaps mouth/eyes/props and motion. */
+.robot * { transform-box: view-box; }
+.robot-bob { animation: robot-bob 3.2s ease-in-out infinite; }
+.robot-shadow { transform-box: fill-box !important; transform-origin: center; animation: robot-shadow 3.2s ease-in-out infinite; }
+.robot-hop { transform-origin: 60px 125px; }
+.robot-sway { transform-origin: 60px 108px; }
+.robot-head { transform-origin: 60px 64px; animation: robot-tilt 6s ease-in-out infinite; transition: transform 0.4s ease; }
+.robot-arm-left { transform-origin: 31px 80px; transition: transform 0.35s ease; }
+.robot-arm-right { transform-origin: 89px 80px; transition: transform 0.35s ease; }
+.robot-wave { transform-origin: 13px 76px; animation: robot-wave-soft 3s ease-in-out infinite; }
+.robot-eye { animation: robot-blink 4.5s infinite; transition: transform 0.25s ease; }
+.robot-pupil { animation: robot-glance 7s ease-in-out infinite; transition: transform 0.25s ease; }
+.robot-pupil-track { transition: transform 0.12s ease-out, opacity 0.2s ease; }
+.robot--tracking .robot-pupil { animation: none; }
+.robot-antenna { animation: robot-antenna 1.6s ease-in-out infinite; }
+.robot-antenna-glow { transform-box: fill-box !important; transform-origin: center; animation: robot-antenna-glow 1.6s ease-in-out infinite; }
+.robot-dial { animation: robot-dial 4s linear infinite; transform-origin: 51px 85px; }
+.robot-dial--b { transform-origin: 69px 85px; animation-direction: reverse; }
+
+/* mood-switched parts start hidden */
+.robot-mouth, .robot-blush, .robot-heart-eye,
+.robot-hearts, .robot-think, .robot-spark, .robot-notes { opacity: 0; transition: opacity 0.25s ease; }
+.robot-mouth--grille { opacity: 1; }
+.robot-heart-eye { transform: scale(0.4); transition: opacity 0.25s ease, transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+.robot--wave .robot-mouth--grille, .robot--happy .robot-mouth--grille, .robot--love .robot-mouth--grille,
+.robot--dance .robot-mouth--grille, .robot--excited .robot-mouth--grille, .robot--jump .robot-mouth--grille,
+.robot--surprised .robot-mouth--grille, .robot--think .robot-mouth--grille { opacity: 0; }
+.robot--wave .robot-mouth--smile, .robot--happy .robot-mouth--smile, .robot--love .robot-mouth--smile,
+.robot--dance .robot-mouth--smile, .robot--excited .robot-mouth--smile, .robot--jump .robot-mouth--smile { opacity: 1; }
+.robot--happy .robot-blush, .robot--love .robot-blush, .robot--excited .robot-blush { opacity: 0.75; }
+
+/* wave — big hello */
+.robot--wave .robot-wave, .robot--excited .robot-wave { animation: robot-wave-big 0.7s ease-in-out infinite; }
+.robot--wave .robot-arm-left, .robot--excited .robot-arm-left { transform: rotate(14deg); }
+
+/* jump — crouch, hop, land */
+.robot--jump .robot-hop { animation: robot-jump 1.3s cubic-bezier(0.3, 0, 0.3, 1) 2; }
+.robot--jump .robot-arm-left { transform: rotate(30deg); }
+.robot--jump .robot-arm-right { transform: rotate(-35deg); }
+
+/* love — heart eyes + floating hearts */
+.robot--love .robot-pupil-track { opacity: 0; }
+.robot--love .robot-heart-eye { opacity: 1; transform: scale(1); animation: robot-heartbeat 0.6s ease-in-out infinite; }
+.robot--love .robot-hearts { opacity: 1; }
+
+/* surprised — wide eyes, small pupils, "O" mouth, jolt */
+.robot--surprised .robot-eye { transform: scale(1.15); animation: none; }
+.robot--surprised .robot-pupil { transform: scale(0.65); animation: none; }
+.robot--surprised .robot-mouth--o { opacity: 1; }
+.robot--surprised .robot-spark { opacity: 1; }
+.robot--surprised .robot-hop { animation: robot-jolt 0.35s ease-out 2; }
+.robot--surprised .robot-arm-left { transform: rotate(40deg); }
+.robot--surprised .robot-arm-right { transform: rotate(-40deg); }
+
+/* think — head cocked, eyes up, "?" bubble, hand to chin */
+.robot--think .robot-head { animation: none; transform: rotate(-8deg); }
+.robot--think .robot-pupil { animation: none; transform: translate(3px, -3px); }
+.robot--think .robot-mouth--hmm { opacity: 1; }
+.robot--think .robot-think { opacity: 1; }
+.robot--think .robot-arm-right { transform: rotate(-115deg); }
+.robot--think .robot-wave { animation: none; }
+
+/* happy — squinty smile, bounce */
+.robot--happy .robot-eye { animation: none; transform: scaleY(0.55); }
+.robot--happy .robot-hop { animation: robot-bounce 0.5s ease-in-out 4; }
+
+/* dance — sway, bounce, arms pumping, notes */
+.robot--dance .robot-sway { animation: robot-sway 0.6s ease-in-out infinite alternate; }
+.robot--dance .robot-hop { animation: robot-bounce 0.3s ease-in-out infinite alternate; }
+.robot--dance .robot-arm-left { animation: robot-pump-l 0.6s ease-in-out infinite alternate; }
+.robot--dance .robot-arm-right { animation: robot-pump-r 0.6s ease-in-out infinite alternate; }
+.robot--dance .robot-notes { opacity: 1; }
+
+/* excited (hover) — quick hop, spark, fast antenna */
+.robot--excited .robot-hop { animation: robot-bounce 0.35s ease-in-out infinite alternate; }
+.robot--excited .robot-spark { opacity: 1; }
+.robot--excited .robot-antenna-glow { animation-duration: 0.5s; }
+
+.robot-float { transform-box: fill-box !important; transform-origin: center; animation: robot-float 1.8s ease-out infinite; }
+.robot-float--b { animation-delay: 0.5s; }
+.robot-float--c { animation-delay: 1s; }
+
+@keyframes robot-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes robot-shadow { 0%, 100% { transform: scaleX(1); opacity: 0.18; } 50% { transform: scaleX(0.8); opacity: 0.1; } }
+@keyframes robot-wave-soft { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(10deg); } }
+@keyframes robot-wave-big { 0%, 100% { transform: rotate(-22deg); } 50% { transform: rotate(26deg); } }
+@keyframes robot-tilt { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(-5deg); } 88% { transform: rotate(4deg); } }
+@keyframes robot-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
+@keyframes robot-glance { 0%, 20%, 100% { transform: translate(0, 0); } 30%, 45% { transform: translate(3px, -1px); } 55%, 70% { transform: translate(-3px, 1px); } }
+@keyframes robot-antenna { 0%, 100% { fill: #3aa0ff; } 50% { fill: #bfe3ff; } }
+@keyframes robot-antenna-glow { 0%, 100% { transform: scale(0.7); opacity: 0.4; } 50% { transform: scale(1.3); opacity: 1; } }
+@keyframes robot-dial { to { transform: rotate(360deg); } }
+@keyframes robot-jump {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  15% { transform: translateY(0) scale(1.08, 0.9); }
+  45% { transform: translateY(-18px) scale(0.95, 1.06); }
+  75% { transform: translateY(0) scale(1.06, 0.94); }
+}
+@keyframes robot-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes robot-jolt { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-8px) scale(1.04); } }
+@keyframes robot-sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes robot-pump-l { from { transform: rotate(-10deg); } to { transform: rotate(40deg); } }
+@keyframes robot-pump-r { from { transform: rotate(-60deg); } to { transform: rotate(10deg); } }
+@keyframes robot-heartbeat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes robot-float { 0% { transform: translateY(6px) scale(0.6); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-12px) scale(1.1); opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   .assistant-launcher,
   .assistant-launcher__logo,
-  .assistant-teaser {
-    animation: none;
+  .assistant-teaser,
+  .robot *, .robot-bob, .robot-shadow {
+    animation: none !important;
   }
 }
 

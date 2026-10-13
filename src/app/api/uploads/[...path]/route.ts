@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
+import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { readStoredFile } from '@/lib/file-storage';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -25,11 +26,16 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
-  const permErr = await checkEmployeePermission(request);
-  if (permErr) return permErr;
-
   const { path: segments } = await params;
   const relativePath = segments.join('/');
+
+  // Gate photos (uploads/visitors/<passId>/…) belong to the visitor module:
+  // gate staff need to see them without holding employee.view, which guards
+  // every other upload here.
+  const permErr = relativePath.startsWith('visitors/')
+    ? await checkVisitorPermission(request, 'view')
+    : await checkEmployeePermission(request);
+  if (permErr) return permErr;
   const ext = `.${relativePath.split('.').pop()?.toLowerCase() ?? ''}`;
   const contentType = CONTENT_TYPES[ext];
   if (!contentType) {

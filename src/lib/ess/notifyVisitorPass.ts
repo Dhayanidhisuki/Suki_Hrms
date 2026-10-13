@@ -57,7 +57,9 @@ export async function notifyVisitorPass(opts: VisitorPassNotifyOptions): Promise
       requesterEmpId: requesterEmpId ?? undefined,
       sourceEntityType: 'VISITOR_PASS',
       sourceEntityId: opts.pass.id,
-      linkPath: `/visitor/gate-passes/${opts.pass.id}`,
+      // Screens that actually exist: HR works the approval queue, hosts and
+      // requesters watch their own pass list.
+      linkPath: opts.action === 'SUBMITTED' ? '/approvals/visitor/pass' : '/ess/visitor-request',
       data: {
         Visitor: {
           Name: opts.pass.visitorName,

@@ -13,6 +13,8 @@ import { logVisitorAudit } from '@/lib/visitor-audit';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
 import { loadVisitorGateConfig } from '@/lib/visitorConfig';
+import { findActiveGate, gateNameMap, gateWhere, getGateScope } from '@/lib/visitor-gate';
+import { purposeProblem } from '@/lib/visitor-purpose';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkVisitorPermission(request, 'view');
@@ -32,7 +34,11 @@ export async function GET(request: NextRequest) {
   const dateFrom = searchParams.get('dateFrom') ?? '';
   const dateTo = searchParams.get('dateTo') ?? '';
 
-  const where: Prisma.VisitorGatePassWhereInput = { companyId, deletedAt: null };
+  // A gate login only ever sees its own gate's passes; the lead/admin/HR
+  // see all, optionally narrowed by ?gateId=.
+  const gateScope = await getGateScope(request, companyId);
+  const gateParam = parseInt(searchParams.get('gateId') ?? '') || null;
+  const where: Prisma.VisitorGatePassWhereInput = { companyId, deletedAt: null, ...gateWhere(gateScope, gateParam) };
   if (status) where.status = status;
   if (passType) where.passType = passType;
   if (personToMeetId) where.personToMeetId = parseInt(personToMeetId);
@@ -83,8 +89,9 @@ export async function GET(request: NextRequest) {
     prisma.visitorGatePass.count({ where }),
   ]);
 
+  const gateNames = await gateNameMap(companyId);
   return NextResponse.json({
-    data,
+    data: data.map((p) => ({ ...p, gateName: p.gateId ? gateNames.get(p.gateId) ?? null : null })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
 }
@@ -134,6 +141,20 @@ export async function POST(request: NextRequest) {
   });
   if (!employee) {
     return NextResponse.json({ error: 'Person to meet not found in this company' }, { status: 400 });
+  }
+
+  const purposeErr = await purposeProblem(companyId, data.visitorTypeValue, data.purposeValue);
+  if (purposeErr) return NextResponse.json({ error: purposeErr }, { status: 400 });
+
+  // Gate: a gate login's walk-in is always for its own gate; everyone else
+  // must pick one from the Directory's gate list.
+  const gateScope = await getGateScope(request, companyId);
+  if (gateScope.kind === 'unassigned') {
+    return NextResponse.json({ error: 'No gate is assigned to this login — ask the admin to set one' }, { status: 403 });
+  }
+  const chosenGate = await findActiveGate(companyId, gateScope.kind === 'gate' ? gateScope.gateId : data.gateId);
+  if (!chosenGate) {
+    return NextResponse.json({ error: 'Select the gate this pass is for' }, { status: 400 });
   }
 
   // Walk-in exception requires a recorded reason (BRD §4).
@@ -215,6 +236,7 @@ export async function POST(request: NextRequest) {
           address: data.address || null,
           identityProofType: data.identityProofType || null,
           identityProofNumber: data.identityProofNumber || null,
+          gateId: chosenGate.id,
           visitDate: new Date(data.visitDate),
           validFrom: new Date(data.validFrom),
           validTo: new Date(data.validTo),

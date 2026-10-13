@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
       : Promise.all(MASTER_GROUPS.map((g: MasterGroup) => hasPermission(Number(roleId), { module: 'masters', submodule: g, action: 'edit' }))),
     prisma.user.findUnique({
       where: { id: Number(userId) },
-      select: { email: true, company: { select: { name: true } } },
+      select: { email: true, gateId: true, company: { select: { name: true } } },
     }),
     companyId
       ? prisma.employee.findFirst({
@@ -82,6 +82,11 @@ export async function GET(request: NextRequest) {
     isSuperAdmin,
     roleId: roleId ? Number(roleId) : null,
     roleCode: roleCode ?? null,
+    // Security gate login: the one gate this login works at (else null).
+    gateId: user?.gateId ?? null,
+    gateName: user?.gateId
+      ? (await prisma.visitorGate.findUnique({ where: { id: user.gateId }, select: { name: true } }))?.name ?? null
+      : null,
     companyId: companyId ? Number(companyId) : null,
     companyName: user?.company?.name ?? null,
     hasAdminAccess,

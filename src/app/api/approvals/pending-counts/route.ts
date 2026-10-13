@@ -123,6 +123,12 @@ export async function GET(request: NextRequest) {
       count: () => prisma.salaryRevisionRequest.count({ where: { companyId, status: 'SUBMITTED' } }),
     },
     {
+      // Double Machine & Other Incentives submitted for approval.
+      href: '/approvals/payroll/incentives',
+      permission: 'payroll.dm.approve',
+      count: () => prisma.doubleMachineIncentive.count({ where: { companyId, status: 'submitted', employee: { deletedAt: null } } }),
+    },
+    {
       href: '/approvals/payroll/full-and-final',
       permission: 'payroll.processing.view',
       count: () => prisma.fnFSettlement.count({ where: { companyId, status: { in: ['pending_manager', 'submitted'] } } }),

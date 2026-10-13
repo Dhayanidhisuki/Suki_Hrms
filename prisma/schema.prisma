@@ -1009,6 +1009,9 @@ model User {
   roleId       Int?
   isSuperAdmin Boolean   @default(false)
   isActive     Boolean   @default(true)
+  // Security gate logins only: the one VisitorGate this login works at.
+  // Null for every other role (and for the all-gates Security Lead).
+  gateId       Int?
   deletedAt    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -2223,10 +2226,12 @@ model DoubleMachineIncentive {
   otWeeklyInc     Decimal @default(0) @db.Decimal(18, 2)
   employeeR       Decimal @default(0) @db.Decimal(18, 2)
 
-  // draft | process | hold | complete
+  // draft | process | submitted | hold | complete
+  //   process   = entered, not yet sent for approval
+  //   submitted = waiting in the approver's queue (Approvals → Payroll)
   // Only `complete` is paid by payrollCalculation; `hold` is the explicit
-  // do-not-pay. Transitions are enforced by the approve/reject/return routes,
-  // not by free-form writes — see api/payroll/double-machine/[id]/.
+  // do-not-pay. Transitions are enforced by the submit/approve/hold/return
+  // routes, not by free-form writes — see api/payroll/double-machine/[id]/.
   status  String  @default("draft") @db.NVarChar(20)
   remarks String? @db.NVarChar(500)
 
@@ -2235,6 +2240,10 @@ model DoubleMachineIncentive {
   approvedByUserId Int?
   approvedAt       DateTime?
   rejectionReason  String?   @db.NVarChar(500)
+
+  // Who sent it for approval — the approver must be someone else.
+  submittedByUserId Int?
+  submittedAt       DateTime?
 
   createdByUserId Int?
   updatedByUserId Int?
@@ -4000,6 +4009,11 @@ model VisitorGatePass {
   photoUrl      String?   @db.NVarChar(500)
   returnReason  String?   @db.NVarChar(500)
 
+  // The gate this pass may be scanned at (VisitorGate.id). Chosen by the
+  // requester, editable by HR at approval; a gate login can only scan and
+  // see passes for its own gate. Null on legacy passes (no gate restriction).
+  gateId Int?
+
   createdBy Int?
   createdAt DateTime  @default(now())
   updatedBy Int?
@@ -4012,6 +4026,7 @@ model VisitorGatePass {
   @@unique([companyId, gatePassNo])
   @@index([companyId, status])
   @@index([companyId, visitDate])
+  @@index([companyId, gateId])
   @@map("VisitorGatePass")
 }
 
@@ -4304,6 +4319,45 @@ model VisitorDirectoryEntry {
   @@unique([companyId, visitorType, name])
   @@index([companyId, visitorType, isActive])
   @@map("VisitorDirectoryEntry")
+}
+
+// Gates a company runs (Gate 1, Main Gate…). Maintained by the admin at
+// Visitor → Directory; picked when a pass is requested, tied to each Security
+// gate login, and enforced at scan time.
+model VisitorGate {
+  id        Int       @id @default(autoincrement())
+  companyId Int
+  name      String    @db.NVarChar(100)
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdBy Int?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([companyId, name])
+  @@index([companyId, isActive])
+  @@map("VisitorGate")
+}
+
+// Purposes of visit, per visitor type. The admin adds them at Visitor →
+// Directory against a type (Contractor → Machine service …); the pass form's
+// Purpose dropdown lists only those of the chosen type. VisitorGatePass
+// stores the `value` in purposeValue.
+model VisitorTypePurpose {
+  id          Int       @id @default(autoincrement())
+  companyId   Int
+  visitorType String    @db.NVarChar(100) // DropdownMaster visitor_type value
+  label       String    @db.NVarChar(150)
+  value       String    @db.NVarChar(100)
+  isActive    Boolean   @default(true)
+  deletedAt   DateTime?
+  createdBy   Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([companyId, visitorType, value])
+  @@index([companyId, visitorType, isActive])
+  @@map("VisitorTypePurpose")
 }
 
 // Material-inward routing (BRD §5): notify this employee when a GNR of the

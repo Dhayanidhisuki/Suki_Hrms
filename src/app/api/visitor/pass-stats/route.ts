@@ -5,6 +5,8 @@ import { getCompanyId } from '@/lib/companyScope';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
+const GATE_ROLES = new Set(['security', 'security-lead']);
+
 function rangeFor(period: Period, date: Date): { from: Date; to: Date; label: string } {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   if (period === 'daily') {
@@ -60,7 +62,13 @@ export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
+  // Admin / HR overview only — gate logins use the Security Dashboard.
+  if (GATE_ROLES.has(request.headers.get('x-role-code') ?? '')) {
+    return NextResponse.json({ error: 'Forbidden — the overview is for admin and HR' }, { status: 403 });
+  }
   const q = request.nextUrl.searchParams;
+  const gateId = parseInt(q.get('gateId') ?? '') || null;
+  const gateFilter = gateId ? { gateId } : {};
   const period = (q.get('period') ?? 'daily') as Period;
   const dateParam = q.get('date');
   const anchor = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? new Date(`${dateParam}T00:00:00`) : new Date();
@@ -84,16 +92,17 @@ export async function GET(request: NextRequest) {
       where: {
         companyId: scope.companyId,
         deletedAt: null,
+        ...gateFilter,
         visitDate: { gte: from, lt: to },
         status: { notIn: ['REJECTED', 'CANCELLED', 'DRAFT'] },
       },
       select: { visitorTypeValue: true, partyName: true, foodRequired: true, noOfPersons: true },
     }),
     prisma.visitorGatePass.count({
-      where: { companyId: scope.companyId, deletedAt: null, visitDate: { gte: prevFrom, lt: from }, status: { notIn: ['REJECTED', 'CANCELLED', 'DRAFT'] } },
+      where: { companyId: scope.companyId, deletedAt: null, ...gateFilter, visitDate: { gte: prevFrom, lt: from }, status: { notIn: ['REJECTED', 'CANCELLED', 'DRAFT'] } },
     }),
     prisma.visitorGatePass.findMany({
-      where: { companyId: scope.companyId, deletedAt: null, checkInTime: { gte: from, lt: to } },
+      where: { companyId: scope.companyId, deletedAt: null, ...gateFilter, checkInTime: { gte: from, lt: to } },
       select: { checkInTime: true },
     }),
   ]);
@@ -117,6 +126,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const viewErr = await checkVisitorPermission(request, 'view');
   if (viewErr) return viewErr;
+  if (GATE_ROLES.has(request.headers.get('x-role-code') ?? '')) {
+    return NextResponse.json({ error: 'Forbidden — only admin and HR can send the breakup to Finance' }, { status: 403 });
+  }
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 

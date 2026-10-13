@@ -8,16 +8,21 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { PageHeader } from '@/components/ui';
+import { Button, ConfirmDialog, PageHeader, useToast } from '@/components/ui';
 import GateScanBox from '@/components/visitor/GateScanBox';
-import { LogIn, LogOut, Users, Activity } from 'lucide-react';
+import WalkInModal, { type WalkInResult } from '@/components/visitor/WalkInModal';
+import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
+import { LogIn, LogOut, Users, Activity, UserPlus } from 'lucide-react';
 
 interface DeskRow {
   id: number; gatePassNo: string; visitorName: string; status: string;
-  checkInTime: string | null; checkOutTime: string | null; checkInGate: string | null; photoUrl: string | null;
+  checkInTime: string | null; checkOutTime: string | null; checkInGate: string | null; photoUrl: string | null; gateName?: string | null;
+  isWalkIn?: boolean; canCancel?: boolean; loadToken?: string | null;
 }
 interface DeskActivity {
   kpis: { recentCheckIns: number; checkOuts: number; inProgress: number; todaysPasses: number };
+  gate?: string | null;
+  unassigned?: boolean;
   recent: DeskRow[];
   photos: { id: number; visitorName: string; photoUrl: string; checkInTime: string }[];
 }
@@ -35,12 +40,45 @@ const fmtTime = (iso: string | null) =>
 const fmtStatus = (s: string) => s.replace(/_/g, ' ');
 
 export default function SecurityDeskPage() {
+  const toast = useToast();
   const [desk, setDesk] = useState<DeskActivity | null>(null);
+  const [me, setMe] = useState<CurrentUser | null>(null);
+  const [walkInOpen, setWalkInOpen] = useState(false);
+  // Token of a walk-in just admitted (emergency policy) — handed to the scan box
+  // so the guard goes straight to photo + check-in.
+  const [autoToken, setAutoToken] = useState<string | null>(null);
+  const [cancelRow, setCancelRow] = useState<DeskRow | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch('/api/visitor/desk/activity');
     if (res.ok) setDesk(await res.json());
   }, []);
+
+  useEffect(() => {
+    fetchCurrentUser().then(setMe).catch(() => {});
+  }, []);
+
+  const onWalkInCreated = (r: WalkInResult) => {
+    void load();
+    if (r.emergency) {
+      toast.success(`${r.gatePassNo} admitted — capture the photo and check them in`);
+      setAutoToken(null);
+      setTimeout(() => setAutoToken(r.qrToken), 0);
+    } else {
+      toast.success(`${r.gatePassNo} sent for approval — the host and HR have been notified`);
+    }
+  };
+
+  const cancelWalkIn = async () => {
+    const row = cancelRow;
+    setCancelRow(null);
+    if (!row) return;
+    const res = await fetch(`/api/visitor/gate-passes/${row.id}/cancel-walk-in`, { method: 'POST' });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(j.error ?? 'Could not cancel'); return; }
+    toast.success(`${row.visitorName}'s walk-in cancelled`);
+    void load();
+  };
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
@@ -59,14 +97,19 @@ export default function SecurityDeskPage() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="Visitor"
-        title="Security Desk"
-        description="Scan the visitor's QR once to check in — scan it again to check out. The QR then expires."
+        title={desk?.gate ? `Security Desk — ${desk.gate}` : 'Security Desk'}
+        actions={
+          <Button variant="primary" leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => setWalkInOpen(true)} disabled={desk?.unassigned}>
+            Walk-In
+          </Button>
+        }
+        description={desk?.unassigned ? 'No gate is assigned to this login — ask the admin to set one (Admin → Users).' : "Scan the visitor's QR once to check in — scan it again to check out. The QR then expires."}
       />
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Left — scanner + stats + feed */}
         <div className="space-y-4 lg:col-span-2">
-          <GateScanBox onDone={load} />
+          <GateScanBox onDone={load} autoToken={autoToken} />
 
           {/* KPI cards */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -98,20 +141,33 @@ export default function SecurityDeskPage() {
                       <th className="px-4 py-2">Check-In / Out</th>
                       <th className="px-4 py-2">Gate</th>
                       <th className="px-4 py-2">QR Status</th>
+                      <th className="px-4 py-2" />
                     </tr>
                   </thead>
                   <tbody>
                     {desk!.recent.map((r) => (
                       <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
-                        <td className="px-4 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>{r.visitorName}</td>
+                        <td className="px-4 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>
+                          {r.visitorName}
+                          {r.isWalkIn && <span className="ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}>Walk-in</span>}
+                        </td>
                         <td className="px-4 py-2.5 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
                           {fmtTime(r.checkInTime)} / {fmtTime(r.checkOutTime)}
                         </td>
-                        <td className="px-4 py-2.5" style={{ color: 'var(--text-secondary)' }}>{r.checkInGate ?? '—'}</td>
+                        <td className="px-4 py-2.5" style={{ color: 'var(--text-secondary)' }}>{r.gateName ?? r.checkInGate ?? '—'}</td>
                         <td className="px-4 py-2.5">
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[r.status] ?? 'bg-slate-500/15 text-slate-500'}`}>
                             {fmtStatus(r.status)}
                           </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          {r.loadToken && (
+                            <button type="button" onClick={() => { setAutoToken(null); setTimeout(() => setAutoToken(r.loadToken!), 0); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                              className="mr-3 text-xs font-semibold" style={{ color: 'var(--primary)' }}>Check in</button>
+                          )}
+                          {r.canCancel && (
+                            <button type="button" onClick={() => setCancelRow(r)} className="text-xs font-semibold" style={{ color: 'var(--color-danger)' }}>Cancel</button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -142,6 +198,15 @@ export default function SecurityDeskPage() {
           )}
         </div>
       </div>
+
+      <WalkInModal isOpen={walkInOpen} onClose={() => setWalkInOpen(false)} onCreated={onWalkInCreated} me={me} />
+      <ConfirmDialog
+        title="Cancel walk-in"
+        message={cancelRow ? `Cancel the walk-in for ${cancelRow.visitorName} (${cancelRow.gatePassNo})? Use this if it was entered by mistake — the host is told it was cancelled.` : ''}
+        isOpen={cancelRow !== null}
+        onConfirm={() => void cancelWalkIn()}
+        onClose={() => setCancelRow(null)}
+      />
     </div>
   );
 }

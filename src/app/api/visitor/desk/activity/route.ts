@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
+import { gateNameMap, gateWhere, getGateScope } from '@/lib/visitor-gate';
 
 /**
  * GET /api/visitor/desk/activity
@@ -18,7 +19,10 @@ export async function GET(request: NextRequest) {
   start.setHours(0, 0, 0, 0);
   const end = new Date(start.getTime() + 86400000);
 
-  const base = { companyId: scope.companyId, deletedAt: null };
+  // Gate logins see only their own gate's traffic.
+  const gateScope = await getGateScope(request, scope.companyId);
+  const base = { companyId: scope.companyId, deletedAt: null, ...gateWhere(gateScope) };
+  const gateNames = await gateNameMap(scope.companyId);
   const [checkIns, checkOuts, inProgress, todaysPasses, recent, photos] = await Promise.all([
     prisma.visitorGatePass.count({ where: { ...base, checkInTime: { gte: start, lt: end } } }),
     prisma.visitorGatePass.count({ where: { ...base, checkOutTime: { gte: start, lt: end } } }),
@@ -37,7 +41,8 @@ export async function GET(request: NextRequest) {
       take: 10,
       select: {
         id: true, gatePassNo: true, visitorName: true, status: true,
-        checkInTime: true, checkOutTime: true, checkInGate: true, photoUrl: true,
+        checkInTime: true, checkOutTime: true, checkInGate: true, photoUrl: true, gateId: true,
+        isWalkIn: true, createdBy: true, qrToken: true,
       },
     }),
     prisma.visitorGatePass.findMany({
@@ -55,7 +60,19 @@ export async function GET(request: NextRequest) {
       inProgress,
       todaysPasses,
     },
-    recent,
+    gate: gateScope.kind === 'gate' ? gateScope.gateName : null,
+    unassigned: gateScope.kind === 'unassigned',
+    recent: recent.map(({ createdBy, qrToken, ...r }) => ({
+      ...r,
+      // An approved walk-in has no QR in the visitor's hands, so the desk
+      // gets its token to load the pass directly (never sent for other passes).
+      loadToken: r.isWalkIn && r.status === 'APPROVED' ? qrToken : null,
+      gateName: r.gateId ? gateNames.get(r.gateId) ?? null : null,
+      // A walk-in not yet checked in can be taken back by the guard who entered
+      // it (a gate login) or by the Security Lead.
+      canCancel: r.isWalkIn && ['PENDING_APPROVAL', 'APPROVED'].includes(r.status)
+        && (gateScope.kind === 'all' || createdBy === (Number(request.headers.get('x-user-id')) || null)),
+    })),
     photos,
   });
 }

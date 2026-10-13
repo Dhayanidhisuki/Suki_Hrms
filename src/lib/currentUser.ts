@@ -29,6 +29,9 @@ export interface CurrentUser {
   employeeId: number | null;
   employeeCode: string | null;
   employeeName: string | null;
+  /** Security gate login only: the gate this login works at. */
+  gateId?: number | null;
+  gateName?: string | null;
   /** Module catalog keys disabled for this company by the superadmin. */
   disabledModules?: string[];
 }

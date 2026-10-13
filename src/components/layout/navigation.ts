@@ -528,7 +528,7 @@ export const navigation: NavModule[] = [
       {
         label: "Overview",
         items: [
-          { label: "Visitor Dashboard", href: "/visitor/dashboard", ready: true },
+          { label: "Visitor Overview", href: "/visitor/overview", ready: true },
           { label: "Security Dashboard", href: "/dashboard/security", ready: true },
         ],
       },
@@ -644,6 +644,7 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Salary Processing Approval", short: "Salary Processing", href: "/approvals/payroll/salary-processing", ready: true },
           { label: "Salary Revision Approval", short: "Salary Revision", href: "/approvals/payroll/salary-revision", ready: true },
+          { label: "Incentive Approval", short: "Incentives", href: "/approvals/payroll/incentives", ready: true },
           { label: "Full & Final Settlement Approval", short: "Full & Final", href: "/approvals/payroll/full-and-final", ready: true },
         ],
       },

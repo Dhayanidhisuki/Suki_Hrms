@@ -29,6 +29,8 @@ interface Pass {
   plannedInTime: string | null;
   plannedOutTime: string | null;
   noOfPersons: number;
+  gateId?: number | null;
+  gateName?: string | null;
   foodRequired: boolean;
   foodCategory: string | null;
   foodType: string | null;
@@ -127,6 +129,23 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [dateTo, setDateTo] = useState('');
   const [employees, setEmployees] = useState<{ label: string; value: string }[]>([]);
 
+  const [gateOptions, setGateOptions] = useState<{ label: string; value: number }[]>([]);
+  // New passes start with the company's default QR validity (QR & Gate Rules).
+  const [defaultQrHours, setDefaultQrHours] = useState(24);
+  // HR approving: pick/confirm the gate the visitor will be admitted at.
+  const [approveRow, setApproveRow] = useState<Pass | null>(null);
+
+  useEffect(() => {
+    fetch('/api/visitor/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c: { defaultQrValidMinutes?: number } | null) => { if (c?.defaultQrValidMinutes) setDefaultQrHours(Math.round((c.defaultQrValidMinutes / 60) * 100) / 100); })
+      .catch(() => {});
+    fetch('/api/visitor/gates')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data: { id: number; name: string }[] }) => setGateOptions((j.data ?? []).map((g) => ({ label: g.name, value: g.id }))))
+      .catch(() => setGateOptions([]));
+  }, []);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
@@ -220,7 +239,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
       passType: 'GATE_PASS',
       mobilePrefix: '+91',
       noOfPersons: 1,
-      qrValidHours: 24,
+      qrValidHours: defaultQrHours,
     });
     setModalOpen(true);
   };
@@ -241,7 +260,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
       visitDate: toDateInput(now.toISOString()),
       validFrom: local(now),
       validTo: local(out),
-      qrValidHours: 8,
+      qrValidHours: defaultQrHours,
     });
     setModalOpen(true);
   };
@@ -334,6 +353,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     { key: 'mobileNo', label: 'Mobile' },
     { key: 'visitorTypeValue', label: 'Visitor Type' },
     { key: 'partyName', label: 'Party' },
+    { key: 'gateName', label: 'Gate', render: (row) => row.gateName ?? '—' },
     { key: 'noOfPersons', label: 'No. of Persons' },
     {
       key: 'personToMeet',
@@ -497,7 +517,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
             )}
             {row.status === 'PENDING_APPROVAL' && (
               <>
-                <button onClick={() => performAction(row.id, 'approve')} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Approve</button>
+                <button onClick={() => setApproveRow(row)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' }}>Approve</button>
                 <button onClick={() => setReturnId(row.id)} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-warning, var(--text-muted))' }}>Return</button>
                 <button onClick={() => performAction(row.id, 'reject', { reason: 'Rejected' })} className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: 'var(--color-danger)' }}>Reject</button>
               </>
@@ -530,6 +550,23 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
         isOpen={requestOpen}
         onClose={() => setRequestOpen(false)}
         onSubmit={async (values) => { await handleSubmit(values); setRequestOpen(false); }}
+      />
+
+      <FormModal
+        isOpen={approveRow !== null}
+        onClose={() => setApproveRow(null)}
+        onSubmit={async (values) => {
+          if (!approveRow) return;
+          await performAction(approveRow.id, 'approve', { gateId: Number(values.gateId), comments: values.comments || undefined });
+          setApproveRow(null);
+        }}
+        fields={[
+          { name: 'gateId', label: 'Gate', type: 'select', required: true, options: gateOptions, helpText: 'The pass is valid only at this gate — change it if the requester picked the wrong one.' },
+          { name: 'comments', label: 'Comments', type: 'textarea', placeholder: 'Optional' },
+        ]}
+        initialValues={{ gateId: approveRow?.gateId ?? undefined }}
+        title={approveRow ? `Approve ${approveRow.gatePassNo} — ${approveRow.visitorName}` : 'Approve pass'}
+        submitLabel="Approve"
       />
 
       <FormModal

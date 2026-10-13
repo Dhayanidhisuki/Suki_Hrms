@@ -4,6 +4,7 @@ import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { logVisitorAudit } from '@/lib/visitor-audit';
+import { gateMismatch, gateNameMap, getGateScope } from '@/lib/visitor-gate';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -27,6 +28,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (pass.status !== 'APPROVED') return NextResponse.json({ error: 'Pass is not approved' }, { status: 400 });
 
+  const gateScope = await getGateScope(request, scope.companyId);
+  const gateNames = await gateNameMap(scope.companyId);
+  const wrongGate = gateMismatch(gateScope, pass, gateNames);
+  if (wrongGate) return NextResponse.json({ error: wrongGate }, { status: 403 });
+  // The gate recorded on the movement: the login's own gate, else the pass's.
+  const gateLabel = gateScope.kind === 'gate' ? gateScope.gateName : (pass.gateId ? gateNames.get(pass.gateId) : null) ?? (body?.gate ? String(body.gate) : null);
+
   const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
   const cfg = await loadVisitorGateConfig(scope.companyId);
 
@@ -38,9 +46,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Pass is outside the valid visit window' }, { status: 400 });
   }
 
-  // Photo is always required — the mini pass (print + post-check-in mail)
-  // is built from the gate photo, so inward cannot proceed without one.
-  if (!pass.photoUrl) {
+  // "Photo required at check-in" is a company setting. When on, inward cannot
+  // proceed without the gate photo (the mini pass is built from it); when off
+  // the badge simply carries no photo.
+  if (cfg.photoRequiredOnCheckIn && !pass.photoUrl) {
     return NextResponse.json({ error: 'Visitor photo is required before check-in' }, { status: 400 });
   }
 
@@ -51,7 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       status: 'CHECKED_IN',
       checkInBy: userId,
       checkInTime: now,
-      checkInGate: body?.gate ? String(body.gate) : null,
+      checkInGate: gateLabel,
       updatedBy: userId,
     },
   });

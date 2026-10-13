@@ -8,7 +8,7 @@ import { buildRouteRegistry, type RegistryEntry } from '@/lib/assistant/routeReg
 import { matchIntent } from '@/lib/assistant/matchIntent';
 import { findPageContext } from '@/lib/assistant/pageContext';
 import VoiceSearchButton from './VoiceSearchButton';
-import { HRMS_MARK_VIEWBOX, HRMS_MARK_LEFT, HRMS_MARK_RIGHT } from '@/components/brand/hrmsMark';
+import AssistantRobot from './AssistantRobot';
 
 interface ChatMessage {
   id: number;
@@ -82,6 +82,7 @@ export default function AssistantWidget() {
   const pathname = usePathname();
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [teaserVisible, setTeaserVisible] = useState(true);
   const [teaserFading, setTeaserFading] = useState(false);
   const [input, setInput] = useState('');
@@ -155,28 +156,25 @@ export default function AssistantWidget() {
     <>
       <button
         ref={launchRef}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setHovered(true)}
+        onBlur={() => setHovered(false)}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Suki Assistant"
-        className={`assistant-launcher fixed bottom-6 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
-          open ? 'translate-x-0' : 'translate-x-1/2 hover:translate-x-0 focus-visible:translate-x-0'
+        className={`assistant-launcher fixed z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
+          open ? 'bottom-6 right-6' : 'assistant-launcher--robot bottom-2 right-0'
         }`}
       >
-        {open ? (
-          <X className="h-6 w-6" />
-        ) : (
-          <svg viewBox={HRMS_MARK_VIEWBOX} className="assistant-launcher__logo" aria-hidden="true">
-            <path d={HRMS_MARK_LEFT} fill="var(--primary, #a855f7)" />
-            <path d={HRMS_MARK_RIGHT} fill="#f5f0ec" />
-          </svg>
-        )}
+        {open ? <X className="h-6 w-6" /> : <AssistantRobot className="assistant-launcher__robot" excited={hovered} />}
       </button>
 
       {!open && teaserVisible && (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className={`assistant-teaser fixed bottom-[6.75rem] right-6 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
+          className={`assistant-teaser fixed bottom-[6.25rem] right-4 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
         >
           <span className="assistant-teaser__dot" aria-hidden="true" />
           Hi! I will help you — ask me anything

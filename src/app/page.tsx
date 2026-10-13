@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { verifyTokenNode } from "@/lib/jwt";
-import { hasAnyPermission } from "@/lib/rbac";
+import { hasAnyPermission, hasAnyPermissionInModule, hasPermission } from "@/lib/rbac";
 import OverviewDashboard from "@/components/dashboard/overview/OverviewDashboard";
 
 export default async function Home() {
@@ -28,6 +28,12 @@ export default async function Home() {
   // from rendering an error card at them.
   if (payload.roleId === undefined || !(await hasAnyPermission(payload.roleId))) {
     redirect("/ess/dashboard");
+  }
+  // A scoped role (e.g. Security — visitor permissions only) holds some
+  // permissions but not employee.view, which the overview API needs; it
+  // would only get a 403 card here. Land it on its own module's dashboard.
+  if (!(await hasPermission(payload.roleId, { module: "employee", action: "view" }))) {
+    redirect((await hasAnyPermissionInModule(payload.roleId, "visitor")) ? "/dashboard/security" : "/ess/dashboard");
   }
 
   return <OverviewDashboard />;

@@ -51,10 +51,19 @@ export async function POST(request: NextRequest) {
 
   const value = (body.value ?? label).toString().toUpperCase().replace(/\s+/g, '_');
 
-  const existing = await prisma.dropdownMaster.findFirst({
-    where: { category, value, deletedAt: null },
-  });
-  if (existing) return NextResponse.json({ error: 'Value already exists in this category' }, { status: 409 });
+  // (category, value) is unique even for soft-deleted rows, so adding back a
+  // value that was deleted earlier revives it instead of colliding with it.
+  const existing = await prisma.dropdownMaster.findFirst({ where: { category, value } });
+  if (existing && existing.deletedAt === null) {
+    return NextResponse.json({ error: 'Value already exists in this category' }, { status: 409 });
+  }
+  if (existing) {
+    const revived = await prisma.dropdownMaster.update({
+      where: { id: existing.id },
+      data: { isActive: true, deletedAt: null, label: label.toString().toUpperCase() },
+    });
+    return NextResponse.json(revived, { status: 201 });
+  }
 
   const row = await prisma.dropdownMaster.create({
     data: { category, label: label.toString().toUpperCase(), value, isActive: true, sortOrder: 0 },

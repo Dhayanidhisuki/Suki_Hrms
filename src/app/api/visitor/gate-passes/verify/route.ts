@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { logVisitorScan } from '@/lib/visitor-audit';
+import { gateMismatch, gateNameMap, getGateScope } from '@/lib/visitor-gate';
 
 /**
  * QR token lookup — returns pass summary + validity flag.
@@ -19,7 +20,9 @@ export async function GET(request: NextRequest) {
   const token = request.nextUrl.searchParams.get('token');
   if (!token) return NextResponse.json({ error: 'Missing token' }, { status: 400 });
 
-  const gate = request.nextUrl.searchParams.get('gate') ?? null;
+  const gateScope = await getGateScope(request, scope.companyId);
+  // A gate login scans at its own gate; the lead/admin may name one.
+  let gate = gateScope.kind === 'gate' ? gateScope.gateName : request.nextUrl.searchParams.get('gate') ?? null;
   const scannedBy = Number(request.headers.get('x-user-id')) || null;
   const deny = (reason: string, passId?: number | null) => {
     logVisitorScan(scope.companyId, 'DENIED', { visitorGatePassId: passId ?? null, token, reason, gateLocation: gate, scannedBy });
@@ -35,6 +38,13 @@ export async function GET(request: NextRequest) {
   });
 
   if (!pass) return deny('Invalid QR');
+
+  // Gate rule: a pass is only valid at the gate it was issued for. Checked
+  // before the scan is counted so a wrong-gate scan doesn't burn the cap.
+  const gateNames = await gateNameMap(scope.companyId);
+  const wrongGate = gateMismatch(gateScope, pass, gateNames);
+  if (wrongGate) return deny(wrongGate, pass.id);
+  if (gateScope.kind === 'all' && !gate && pass.gateId) gate = gateNames.get(pass.gateId) ?? null;
 
   // Count this scan attempt and enforce the pass-level scan cap.
   const counted = await prisma.visitorGatePass.update({
@@ -56,7 +66,10 @@ export async function GET(request: NextRequest) {
   const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
   const cfg = await loadVisitorGateConfig(scope.companyId);
   const earliestIn = new Date(pass.validFrom.getTime() - cfg.earlyCheckInGraceMinutes * 60 * 1000);
-  const windowOk = now >= earliestIn && now <= pass.validTo;
+  // A visitor already inside may still be checked out up to checkOutGraceMinutes
+  // past the window's end (same rule the check-out route enforces).
+  const latestOut = new Date(pass.validTo.getTime() + cfg.checkOutGraceMinutes * 60 * 1000);
+  const windowOk = pass.status === 'CHECKED_IN' ? now <= latestOut : now >= earliestIn && now <= pass.validTo;
   const qrStart = pass.approvedAt ?? pass.createdAt;
   const qrExpiresAt = new Date(qrStart.getTime() + pass.qrValidMinutes * 60 * 1000);
   const qrOk = now <= qrExpiresAt;
@@ -83,6 +96,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     ok,
     reason,
+    photoRequired: cfg.photoRequiredOnCheckIn,
     watchlist: watchHit ? watchHit.reason : null,
     pass: {
       id: pass.id,
@@ -93,6 +107,8 @@ export async function GET(request: NextRequest) {
       purposeValue: pass.purposeValue,
       personToMeet: `${pass.personToMeet.firstName} ${pass.personToMeet.lastName}`,
       status: pass.status,
+      gateId: pass.gateId,
+      gateName: pass.gateId ? gateNames.get(pass.gateId) ?? null : null,
       isWalkIn: pass.isWalkIn,
       photoUrl: pass.photoUrl,
       validFrom: pass.validFrom,

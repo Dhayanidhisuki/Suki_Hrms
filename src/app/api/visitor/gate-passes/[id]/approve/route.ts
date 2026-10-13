@@ -5,6 +5,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { notifyVisitorPass } from '@/lib/ess/notifyVisitorPass';
 import { logVisitorAudit } from '@/lib/visitor-audit';
+import { findActiveGate } from '@/lib/visitor-gate';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -36,10 +37,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const body = await request.json().catch(() => ({}));
   const userId = Number(request.headers.get('x-user-id')) || null;
 
+  // HR may correct the gate while approving; the pass must end up with one,
+  // because a gate login can only scan passes issued for its own gate.
+  const gate = await findActiveGate(scope.companyId, Number(body?.gateId) || pass.gateId);
+  if (!gate) {
+    return NextResponse.json({ error: 'Select the gate this pass is valid at before approving' }, { status: 400 });
+  }
+
   const updated = await prisma.visitorGatePass.update({
     where: { id: pass.id },
     data: {
       status: 'APPROVED',
+      gateId: gate.id,
       approvedBy: userId,
       approvedAt: new Date(),
       pendingApproverEmpId: null,
@@ -94,6 +103,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ['Pass No', updated.gatePassNo],
         ['To meet', host],
         ['Date', date],
+        ['Gate', gate.name],
         ['Purpose', updated.purposeValue ?? '—'],
         ['Food', food],
         ['Valid', valid],
