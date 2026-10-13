@@ -657,6 +657,9 @@ export default function DoubleMachineIncentivePage() {
         description="Period-wise incentive records — approve rows so payroll pays them, or hold them to pay ₹0."
         actions={
           <>
+            <a href="/approvals/payroll/incentives" className="inline-flex items-center text-xs font-semibold" style={{ color: 'var(--primary)' }}>
+              Go to Incentive Approval →
+            </a>
             <Button size="sm" variant="secondary" onClick={exportCsv} disabled={records.length === 0} leftIcon={<Icon name="download" size={14} />}>
               Export CSV
             </Button>

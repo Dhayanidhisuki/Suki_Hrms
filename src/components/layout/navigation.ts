@@ -17,6 +17,8 @@ export type NavLeaf = {
   ready?: boolean;
   /** Restrict to a specific role code (e.g. 'company-admin'). */
   requiredRole?: string;
+  /** Hide from this role code (e.g. an entry screen the role only approves, never enters). */
+  hiddenForRole?: string;
   /**
    * This queue has a Reporting-Manager stage, so a plain employee who manages
    * someone should see it. Everything without this flag is HR-only and stays
@@ -398,8 +400,9 @@ export const navigation: NavModule[] = [
         items: [
           // Benefit components themselves are configured in Masters → Benefit
           // Components; the KPI card view lives under Overview above.
-          { label: "Performance Incentive", href: "/payroll/processing/pms-incentive", ready: true },
-          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/payroll/processing/double-machine", ready: true },
+          { label: "Performance Incentive", href: "/payroll/processing/pms-incentive", hiddenForRole: "company-admin", ready: true },
+          // HR enters here; the Company Admin approves from Approvals → Payroll, so it is hidden from that role.
+          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/payroll/processing/double-machine", hiddenForRole: "company-admin", ready: true },
         ],
       },
     ],
@@ -644,7 +647,8 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Salary Processing Approval", short: "Salary Processing", href: "/approvals/payroll/salary-processing", ready: true },
           { label: "Salary Revision Approval", short: "Salary Revision", href: "/approvals/payroll/salary-revision", ready: true },
-          { label: "Incentive Approval", short: "Incentives", href: "/approvals/payroll/incentives", ready: true },
+          { label: "Incentive Approval", short: "Incentive Approval", href: "/approvals/payroll/incentives", ready: true },
+          { label: "Performance Incentive Approval", short: "Perf. Incentive", href: "/approvals/payroll/performance-incentive", ready: true },
           { label: "Full & Final Settlement Approval", short: "Full & Final", href: "/approvals/payroll/full-and-final", ready: true },
         ],
       },

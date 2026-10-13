@@ -386,8 +386,8 @@ export async function POST(request: NextRequest) {
         ...money,
         status: newStatus,
         remarks: parsed.data.remarks ?? null,
-        managerActionByUserId: parsed.data.submit ? access.userId : null,
-        managerActionAt: parsed.data.submit ? new Date() : null,
+        managerActionByUserId: parsed.data.submit || hasValue ? access.userId : null,
+        managerActionAt: parsed.data.submit || hasValue ? new Date() : null,
       },
       update: {
         configId: config.id,
@@ -407,8 +407,9 @@ export async function POST(request: NextRequest) {
         ...money,
         status: newStatus,
         remarks: parsed.data.remarks ?? null,
-        managerActionByUserId: parsed.data.submit ? access.userId : existing?.managerActionByUserId,
-        managerActionAt: parsed.data.submit ? new Date() : existing?.managerActionAt,
+        // Whoever saves an amount is the entrant — they cannot approve it later.
+        managerActionByUserId: parsed.data.submit || hasValue ? access.userId : existing?.managerActionByUserId,
+        managerActionAt: parsed.data.submit || hasValue ? new Date() : existing?.managerActionAt,
       },
     });
 

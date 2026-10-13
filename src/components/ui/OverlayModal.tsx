@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 export type OverlayModalProps = {
@@ -57,9 +58,12 @@ export function OverlayModal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  // Rendered at the page root. Inside a page container that is transformed or
+  // animated, "fixed" positions against that container rather than the screen,
+  // which pushed tall dialogs (e.g. a dashboard drill-down) off the top.
+  return createPortal(
     <div
       className={`fixed inset-0 ${zClass} flex items-center justify-center p-4 sm:p-6`}
       role="presentation"
@@ -110,6 +114,7 @@ export function OverlayModal({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

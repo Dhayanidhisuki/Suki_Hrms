@@ -259,7 +259,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   }, [me]);
 
   const canSeeLeaf = (item: NavLeaf) =>
-    !item.requiredRole || me?.roleCode === item.requiredRole || me?.isSuperAdmin;
+    (!item.requiredRole || me?.roleCode === item.requiredRole || me?.isSuperAdmin) &&
+    !(item.hiddenForRole && me?.roleCode === item.hiddenForRole);
 
   const isLeafActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -292,6 +293,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     return allNavLeaves
       .filter((leaf) => visibleLeafHrefs.has(leaf.href))
       .filter((leaf) => !leaf.requiredRole || me?.roleCode === leaf.requiredRole || me?.isSuperAdmin)
+      .filter((leaf) => !(leaf.hiddenForRole && me?.roleCode === leaf.hiddenForRole))
       .filter(
         (leaf) =>
           leaf.label.toLowerCase().includes(term) ||

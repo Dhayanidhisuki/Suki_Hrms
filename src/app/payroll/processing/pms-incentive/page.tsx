@@ -864,21 +864,9 @@ export default function PerformanceIncentivePage() {
                     >
                       {bulkBusy ? 'Working…' : `Hold${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="success"
-                      disabled={bulkBusy || selectedIds.size === 0}
-                      onClick={() =>
-                        setConfirm({
-                          title: `Approve ${selectedIds.size} incentive record(s)?`,
-                          message: `This marks the ${selectedIds.size} selected incentive record(s) complete.`,
-                          confirmLabel: 'Approve',
-                          run: () => bulkAction('approve'),
-                        })
-                      }
-                    >
-                      {bulkBusy ? 'Working…' : `Complete${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-                    </Button>
+                    <a href="/approvals/payroll/performance-incentive" className="inline-flex items-center px-1 text-xs font-semibold" style={{ color: 'var(--primary)' }}>
+                      Go to Performance Incentive Approval →
+                    </a>
                   </>
                 )}
                 <Button size="sm" variant="primary" disabled={bulkBusy} onClick={openAdd}>
@@ -1247,7 +1235,9 @@ const BUCKET_TONES: Record<string, BadgeTone> = {
 
 function PmsStatusBadge({ status }: { status: string }) {
   const bucket = STATUS_BUCKET[status] ?? status;
-  return <StatusBadge tone={BUCKET_TONES[bucket] ?? 'neutral'}>{bucket}</StatusBadge>;
+  // A saved amount waits in the approver's queue — say so instead of "process".
+  const label = ['submitted', 'under_review', 'pending_hr'].includes(status) ? 'awaiting approval' : bucket;
+  return <StatusBadge tone={BUCKET_TONES[bucket] ?? 'neutral'}>{label}</StatusBadge>;
 }
 
 function ModalField({ label, children }: { label: string; children: ReactNode }) {
