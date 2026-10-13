@@ -277,7 +277,7 @@ export default function FySummaryPage() {
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
       ) : error || !data ? (
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
+        <div className="card p-6">
           <p className="text-sm text-[var(--text-muted)]">{error ?? 'No data returned.'}</p>
         </div>
       ) : (
@@ -348,7 +348,7 @@ export default function FySummaryPage() {
                 />
               </ReportChartCard>
 
-              <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
+              <div className="card p-5">
                 <div className="mb-4">
                   <h2 className="text-sm font-semibold text-[var(--text-primary)]">{m.title}</h2>
                   <p className="mt-0.5 text-xs text-[var(--text-muted)]">{m.subtitle}</p>

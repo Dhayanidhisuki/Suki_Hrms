@@ -33,6 +33,8 @@ export interface DailyAttendanceValues {
   otHrActionByUserId?: number | null;
   otHrActionAt?: Date | null;
   lomApprovalStatus?: string | null;
+  permissionOverrideMinutes?: number | null;
+  metricsManual?: boolean;
   isWeeklyOffWorked?: boolean;
   isHolidayWorked?: boolean;
   source?: string;
@@ -92,6 +94,8 @@ function isUnchanged(
     otMinutesApproved: number | null;
     otApprovalStatus: string | null;
     lomApprovalStatus: string | null;
+    permissionOverrideMinutes: number | null;
+    metricsManual: boolean;
     isWeeklyOffWorked: boolean;
     isHolidayWorked: boolean;
     source: string;
@@ -126,6 +130,8 @@ function isUnchanged(
   if (next.otMinutesApproved !== undefined && next.otMinutesApproved !== current.otMinutesApproved) return false;
   if (next.otApprovalStatus !== undefined && next.otApprovalStatus !== current.otApprovalStatus) return false;
   if (next.lomApprovalStatus !== undefined && next.lomApprovalStatus !== current.lomApprovalStatus) return false;
+  if (next.permissionOverrideMinutes !== undefined && next.permissionOverrideMinutes !== current.permissionOverrideMinutes) return false;
+  if (next.metricsManual !== undefined && next.metricsManual !== current.metricsManual) return false;
   if (next.isWeeklyOffWorked !== undefined && next.isWeeklyOffWorked !== current.isWeeklyOffWorked) return false;
   if (next.isHolidayWorked !== undefined && next.isHolidayWorked !== current.isHolidayWorked) return false;
   if (next.source !== undefined && next.source !== current.source) return false;
@@ -303,6 +309,8 @@ export async function upsertDailyAttendanceWithHistory(
         otMinutesApproved: resolvedValues.otMinutesApproved ?? null,
         otApprovalStatus: resolvedValues.otApprovalStatus ?? null,
         lomApprovalStatus: resolvedValues.lomApprovalStatus ?? null,
+        permissionOverrideMinutes: resolvedValues.permissionOverrideMinutes ?? null,
+        metricsManual: resolvedValues.metricsManual ?? false,
         isWeeklyOffWorked: resolvedValues.isWeeklyOffWorked ?? false,
         isHolidayWorked: resolvedValues.isHolidayWorked ?? false,
         source: resolvedValues.source ?? 'manual',

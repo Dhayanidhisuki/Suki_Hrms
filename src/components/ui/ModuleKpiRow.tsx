@@ -53,8 +53,20 @@ export function ModuleKpiRow({
           <div
             key={item.id}
             title={item.title ?? item.subtext}
-            className="bg-[var(--bg-card)] rounded-[12px] border-[0.5px] border-[var(--border-main)] p-4 min-h-[88px] flex flex-col justify-center"
+            className="relative flex min-h-[88px] flex-col justify-center overflow-hidden rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5"
+            style={{
+              background:
+                'linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--bg-card)) 0%, var(--bg-card) 88%)',
+              borderColor: 'color-mix(in srgb, var(--primary) 14%, var(--border-main))',
+              boxShadow:
+                '0 6px 18px -8px color-mix(in srgb, var(--primary) 38%, transparent), 0 1px 2px rgba(16,24,40,0.05)',
+            }}
           >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 top-0 h-[40px] w-[60px] rounded-bl-[24px]"
+              style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 9%, transparent)' }}
+            />
             <p className="text-[12px] font-medium text-[var(--text-muted)] leading-tight">
               {item.label}
             </p>

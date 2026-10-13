@@ -102,7 +102,7 @@ function ReportLinkCard({ link, className = "" }: { link: ReportLink; className?
   return (
     <Link
       href={link.href}
-      className={`group relative flex flex-col rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5 transition-all duration-200 hover:border-[var(--primary)]/50 hover:shadow-sm ${className}`}
+      className={`group relative flex flex-col card p-5 transition-all duration-200 hover:border-[var(--primary)]/50 hover:shadow-sm ${className}`}
     >
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-light)]">
@@ -311,7 +311,7 @@ export function ReportHub({
             </div>
           )}
 
-          <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
+          <div className="card p-5">
             <div className="mb-4">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 {previewTitle ?? "Live preview"}

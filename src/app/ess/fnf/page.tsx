@@ -54,7 +54,7 @@ export default function EssFnfPage() {
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No F&F settlement is on file for you.</p>
       )}
       {rows.map((s) => (
-        <div key={s.id ?? s.employee.oldEmployeeCode ?? undefined} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <div key={s.id ?? s.employee.oldEmployeeCode ?? undefined} className="card p-4">
           {s.amountsWithheld ? (
             // Payroll is revising the figures. Saying so beats either showing a
             // number that will change or pretending the settlement isn't there.

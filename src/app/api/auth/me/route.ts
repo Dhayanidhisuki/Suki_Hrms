@@ -14,7 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { hasAnyPermission, hasAnyPermissionInModule, hasPermission } from '@/lib/rbac';
+import { hasAnyPermission, hasAnyPermissionInModule, hasPermission, permissionModulesForRole } from '@/lib/rbac';
 import { disabledModuleKeys } from '@/lib/moduleCatalog';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { MASTER_GROUPS, type MasterGroup } from '@/lib/rbac-masters';
@@ -91,6 +91,7 @@ export async function GET(request: NextRequest) {
     companyName: user?.company?.name ?? null,
     hasAdminAccess,
     hasHrAccess,
+    permissionModules: !isSuperAdmin && roleId ? await permissionModulesForRole(Number(roleId)) : [],
     masters,
     hasEmployeeAccess: !!employeeId,
     isManager,

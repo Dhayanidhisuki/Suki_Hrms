@@ -11,7 +11,7 @@
  * which tools has no equivalent of; they follow the same conventions.
  */
 
-import { ReactNode, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -92,7 +92,7 @@ export function ReportChartCard({
 }) {
   return (
     <div
-      className={`mb-6 flex flex-col rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5 ${className}`}
+      className={`mb-6 flex flex-col card p-5 ${className}`}
     >
       <div className="mb-4 flex shrink-0 items-start justify-between gap-3">
         <div>
@@ -266,6 +266,191 @@ export function ReportBarChart({
               <Cell
                 key={`bar-${index}`}
                 fill={typeof own === "string" ? own : fill}
+                fillOpacity={rowOpacity * dim}
+              />
+            );
+          })}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Fully-rounded pill — a slim capsule, not a squared column. */
+function CapsuleShape(props: {
+  x?: number; y?: number; width?: number; height?: number;
+  fill?: string; fillOpacity?: number;
+}) {
+  let { x = 0, y = 0, width = 0, height = 0 } = props;
+  const { fill, fillOpacity } = props;
+  // Downward bars arrive with a negative height anchored at the axis.
+  if (height < 0) { y += height; height = -height; }
+  if (width < 0) { x += width; width = -width; }
+  if (width === 0 || height === 0) return null;
+  return (
+    <rect
+      x={x} y={y} width={width} height={height}
+      rx={Math.min(width, height) / 2}
+      fill={fill}
+      fillOpacity={fillOpacity}
+    />
+  );
+}
+
+/**
+ * Bullet capsule chart — each category is one slim pill sitting inside a
+ * lighter track pill (the "Devices" card style). The track reads as the
+ * ceiling: either a per-row `trackKey` field ("approved of total") or, when
+ * omitted, a uniform band at the series maximum.
+ */
+export function ReportBulletChart({
+  data,
+  xKey = "name",
+  yKey = "count",
+  trackKey,
+  loading = false,
+  color,
+  seriesName,
+  trackName = "Ceiling",
+  valueFormatter,
+  axisFormatter,
+  yAxisWidth,
+  opacityKey,
+  xTickAngle,
+  xTickHeight,
+  xTickFontSize,
+  onBarClick,
+}: {
+  data: Row[];
+  xKey?: string;
+  yKey?: string;
+  /** Per-row ceiling field — when set the track is that value, else max. */
+  trackKey?: string;
+  loading?: boolean;
+  color?: string;
+  seriesName?: string;
+  /** Tooltip label for the track series. */
+  trackName?: string;
+  valueFormatter?: (value: number, row?: Row) => string;
+  axisFormatter?: Formatter;
+  yAxisWidth?: number;
+  opacityKey?: string;
+  xTickAngle?: number;
+  xTickHeight?: number;
+  xTickFontSize?: number;
+  onBarClick?: (row: Row, index: number) => void;
+}) {
+  const accent = useAccent();
+  const fill = color ?? accent;
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+
+  const valueMax = data.reduce(
+    (m, r) => Math.max(m, Number((r as Record<string, unknown>)[yKey]) || 0),
+    0
+  );
+
+  // Overlaid pills: the track row carries the ceiling so both bars share the
+  // category's x — a negative barGap equal to the bar size pulls the grouped
+  // bars onto the same centre.
+  const rows = useMemo(
+    () =>
+      data.map((r) => ({
+        ...r,
+        __track: trackKey
+          ? Math.max(
+              Number((r as Record<string, unknown>)[trackKey]) || 0,
+              Number((r as Record<string, unknown>)[yKey]) || 0
+            )
+          : valueMax,
+      })),
+    [data, trackKey, yKey, valueMax]
+  );
+
+  const trackFill = "color-mix(in srgb, var(--primary) 13%, var(--bg-card))";
+
+  if (loading) return <BarChartLoadingSkeleton color={fill} />;
+  if (!data.length) return <NoData />;
+
+  const BAR = 14;
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart
+        data={rows}
+        margin={{ top: 8, right: 16, left: -8, bottom: 4 }}
+        barCategoryGap="38%"
+        barGap={-BAR}
+        onMouseLeave={() => setActiveIndex(null)}
+        onClick={(state) => {
+          const i = Number((state as { activeTooltipIndex?: unknown })?.activeTooltipIndex);
+          if (onBarClick && Number.isInteger(i) && rows[i] != null) onBarClick(rows[i], i);
+        }}
+      >
+        <XAxis
+          dataKey={xKey}
+          axisLine={false}
+          tickLine={false}
+          tick={xTickFontSize ? { ...tick, fontSize: xTickFontSize } : tick}
+          interval={0}
+          angle={xTickAngle ?? (rows.length > 6 ? -20 : 0)}
+          textAnchor={(xTickAngle ?? (rows.length > 6 ? -20 : 0)) !== 0 ? "end" : "middle"}
+          height={xTickHeight ?? (rows.length > 6 ? 56 : 30)}
+        />
+        <YAxis
+          axisLine={false}
+          tickLine={false}
+          tick={tick}
+          allowDecimals={false}
+          width={yAxisWidth}
+          tickFormatter={axisFormatter}
+        />
+        <Tooltip
+          contentStyle={tooltipStyle}
+          cursor={{ fill: "var(--bg-hover)" }}
+          isAnimationActive={false}
+          formatter={(value, name, item) => {
+            const n = typeof value === "number" ? value : Number(value) || 0;
+            const row = item?.payload as Row | undefined;
+            if (name === "__track") {
+              return [
+                valueFormatter ? valueFormatter(n, row) : n.toLocaleString(),
+                trackName,
+              ] as [string, string];
+            }
+            return [
+              valueFormatter ? valueFormatter(n, row) : n.toLocaleString(),
+              seriesName ?? String(yKey),
+            ] as [string, string];
+          }}
+        />
+        <Bar
+          dataKey="__track"
+          name={trackName}
+          fill={trackFill}
+          barSize={BAR}
+          shape={<CapsuleShape />}
+          legendType="none"
+          isAnimationActive={false}
+        />
+        <Bar
+          dataKey={yKey}
+          name={seriesName ?? String(yKey)}
+          fill={fill}
+          barSize={BAR}
+          shape={<CapsuleShape />}
+          {...BAR_ANIMATION}
+          onMouseEnter={(_, index) => setActiveIndex(index)}
+          cursor={onBarClick ? 'pointer' : undefined}
+        >
+          {rows.map((row, index) => {
+            const rowOpacity = opacityKey
+              ? Number((row as Record<string, unknown>)[opacityKey] ?? 1)
+              : 1;
+            const dim = activeIndex == null || activeIndex === index ? 1 : 0.28;
+            return (
+              <Cell
+                key={`bullet-${index}`}
+                fill={fill}
                 fillOpacity={rowOpacity * dim}
               />
             );

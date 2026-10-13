@@ -20,9 +20,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ReportBarChart,
-  ReportLineChart,
-  ReportStackedBarChart,
+  ReportBulletChart,
 } from '@/components/ui/ReportCharts';
 import { OverlayModal } from '@/components/ui/OverlayModal';
 import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
@@ -355,10 +353,17 @@ export default function OverviewDashboard() {
           ) : (
             <>
               <div style={{ height: 240 }}>
-                <ReportStackedBarChart
-                  data={leaveByStatus}
+                <ReportBulletChart
+                  data={leaveByStatus.map((r) => ({
+                    ...r,
+                    total: r.approved + r.pending + r.rejected,
+                  }))}
                   xKey="label"
-                  series={LEAVE_SERIES}
+                  yKey="approved"
+                  trackKey="total"
+                  seriesName="Approved"
+                  trackName="All applications"
+                  color={SUCCESS}
                 />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
@@ -390,11 +395,11 @@ export default function OverviewDashboard() {
           ) : (
             <>
               <div style={{ height: 240 }} className="chart-clickable">
-                <ReportBarChart
+                <ReportBulletChart
                   data={salaryCost.map((c) => ({
                     ...c,
                     totalEarnings: earningsOf(c),
-                    // Runs opened but never populated stay as faded hairlines —
+                    // Runs opened but never populated stay as faded pills —
                     // the eye reads them as "exists, no money" not "missing".
                     dim: earningsOf(c) > 0 ? 1 : 0.3,
                   }))}
@@ -402,6 +407,7 @@ export default function OverviewDashboard() {
                   yKey="totalEarnings"
                   opacityKey="dim"
                   seriesName="Total earnings"
+                  trackName="Highest run"
                   yAxisWidth={62}
                   axisFormatter={inrShort}
                   valueFormatter={inr}
@@ -428,12 +434,13 @@ export default function OverviewDashboard() {
           ) : (
             <>
               <div style={{ height: 240 }}>
-                <ReportLineChart
+                <ReportBulletChart
                   data={attrition.months}
                   xKey="label"
                   yKey="exits"
                   color={DANGER}
                   seriesName="Exits"
+                  trackName="Peak month"
                   valueFormatter={(v) => nf.format(v)}
                 />
               </div>

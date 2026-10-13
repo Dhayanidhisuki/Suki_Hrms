@@ -351,6 +351,35 @@ html:has([data-login-page]) [data-page-loader] {
   }
 }
 
+/* Attendance gauge: the arc sweeps in left → right around the pie's centre
+   (cy 88%, matching AttendanceGauge). */
+@property --gauge-sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 200deg;
+}
+
+@keyframes gauge-sweep {
+  from {
+    --gauge-sweep: 0deg;
+  }
+  to {
+    --gauge-sweep: 200deg;
+  }
+}
+
+.gauge-sweep {
+  -webkit-mask-image: conic-gradient(from -90deg at 50% 88%, #000 var(--gauge-sweep), transparent 0);
+  mask-image: conic-gradient(from -90deg at 50% 88%, #000 var(--gauge-sweep), transparent 0);
+  animation: gauge-sweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gauge-sweep {
+    animation: none;
+  }
+}
+
 .recharts-bar-rectangle {
   transform-box: fill-box;
   transform-origin: center bottom;
@@ -971,12 +1000,29 @@ textarea.form-control {
   --color-sidebar-fg-active: var(--sidebar-text-active);
 }
 
-/* card shell used across the HRMS dashboard */
+/* card shell used across the HRMS dashboard — the shared container look:
+   soft primary wash fading to the card colour, tinted shadow, and a faint
+   rounded corner tab top-right (drawn behind content via isolation). */
 .card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-main);
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 7%, var(--bg-card)) 0%, var(--bg-card) 70%);
+  border: 1px solid color-mix(in srgb, var(--primary) 14%, var(--border-main));
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--primary) 30%, transparent), 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: -1;
+  width: 78px;
+  height: 52px;
+  border-top-right-radius: 16px;
+  border-bottom-left-radius: 28px;
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  pointer-events: none;
 }
 
 /* thin scrollbars inside panels */

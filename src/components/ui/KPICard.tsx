@@ -119,38 +119,43 @@ export default function KPICard({
   return (
     <div
       title={title}
-      className={`flex h-full min-h-[132px] flex-col rounded-[20px] border p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-shadow duration-200 hover:shadow-md ${className}`.trim()}
+      className={`relative flex h-full min-h-[132px] flex-col overflow-hidden rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5 ${className}`.trim()}
       style={{
-        backgroundColor: highlight ? style.bg : 'var(--bg-card)',
-        borderColor: highlight ? style.fg : 'var(--border-main)',
+        // Soft tone wash fading to the card colour, as in the reference.
+        background: highlight
+          ? style.bg
+          : `linear-gradient(135deg, color-mix(in srgb, ${style.fg} 11%, var(--bg-card)) 0%, var(--bg-card) 88%)`,
+        borderColor: highlight ? style.fg : `color-mix(in srgb, ${style.fg} 14%, var(--border-main))`,
+        boxShadow: `0 6px 18px -8px color-mix(in srgb, ${style.fg} 38%, transparent), 0 1px 2px rgba(16,24,40,0.05)`,
       }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2 pt-0.5">
-          <span className="shrink-0 [&_svg]:h-4 [&_svg]:w-4" style={{ color: style.fg }}>
-            {icon ?? <Icon name={defaultIconName} />}
-          </span>
-          <p className="truncate text-[13px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
-            {label}
-          </p>
-        </div>
-        {/* The same glyph again as a tinted block on the right: it is what
-            anchors the card's right edge so a row of cards reads as a grid
-            rather than as ragged text. */}
+      {/* Tinted corner tab behind the icon chip */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-[52px] w-[78px] rounded-bl-[28px]"
+        style={{ backgroundColor: `color-mix(in srgb, ${style.fg} 9%, transparent)` }}
+      />
+
+      <div className="relative flex items-start justify-between gap-3">
+        <p className="pt-1 text-[13px] font-medium leading-tight" style={{ color: 'var(--text-secondary)' }}>
+          {label}
+        </p>
+        {/* White icon chip */}
         <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg [&_svg]:h-5 [&_svg]:w-5"
-          // On a highlighted card the surface is already the tone's tint, so the
-          // chip flips to the card colour instead of disappearing into it.
-          style={{ backgroundColor: highlight ? 'var(--bg-card)' : style.bg, color: style.fg }}
-          aria-hidden="true"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            color: style.fg,
+            boxShadow: '0 2px 8px -2px rgba(16,24,40,0.14)',
+          }}
         >
           {icon ?? <Icon name={defaultIconName} />}
         </div>
       </div>
 
-      <div className="mt-4 flex items-baseline gap-1.5">
+      <div className="relative mt-2 flex items-baseline gap-1.5">
         <p
-          className="text-[28px] font-semibold leading-none tracking-tight tabular-nums"
+          className="text-[26px] font-bold leading-none tracking-tight tabular-nums"
           style={{ color: 'var(--text-primary)' }}
         >
         {/* `count` + `format` let a currency or percentage figure count up too;
@@ -218,15 +223,13 @@ export default function KPICard({
               type="button"
               onClick={action.onClick}
               className="ml-auto shrink-0 cursor-pointer font-semibold underline underline-offset-2 hover:opacity-80"
-              style={{ color: style.fg }}
+              style={{ color: 'var(--primary)' }}
             >
               {action.label}
             </button>
           ) : null}
         </div>
-      ) : (
-        <div className="mt-auto min-h-[20px] pt-3" />
-      )}
+      ) : null}
     </div>
   );
 }

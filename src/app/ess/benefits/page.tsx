@@ -136,8 +136,8 @@ export default function EssBenefitsPage() {
         </div>
       ) : benefits.length === 0 ? (
         <div
-          className="rounded-lg border p-6 text-center text-sm"
-          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
+          className="card p-6 text-center text-sm"
+          style={{ color: 'var(--text-muted)' }}
         >
           You are not enrolled in any benefits yet. Contact HR if you think this is wrong.
         </div>
@@ -152,8 +152,7 @@ export default function EssBenefitsPage() {
             {benefits.map((b) => (
               <div
                 key={b.id}
-                className="rounded-lg border p-5"
-                style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+                className="card p-5"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1">

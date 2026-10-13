@@ -98,3 +98,20 @@ export async function hasAnyPermission(roleId: number): Promise<boolean> {
 
   return count > 0;
 }
+
+/**
+ * Distinct top-level permission modules (masters, employee, payroll, ...) the
+ * role holds. Drives which sidebar modules show and which HR page prefixes the
+ * proxy lets through — a role holding only `workforce` must not see Payroll.
+ */
+export async function permissionModulesForRole(roleId: number): Promise<string[]> {
+  const rows = await prisma.rolePermission.findMany({
+    where: {
+      roleId,
+      role: { isActive: true, deletedAt: null },
+      permission: { isActive: true, deletedAt: null },
+    },
+    select: { permission: { select: { module: true } } },
+  });
+  return Array.from(new Set(rows.map((r) => r.permission.module)));
+}

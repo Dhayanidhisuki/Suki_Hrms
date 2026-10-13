@@ -14,7 +14,7 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
 
 export async function PUT(
@@ -58,6 +58,9 @@ export async function PUT(
   // the payload or already on the row), recompute the derived metrics so the
   // stored values stay consistent with the shift's start/end/grace.
   let shiftMasterId = parsed.data.shiftMasterId ?? existing.shiftMasterId ?? null;
+  // True while the row's minute metrics are hand-keyed — stays true across
+  // saves that don't touch the inputs; a recompute clears it.
+  let metricsManual = !!parsed.data.manualMetrics;
   let computed = {
     workingMinutes: parsed.data.workingMinutes ?? 0,
     lateMinutes: parsed.data.lateMinutes ?? 0,
@@ -65,13 +68,43 @@ export async function PUT(
     otMinutesCalculated: parsed.data.otMinutesCalculated ?? 0,
   };
 
-  if (parsed.data.inTime && parsed.data.outTime && shiftMasterId) {
-    const sm = await prisma.shiftMaster.findUnique({
-      where: { id: shiftMasterId },
-      select: { startTime: true, endTime: true, graceMinutes: true },
-    });
-    if (sm) {
-      computed = computeAttendanceMetrics(parsed.data.inTime, parsed.data.outTime, sm);
+  if (parsed.data.inTime && parsed.data.outTime) {
+    // No shift on the row or in the payload — resolve the employee's roster
+    // shift for this date (day override > rotation slot > JobInfo fixed
+    // shift), the same precedence biometric sync uses, so a manually keyed
+    // or corrected row still gets late/early/OT/LOM.
+    if (!shiftMasterId) {
+      const config = await resolveEmployeeShiftConfig(existing.employeeId);
+      shiftMasterId = (await resolveDailyShiftWithOverride(existing.employeeId, existing.date, config)).shiftMasterId;
+    }
+    // Recompute only when the inputs the metrics derive from changed —
+    // identical in/out + shift with different minutes is a deliberate
+    // earlier manual correction, and an unrelated re-save (remarks,
+    // status) must not clobber it. A manualMetrics flag means HR typed
+    // the minute fields now — authoritative either way.
+    const inputsChanged =
+      shiftMasterId !== existing.shiftMasterId ||
+      existing.inTime?.getTime() !== parsed.data.inTime?.getTime() ||
+      existing.outTime?.getTime() !== parsed.data.outTime?.getTime();
+    metricsManual = !!parsed.data.manualMetrics || (!inputsChanged && existing.metricsManual);
+    if (!parsed.data.manualMetrics && inputsChanged) {
+      if (shiftMasterId) {
+        const sm = await prisma.shiftMaster.findUnique({
+          where: { id: shiftMasterId },
+          select: { startTime: true, endTime: true, graceMinutes: true },
+        });
+        if (sm) {
+          computed = computeAttendanceMetrics(parsed.data.inTime, parsed.data.outTime, sm);
+        }
+      } else {
+        // No shift anywhere — late/early/OT have no reference, but working
+        // minutes (out - in, overnight-aware) still compute.
+        const inD = new Date(parsed.data.inTime);
+        const outD = new Date(parsed.data.outTime);
+        let mins = outD.getUTCHours() * 60 + outD.getUTCMinutes() - (inD.getUTCHours() * 60 + inD.getUTCMinutes());
+        if (outD.toISOString().slice(0, 10) !== inD.toISOString().slice(0, 10) || mins < 0) mins += 24 * 60;
+        computed.workingMinutes = Math.max(0, mins);
+      }
     }
   }
 
@@ -88,6 +121,14 @@ export async function PUT(
       lateMinutes: computed.lateMinutes,
       earlyOutMinutes: computed.earlyOutMinutes,
       otMinutesCalculated: computed.otMinutesCalculated,
+      // Absent keeps the existing override; a sent value replaces it —
+      // including null, which clears the override and hands the day's
+      // excused minutes back to the approved-request sum.
+      permissionOverrideMinutes:
+        parsed.data.permissionOverrideMinutes !== undefined
+          ? parsed.data.permissionOverrideMinutes
+          : existing.permissionOverrideMinutes,
+      metricsManual,
       remarks: parsed.data.remarks,
       source: 'manual',
     },

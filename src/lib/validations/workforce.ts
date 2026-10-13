@@ -48,6 +48,13 @@ export const dailyAttendanceSchema = z.object({
   lateMinutes: z.number().int().min(0).default(0),
   earlyOutMinutes: z.number().int().min(0).default(0),
   otMinutesCalculated: z.number().int().min(0).default(0),
+  // True when HR typed any of the four minute fields by hand — the routes
+  // then take the submitted values as authoritative instead of overwriting
+  // them with the in/out + shift auto-calculation.
+  manualMetrics: z.boolean().optional(),
+  // HR's manual permission total for the day — null/absent leaves the
+  // approved-request sum in charge; a number overrides it outright.
+  permissionOverrideMinutes: z.number().int().min(0).nullable().optional(),
   remarks: z.string().max(500).optional().nullable(),
 });
 

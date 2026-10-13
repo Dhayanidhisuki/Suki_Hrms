@@ -2412,6 +2412,16 @@ model DailyAttendance {
   lomActionAt        DateTime?
   lomRejectionReason String?   @db.NVarChar(500)
 
+  // HR-set permission total for the day, in minutes. null = derive from
+  // approved PermissionRequest rows; a value overrides them outright — the
+  // "adjust permission time" correction, which then drives LOM.
+  permissionOverrideMinutes Int?
+
+  // True when the four minute metrics were keyed by hand rather than
+  // computed from in/out + shift — manual rows aren't auto-corrected away
+  // by a later re-save or by the modal pre-computing on open.
+  metricsManual Boolean @default(false)
+
   // manual | biometric | app | biometric+app — which feed(s) produced the
   // stored in/out. 'biometric+app' means the two endpoints came from
   // different sources; inSource/outSource say which.

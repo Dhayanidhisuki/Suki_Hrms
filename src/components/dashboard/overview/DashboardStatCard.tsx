@@ -10,6 +10,16 @@
 import Link from 'next/link';
 import { AnimatedCountUp } from '@/components/ui/AnimatedCountUp';
 
+const CARD_CLASS =
+  'relative block overflow-hidden rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5';
+const CARD_STYLE = {
+  background:
+    'linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--bg-card)) 0%, var(--bg-card) 88%)',
+  borderColor: 'color-mix(in srgb, var(--primary) 14%, var(--border-main))',
+  boxShadow:
+    '0 6px 18px -8px color-mix(in srgb, var(--primary) 38%, transparent), 0 1px 2px rgba(16,24,40,0.05)',
+} as const;
+
 export function DashboardStatCard({
   label,
   value,
@@ -28,8 +38,16 @@ export function DashboardStatCard({
   /** Where the card drills to on click — the screen owning this KPI's data. */
   href?: string;
 }) {
+  const accent = (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute right-0 top-0 h-[44px] w-[64px] rounded-bl-[24px]"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--primary) 9%, transparent)' }}
+    />
+  );
   const body = (
     <>
+      {accent}
       <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
         {label}
       </p>
@@ -52,11 +70,12 @@ export function DashboardStatCard({
       <Link
         href={href}
         title={`Open ${label}`}
-        className="card block p-4 transition-shadow hover:shadow-md"
+        className={CARD_CLASS}
+        style={CARD_STYLE}
       >
         {body}
       </Link>
     );
   }
-  return <div className="card p-4">{body}</div>;
+  return <div className={CARD_CLASS} style={CARD_STYLE}>{body}</div>;
 }

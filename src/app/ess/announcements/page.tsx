@@ -151,9 +151,8 @@ function AnnouncementsList() {
             return (
               <div
                 key={a.id}
-                className="rounded-xl border"
+                className="card"
                 style={{
-                  backgroundColor: 'var(--bg-card)',
                   borderColor: a.priority === 'IMPORTANT' ? 'var(--text-primary)' : 'var(--border-main)',
                   borderWidth: a.priority === 'IMPORTANT' ? '2px' : '1px',
                 }}

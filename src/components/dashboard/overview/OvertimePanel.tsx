@@ -12,19 +12,18 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { OverlayModal } from '@/components/ui/OverlayModal';
-import { ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportDonutChart, useAccent } from '@/components/ui/ReportCharts';
 import { Panel, PanelEmpty } from './Panel';
 
 const nf = new Intl.NumberFormat('en-IN');
 const ALL = 'All';
 
-type OtGranularity = 'day' | 'month' | 'year';
+/** Donut slice order — accent leads, then the shared report palette. */
+function sliceColors(accent: string): string[] {
+  return [accent, '#10b981', '#f59e0b', '#f43f5e', '#a78bfa', '#38bdf8', '#94a3b8'];
+}
 
-const GRAN_TITLE: Record<OtGranularity, string> = {
-  day: 'Daily',
-  month: 'Monthly',
-  year: 'Yearly',
-};
+const MAX_SLICES = 7;
 
 interface OtDayRow {
   employeeCode: string;
@@ -62,17 +61,6 @@ function hoursLabel(m: number): string {
   return `${(m / 60).toFixed(1)}h`;
 }
 
-/** 'YYYY-MM-DD' → '12 Oct'. */
-function dayLabel(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
-
-function monthLabel(ym: string): string {
-  const d = new Date(`${ym}-01T00:00:00`);
-  return d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-}
-
 /** Every 'YYYY-MM' between two ISO dates (inclusive), capped at 14. */
 function monthsBetween(from: string, to: string): string[] {
   const out: string[] = [];
@@ -81,18 +69,6 @@ function monthsBetween(from: string, to: string): string[] {
   while (d <= end && out.length < 14) {
     out.push(d.toISOString().slice(0, 7));
     d.setUTCMonth(d.getUTCMonth() + 1);
-  }
-  return out;
-}
-
-/** Every 'YYYY-MM-DD' between two ISO dates (inclusive), capped at 62. */
-function daysBetween(from: string, to: string): string[] {
-  const out: string[] = [];
-  const d = new Date(`${from}T00:00:00Z`);
-  const end = new Date(`${to}T00:00:00Z`);
-  while (d <= end && out.length < 62) {
-    out.push(d.toISOString().slice(0, 10));
-    d.setUTCDate(d.getUTCDate() + 1);
   }
   return out;
 }
@@ -112,7 +88,6 @@ const PAYABLE_LABEL: Record<string, string> = {
 
 export function OvertimePanel({ asOf }: { asOf: string }) {
   const todayIso = asOf.slice(0, 10);
-  const [granularity, setGranularity] = useState<OtGranularity>('day');
   const [from, setFrom] = useState(`${todayIso.slice(0, 7)}-01`);
   const [to, setTo] = useState(todayIso);
   const [employee, setEmployee] = useState(ALL);
@@ -188,41 +163,42 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
     [allRows, from, to, employee]
   );
 
+  /** OT share by department — the donut slices. */
   const buckets = useMemo<Bucket[]>(() => {
-    if (granularity === 'day') {
-      return daysBetween(from, to).map((d) => {
-        const rows = scoped.filter((r) => r.date === d);
-        return {
-          key: d,
-          label: dayLabel(d),
-          minutes: rows.reduce((s, r) => s + r.otMinutesCalculated, 0),
-          rows,
-        };
-      });
-    }
     const map = new Map<string, Bucket>();
     for (const r of scoped) {
-      const key = granularity === 'month' ? r.date.slice(0, 7) : r.date.slice(0, 4);
+      const key = r.department || 'Unassigned';
       let b = map.get(key);
       if (!b) {
-        b = {
-          key,
-          label: granularity === 'month' ? monthLabel(key) : key,
-          minutes: 0,
-          rows: [],
-        };
+        b = { key, label: key, minutes: 0, rows: [] };
         map.set(key, b);
       }
       b.minutes += r.otMinutesCalculated;
       b.rows.push(r);
     }
-    return Array.from(map.values()).sort((a, b) => (a.key < b.key ? -1 : 1));
-  }, [scoped, granularity, from, to]);
+    const sorted = Array.from(map.values()).sort((a, b) => b.minutes - a.minutes);
+    const rest = sorted.slice(MAX_SLICES);
+    const list = rest.length > 0
+      ? [
+          ...sorted.slice(0, MAX_SLICES),
+          {
+            key: '__other__',
+            label: 'Other',
+            minutes: rest.reduce((s, b) => s + b.minutes, 0),
+            rows: rest.flatMap((b) => b.rows),
+          },
+        ]
+      : sorted;
+    return list;
+  }, [scoped]);
 
-  const chartData = useMemo(
-    () => buckets.map((b) => ({ ...b, hours: Number((b.minutes / 60).toFixed(1)) })),
-    [buckets]
+  const accent = useAccent();
+  const colors = useMemo(() => sliceColors(accent), [accent]);
+  const slices = useMemo(
+    () => buckets.map((b, i) => ({ ...b, color: colors[i % colors.length] })),
+    [buckets, colors]
   );
+  const totalMinutes = buckets.reduce((s, b) => s + b.minutes, 0);
 
   const totals = useMemo(
     () => ({
@@ -262,27 +238,7 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
       caption={
         rangeInvalid
           ? 'From date is after To date'
-          : `${GRAN_TITLE[granularity]} OT · ${hoursLabel(totals.minutes)} · ${totals.people} employee${totals.people === 1 ? '' : 's'}`
-      }
-      action={
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
-            {(['day', 'month', 'year'] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGranularity(g)}
-                className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
-                  granularity === g
-                    ? 'bg-[var(--primary)] text-white'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {g === 'day' ? 'Daily' : g === 'month' ? 'Monthly' : 'Yearly'}
-              </button>
-            ))}
-          </div>
-        </div>
+          : `OT share by department · ${hoursLabel(totals.minutes)} · ${totals.people} employee${totals.people === 1 ? '' : 's'}`
       }
     >
       {/* Filters: employee + from/to range. */}
@@ -323,31 +279,50 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
 
       {rangeInvalid ? (
         <PanelEmpty message="Pick a valid date range — From must be on or before To." />
-      ) : fetchError && chartData.length === 0 ? (
+      ) : fetchError && slices.length === 0 ? (
         <PanelEmpty message={`Could not load overtime: ${fetchError}`} />
-      ) : loadingMonths && chartData.length === 0 ? (
-        <div style={{ height: 280 }}>
-          <ReportBarChart data={[]} loading />
+      ) : loadingMonths && slices.length === 0 ? (
+        <div
+          className="flex items-center justify-center text-[12.5px] text-[var(--text-muted)]"
+          style={{ height: 232 }}
+        >
+          Loading overtime…
         </div>
-      ) : chartData.every((b) => b.minutes === 0) && !loadingMonths ? (
+      ) : totalMinutes === 0 && !loadingMonths ? (
         <PanelEmpty message="No overtime recorded in this range." />
       ) : (
-        <div style={{ height: 280 }} className="chart-clickable">
-          <ReportBarChart
-            data={chartData}
-            xKey="label"
-            yKey="hours"
-            seriesName="OT hours"
-            axisFormatter={(v) => `${v}h`}
-            valueFormatter={(v) => `${v}h`}
-            xTickFontSize={10}
-            xTickAngle={chartData.length > 14 ? -30 : 0}
-            xTickHeight={chartData.length > 14 ? 52 : 30}
-            onBarClick={(row) => {
-              const b = row as unknown as Bucket;
-              if (b && Array.isArray(b.rows)) setSelected(b);
-            }}
-          />
+        <div className="flex items-center gap-4" style={{ height: 232 }}>
+          <div className="min-w-0 flex-1 chart-clickable" style={{ height: 232 }}>
+            <ReportDonutChart
+              data={slices.map((s) => ({ name: s.label, value: s.minutes, color: s.color }))}
+              centerLabel={hoursLabel(totalMinutes)}
+              centerSubtext="OT hours"
+              showBadges={false}
+              showLegend={false}
+            />
+          </div>
+          <div className="w-[46%] shrink-0 space-y-1.5 overflow-y-auto" style={{ maxHeight: 232 }}>
+            {slices.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setSelected(s)}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                title={`Open ${s.label} overtime`}
+              >
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+                <span className="min-w-0 flex-1 truncate text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                  {s.label}
+                </span>
+                <span className="text-[12px] font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  {hoursLabel(s.minutes)}
+                </span>
+                <span className="w-9 text-right text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  {totalMinutes > 0 ? Math.round((s.minutes / totalMinutes) * 100) : 0}%
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -355,14 +330,14 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
         open={selected != null}
         onClose={() => setSelected(null)}
         title={selected ? `${selected.label} overtime` : 'Overtime'}
-        subtitle={`${GRAN_TITLE[granularity]} view · ${employee === ALL ? 'all employees' : employee}`}
+        subtitle={`${from === to ? 'Per-day detail' : 'Per-employee rollup'} · ${employee === ALL ? 'all employees' : employee}`}
         size="lg"
       >
         {!selected ? null : selected.rows.length === 0 ? (
           <p className="pb-6 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
             No OT rows in this period.
           </p>
-        ) : granularity === 'day' ? (
+        ) : from === to ? (
           <table className="w-full text-[12.5px]">
             <thead>
               <tr
