@@ -190,24 +190,44 @@ export default function AssistantRobot({ className, excited }: { className?: str
         </g>
       </g>
 
-      {/* reaction props */}
-      <g className="robot-hearts">
-        <path className="robot-float robot-float--a" d="M104 18 l-5 -5 a3 3 0 0 1 5 -3.5 a3 3 0 0 1 5 3.5 z" fill="#ff3d6e" />
-        <path className="robot-float robot-float--b" d="M118 30 l-4 -4 a2.4 2.4 0 0 1 4 -2.8 a2.4 2.4 0 0 1 4 2.8 z" fill="#ff7a9a" />
-        <path className="robot-float robot-float--c" d="M10 14 l-4 -4 a2.4 2.4 0 0 1 4 -2.8 a2.4 2.4 0 0 1 4 2.8 z" fill="#ff7a9a" />
+      {/* reaction emojis — big, floating up beside the robot, one set per mood */}
+      <g className="robot-emo robot-emo--love">
+        <text className="robot-float robot-float--a" x="-34" y="30" fontSize="44">💖</text>
+        <text className="robot-float robot-float--b" x="-10" y="-4" fontSize="36">💕</text>
+        <text className="robot-float robot-float--c" x="16" y="-20" fontSize="40">❤️</text>
+        <text className="robot-float robot-float--d" x="-44" y="4" fontSize="30">💗</text>
       </g>
-      <g className="robot-think">
-        <circle cx="104" cy="12" r="2.4" fill="#fff" stroke="#cbd5e1" />
-        <circle cx="111" cy="3" r="3.6" fill="#fff" stroke="#cbd5e1" />
-        <text x="121" y="-2" fontSize="16" fontWeight="800" fill="#6b4fb8" textAnchor="middle">?</text>
+      <g className="robot-emo robot-emo--dance">
+        <text className="robot-float robot-float--a" x="-34" y="30" fontSize="42">🎵</text>
+        <text className="robot-float robot-float--b" x="-8" y="-6" fontSize="38">🎶</text>
+        <text className="robot-float robot-float--c" x="16" y="-20" fontSize="36">✨</text>
+        <text className="robot-float robot-float--d" x="-46" y="2" fontSize="32">🎧</text>
       </g>
-      <g className="robot-spark">
-        <text x="110" y="10" fontSize="16" fontWeight="800" fill="#2f8cf5" textAnchor="middle">!</text>
-        <path d="M100 2 l2 5 M118 18 l-5 1 M114 -6 l-2 5" stroke="#2f8cf5" strokeWidth="2" strokeLinecap="round" />
+      <g className="robot-emo robot-emo--happy">
+        <text className="robot-float robot-float--a" x="-34" y="30" fontSize="44">😊</text>
+        <text className="robot-float robot-float--b" x="-8" y="-6" fontSize="38">⭐</text>
+        <text className="robot-float robot-float--c" x="16" y="-20" fontSize="34">✨</text>
+        <text className="robot-float robot-float--d" x="-46" y="4" fontSize="30">👍</text>
       </g>
-      <g className="robot-notes">
-        <text className="robot-float robot-float--a" x="108" y="16" fontSize="13" fill="#2f8cf5">♪</text>
-        <text className="robot-float robot-float--c" x="0" y="10" fontSize="12" fill="#6b4fb8">♫</text>
+      <g className="robot-emo robot-emo--wave">
+        <text className="robot-float robot-float--a" x="-36" y="24" fontSize="48">👋</text>
+        <text className="robot-float robot-float--b" x="-8" y="-10" fontSize="36">✨</text>
+        <text className="robot-float robot-float--c" x="-48" y="-2" fontSize="32">🤖</text>
+      </g>
+      <g className="robot-emo robot-emo--jump">
+        <text className="robot-float robot-float--a" x="-34" y="30" fontSize="44">🎉</text>
+        <text className="robot-float robot-float--b" x="-8" y="-8" fontSize="38">⭐</text>
+        <text className="robot-float robot-float--c" x="16" y="-22" fontSize="36">🚀</text>
+      </g>
+      <g className="robot-emo robot-emo--surprised">
+        <text className="robot-float robot-float--a" x="-30" y="26" fontSize="52">❗</text>
+        <text className="robot-float robot-float--b" x="-6" y="-8" fontSize="38">😮</text>
+        <text className="robot-float robot-float--c" x="-48" y="2" fontSize="30">⚡</text>
+      </g>
+      <g className="robot-emo robot-emo--think">
+        <text className="robot-float robot-float--a" x="-34" y="28" fontSize="46">💭</text>
+        <text className="robot-float robot-float--b" x="-6" y="-8" fontSize="42">❓</text>
+        <text className="robot-float robot-float--c" x="18" y="-22" fontSize="32">💡</text>
       </g>
     </svg>
   );
