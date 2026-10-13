@@ -9,12 +9,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { AuthShell } from '@/components/auth/AuthShell';
-import { AuthHeader, authField, authInput, authPrimary, AUTH_INK, AUTH_MUTED, AUTH_LINK, IconTile, MailIcon } from '@/components/auth/authStyles';
+import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 
-const INK = AUTH_INK;
-const MUTED = AUTH_MUTED;
-const LINK = AUTH_LINK;
+const BLUE = '#1d6fbf';
+const INK = '#1f2a37';
+const MUTED = '#6b7280';
+const LOGIN_LOGO_GRADIENT = {
+  '--logo-grad-1': '#071c58',
+  '--logo-grad-2': '#208bf8',
+  '--logo-grad-3': '#bfecff',
+} as React.CSSProperties;
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -44,36 +48,52 @@ export default function ForgotPasswordPage() {
     }
   };
 
-  const field = authField;
+  const field =
+    'flex h-12 w-full items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 transition focus-within:border-[#1d6fbf] focus-within:ring-2 focus-within:ring-[#1d6fbf]/15';
 
   return (
-    <AuthShell>
+    <div className="flex min-h-screen items-center justify-center bg-[#e8edf2] p-4">
+      <div className="w-full max-w-[420px] rounded-[28px] bg-white p-8 shadow-[0_20px_60px_-30px_rgba(15,23,42,0.35)] sm:p-10">
+        <SukiHrmsWordmark
+          accent="#2090FF"
+          gradient="light"
+          style={LOGIN_LOGO_GRADIENT}
+          className="mb-8 h-14 w-auto self-start text-[#2090FF]"
+        />
 
         {sent ? (
           <>
-            <AuthHeader title="Check your email" subtitle="We've sent a reset link if the account exists." />
-            <p className="mt-5 text-center text-xs" style={{ color: MUTED }}>
+            <h1 className="text-[22px] font-bold tracking-tight" style={{ color: INK }}>
+              Check your email
+            </h1>
+            <p className="mt-2 text-sm" style={{ color: MUTED }}>
               If an account exists for <span style={{ color: INK }}>{email}</span>, a password reset link
               has been sent. The link is valid for 1 hour.
             </p>
           </>
         ) : (
           <>
-            <AuthHeader title="Forgot your password?" subtitle="Enter your email and we'll send you a reset link." />
+            <h1 className="text-[22px] font-bold tracking-tight" style={{ color: INK }}>
+              Forgot your password?
+            </h1>
+            <p className="mt-1.5 text-sm" style={{ color: MUTED }}>
+              Enter your email and we&apos;ll send you a link to reset it.
+            </p>
 
-            <form onSubmit={handleSubmit} className="mt-7 space-y-3.5">
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
+                <label htmlFor="forgot-email" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
+                  Email
+                </label>
                 <div className={field}>
-                  <IconTile><MailIcon /></IconTile>
                   <input
                     id="forgot-email"
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter your email address"
-                    aria-label="Email"
-                    className={authInput}
+                    placeholder="Enter your email"
+                    className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
                     style={{ color: INK }}
                     autoComplete="email"
                     autoFocus
@@ -86,8 +106,8 @@ export default function ForgotPasswordPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className={authPrimary.className}
-                style={authPrimary.style}
+                className="h-12 w-full rounded-lg text-sm font-semibold text-white transition hover:brightness-105 disabled:opacity-60"
+                style={{ background: BLUE }}
               >
                 {loading ? 'Sending…' : 'Send reset link'}
               </button>
@@ -95,11 +115,12 @@ export default function ForgotPasswordPage() {
           </>
         )}
 
-        <p className="mt-6 text-center text-xs" style={{ color: MUTED }}>
-          <Link href="/login" className="font-semibold hover:underline" style={{ color: LINK }}>
+        <p className="mt-8 text-center text-[13px]" style={{ color: MUTED }}>
+          <Link href="/login" className="font-semibold hover:underline" style={{ color: BLUE }}>
             Back to login
           </Link>
         </p>
-    </AuthShell>
+      </div>
+    </div>
   );
 }
