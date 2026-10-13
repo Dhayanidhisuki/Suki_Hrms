@@ -2,7 +2,7 @@
 
 /**
  * Incentive Approval — the approver's queue for Double Machine & Other
- * Incentives. HR enters the amounts at Payroll → Processing and submits them;
+ * Incentives. HR enters the amounts at Workforce → Benefits and submits them;
  * they land here as "Submitted". The approver reviews the totals, then
  * approves, holds or returns (with a reason). Only approved rows are paid.
  * Whoever entered or submitted a row cannot approve it.
@@ -146,7 +146,7 @@ export default function IncentiveApprovalPage() {
           <p className="py-6 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
         ) : rows.length === 0 ? (
           <EmptyState compact title={tab === 'pending' ? 'Nothing waiting' : 'No decisions yet'}
-            description={tab === 'pending' ? 'When HR submits incentives from Payroll → Processing they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
+            description={tab === 'pending' ? 'When HR submits incentives from Workforce → Benefits they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
