@@ -253,8 +253,9 @@ export async function GET(
         let totalMinutes = 0;
         let parsedCount = 0;
         for (const s of shifts) {
-          const [sh, sm] = s.startTime.split(':').map(Number);
-          const [eh, em] = s.endTime.split(':').map(Number);
+          // "09.30"-style values exist in the master data — treat '.' as ':'.
+          const [sh, sm] = s.startTime.replace(/[.]/g, ':').split(':').map(Number);
+          const [eh, em] = s.endTime.replace(/[.]/g, ':').split(':').map(Number);
           if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) continue;
           const start = sh * 60 + sm;
           let end = eh * 60 + em;

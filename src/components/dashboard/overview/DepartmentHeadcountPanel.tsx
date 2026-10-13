@@ -11,11 +11,18 @@
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { OverlayModal } from '@/components/ui/OverlayModal';
-import { ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportDonutChart, useAccent } from '@/components/ui/ReportCharts';
 import { Panel, PanelEmpty } from './Panel';
 import type { OverviewData } from './types';
 
 const nf = new Intl.NumberFormat('en-IN');
+
+/** Donut slice order — accent leads, then the shared report palette. */
+function sliceColors(accent: string): string[] {
+  return [accent, '#10b981', '#f59e0b', '#f43f5e', '#a78bfa', '#38bdf8', '#94a3b8'];
+}
+
+const MAX_SLICES = 7;
 
 interface EmployeeListRow {
   id: number;
@@ -76,29 +83,67 @@ export function DepartmentHeadcountPanel({
       );
   }, [dept, employees]);
 
+  const accent = useAccent();
+  const colors = useMemo(() => sliceColors(accent), [accent]);
+
+  /** Departments sorted desc, top slices kept — the tail collapses into
+      "Other" so the ring stays readable when many departments exist. */
+  const slices = useMemo(() => {
+    const sorted = [...headcount.byDepartment].sort((a, b) => b.count - a.count);
+    const top = sorted.slice(0, MAX_SLICES);
+    const rest = sorted.slice(MAX_SLICES);
+    const list = rest.length > 0
+      ? [...top, { department: 'Other', count: rest.reduce((s, d) => s + d.count, 0) }]
+      : top;
+    return list.map((d, i) => ({ ...d, color: colors[i % colors.length] }));
+  }, [headcount.byDepartment, colors]);
+
+  const openDept = (name: string) => {
+    if (!name || name === 'Other') return;
+    loadMembers();
+    setDept(name);
+  };
+
   return (
     <Panel
       title="Headcount by Department"
-      caption={`Active employees · ${nf.format(headcount.total)} total · click a bar`}
+      caption={`Active employees · ${nf.format(headcount.total)} total · click a department`}
     >
       {headcount.byDepartment.length === 0 ? (
         <PanelEmpty message="No active employees with a department assigned." />
       ) : (
-        <div style={{ height: Math.max(220, headcount.byDepartment.length * 34) }}>
-          <ReportBarChart
-            data={headcount.byDepartment}
-            xKey="department"
-            yKey="count"
-            horizontal
-            categoryWidth={132}
-            seriesName="Employees"
-            onBarClick={(row) => {
-              const name = String((row as { department?: string }).department ?? '');
-              if (!name) return;
-              loadMembers();
-              setDept(name);
-            }}
-          />
+        <div className="flex items-center gap-4" style={{ height: 232 }}>
+          <div className="min-w-0 flex-1 chart-clickable" style={{ height: 232 }}>
+            <ReportDonutChart
+              data={slices.map((s) => ({ name: s.department, value: s.count, color: s.color }))}
+              centerLabel={nf.format(headcount.total)}
+              centerSubtext="employees"
+              showBadges={false}
+              showLegend={false}
+            />
+          </div>
+          <div className="w-[46%] shrink-0 space-y-2 overflow-y-auto" style={{ maxHeight: 232 }}>
+            {slices.map((s) => (
+              <button
+                key={s.department}
+                type="button"
+                onClick={() => openDept(s.department)}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                title={`Open ${s.department}`}
+              >
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+                <span className="min-w-0 flex-1 truncate text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                  {s.department}
+                </span>
+                <span className="text-[12px] font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  {nf.format(s.count)}
+                </span>
+                <span className="w-9 text-right text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  {headcount.total > 0 ? Math.round((s.count / headcount.total) * 100) : 0}%
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

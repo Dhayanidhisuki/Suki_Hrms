@@ -34,6 +34,37 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { verifyTokenJose } from '@/lib/jwt';
 import { disabledModuleKeys, moduleKeyForPath } from '@/lib/moduleCatalog';
+import { permissionModulesForRole } from '@/lib/rbac';
+
+/**
+ * HR-side surfaces — pages and the APIs that carry no per-handler permission
+ * check of their own. An ESS-only login (an employee with a role holding no
+ * permission) must never reach them, whatever the sidebar shows. This is the
+ * server-side half of the nav rule in Sidebar.tsx.
+ */
+/** prefix → permission modules, ANY of which unlocks it. [] = any HR permission. */
+const HR_ONLY_PAGE_RULES: Array<[string, string[]]> = [
+  ['/masters', ['masters']],
+  ['/payroll', ['payroll']],
+  ['/workforce', ['workforce']],
+  ['/employees', ['employee']],
+  ['/reports', ['payroll', 'workforce', 'employee']],
+  ['/recruitment', ['masters', 'employee']],
+  ['/dashboard/', []],
+  ['/admin', ['admin']],
+];
+/** Recruitment + JD APIs have no handler-level permission check. */
+const HR_ONLY_API_RULES: Array<[string, string[]]> = [
+  ['/api/recruitment', ['masters', 'employee']],
+  ['/api/jd-master', ['masters', 'employee']],
+  ['/api/performance/rating-scales', []],
+  ['/api/admin/organization-chart', ['admin', 'employee']],
+];
+
+function startsWithSegment(pathname: string, prefix: string) {
+  const p = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  return pathname === p || pathname.startsWith(`${p}/`);
+}
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -182,6 +213,26 @@ export async function proxy(request: NextRequest) {
             { error: 'This module is disabled for your company' },
             { status: 403 }
           );
+        }
+        return NextResponse.redirect(new URL('/', request.url));
+      }
+    }
+  }
+
+  // HR-side gate — superadmin is handled by its own section/routes.
+  if (payload.isSuperAdmin !== true) {
+    const rules = isApiRoute ? HR_ONLY_API_RULES : HR_ONLY_PAGE_RULES;
+    const rule = rules.find(([prefix]) => startsWithSegment(pathname, prefix));
+    if (rule) {
+      const roleId = payload.roleId !== undefined ? Number(payload.roleId) : null;
+      let allowed = false;
+      if (roleId !== null && payload.roleCode !== 'security') {
+        const modules = await permissionModulesForRole(roleId);
+        allowed = rule[1].length === 0 ? modules.length > 0 : rule[1].some((m) => modules.includes(m));
+      }
+      if (!allowed) {
+        if (isApiRoute) {
+          return NextResponse.json({ error: 'Forbidden — insufficient permissions' }, { status: 403 });
         }
         return NextResponse.redirect(new URL('/', request.url));
       }

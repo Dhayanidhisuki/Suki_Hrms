@@ -136,7 +136,7 @@ function OTRequestsInner() {
         </div>
       )}
 
-      <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>My Requests</h2>
           <Button variant="primary" onClick={() => setModalOpen(true)} disabled={!loading && !overtimeAllowed}>Submit Request</Button>

@@ -193,7 +193,7 @@ export default function MyApprovalHistoryPage() {
         }
       />
 
-      <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="card p-4">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="text-xs uppercase" style={{ color: 'var(--text-muted)' }}>Type</span>
           {MODULES.map((m) => {

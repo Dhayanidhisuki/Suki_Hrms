@@ -71,13 +71,13 @@ export default function ShiftChangePage() {
           <Spinner />
         </div>
       ) : requests.length === 0 ? (
-        <div className="rounded-lg border p-6 text-center text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}>
+        <div className="card p-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
           {showForm ? 'Create your first shift change request' : 'No shift change requests yet. Create one to change your work shift.'}
         </div>
       ) : (
         <div className="space-y-4">
           {requests.map((req) => (
-            <div key={req.id} className="rounded-lg border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+            <div key={req.id} className="card p-5">
               <div className="flex items-start justify-between">
                 <div className="flex-1">
                   <div className="flex items-center gap-3">

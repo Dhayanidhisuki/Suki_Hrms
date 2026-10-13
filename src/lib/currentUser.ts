@@ -31,6 +31,8 @@ export interface CurrentUser {
   employeeName: string | null;
   /** Module catalog keys disabled for this company by the superadmin. */
   disabledModules?: string[];
+  /** Top-level permission modules the role holds (masters, payroll, ...). */
+  permissionModules?: string[];
 }
 
 let inFlight: Promise<CurrentUser | null> | null = null;

@@ -17,6 +17,7 @@ import { ChevronRight } from 'lucide-react';
 import {
   Bar,
   BarChart,
+  CartesianGrid,
   Cell,
   LabelList,
   ReferenceLine,
@@ -53,27 +54,76 @@ function weekRangeLabel(sort: string): string | null {
   return `${s}–${e}`;
 }
 
-/** Mix a hex toward white — the "received" tint in the tools original. */
-function lightenHex(hex: string, amount = 0.5): string {
-  const raw = hex.replace('#', '');
-  if (raw.length !== 6) return hex;
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(raw.slice(i, i + 2), 16));
-  const mix = (c: number) => Math.round(c + (255 - c) * amount);
-  return `#${[mix(r), mix(g), mix(b)].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
-}
-
 interface ChartRow {
   label: string;
   sort: string;
   present: number;
   absent: number;
+  other: number;
   counted: number;
   rate: number;
   /** Positive → drawn up, negative → drawn down (stackOffset="sign"). */
-  presentUp: number;
-  absentDown: number;
+  presentUp?: number;
+  /** Absent + leave/other folded into one below-zero capsule. */
+  belowDown?: number;
   /** Untruncated name when the row is a person (employee-wise view). */
   full?: string;
+}
+
+/** Fully-rounded pill — rx capped at half the smaller side so a thin sliver
+ * still reads as a capsule rather than a squared-off bar. */
+function CapsuleBar(props: {
+  x?: number; y?: number; width?: number; height?: number;
+  fill?: string; fillOpacity?: number;
+  stroke?: string; strokeWidth?: number; strokeOpacity?: number;
+}) {
+  let { x = 0, y = 0, width = 0, height = 0 } = props;
+  const { fill, fillOpacity, stroke, strokeWidth, strokeOpacity } = props;
+  // Negative bars (the below-zero capsules) arrive with a negative height —
+  // recharts anchors `y` at the zero line, so flip the rect to its real box.
+  if (height < 0) { y += height; height = -height; }
+  if (width < 0) { x += width; width = -width; }
+  if (width === 0 || height === 0) return null;
+  return (
+    <rect
+      x={x} y={y} width={width} height={height}
+      rx={Math.min(width, height) / 2}
+      fill={fill}
+      fillOpacity={fillOpacity}
+      stroke={stroke}
+      strokeWidth={strokeWidth}
+      strokeOpacity={strokeOpacity}
+    />
+  );
+}
+
+/** X-axis tick for the period series: the hovered period is bold + primary. */
+function PeriodTick({
+  x,
+  y,
+  payload,
+  activeLabel,
+}: {
+  x?: string | number;
+  y?: string | number;
+  payload?: { value?: string };
+  activeLabel: string | null;
+}) {
+  if (x == null || y == null || !payload) return null;
+  const on = activeLabel != null && payload.value === activeLabel;
+  return (
+    <text
+      x={Number(x)}
+      y={Number(y) + 8}
+      dy={8}
+      textAnchor="middle"
+      fontSize={12}
+      fontWeight={on ? 700 : 400}
+      fill={on ? 'var(--text-primary)' : 'var(--text-muted)'}
+    >
+      {payload.value}
+    </text>
+  );
 }
 
 function OverviewTooltip({
@@ -81,51 +131,53 @@ function OverviewTooltip({
   payload,
   presentColor,
   absentColor,
+  otherColor,
 }: {
   active?: boolean;
   payload?: Array<{ payload?: ChartRow }>;
   presentColor: string;
   absentColor: string;
+  otherColor: string;
 }) {
   if (!active || !payload?.length) return null;
   const row = payload[0]?.payload;
   if (!row) return null;
 
   return (
-    <div className="min-w-[178px] rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] px-3.5 py-3 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.22)]">
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: presentColor }} />
-          <span className="text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
-            Present&nbsp; {nf.format(row.present)}
-          </span>
-          <span className="ml-auto text-[11px] font-semibold tabular-nums text-emerald-500">
-            {row.rate}%
+    <div className="min-w-[168px] max-w-[220px] rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] px-3.5 py-3 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.22)]">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-main)] pb-2">
+        <span className="text-[13px] font-bold leading-tight text-[var(--text-primary)]">
+          {row.full ?? row.label}
+        </span>
+        <span
+          className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+          style={{
+            color: presentColor,
+            backgroundColor: `color-mix(in srgb, ${presentColor} 12%, transparent)`,
+          }}
+        >
+          {row.rate}%
+        </span>
+      </div>
+      <div className="mt-2 space-y-1.5 text-[12px]">
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-[var(--text-secondary)]">Present:</span>
+          <span className="font-bold tabular-nums text-[var(--text-primary)]">{nf.format(row.present)}</span>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-[var(--text-secondary)]">Absent:</span>
+          <span className="font-bold tabular-nums" style={{ color: absentColor }}>
+            {nf.format(row.absent)}
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: absentColor }} />
-          <span className="text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
-            Absent&nbsp; {nf.format(row.absent)}
-          </span>
-        </div>
-        {row.counted - row.present - row.absent > 0 && (
-          <div className="flex items-center gap-2">
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full opacity-40"
-              style={{ backgroundColor: 'var(--text-muted)' }}
-            />
-            <span className="text-[13px] font-medium tabular-nums text-[var(--text-muted)]">
-              Leave / Other&nbsp; {nf.format(row.counted - row.present - row.absent)}
+        {(row.other ?? 0) > 0 && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-[var(--text-secondary)]">Leave:</span>
+            <span className="font-bold tabular-nums" style={{ color: otherColor }}>
+              {nf.format(row.other)}
             </span>
           </div>
         )}
-      </div>
-      <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-[var(--border-main)] pt-2">
-        <span className="text-[11px] text-[var(--text-muted)]">{row.full ?? row.label}</span>
-        <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
-          {nf.format(row.counted)} marked
-        </span>
       </div>
     </div>
   );
@@ -156,10 +208,9 @@ function rollUp(
         sort: b.sort,
         present: 0,
         absent: 0,
+        other: 0,
         counted: 0,
         rate: 0,
-        presentUp: 0,
-        absentDown: 0,
       };
       byPeriod.set(b.sort, row);
     }
@@ -173,8 +224,7 @@ function rollUp(
     .map((r) => ({
       ...r,
       rate: r.counted > 0 ? Number(((r.present / r.counted) * 100).toFixed(1)) : 0,
-      presentUp: r.present,
-      absentDown: r.absent > 0 ? -r.absent : 0,
+      other: r.counted - r.present - r.absent,
     }));
 }
 
@@ -306,7 +356,7 @@ function renderBarLabel(
         fill={inside ? insideFill : 'var(--text-muted)'}
         pointerEvents="none"
       >
-        {nf.format(Math.abs(v))}
+        {v < 0 ? `-${nf.format(-v)}` : nf.format(v)}
       </text>
     );
   };
@@ -370,7 +420,10 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const accent = useAccent();
   const presentColor = accent;
-  const absentColor = lightenHex(accent, 0.52);
+  /** Below-zero capsule — the dark navy pill from the reference. */
+  const belowColor = 'color-mix(in srgb, var(--text-primary) 82%, var(--bg-card))';
+  const absentColor = 'var(--color-danger)';
+  const otherColor = 'var(--color-warning)';
 
   // Defaulted rather than required: a client holding an older cached payload
   // has no attendanceOverview, and one missing field must not take the whole
@@ -445,7 +498,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
           label: shortLabel(b.employee),
           full: b.employee,
           sort: b.employee,
-          present: 0, absent: 0, counted: 0, rate: 0, presentUp: 0, absentDown: 0,
+          present: 0, absent: 0, other: 0, counted: 0, rate: 0,
         };
         map.set(b.employee, r);
       }
@@ -458,8 +511,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
       .map((r) => ({
         ...r,
         rate: r.counted > 0 ? Number(((r.present / r.counted) * 100).toFixed(1)) : 0,
-        presentUp: r.present,
-        absentDown: r.absent > 0 ? -r.absent : 0,
+        other: r.counted - r.present - r.absent,
       }));
   }, [employeeWise, empPeriod, active, granularity, department, unit]);
 
@@ -472,9 +524,10 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
         (t, r) => ({
           present: t.present + r.present,
           absent: t.absent + r.absent,
+          other: t.other + r.other,
           counted: t.counted + r.counted,
         }),
-        { present: 0, absent: 0, counted: 0 }
+        { present: 0, absent: 0, other: 0, counted: 0 }
       ),
     [plotRows]
   );
@@ -622,10 +675,13 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
       );
   }, [selected, granularity]);
 
-  // A symmetric domain keeps the zero line centred, so "mostly present" and
-  // "mostly absent" are read off the same scale.
-  const domainMax = useMemo(() => {
-    const max = plotRows.reduce((m, r) => Math.max(m, r.present, r.absent), 0);
+  // A symmetric domain keeps the zero line centred: the tallest upper band
+  // (present) and the tallest lower column (absent + leave/other) share one
+  // scale, and the padding leaves room for the capsule gaps.
+  // Asymmetric domain (reference: +300 up, -100 down): present and
+  // absent+leave each get their own nice-rounded ceiling, so a small absent
+  // count isn't squeezed into half the plot.
+  const niceMax = (max: number) => {
     const padded = max * 1.15;
     if (max === 0) return 4;
     if (padded <= 5) return Math.max(2, Math.ceil(padded));
@@ -634,13 +690,34 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
     if (padded <= 100) return Math.ceil(padded / 25) * 25;
     if (padded <= 500) return Math.ceil(padded / 50) * 50;
     return Math.ceil(padded / 100) * 100;
-  }, [plotRows]);
+  };
+  const upMax = useMemo(() => niceMax(plotRows.reduce((m, r) => Math.max(m, r.present), 0)), [plotRows]);
+  const downMax = useMemo(
+    () => niceMax(plotRows.reduce((m, r) => Math.max(m, r.absent + r.other), 0)),
+    [plotRows]
+  );
+  const yTicks = (() => {
+    const step = Math.max(1, Math.round(downMax / (downMax >= 50 ? 2 : 1)));
+    const t: number[] = [];
+    for (let v = -downMax; v <= upMax; v += step) t.push(v);
+    if (!t.includes(0)) t.push(0);
+    return t.sort((x, y) => x - y);
+  })();
 
-  const yTicks = [-domainMax, -Math.round(domainMax / 2), 0, Math.round(domainMax / 2), domainMax];
-  const radius: [number, number, number, number] = [14, 14, 2, 2];
+  /** Rows extended with the capsule values: present up, absent+leave folded
+      into a single below-zero pill (dark). */
+  const capsuleRows = useMemo(
+    () =>
+      plotRows.map((r) => ({
+        ...r,
+        presentUp: r.present,
+        belowDown: -(r.absent + r.other),
+      })),
+    [plotRows]
+  );
 
   return (
-    <section className="flex flex-col rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
+    <section className="flex flex-col card p-6">
       <div className="mb-1 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-[var(--text-primary)]">
@@ -649,17 +726,17 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
             {employeeWise
               ? `${empPeriodLabel ? `${empPeriodLabel} · ` : ''}per employee · ${scopeLabel}`
-              : `Present above · absent below · ${scopeLabel}`}
+              : `Present above · absent & leave below · ${scopeLabel}`}
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
+        <div className="inline-flex rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
           {(['week', 'month', 'year'] as const).map((option) => (
             <button
               key={option}
               type="button"
               onClick={() => setGranularity(option)}
-              className={`cursor-pointer rounded-md px-3 py-1.5 text-[11px] font-semibold capitalize transition-colors ${
+              className={`cursor-pointer rounded px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
                 granularity === option
                   ? 'bg-[var(--primary)] text-white'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -671,8 +748,8 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
         </div>
       </div>
 
-      <div className="mb-1 flex flex-wrap items-center justify-end gap-2">
-          <div className="inline-flex rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
             {(['department', 'unit', 'employee'] as const).map((d) => (
               <button
                 key={d}
@@ -682,7 +759,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                   // The employee filter belongs to the employee row set only.
                   if (d !== 'employee') setEmployee(ALL);
                 }}
-                className={`cursor-pointer rounded-md px-2.5 py-1.5 text-[11px] font-semibold capitalize transition-colors ${
+                className={`cursor-pointer rounded px-2 py-1 text-[11px] font-semibold capitalize transition-colors ${
                   dimension === d
                     ? 'bg-[var(--primary)] text-white'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -693,13 +770,14 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
             ))}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
           {dimension === 'employee' && (
             <select
               value={employee}
               onChange={(e) => setEmployee(e.target.value)}
               aria-label="Filter attendance by employee"
               disabled={loadingEmployees}
-              className="h-9 max-w-[220px] cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)] disabled:opacity-50"
+              className="h-7 max-w-[200px] cursor-pointer rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)] disabled:opacity-50"
             >
               <option value={ALL}>{loadingEmployees ? 'Loading…' : 'All Employees'}</option>
               {employees.map((e) => <option key={e} value={e}>{e}</option>)}
@@ -710,7 +788,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
             <button
               type="button"
               onClick={() => setEmployee(ALL)}
-              className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+              className="h-7 cursor-pointer rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
             >
               ← All employees
             </button>
@@ -720,7 +798,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
             value={department}
             onChange={(e) => setDepartment(e.target.value)}
             aria-label="Filter attendance by department"
-            className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
+            className="h-7 cursor-pointer rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
           >
             <option value={ALL}>All Departments</option>
             {departments.map((d) => (
@@ -732,16 +810,17 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
             value={unit}
             onChange={(e) => setUnit(e.target.value)}
             aria-label="Filter attendance by unit"
-            className="h-9 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
+            className="h-7 cursor-pointer rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
           >
             <option value={ALL}>All Units</option>
             {units.map((u) => (
               <option key={u} value={u}>{u}</option>
             ))}
           </select>
+          </div>
       </div>
 
-      <div className="mb-2 mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
+      <div className="mb-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--border-main)] pt-2.5">
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: presentColor }} />
           <span className="text-xs text-[var(--text-secondary)]">
@@ -752,6 +831,12 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
           <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: absentColor }} />
           <span className="text-xs text-[var(--text-secondary)]">
             Absent <b className="font-semibold tabular-nums text-[var(--text-primary)]">{nf.format(totals.absent)}</b>
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: otherColor }} />
+          <span className="text-xs text-[var(--text-secondary)]">
+            Leave / Other <b className="font-semibold tabular-nums text-[var(--text-primary)]">{nf.format(totals.other)}</b>
           </span>
         </div>
         <span className="ml-auto text-[11px] tabular-nums text-[var(--text-muted)]">
@@ -796,7 +881,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   layout="vertical"
-                  data={employeeRows}
+                  data={capsuleRows}
                   margin={{ top: 4, right: 34, left: 34, bottom: 4 }}
                   barCategoryGap="30%"
                   stackOffset="sign"
@@ -815,7 +900,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                     tickLine={false}
                     tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
                     tickFormatter={(v: number) => String(Math.abs(Math.round(v)))}
-                    domain={[-domainMax, domainMax]}
+                    domain={[-downMax, upMax]}
                     ticks={yTicks}
                     padding={{ left: 14, right: 14 }}
                     allowDataOverflow
@@ -840,6 +925,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                         payload={props.payload as unknown as Array<{ payload?: ChartRow }>}
                         presentColor={presentColor}
                         absentColor={absentColor}
+                        otherColor={otherColor}
                       />
                     )}
                   />
@@ -850,8 +936,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                     className="grow-x"
                     fill={presentColor}
                     maxBarSize={16}
-                    minPointSize={4}
-                    radius={[0, 10, 10, 0]}
+                    shape={<CapsuleBar />}
                     {...BAR_ANIMATION}
                     onMouseEnter={(_, index) => setActiveIndex(index)}
                   >
@@ -869,26 +954,25 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                     ))}
                   </Bar>
                   <Bar
-                    dataKey="absentDown"
-                    name="Absent"
+                    dataKey="belowDown"
+                    name="Absent + Leave"
                     stackId="mirror"
                     className="grow-left"
-                    fill={absentColor}
+                    fill={belowColor}
                     maxBarSize={16}
-                    minPointSize={4}
-                    radius={[10, 0, 0, 10]}
+                    shape={<CapsuleBar />}
                     {...BAR_ANIMATION_STAGGER}
                     onMouseEnter={(_, index) => setActiveIndex(index)}
                   >
                     <LabelList
-                      dataKey="absentDown"
+                      dataKey="belowDown"
                       position="left"
-                      content={renderBarLabel('left', 'var(--text-primary)')}
+                      content={renderBarLabel('left', '#fff')}
                     />
                     {employeeRows.map((_, index) => (
                       <Cell
-                        key={`absent-${index}`}
-                        fill={absentColor}
+                        key={`below-${index}`}
+                        fill={belowColor}
                         fillOpacity={activeIndex == null || activeIndex === index ? 1 : 0.28}
                       />
                     ))}
@@ -899,7 +983,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
           </div>
         )
       ) : (
-        <div className="chart-clickable w-full" style={{ height: 268 }}>
+        <div className="chart-clickable w-full" style={{ height: 440 }}>
           {chartData.length === 0 ? (
             <div className="flex h-full items-center justify-center rounded-xl border border-dashed px-4 text-center text-[12.5px]"
                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
@@ -908,10 +992,14 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={chartData}
+                data={capsuleRows}
                 margin={{ top: 20, right: 8, left: 4, bottom: 4 }}
-                barCategoryGap="38%"
+                barCategoryGap="30%"
                 stackOffset="sign"
+                onMouseMove={(state) => {
+                  const i = Number((state as { activeTooltipIndex?: unknown })?.activeTooltipIndex);
+                  setActiveIndex(Number.isInteger(i) ? i : null);
+                }}
                 onMouseLeave={() => setActiveIndex(null)}
                 onClick={(state) => {
                   // Whole-band click: anywhere in the period column opens the
@@ -920,12 +1008,22 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                   if (Number.isInteger(i)) openDetail(chartData[i] ?? null);
                 }}
               >
+                <CartesianGrid
+                  vertical={false}
+                  stroke="var(--border-main)"
+                  strokeDasharray="3 6"
+                  strokeOpacity={0.55}
+                />
                 <XAxis
                   dataKey="label"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
-                  dy={8}
+                  tick={(props) => (
+                    <PeriodTick
+                      {...props}
+                      activeLabel={activeIndex != null ? (capsuleRows[activeIndex]?.label ?? null) : null}
+                    />
+                  )}
                 />
                 <YAxis
                   axisLine={false}
@@ -934,7 +1032,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                   // The lower half counts absences, so it reads as a magnitude
                   // rather than a negative number of people.
                   tickFormatter={(v: number) => String(Math.abs(Math.round(v)))}
-                  domain={[-domainMax, domainMax]}
+                  domain={[-downMax, upMax]}
                   ticks={yTicks}
                   width={42}
                   allowDataOverflow
@@ -950,6 +1048,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                       payload={props.payload as unknown as Array<{ payload?: ChartRow }>}
                       presentColor={presentColor}
                       absentColor={absentColor}
+                      otherColor={otherColor}
                     />
                   )}
                 />
@@ -958,9 +1057,8 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                   name="Present"
                   stackId="mirror"
                   fill={presentColor}
-                  maxBarSize={24}
-                  minPointSize={4}
-                  radius={radius}
+                  maxBarSize={68}
+                  shape={<CapsuleBar />}
                   {...BAR_ANIMATION}
                   onMouseEnter={(_, index) => setActiveIndex(index)}
                 >
@@ -969,38 +1067,47 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
                     position="top"
                     content={renderBarLabel('top', '#fff')}
                   />
-                  {chartData.map((_, index) => (
-                    <Cell
-                      key={`present-${index}`}
-                      fill={presentColor}
-                      fillOpacity={activeIndex == null || activeIndex === index ? 1 : 0.28}
-                    />
-                  ))}
+                  {capsuleRows.map((_, index) => {
+                    const on = activeIndex === index;
+                    return (
+                      <Cell
+                        key={`present-${index}`}
+                        fill={on ? `color-mix(in srgb, ${presentColor} 82%, white)` : presentColor}
+                        stroke={on ? presentColor : undefined}
+                        strokeWidth={on ? 3 : 0}
+                        strokeOpacity={0.3}
+                      />
+                    );
+                  })}
                 </Bar>
                 <Bar
-                  dataKey="absentDown"
-                  name="Absent"
+                  dataKey="belowDown"
+                  name="Absent + Leave"
                   stackId="mirror"
                   className="grow-down"
-                  fill={absentColor}
-                  maxBarSize={24}
-                  minPointSize={4}
-                  radius={radius}
+                  fill={belowColor}
+                  maxBarSize={68}
+                  shape={<CapsuleBar />}
                   {...BAR_ANIMATION_STAGGER}
                   onMouseEnter={(_, index) => setActiveIndex(index)}
                 >
                   <LabelList
-                    dataKey="absentDown"
+                    dataKey="belowDown"
                     position="bottom"
-                    content={renderBarLabel('bottom', 'var(--text-primary)')}
+                    content={renderBarLabel('bottom', '#fff')}
                   />
-                  {chartData.map((_, index) => (
-                    <Cell
-                      key={`absent-${index}`}
-                      fill={absentColor}
-                      fillOpacity={activeIndex == null || activeIndex === index ? 1 : 0.28}
-                    />
-                  ))}
+                  {capsuleRows.map((_, index) => {
+                    const on = activeIndex === index;
+                    return (
+                      <Cell
+                        key={`below-${index}`}
+                        fill={belowColor}
+                        stroke={on ? 'var(--text-muted)' : undefined}
+                        strokeWidth={on ? 3 : 0}
+                        strokeOpacity={0.45}
+                      />
+                    );
+                  })}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>

@@ -12,7 +12,8 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
-import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
+import { AuthShell } from '@/components/auth/AuthShell';
+import { AuthHeader, authField, authInput, authPrimary, AUTH_INK, AUTH_MUTED, AUTH_LINK, IconTile, LockIcon } from '@/components/auth/authStyles';
 
 function VisibilityToggle({ shown, onToggle, label }: { shown: boolean; onToggle: () => void; label: string }) {
   return (
@@ -28,14 +29,9 @@ function VisibilityToggle({ shown, onToggle, label }: { shown: boolean; onToggle
   );
 }
 
-const BLUE = '#1d6fbf';
-const INK = '#1f2a37';
-const MUTED = '#6b7280';
-const LOGIN_LOGO_GRADIENT = {
-  '--logo-grad-1': '#071c58',
-  '--logo-grad-2': '#208bf8',
-  '--logo-grad-3': '#bfecff',
-} as React.CSSProperties;
+const INK = AUTH_INK;
+const MUTED = AUTH_MUTED;
+const LINK = AUTH_LINK;
 
 type TokenState = 'checking' | 'valid' | 'invalid';
 
@@ -99,61 +95,37 @@ function ResetPasswordForm() {
     }
   };
 
-  const field =
-    'flex h-12 w-full items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 transition focus-within:border-[#1d6fbf] focus-within:ring-2 focus-within:ring-[#1d6fbf]/15';
+  const field = authField;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#e8edf2] p-4">
-      <div className="w-full max-w-[420px] rounded-[28px] bg-white p-8 shadow-[0_20px_60px_-30px_rgba(15,23,42,0.35)] sm:p-10">
-        <SukiHrmsWordmark
-          accent="#2090FF"
-          gradient="light"
-          style={LOGIN_LOGO_GRADIENT}
-          className="mb-8 h-14 w-auto self-start text-[#2090FF]"
-        />
+    <AuthShell>
 
         {tokenState === 'checking' ? (
-          <p className="text-sm" style={{ color: MUTED }}>Checking your link…</p>
+          <p className="text-center text-sm" style={{ color: MUTED }}>Checking your link…</p>
         ) : tokenState === 'invalid' ? (
           <>
-            <h1 className="text-[22px] font-bold tracking-tight" style={{ color: INK }}>
-              This link is invalid or expired
-            </h1>
-            <p className="mt-2 text-sm" style={{ color: MUTED }}>
-              Reset links are only valid for 1 hour, and only once. Request a new one and try again.
+            <AuthHeader title="This link is invalid or expired" subtitle="Reset links are valid for 1 hour, and only once." />
+            <p className="mt-5 text-center text-xs" style={{ color: MUTED }}>
+              Request a new one and try again.
             </p>
             <Link
               href="/forgot-password"
-              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-lg text-sm font-semibold text-white transition hover:brightness-105"
-              style={{ background: BLUE }}
+              className={`mt-6 inline-flex items-center justify-center ${authPrimary.className}`}
+              style={authPrimary.style}
             >
               Request a new link
             </Link>
           </>
         ) : done ? (
-          <>
-            <h1 className="text-[22px] font-bold tracking-tight" style={{ color: INK }}>
-              Password reset
-            </h1>
-            <p className="mt-2 text-sm" style={{ color: MUTED }}>
-              Your password has been updated. Taking you to login…
-            </p>
-          </>
+          <AuthHeader title="Password reset" subtitle="Your password has been updated. Taking you to login…" />
         ) : (
           <>
-            <h1 className="text-[22px] font-bold tracking-tight" style={{ color: INK }}>
-              Set a new password
-            </h1>
-            <p className="mt-1.5 text-sm" style={{ color: MUTED }}>
-              Choose a new password for your account.
-            </p>
+            <AuthHeader title="Set a new password" subtitle="Choose a new password for your account." />
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <form onSubmit={handleSubmit} className="mt-7 space-y-3.5">
               <div>
-                <label htmlFor="new-password" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
-                  New password
-                </label>
                 <div className={field}>
+                  <IconTile><LockIcon /></IconTile>
                   <input
                     id="new-password"
                     type={showNew ? 'text' : 'password'}
@@ -161,8 +133,9 @@ function ResetPasswordForm() {
                     minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 8 characters"
-                    className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
+                    placeholder="New password (at least 8 characters)"
+                    aria-label="New password"
+                    className={authInput}
                     style={{ color: INK }}
                     autoComplete="new-password"
                     autoFocus
@@ -172,18 +145,17 @@ function ResetPasswordForm() {
               </div>
 
               <div>
-                <label htmlFor="confirm-password" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
-                  Confirm password
-                </label>
                 <div className={field}>
+                  <IconTile><LockIcon /></IconTile>
                   <input
                     id="confirm-password"
                     type={showConfirm ? 'text' : 'password'}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your new password"
-                    className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
+                    placeholder="Confirm new password"
+                    aria-label="Confirm password"
+                    className={authInput}
                     style={{ color: INK }}
                     autoComplete="new-password"
                   />
@@ -191,13 +163,13 @@ function ResetPasswordForm() {
                 </div>
               </div>
 
-              {error && <p className="text-[13px]" style={{ color: '#dc2626' }}>{error}</p>}
+              {error && <p className="text-center text-xs" style={{ color: '#dc2626' }}>{error}</p>}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="h-12 w-full rounded-lg text-sm font-semibold text-white transition hover:brightness-105 disabled:opacity-60"
-                style={{ background: BLUE }}
+                className={authPrimary.className}
+                style={authPrimary.style}
               >
                 {loading ? 'Saving…' : 'Reset password'}
               </button>
@@ -206,20 +178,19 @@ function ResetPasswordForm() {
         )}
 
         {!done && (
-          <p className="mt-8 text-center text-[13px]" style={{ color: MUTED }}>
-            <Link href="/login" className="font-semibold hover:underline" style={{ color: BLUE }}>
+          <p className="mt-6 text-center text-xs" style={{ color: MUTED }}>
+            <Link href="/login" className="font-semibold hover:underline" style={{ color: LINK }}>
               Back to login
             </Link>
           </p>
         )}
-      </div>
-    </div>
+    </AuthShell>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[#e8edf2]" />}>
+    <Suspense fallback={<AuthShell><div /></AuthShell>}>
       <ResetPasswordForm />
     </Suspense>
   );

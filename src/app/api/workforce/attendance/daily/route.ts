@@ -16,7 +16,7 @@ import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
 
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
-import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWithOverride } from '@/lib/biometricConversion';
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
@@ -80,6 +80,8 @@ export async function GET(request: NextRequest) {
       lateMinutes: 0,
       earlyOutMinutes: 0,
       otMinutesCalculated: 0,
+      permissionOverrideMinutes: null,
+      metricsManual: false,
       remarks: null,
       inSource: null,
       outSource: null,
@@ -89,9 +91,68 @@ export async function GET(request: NextRequest) {
       outLatitude: null,
       outLongitude: null,
       employee: emp,
-      shiftMaster: null,
+      shiftMaster: null as { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null,
     };
   });
+
+  // Rows whose DailyAttendance carries no shiftMasterId would never get
+  // late/early/OT/LOM calculated ("some days it doesn't calculate"). Resolve
+  // the employee's roster shift for the date — the same precedence the
+  // biometric conversion uses (day override > rotation slot > JobInfo fixed
+  // shift) — and attach it so the table, the edit modal's live recalc and
+  // the LOM grace all see the real shift. Batched: three queries total,
+  // regardless of headcount.
+  const noShiftIds = employees.filter((e) => !byEmployeeId.get(e.id)?.shiftMasterId).map((e) => e.id);
+  if (noShiftIds.length > 0) {
+    const [jobInfos, overrides] = await Promise.all([
+      prisma.jobInfo.findMany({
+        where: { employeeId: { in: noShiftIds }, effectiveTo: null },
+        select: { employeeId: true, shiftAssignmentType: true, shiftMasterId: true, shiftRotationPlanId: true },
+      }),
+      prisma.shiftAssignmentOverride.findMany({
+        where: { employeeId: { in: noShiftIds }, date },
+        include: { shiftMaster: true },
+      }),
+    ]);
+    const planIds = [...new Set(jobInfos.filter((j) => j.shiftAssignmentType === 'ROTATIONAL' && j.shiftRotationPlanId).map((j) => j.shiftRotationPlanId!))];
+    const generalIds = [...new Set(jobInfos.map((j) => j.shiftMasterId).filter((x): x is number => !!x))];
+    const [plans, generalMasters] = await Promise.all([
+      planIds.length
+        ? prisma.shiftRotationPlan.findMany({
+            where: { id: { in: planIds } },
+            include: { slots: { orderBy: { sequenceOrder: 'asc' }, include: { shiftMaster: true } } },
+          })
+        : Promise.resolve([]),
+      generalIds.length ? prisma.shiftMaster.findMany({ where: { id: { in: generalIds } } }) : Promise.resolve([]),
+    ]);
+    const jobByEmp = new Map(jobInfos.map((j) => [j.employeeId, j]));
+    const overrideByEmp = new Map(overrides.map((o) => [o.employeeId, o]));
+    const masterById = new Map<number, { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number }>();
+    for (const m of generalMasters) masterById.set(m.id, m);
+    for (const p of plans) for (const s of p.slots) masterById.set(s.shiftMaster.id, s.shiftMaster);
+    for (const o of overrides) masterById.set(o.shiftMaster.id, o.shiftMaster);
+
+    const resolveShiftFor = (employeeId: number) => {
+      const o = overrideByEmp.get(employeeId);
+      if (o) return o.shiftMaster;
+      const j = jobByEmp.get(employeeId);
+      if (!j) return null;
+      if (j.shiftAssignmentType === 'ROTATIONAL' && j.shiftRotationPlanId) {
+        const plan = plans.find((p) => p.id === j.shiftRotationPlanId);
+        if (plan && plan.slots.length > 0) {
+          // Same weekly-cycle math as resolveDailyShift in biometricConversion.
+          const weeks = Math.floor((date.getTime() - plan.anchorDate.getTime()) / (7 * 24 * 60 * 60 * 1000));
+          const idx = ((weeks % plan.slots.length) + plan.slots.length) % plan.slots.length;
+          return plan.slots[idx].shiftMaster;
+        }
+      }
+      return j.shiftMasterId ? masterById.get(j.shiftMasterId) ?? null : null;
+    };
+
+    for (const r of records) {
+      if (!r.shiftMaster) r.shiftMaster = resolveShiftFor(r.employeeId);
+    }
+  }
 
   // Load OT plan + LOM config so the API can return computed LOM (after shift
   // grace) and OT payable (after threshold) for each row — matching payroll.
@@ -114,7 +175,9 @@ export async function GET(request: NextRequest) {
     const shift = r.shiftMaster
       ? { startTime: r.shiftMaster.startTime, endTime: r.shiftMaster.endTime, graceMinutes: r.shiftMaster.graceMinutes }
       : null;
-    const permissionExcusedMinutes = excusedMinutesFor(permissionExcused, r.employeeId, r.date);
+    // An HR-set override replaces the approved-request sum for the day.
+    const permissionExcusedMinutes =
+      r.permissionOverrideMinutes ?? excusedMinutesFor(permissionExcused, r.employeeId, r.date);
     const lomMinutes = computeLomMinutes(r.lateMinutes, r.earlyOutMinutes, shift, lomConfig ? { graceMinutesExempt: lomConfig.graceMinutesExempt, dailyLomCap: lomConfig.dailyLomCap } : null, permissionExcusedMinutes);
     const otPayableMinutes = computeOtPayableMinutes(
       r.otMinutesCalculated,
@@ -159,7 +222,9 @@ export async function POST(request: NextRequest) {
   if (linked.length > 0) return NextResponse.json({ error: linkedLeaveMessage(linked) }, { status: 409 });
 
   const userId = Number(request.headers.get('x-user-id'));
-  const { employeeId, date, ...rest } = parsed.data;
+  // manualMetrics is a save-behavior flag, not a column — strip it from the
+  // payload before it can land in `dataToSave`.
+  const { employeeId, date, manualMetrics, ...rest } = parsed.data;
 
   // Auto-calculate late/early/OT/working from in/out times + assigned shift
   // master, so manual entry doesn't require HR to compute these by hand.
@@ -167,6 +232,9 @@ export async function POST(request: NextRequest) {
   // load it and recompute. This keeps the stored values consistent with the
   // shift's start/end/grace — the same source payroll uses.
   let shiftMasterId = rest.shiftMasterId ?? null;
+  // True while the row's minute metrics are hand-keyed rather than computed.
+  // Stays true across saves that don't touch the inputs; a recompute clears it.
+  let metricsManual = !!manualMetrics;
   let computed = {
     workingMinutes: rest.workingMinutes ?? 0,
     lateMinutes: rest.lateMinutes ?? 0,
@@ -175,21 +243,50 @@ export async function POST(request: NextRequest) {
   };
 
   if (rest.inTime && rest.outTime) {
+    const existing = await prisma.dailyAttendance.findUnique({
+      where: { employeeId_date: { employeeId, date } },
+      select: { shiftMasterId: true, inTime: true, outTime: true, metricsManual: true },
+    });
     // If no shiftMasterId in payload, check the existing row
     if (!shiftMasterId) {
-      const existing = await prisma.dailyAttendance.findUnique({
-        where: { employeeId_date: { employeeId, date } },
-        select: { shiftMasterId: true },
-      });
       shiftMasterId = existing?.shiftMasterId ?? null;
     }
-    if (shiftMasterId) {
-      const sm = await prisma.shiftMaster.findUnique({
-        where: { id: shiftMasterId },
-        select: { startTime: true, endTime: true, graceMinutes: true },
-      });
-      if (sm) {
-        computed = computeAttendanceMetrics(rest.inTime, rest.outTime, sm);
+    // Still none? The day's roster shift (day override > rotation slot >
+    // JobInfo fixed shift) is the same one biometric sync stamps — a
+    // manually keyed row gets late/early/OT/LOM calculated too.
+    if (!shiftMasterId) {
+      const config = await resolveEmployeeShiftConfig(employeeId);
+      shiftMasterId = (await resolveDailyShiftWithOverride(employeeId, date, config)).shiftMasterId;
+    }
+    // Recompute only when the inputs the metrics derive from actually
+    // changed. Identical in/out + shift with different minutes means a
+    // deliberate manual correction from an earlier save — re-saving the row
+    // for an unrelated edit (remarks, status) must not clobber it.
+    const inputsChanged =
+      !existing ||
+      shiftMasterId !== existing.shiftMasterId ||
+      existing.inTime?.getTime() !== new Date(rest.inTime).getTime() ||
+      existing.outTime?.getTime() !== new Date(rest.outTime).getTime();
+    metricsManual = !!manualMetrics || (!inputsChanged && (existing?.metricsManual ?? false));
+    // Skip the auto-calc entirely when HR flagged the minute fields as
+    // manual overrides — the submitted values are authoritative then.
+    if (!manualMetrics && inputsChanged) {
+      if (shiftMasterId) {
+        const sm = await prisma.shiftMaster.findUnique({
+          where: { id: shiftMasterId },
+          select: { startTime: true, endTime: true, graceMinutes: true },
+        });
+        if (sm) {
+          computed = computeAttendanceMetrics(rest.inTime, rest.outTime, sm);
+        }
+      } else {
+        // No shift anywhere — late/early/OT have no reference, but working
+        // minutes (out - in, overnight-aware) still compute.
+        const inD = new Date(rest.inTime);
+        const outD = new Date(rest.outTime);
+        let mins = outD.getUTCHours() * 60 + outD.getUTCMinutes() - (inD.getUTCHours() * 60 + inD.getUTCMinutes());
+        if (outD.toISOString().slice(0, 10) !== inD.toISOString().slice(0, 10) || mins < 0) mins += 24 * 60;
+        computed.workingMinutes = Math.max(0, mins);
       }
     }
   }
@@ -197,6 +294,7 @@ export async function POST(request: NextRequest) {
   const dataToSave = {
     ...rest,
     shiftMasterId,
+    metricsManual,
     workingMinutes: computed.workingMinutes,
     lateMinutes: computed.lateMinutes,
     earlyOutMinutes: computed.earlyOutMinutes,

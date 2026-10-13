@@ -11,9 +11,15 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
 import { DataTable, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
+
+/** The four minute fields normally derived from in/out + shift. Typing into
+ * one marks it a manual override — the server then saves it verbatim instead
+ * of recomputing it. */
+const METRIC_FIELDS = ['workingMinutes', 'lateMinutes', 'earlyOutMinutes', 'otMinutesCalculated'] as const;
 
 interface EmployeeOption {
   id: number;
@@ -45,6 +51,8 @@ interface AttendanceRow {
   lomMinutes: number;
   otPayableMinutes: number;
   permissionExcusedMinutes?: number;
+  permissionOverrideMinutes?: number | null;
+  metricsManual?: boolean;
   remarks: string | null;
   inSource: string | null;
   outSource: string | null;
@@ -175,7 +183,8 @@ function wallClockMinutes(iso: string): number {
 
 /** "18:30" / "18:30:00" → minutes past midnight; null if unparseable. */
 function hhmmToMinutes(hhmm: string | null | undefined): number | null {
-  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm ?? '');
+  // Shift masters may carry "09.30" as well as "09:30".
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(hhmm ?? '');
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
@@ -266,6 +275,9 @@ export default function DailyAttendancePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<AttendanceRow | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
+  // Minute fields the user typed into directly — saved verbatim, and they
+  // opt out of the in/out-triggered recalc. Reset per modal open.
+  const [manualFields, setManualFields] = useState<Set<string>>(new Set());
 
   const [whyRow, setWhyRow] = useState<AttendanceRow | null>(null);
   const [whyLoading, setWhyLoading] = useState(false);
@@ -430,37 +442,103 @@ export default function DailyAttendancePage() {
 
   const fields: FieldDef[] = [
     { name: 'employeeId', label: 'Employee', type: 'select', required: true, options: employeeOptions, disabled: !!editingRow },
-    { name: 'shiftMasterId', label: 'Shift', type: 'select', options: shiftOptions, helpText: 'Used to auto-calculate late/early/OT/LOM' },
+    { name: 'shiftMasterId', label: 'Shift', type: 'select', options: shiftOptions, helpText: 'Pre-fills from the employee roster when unset — drives late/early/OT/LOM' },
     { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS_OPTIONS },
     { name: 'inTime', label: 'In Time', type: 'time', helpText: 'e.g. 09:30' },
     { name: 'outTime', label: 'Out Time', type: 'time', helpText: 'e.g. 18:40' },
-    { name: 'workingMinutes', label: 'Working Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
-    { name: 'lateMinutes', label: 'Late Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
-    { name: 'earlyOutMinutes', label: 'Early-Out Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
-    { name: 'otMinutesCalculated', label: 'OT Minutes (raw)', type: 'number', helpText: 'Auto-calculated from in/out + shift' },
+    { name: 'workingMinutes', label: 'Working Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
+    { name: 'lateMinutes', label: 'Late Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
+    { name: 'earlyOutMinutes', label: 'Early-Out Minutes', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
+    { name: 'otMinutesCalculated', label: 'OT Minutes (raw)', type: 'number', helpText: 'Auto-calculated from in/out + shift — type a value to override' },
+    { name: 'permissionMinutes', label: 'Permission (min)', type: 'number', helpText: 'Excused from LOM — approved requests fill this; edit to set the day\'s total manually' },
     { name: 'remarks', label: 'Remarks', type: 'textarea', required: isCorrection, helpText: isCorrection ? 'Required when correcting a record' : undefined },
   ];
 
+  /**
+   * Live metric recalc for the form: editing In/Out/Shift recomputes the
+   * four minute fields with the same helper the server uses — except fields
+   * flagged manual, which keep the typed value. Typing into a metric field
+   * flags it manual.
+   */
+  const handleAttendanceFieldChange = useCallback(
+    (
+      name: string,
+      _value: string | number | boolean,
+      values: Record<string, string | number | boolean | undefined>
+    ) => {
+      if ((METRIC_FIELDS as readonly string[]).includes(name)) {
+        setManualFields((prev) => new Set(prev).add(name));
+        return;
+      }
+      if (name !== 'inTime' && name !== 'outTime' && name !== 'shiftMasterId') return;
+      const sm = shiftMasters.find((s) => s.id === Number(values.shiftMasterId));
+      const inT = values.inTime ? String(values.inTime) : '';
+      const outT = values.outTime ? String(values.outTime) : '';
+      if (!inT || !outT) return;
+      if (!sm) {
+        // No shift to measure late/early/OT against — but working minutes
+        // (out - in, overnight-aware) still compute.
+        if (manualFields.has('workingMinutes')) return;
+        const [ih, im] = inT.split(':').map(Number);
+        const [oh, om] = outT.split(':').map(Number);
+        let w = oh * 60 + om - (ih * 60 + im);
+        if (w < 0) w += 24 * 60;
+        return { workingMinutes: Math.max(0, w) };
+      }
+      const computed = computeAttendanceMetrics(
+        `${date}T${inT}:00.000Z`,
+        `${date}T${outT}:00.000Z`,
+        { startTime: sm.startTime, endTime: sm.endTime, graceMinutes: sm.graceMinutes }
+      );
+      const patch: Record<string, number> = {};
+      for (const k of METRIC_FIELDS) if (!manualFields.has(k)) patch[k] = computed[k];
+      return patch;
+    },
+    [shiftMasters, date, manualFields]
+  );
+
   const handleAdd = () => {
     setEditingRow(null);
+    setManualFields(new Set());
     setInitialValues({ date, status: 'Present', workingMinutes: 0, lateMinutes: 0, earlyOutMinutes: 0, otMinutesCalculated: 0 });
     setModalOpen(true);
   };
 
   const handleEdit = (row: AttendanceRow) => {
     setEditingRow(row);
+    const inT = wallClockHHMM(row.inTime);
+    const outT = wallClockHHMM(row.outTime);
+    const sm = row.shiftMaster;
+    // A row whose metrics were keyed by hand keeps them exactly as stored
+    // (all four flagged manual — the banner explains it). Every other row
+    // gets a fresh compute on open, so stale stored values self-heal on
+    // the next save instead of silently persisting.
+    const isManualRow = !!row.metricsManual;
+    setManualFields(isManualRow ? new Set(METRIC_FIELDS) : new Set());
+    const fresh =
+      !isManualRow && inT && outT && sm
+        ? computeAttendanceMetrics(
+            `${date}T${inT}:00.000Z`,
+            `${date}T${outT}:00.000Z`,
+            { startTime: sm.startTime, endTime: sm.endTime, graceMinutes: sm.graceMinutes }
+          )
+        : null;
     setInitialValues({
       employeeId: row.employeeId,
       shiftMasterId: row.shiftMaster?.id ?? '',
       // 'NoRecord' isn't a real pickable status (see STATUS_OPTIONS) — default
       // a placeholder row to 'Present' same as a brand-new mark.
       status: row.status === 'NoRecord' ? 'Present' : row.status,
-      inTime: wallClockHHMM(row.inTime),
-      outTime: wallClockHHMM(row.outTime),
-      workingMinutes: row.workingMinutes,
-      lateMinutes: row.lateMinutes,
-      earlyOutMinutes: row.earlyOutMinutes,
-      otMinutesCalculated: row.otMinutesCalculated,
+      inTime: inT,
+      outTime: outT,
+      workingMinutes: fresh?.workingMinutes ?? row.workingMinutes,
+      lateMinutes: fresh?.lateMinutes ?? row.lateMinutes,
+      earlyOutMinutes: fresh?.earlyOutMinutes ?? row.earlyOutMinutes,
+      otMinutesCalculated: fresh?.otMinutesCalculated ?? row.otMinutesCalculated,
+      // Prefill with the day's effective excused minutes (manual override
+      // when one was already set, else the approved-request sum) so the
+      // field shows what LOM is currently deducting.
+      permissionMinutes: row.permissionOverrideMinutes ?? row.permissionExcusedMinutes ?? 0,
       remarks: row.remarks ?? '',
     });
     setModalOpen(true);
@@ -478,6 +556,13 @@ export default function DailyAttendancePage() {
       lateMinutes: Number(values.lateMinutes) || 0,
       earlyOutMinutes: Number(values.earlyOutMinutes) || 0,
       otMinutesCalculated: Number(values.otMinutesCalculated) || 0,
+      manualMetrics: manualFields.size > 0,
+      // Only sent when the user actually changed the prefilled value — an
+      // untouched field means "keep deriving from approved requests", not
+      // "freeze the current number as an override".
+      ...(Number(values.permissionMinutes) || 0) !== (Number(initialValues.permissionMinutes) || 0)
+        ? { permissionOverrideMinutes: Number(values.permissionMinutes) || 0 }
+        : {},
       remarks: values.remarks || null,
     };
 
@@ -700,7 +785,7 @@ export default function DailyAttendancePage() {
             <>
               <span>{r.shiftMaster.name}</span>
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {r.shiftMaster.startTime}–{r.shiftMaster.endTime}
+                {r.shiftMaster.startTime.replace('.', ':')}–{r.shiftMaster.endTime.replace('.', ':')}
               </span>
             </>
           ) : (
@@ -1020,7 +1105,30 @@ export default function DailyAttendancePage() {
         onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit}
         submitLabel={isCorrection ? 'Save Correction' : 'Mark'}
-      />
+        onFieldChange={handleAttendanceFieldChange}
+      >
+        {manualFields.size > 0 && (
+          <div
+            className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs"
+            style={{
+              backgroundColor: 'var(--color-warning-bg)',
+              borderColor: 'color-mix(in srgb, var(--color-warning) 35%, transparent)',
+            }}
+          >
+            <TriangleAlert size={14} className="mt-px shrink-0" style={{ color: 'var(--color-warning)' }} />
+            <div>
+              <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Manual override — system calculation bypassed
+              </p>
+              <p className="mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                Working/Late/Early/OT minutes are normally auto-calculated from In/Out + shift.
+                Values you type are saved as-is and drive LOM and payable OT.
+                Edit In/Out or Shift to recalculate the fields you haven&apos;t overridden.
+              </p>
+            </div>
+          </div>
+        )}
+      </FormModal>
 
       <OverlayModal
         open={outTargets.length > 0}

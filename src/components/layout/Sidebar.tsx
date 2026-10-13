@@ -28,6 +28,8 @@ interface CurrentUser {
   roleName?: string | null;
   /** Catalog keys the superadmin disabled for this company. */
   disabledModules: string[];
+  /** Top-level permission modules the role holds. */
+  permissionModules: string[];
 }
 
 /**
@@ -82,6 +84,24 @@ function CollapsedTooltip({ label }: { label: string }) {
 /** How often the Approvals rail re-checks pending counts without a reload. */
 const COUNTS_POLL_MS = 60_000;
 
+/**
+ * Permission modules that unlock each HR module in the rail (ANY of). Modules
+ * not listed here (Dashboard, Performance, Learning, Approval Center) are
+ * open to every HR-side login. Mirrors HR_ONLY_PAGE_RULES in proxy.ts, which
+ * is what actually enforces it — hiding here is only the UX half.
+ */
+const MODULE_PERMISSIONS: Record<string, string[]> = {
+  Masters: ["masters"],
+  Recruitment: ["masters", "employee"],
+  Employees: ["employee"],
+  Workforce: ["workforce"],
+  Payroll: ["payroll"],
+  Reports: ["payroll", "workforce", "employee"],
+  Compliance: ["payroll"],
+  "Document Management": ["platform"],
+  Visitor: ["visitor"],
+};
+
 export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarProps) {
   const pathname = usePathname();
   const [openModule, setOpenModule] = useState<string | null>(null);
@@ -108,6 +128,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
             disabledModules: data.disabledModules ?? [],
+            permissionModules: data.permissionModules ?? [],
           });
       })
       .catch(() => {});
@@ -219,13 +240,17 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         if (mod.label === "Superadmin") return false;
         if (moduleOff(mod)) return false;
         if (mod.label === "Administration") return me ? me.hasAdminAccess : false;
+        const needs = MODULE_PERMISSIONS[mod.label];
+        if (needs && !needs.some((m) => me?.permissionModules.includes(m))) return false;
         // "Visitors" is the ESS request entry — admin/HR raise passes from
         // Visitor → Visitor Pass instead, so the duplicate module is only
         // for plain employees.
         if (mod.label === "Visitors") return !(me?.hasAdminAccess || me?.hasHrAccess);
         // An HR user with no employee record has no self-service data to show,
         // so those modules stay hidden for them and only for them.
-        if (isEmployeeModule(mod)) return me ? me.hasEmployeeAccess : false;
+        // The admin menu carries no self-service modules: an HR-side login
+        // reaches its own ESS at /ess/* directly, not through this rail.
+        if (isEmployeeModule(mod)) return false;
         return true;
       })
       .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager));

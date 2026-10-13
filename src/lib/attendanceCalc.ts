@@ -31,7 +31,14 @@ export interface LomConfigLite {
  * Parse "HH:mm" into minutes from midnight.
  */
 export function parseShiftTime(t: string): number {
-  const [h, m] = t.split(':').map(Number);
+  // Shift masters historically carry "HH.mm" ("09.30") alongside "HH:mm" —
+  // a naive split(':') reads that as 9.3 hours (09:18), which silently
+  // miscomputes late/early/OT for every row on such a shift. Normalise
+  // separators first; also accept bare "0930".
+  const s = t.trim().replace(/[.\s]+/g, ':');
+  const bare = /^(\d{3,4})$/.exec(s);
+  if (bare) return Number(s.slice(0, s.length - 2)) * 60 + Number(s.slice(-2));
+  const [h, m] = s.split(':').map(Number);
   return h * 60 + (m || 0);
 }
 

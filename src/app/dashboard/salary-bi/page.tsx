@@ -292,7 +292,7 @@ export default function SalaryBiPage() {
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center"><Spinner /></div>
       ) : error || !scoped ? (
-        <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-6">
+        <div className="card p-6">
           <p className="text-sm text-[var(--text-muted)]">{error ?? 'No payroll data for this period.'}</p>
         </div>
       ) : (
@@ -464,7 +464,7 @@ export default function SalaryBiPage() {
             </ReportChartCard>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
+          <div className="card p-5">
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">Top 10 Employees by Earnings</h2>
               <span className="text-xs text-[var(--text-muted)]">{periodLabel}</span>
@@ -473,7 +473,7 @@ export default function SalaryBiPage() {
           </div>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
+            <div className="card p-5">
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">Salary Breakdown</h2>
                 <span className="text-xs text-[var(--text-muted)]">
@@ -483,7 +483,7 @@ export default function SalaryBiPage() {
               <SalaryTable rows={scoped.breakdown} showStatus={!!month} />
             </div>
 
-            <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] p-5">
+            <div className="card p-5">
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">Recent Activity</h2>
               </div>

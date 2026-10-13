@@ -196,7 +196,7 @@ export default function ShiftMastersPage() {
       label: 'Shift Hours',
       render: (row) => {
         const parseTime = (t: string) => {
-          const [h, m] = t.split(':');
+          const [h, m] = t.replace(/[.]/g, ':').split(':');
           const hours = Number(h || 0);
           const mins = m ? Number(m) : 0;
           return { hours, mins, isNaN: Number.isNaN(hours) || Number.isNaN(mins) };

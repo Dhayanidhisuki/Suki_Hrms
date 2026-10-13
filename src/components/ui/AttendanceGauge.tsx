@@ -9,7 +9,7 @@
  * this is a Pie swept from 180° to 0° with rounded caps.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { tooltipStyle } from "./ReportCharts";
 
@@ -37,6 +37,11 @@ export function AttendanceGauge({
 }) {
   const total = segments.reduce((sum, s) => sum + (Number(s.value) || 0), 0);
   const drawn = useMemo(() => segments.filter((s) => s.value > 0), [segments]);
+  // Slice under the pointer — dims the rest and swaps the centre readout.
+  const [hovered, setHovered] = useState<number | null>(null);
+  const hot = hovered != null ? drawn[hovered] : undefined;
+  // Re-key on data change so the sweep replays when the date/data changes.
+  const sweepKey = drawn.map((s) => `${s.label}:${s.value}`).join("|");
 
   // Not 999: on a slice only a degree or two wide, a corner radius larger
   // than the arc is longer than the sector and Recharts renders it as a blob
@@ -70,8 +75,9 @@ export function AttendanceGauge({
           </div>
         ) : (
           <>
+            <div key={sweepKey} className="gauge-sweep h-full w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
+              <PieChart onMouseLeave={() => setHovered(null)}>
                 <Pie
                   data={drawn}
                   dataKey="value"
@@ -90,9 +96,17 @@ export function AttendanceGauge({
                   // CSS chart-series-in (globals.css) supplies the entrance —
                   // Recharts' rAF tween can freeze mid-frame in a hidden tab.
                   isAnimationActive={false}
+                  onMouseEnter={(_, index) => setHovered(index)}
+                  onMouseLeave={() => setHovered(null)}
                 >
-                  {drawn.map((s) => (
-                    <Cell key={s.label} fill={s.color} stroke="none" />
+                  {drawn.map((s, i) => (
+                    <Cell
+                      key={s.label}
+                      fill={s.color}
+                      stroke="none"
+                      fillOpacity={hovered == null || hovered === i ? 1 : 0.3}
+                      style={{ transition: "fill-opacity 180ms ease", cursor: "pointer", outline: "none" }}
+                    />
                   ))}
                 </Pie>
                 <Tooltip
@@ -105,14 +119,20 @@ export function AttendanceGauge({
                 />
               </PieChart>
             </ResponsiveContainer>
+            </div>
 
             <div className="pointer-events-none absolute inset-x-0 bottom-[6%] flex flex-col items-center">
               <span className="text-[26px] font-bold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
-                {centerValue ?? total.toLocaleString()}
+                {hot
+                  ? `${hot.value.toLocaleString()} (${Math.round((hot.value / total) * 100)}%)`
+                  : (centerValue ?? total.toLocaleString())}
               </span>
-              {centerCaption && (
-                <span className="mt-1.5 text-[11px] font-medium text-[var(--text-muted)]">
-                  {centerCaption}
+              {(hot || centerCaption) && (
+                <span
+                  className="mt-1.5 text-[11px] font-medium text-[var(--text-muted)]"
+                  style={hot ? { color: hot.color } : undefined}
+                >
+                  {hot ? hot.label : centerCaption}
                 </span>
               )}
             </div>
