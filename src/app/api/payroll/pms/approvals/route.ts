@@ -2,8 +2,7 @@
  * GET /api/payroll/pms/approvals?tab=pending|history
  *
  * The approver's view of Performance Incentive (PMS) amounts:
- *   pending — entered amounts waiting for approval, with whether the caller may
- *             approve each (the person who entered a row cannot)
+ *   pending — amounts HR has sent for approval, waiting for the Admin
  *   history — recently approved, held or returned rows
  * Needs payroll.pms.approve.
  */
@@ -14,7 +13,8 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { displayName } from '@/lib/displayName';
 
-const PENDING = ['submitted', 'under_review', 'pending_hr'];
+// Waiting for the Admin: HR has sent it for approval.
+const PENDING = ['pending_admin'];
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.pms.approve');
@@ -67,14 +67,14 @@ export async function GET(request: NextRequest) {
     amount: Number(r.incentiveEarn) || Number(r.overallAmount) || 0,
     remarks: r.remarks,
     reason: r.rejectionReason,
+    // Entered by HR / the reporting manager, then sent by HR (recorded as hrAction while pending).
     enteredBy: r.managerActionByUserId ? nameOf.get(r.managerActionByUserId) ?? null : null,
     enteredAt: r.managerActionAt,
+    sentBy: r.status === 'pending_admin' && r.hrActionByUserId ? nameOf.get(r.hrActionByUserId) ?? null : null,
+    sentAt: r.status === 'pending_admin' ? r.hrActionAt : null,
     decidedBy: r.hrActionByUserId ? nameOf.get(r.hrActionByUserId) ?? null : null,
     decidedAt: r.hrActionAt,
-    blockedReason:
-      tab === 'pending' && !exempt && userId && r.managerActionByUserId === userId
-        ? 'You entered this row, so someone else has to approve it'
-        : null,
+    blockedReason: null,
   }));
 
   return NextResponse.json({ data });

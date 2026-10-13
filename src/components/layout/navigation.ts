@@ -400,9 +400,9 @@ export const navigation: NavModule[] = [
         items: [
           // Benefit components themselves are configured in Masters → Benefit
           // Components; the KPI card view lives under Overview above.
-          { label: "Performance Incentive", href: "/payroll/processing/pms-incentive", hiddenForRole: "company-admin", ready: true },
+          { label: "Performance Incentive", href: "/workforce/benefits/performance-incentive", hiddenForRole: "company-admin", ready: true },
           // HR enters here; the Company Admin approves from Approvals → Payroll, so it is hidden from that role.
-          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/payroll/processing/double-machine", hiddenForRole: "company-admin", ready: true },
+          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/workforce/benefits/other-incentives", hiddenForRole: "company-admin", ready: true },
         ],
       },
     ],
@@ -647,8 +647,9 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Salary Processing Approval", short: "Salary Processing", href: "/approvals/payroll/salary-processing", ready: true },
           { label: "Salary Revision Approval", short: "Salary Revision", href: "/approvals/payroll/salary-revision", ready: true },
-          { label: "Incentive Approval", short: "Incentive Approval", href: "/approvals/payroll/incentives", ready: true },
-          { label: "Performance Incentive Approval", short: "Perf. Incentive", href: "/approvals/payroll/performance-incentive", ready: true },
+          // HR sends these for approval; only the Company Admin approves, so only they see the queues.
+          { label: "Performance Incentive Approval", short: "Perf. Incentive Approval", href: "/approvals/payroll/performance-incentive", requiredRole: "company-admin", ready: true },
+          { label: "Other Incentive Approval", short: "Other Incentive Approval", href: "/approvals/payroll/other-incentives", requiredRole: "company-admin", ready: true },
           { label: "Full & Final Settlement Approval", short: "Full & Final", href: "/approvals/payroll/full-and-final", ready: true },
         ],
       },

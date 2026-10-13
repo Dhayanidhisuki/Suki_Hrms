@@ -29,6 +29,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  // HR enters and sends for approval; only the Company Admin approves.
+  if (action === 'approve' && request.headers.get('x-role-code') !== 'company-admin') {
+    return NextResponse.json({ error: 'Only the Company Admin can approve incentives' }, { status: 403 });
+  }
 
   const record = await prisma.doubleMachineIncentive.findUnique({ where: { id: Number(id) } });
   if (!record || record.companyId !== scope.companyId

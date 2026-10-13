@@ -1,11 +1,11 @@
 'use client';
 
 /**
- * Performance Incentive Approval — the approver's queue for PMS incentive
- * amounts. HR enters them at Workforce → Benefits → Performance Incentive; a
- * saved amount lands here as "Awaiting approval". The approver reviews the
- * totals, then approves, holds or returns (with a reason). Only approved rows
- * are paid. Whoever entered a row cannot approve it.
+ * Performance Incentive Approval — the Admin's queue for PMS incentive
+ * amounts. HR or the reporting manager enters them at Workforce → Benefits →
+ * Performance Incentive, then HR sends them for approval and they land here.
+ * The Admin reviews the totals, then approves, holds or returns (with a
+ * reason). Only approved rows are paid.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -19,7 +19,7 @@ interface Row {
   companyPercent: number; individualPercent: number; totalPercent: number;
   presentDays: number; monthDays: number; amount: number;
   remarks: string | null; reason: string | null;
-  enteredBy: string | null; enteredAt: string | null; decidedBy: string | null; decidedAt: string | null;
+  enteredBy: string | null; enteredAt: string | null; sentBy: string | null; sentAt: string | null; decidedBy: string | null; decidedAt: string | null;
   blockedReason: string | null;
 }
 
@@ -106,8 +106,8 @@ export default function PerformanceIncentiveApprovalPage() {
       <PageHeader
         eyebrow="Approvals · Payroll"
         title="Performance Incentive Approval"
-        description="Performance incentive amounts that HR has entered. Only approved rows are paid in payroll."
-        actions={<Link href="/payroll/processing/pms-incentive" className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>Open entry screen →</Link>}
+        description="Performance incentive amounts that HR has sent for approval. Only approved rows are paid in payroll."
+        actions={<Link href="/workforce/benefits/performance-incentive" className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>Open entry screen →</Link>}
       />
 
       <div role="tablist" className="flex w-fit rounded-xl p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
@@ -130,7 +130,7 @@ export default function PerformanceIncentiveApprovalPage() {
 
       <SectionCard
         title={tab === 'pending' ? 'Waiting for approval' : 'Recent decisions'}
-        description={tab === 'pending' ? 'Tick the rows to act on. You cannot approve rows you entered yourself.' : 'Approved, held and returned rows, latest first'}
+        description={tab === 'pending' ? 'Tick the rows to act on. Approved rows are paid in payroll.' : 'Approved, held and returned rows, latest first'}
         count={rows.length || undefined}
         flush={rows.length > 0}
         actions={tab === 'pending' && rows.length > 0 ? (
@@ -145,7 +145,7 @@ export default function PerformanceIncentiveApprovalPage() {
           <p className="py-6 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</p>
         ) : rows.length === 0 ? (
           <EmptyState compact title={tab === 'pending' ? 'Nothing waiting' : 'No decisions yet'}
-            description={tab === 'pending' ? 'When HR saves performance incentive amounts they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
+            description={tab === 'pending' ? 'When HR sends performance incentive amounts for approval they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -164,7 +164,7 @@ export default function PerformanceIncentiveApprovalPage() {
                   <th className={`${th} text-right`}>Total %</th>
                   <th className={`${th} text-right`}>Present days</th>
                   <th className={`${th} text-right`}>Amount</th>
-                  <th className={th}>{tab === 'pending' ? 'Entered by' : 'Decision'}</th>
+                  <th className={th}>{tab === 'pending' ? 'Sent by HR' : 'Decision'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -188,7 +188,7 @@ export default function PerformanceIncentiveApprovalPage() {
                     <td className={`${num} font-semibold`} style={{ color: 'var(--text-primary)' }}>{money(r.amount)}</td>
                     <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
                       {tab === 'pending' ? (
-                        <><p>{r.enteredBy ?? '—'}</p><p style={{ color: 'var(--text-muted)' }}>{when(r.enteredAt)}</p></>
+                        <><p>{r.sentBy ?? '—'}</p><p style={{ color: 'var(--text-muted)' }}>{when(r.sentAt)}</p>{r.enteredBy && r.enteredBy !== r.sentBy && <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Entered by {r.enteredBy}</p>}</>
                       ) : (
                         <>
                           <StatusBadge tone={TONE[r.status] ?? 'neutral'}>{LABEL[r.status] ?? r.status}</StatusBadge>

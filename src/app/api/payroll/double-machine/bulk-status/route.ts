@@ -26,6 +26,10 @@ export async function POST(request: NextRequest) {
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  // HR enters and sends for approval; only the Company Admin approves.
+  if (verb === 'approve' && request.headers.get('x-role-code') !== 'company-admin') {
+    return NextResponse.json({ error: 'Only the Company Admin can approve incentives' }, { status: 403 });
+  }
 
   const ids = Array.isArray(body?.ids)
     ? body.ids.map(Number).filter((n: number) => Number.isInteger(n) && n > 0)

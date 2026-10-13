@@ -1,7 +1,7 @@
-/** POST /api/payroll/pms/[id]/approve — final approval (payroll.pms.approve).
- *  Only a row that has been entered/submitted can be approved, and not by the
- *  person who entered it (a company-admin is exempt). Approvals are done from
- *  Approvals → Payroll → Performance Incentive Approval. */
+/** POST /api/payroll/pms/[id]/approve — final approval, Company Admin only.
+ *  HR or the reporting manager enters the amount, HR sends it for approval
+ *  (status pending_admin), and the Admin approves it from Approvals → Payroll →
+ *  Performance Incentive Approval. Only an approved row is paid. */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -14,24 +14,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  if (request.headers.get('x-role-code') !== 'company-admin') {
+    return NextResponse.json({ error: 'Only the Company Admin can approve incentives' }, { status: 403 });
+  }
 
   const { id } = await params;
   const record = await prisma.pmsIncentive.findUnique({ where: { id: Number(id) } });
   if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'PMS incentive submission not found' }, { status: 404 });
   }
-  if (!['submitted', 'under_review', 'pending_hr'].includes(record.status)) {
+  if (record.status !== 'pending_admin') {
     return NextResponse.json({
-      error: record.status === 'draft' || record.status === 'returned'
-        ? 'This row has no amount submitted yet — enter it first'
+      error: ['draft', 'submitted', 'under_review', 'returned', 'pending_hr'].includes(record.status)
+        ? 'HR has not sent this row for approval yet'
         : `Already ${record.status} — nothing to approve`,
     }, { status: 409 });
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
-  if (record.managerActionByUserId && record.managerActionByUserId === userId && request.headers.get('x-role-code') !== 'company-admin') {
-    return NextResponse.json({ error: 'You entered this row, so someone else has to approve it' }, { status: 403 });
-  }
   const updated = await prisma.$transaction(async (tx) => {
     const saved = await tx.pmsIncentive.update({
       where: { id: record.id },

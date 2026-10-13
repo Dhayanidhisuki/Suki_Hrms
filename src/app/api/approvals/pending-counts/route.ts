@@ -126,12 +126,12 @@ export async function GET(request: NextRequest) {
       href: '/approvals/payroll/performance-incentive',
       permission: 'payroll.pms.approve',
       count: () => prisma.pmsIncentive.count({
-        where: { status: { in: ['submitted', 'under_review', 'pending_hr'] }, employee: { companyId, deletedAt: null } },
+        where: { status: 'pending_admin', employee: { companyId, deletedAt: null } },
       }),
     },
     {
       // Double Machine & Other Incentives submitted for approval.
-      href: '/approvals/payroll/incentives',
+      href: '/approvals/payroll/other-incentives',
       permission: 'payroll.dm.approve',
       count: () => prisma.doubleMachineIncentive.count({ where: { companyId, status: 'submitted', employee: { deletedAt: null } } }),
     },

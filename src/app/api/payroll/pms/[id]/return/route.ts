@@ -27,7 +27,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'PMS incentive submission not found' }, { status: 404 });
   }
-  if (!['submitted', 'under_review', 'approved', 'pending_hr'].includes(record.status)) {
+  if (!['submitted', 'under_review', 'approved', 'pending_hr', 'pending_admin'].includes(record.status)) {
     return NextResponse.json({ error: `Already ${record.status} — nothing to return` }, { status: 409 });
   }
 

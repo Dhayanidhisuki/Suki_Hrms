@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
 
     const statusMap: Record<string, string[]> = {
       draft: [PMS_STATUSES.DRAFT],
-      process: [PMS_STATUSES.SUBMITTED, PMS_STATUSES.UNDER_REVIEW, PMS_STATUSES.RETURNED, 'pending_hr'],
+      process: [PMS_STATUSES.SUBMITTED, PMS_STATUSES.UNDER_REVIEW, PMS_STATUSES.RETURNED, 'pending_hr', 'pending_admin'],
       hold: [PMS_STATUSES.REJECTED],
       complete: [PMS_STATUSES.APPROVED, PMS_STATUSES.FINALIZED],
     };
