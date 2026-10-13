@@ -184,7 +184,7 @@ export default function AssistantRobot({ className, excited, forceMood }: { clas
             <circle cx="-1" cy="27" r="8" fill="url(#rb-green)" stroke="#0d3f9e" strokeWidth="1.2" />
             <g className="robot-web-burst" strokeLinecap="round" fill="none">
               <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" stroke="#ffffff" strokeWidth="3.4" opacity="0.8" />
-              <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" stroke="#ff0000" strokeWidth="2" />
+              <path d="M-1 6 l0 -9 M-9 8 l-7 -6 M7 8 l7 -6" stroke="#2f8cf5" strokeWidth="2" />
             </g>
           </g>
           <g className="robot-arm-left">
