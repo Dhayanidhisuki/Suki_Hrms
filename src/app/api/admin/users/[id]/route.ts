@@ -190,10 +190,15 @@ export async function DELETE(
     );
   }
 
-  await prisma.user.update({
-    where: { id: targetId },
-    data: { deletedAt: new Date(), isActive: false },
-  });
+  // Soft-delete the login and release its employee, so the employee can be
+  // linked to a new login (Employee.userId is unique).
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: targetId },
+      data: { deletedAt: new Date(), isActive: false },
+    }),
+    prisma.employee.updateMany({ where: { userId: targetId }, data: { userId: null } }),
+  ]);
 
   return NextResponse.json({ message: 'Soft-deleted' }, { status: 200 });
 }

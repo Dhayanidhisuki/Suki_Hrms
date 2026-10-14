@@ -74,21 +74,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // email is @unique at the DB level regardless of deletedAt — a
-    // soft-deleted row still occupies the slot, so a prior "removed" user
-    // with this email must also be rejected here, not just an active one,
-    // or the create below hits a raw unique-constraint violation instead of
-    // a clean error.
+    // email is @unique at the DB level regardless of deletedAt, so a removed
+    // row still occupies the slot. A removed (soft-deleted) user's email: re-creating a
+    // login with that email revives the removed account of THIS company with the
+    // new password / role / employee link, instead of failing — the admin already
+    // chose to delete it and is now deliberately adding it back.
     const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+    let reviveUserId: number | null = null;
     if (existing) {
-      return NextResponse.json(
-        {
-          error: existing.deletedAt === null
-            ? 'Email already exists'
-            : 'This email belongs to a previously removed user account — use a different email, or reactivate that account instead of creating a new one.',
-        },
-        { status: 409 }
-      );
+      if (existing.deletedAt === null) {
+        return NextResponse.json({ error: 'Email already exists' }, { status: 409 });
+      }
+      if (existing.isSuperAdmin || (existing.companyId !== null && existing.companyId !== scope.companyId)) {
+        return NextResponse.json(
+          { error: 'This email belongs to a removed account of another company — use a different email.' },
+          { status: 409 }
+        );
+      }
+      reviveUserId = existing.id;
     }
 
     // companyId scoped so a company-admin can't assign a user to another
@@ -116,12 +119,13 @@ export async function POST(request: NextRequest) {
     if (parsed.data.employeeId) {
       const employee = await prisma.employee.findFirst({
         where: { id: parsed.data.employeeId, companyId: scope.companyId, deletedAt: null },
-        select: { id: true, oldEmployeeCode: true, userId: true, officeEmail: true },
+        select: { id: true, oldEmployeeCode: true, userId: true, officeEmail: true, user: { select: { deletedAt: true } } },
       });
       if (!employee) {
         return NextResponse.json({ error: 'Employee not found in this company' }, { status: 400 });
       }
-      if (employee.userId) {
+      // A link to a removed login is stale and is simply replaced below.
+      if (employee.userId && employee.user?.deletedAt == null) {
         return NextResponse.json({ error: 'This employee already has a linked login account' }, { status: 409 });
       }
       loginId = employee.oldEmployeeCode;
@@ -138,17 +142,16 @@ export async function POST(request: NextRequest) {
     const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
     const record = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: parsed.data.email,
-          loginId,
-          passwordHash,
-          companyId: scope.companyId,
-          roleId: parsed.data.roleId,
-          isActive: parsed.data.isActive,
-          gateId: gate.gateId,
-        },
-        select: {
+      const userData = {
+        email: parsed.data.email,
+        loginId,
+        passwordHash,
+        companyId: scope.companyId,
+        roleId: parsed.data.roleId,
+        isActive: parsed.data.isActive,
+        gateId: gate.gateId,
+      };
+      const userSelect = {
           id: true,
           email: true,
           loginId: true,
@@ -157,8 +160,10 @@ export async function POST(request: NextRequest) {
           createdAt: true,
           updatedAt: true,
           role: { select: { id: true, code: true, name: true } },
-        },
-      });
+      } as const;
+      const user = reviveUserId
+        ? await tx.user.update({ where: { id: reviveUserId }, data: { ...userData, deletedAt: null }, select: userSelect })
+        : await tx.user.create({ data: userData, select: userSelect });
       if (linkedEmployeeId) {
         await tx.employee.update({
           where: { id: linkedEmployeeId },
