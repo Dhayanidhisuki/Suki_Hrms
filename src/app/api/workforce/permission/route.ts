@@ -25,6 +25,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { permissionRequestSchema } from '@/lib/validations/workforce';
 import { getFreeHoursPerMonth, getFreeHoursPerMonthForEmployee } from '@/lib/permissionPolicy';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
@@ -83,16 +84,20 @@ export async function GET(request: NextRequest) {
 
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId) {
+    // Requests assigned to this caller's role / login by Masters > Approval Chain.
+    const { assigned } = await chainQueueStages(scope.companyId, 'PERMISSION', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    if (!ownEmployeeId && assigned.length === 0) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
-    const target = employeeIdParam
+    const target = employeeIdParam && ownEmployeeId
       ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.permissionRequest.findMany({
       where: {
-        status: 'pending_manager',
-        employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null },
+        OR: [
+          ...(ownEmployeeId ? [{ status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null } }] : []),
+          ...(assigned.length ? [{ status: { in: ['pending_manager', 'pending_hr'] }, approvalStage: { in: assigned }, employee: { companyId: scope.companyId } }] : []),
+        ],
         ...(target ? { employeeId: target.id } : {}),
       },
       include,
@@ -104,12 +109,15 @@ export async function GET(request: NextRequest) {
   if (scopeParam === 'hr') {
     const permErr = await checkSpecificPermission(request, 'workforce.permission.view');
     if (permErr) return permErr;
+    // Stages Masters > Approval Chain gives to a role / named person are theirs, not the HR queue's.
+    const chainSplit = await chainQueueStages(scope.companyId, 'PERMISSION', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    const notHr = [...chainSplit.assigned, ...chainSplit.other];
     const target = employeeIdParam
       ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.permissionRequest.findMany({
       where: {
-        status: 'pending_hr',
+        status: 'pending_hr', ...(notHr.length ? { OR: [{ approvalStage: null }, { approvalStage: { notIn: notHr } }] } : {}),
         employee: { companyId: scope.companyId },
         ...(target ? { employeeId: target.id } : {}),
       },
@@ -197,8 +205,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Masters > Approval Chain: with approvers set for this flow, start at Approver 1.
+  const chain = await chainStart((await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } }))?.companyId ?? 0, 'PERMISSION', ownEmployeeId);
   const record = await prisma.permissionRequest.create({
     data: {
+      ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
       employeeId: ownEmployeeId,
       date: parsed.data.date,
       fromTime: parsed.data.fromTime,

@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
@@ -50,7 +51,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'On-Duty request not found' }, { status: 404 });
   }
 
-  if (record.status === 'pending_manager') {
+  // ── Masters > Approval Chain ───────────────────────────────────────────
+  // A request that started under configured approvers follows them; others
+  // use the built-in Manager → HR stages below.
+  const chainStep = await decideChainApproval((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'ON_DUTY', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.on-duty.approve', managerLevel: 'any' as const });
+  if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
+  if (chainStep.kind === 'advance') {
+    const updated = await prisma.onDutyRequest.update({
+      where: { id: requestId },
+      data: { status: chainStep.status, approvalStage: chainStep.stage, managerActionByUserId: userId, managerActionAt: new Date() },
+    });
+    return NextResponse.json({ message: `Approved, forwarded to ${chainStep.label}`, data: updated });
+  }
+  const chainFinal = chainStep.kind === 'final';
+
+  if (!chainFinal && record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
       return NextResponse.json(
@@ -65,9 +80,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ message: 'Approved by manager, forwarded to HR', data: updated });
   }
 
-  if (record.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.on-duty.approve');
-    if (permErr) return permErr;
+  if (chainFinal || record.status === 'pending_hr') {
+    if (!chainFinal) {
+      const permErr = await checkSpecificPermission(request, 'workforce.on-duty.approve');
+      if (permErr) return permErr;
+    }
 
     const dates = eachDate(record.fromDate, record.toDate);
     for (const date of dates) {

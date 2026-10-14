@@ -2948,6 +2948,8 @@ model MispunchCorrection {
 
   // pending_manager | pending_hr | approved | rejected
   status String @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
 
   managerActionByUserId  Int?
   managerActionAt        DateTime?
@@ -3401,6 +3403,8 @@ model PermissionRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)
@@ -7504,6 +7508,8 @@ model OnDutyRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)
@@ -7657,6 +7663,8 @@ model WfhRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)

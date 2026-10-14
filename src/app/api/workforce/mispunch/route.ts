@@ -24,6 +24,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { mispunchRequestSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { getMispunchPolicy } from '@/lib/mispunchPolicy';
@@ -82,19 +83,23 @@ export async function GET(request: NextRequest) {
 
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId) {
+    // Requests assigned to this caller's role / login by Masters > Approval Chain.
+    const { assigned } = await chainQueueStages(scope.companyId, 'MISPUNCH', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    if (!ownEmployeeId && assigned.length === 0) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
     // Only apply the filter if the requested employee is genuinely one of
     // this manager's reports — otherwise fall through to the normal
     // unfiltered list rather than erroring or returning a telling empty set.
-    const target = employeeIdParam
+    const target = employeeIdParam && ownEmployeeId
       ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.mispunchCorrection.findMany({
       where: {
-        status: 'pending_manager',
-        employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId },
+        OR: [
+          ...(ownEmployeeId ? [{ status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } }] : []),
+          ...(assigned.length ? [{ status: { in: ['pending_manager', 'pending_hr'] }, approvalStage: { in: assigned }, employee: { companyId: scope.companyId } }] : []),
+        ],
         ...(target ? { employeeId: target.id } : {}),
       },
       include,
@@ -106,6 +111,9 @@ export async function GET(request: NextRequest) {
   if (scopeParam === 'hr') {
     const permErr = await checkSpecificPermission(request, 'workforce.mispunch.view');
     if (permErr) return permErr;
+    // Stages Masters > Approval Chain gives to a role / named person are theirs, not the HR queue's.
+    const chainSplit = await chainQueueStages(scope.companyId, 'MISPUNCH', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    const notHr = [...chainSplit.assigned, ...chainSplit.other];
     // HR already sees every pending_hr row company-wide, so "authorized" here
     // just means the id resolves to a real employee in this company.
     const target = employeeIdParam
@@ -113,7 +121,7 @@ export async function GET(request: NextRequest) {
       : null;
     const data = await prisma.mispunchCorrection.findMany({
       where: {
-        status: 'pending_hr',
+        status: 'pending_hr', ...(notHr.length ? { OR: [{ approvalStage: null }, { approvalStage: { notIn: notHr } }] } : {}),
         employee: { companyId: scope.companyId },
         ...(target ? { employeeId: target.id } : {}),
       },
@@ -213,8 +221,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Masters > Approval Chain: with approvers set for this flow, start at Approver 1.
+  const chain = await chainStart((await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } }))?.companyId ?? 0, 'MISPUNCH', ownEmployeeId);
   const record = await prisma.mispunchCorrection.create({
     data: {
+      ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
       employeeId: ownEmployeeId,
       date: parsed.data.date,
       requestedInTime: parsed.data.requestedInTime ?? null,

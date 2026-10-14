@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { wfhRequestSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
@@ -43,11 +44,16 @@ export async function GET(request: NextRequest) {
 
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId) {
+    // Requests assigned to this caller's role / login by Masters > Approval Chain.
+    const { assigned } = await chainQueueStages(scope.companyId, 'WFH', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    if (!ownEmployeeId && assigned.length === 0) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
     const data = await prisma.wfhRequest.findMany({
-      where: { status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null } },
+      where: { OR: [
+          ...(ownEmployeeId ? [{ status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null } }] : []),
+          ...(assigned.length ? [{ status: { in: ['pending_manager', 'pending_hr'] }, approvalStage: { in: assigned }, employee: { companyId: scope.companyId } }] : []),
+        ], },
       include,
       orderBy: { appliedAt: 'asc' },
     });
@@ -57,8 +63,11 @@ export async function GET(request: NextRequest) {
   if (scopeParam === 'hr') {
     const permErr = await checkSpecificPermission(request, 'workforce.wfh.view');
     if (permErr) return permErr;
+    // Stages Masters > Approval Chain gives to a role / named person are theirs, not the HR queue's.
+    const chainSplit = await chainQueueStages(scope.companyId, 'WFH', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    const notHr = [...chainSplit.assigned, ...chainSplit.other];
     const data = await prisma.wfhRequest.findMany({
-      where: { status: 'pending_hr', employee: { companyId: scope.companyId } },
+      where: { status: 'pending_hr', ...(notHr.length ? { OR: [{ approvalStage: null }, { approvalStage: { notIn: notHr } }] } : {}), employee: { companyId: scope.companyId } },
       include,
       orderBy: { appliedAt: 'asc' },
     });
@@ -104,8 +113,11 @@ export async function POST(request: NextRequest) {
   const freezeErr = await checkRangeNotFrozen(ownEmployeeId, parsed.data.fromDate, parsed.data.toDate);
   if (freezeErr) return freezeErr;
 
+  // Masters > Approval Chain: with approvers set for this flow, start at Approver 1.
+  const chain = await chainStart((await prisma.employee.findUnique({ where: { id: ownEmployeeId }, select: { companyId: true } }))?.companyId ?? 0, 'WFH', ownEmployeeId);
   const record = await prisma.wfhRequest.create({
     data: {
+      ...(chain ? { status: chain.status, approvalStage: chain.stage } : {}),
       employeeId: ownEmployeeId,
       fromDate: parsed.data.fromDate,
       toDate: parsed.data.toDate,
