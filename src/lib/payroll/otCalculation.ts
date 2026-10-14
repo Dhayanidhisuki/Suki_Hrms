@@ -250,7 +250,10 @@ export async function computeEmployeeOtForMonth(
     // maxOtHoursPerDay means no cap — one implementation, shared with
     // the attendance screens.
     const shiftEndTod = d.shiftMaster ? parseShiftTime(d.shiftMaster.endTime) : undefined;
-    const dayOtMinutes = computeOtPayableMinutes(rawOtMinutes, otPlanLite, shiftEndTod);
+    // An approved day's minutes are already OT Pay — what the approver confirmed
+    // or edited on the OT Approval page — so they are paid as they are, not run
+    // through the plan's threshold / slab again. Undecided legacy rows still are.
+    const dayOtMinutes = isApprovedOt ? Math.max(0, rawOtMinutes) : computeOtPayableMinutes(rawOtMinutes, otPlanLite, shiftEndTod);
     if (dayOtMinutes <= 0) continue;
     const dayOtHours = dayOtMinutes / 60;
     let dayFactor = baseFactor;

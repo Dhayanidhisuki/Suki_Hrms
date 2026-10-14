@@ -31,6 +31,9 @@ interface OtRow {
   otMinutesCalculated: number;
   /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. Approval works on this. */
   otPayableMinutes?: number;
+  /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
+  outTime?: string | null;
+  shiftMaster?: { endTime: string } | null;
   employee: { employeeCode: string; firstName: string; lastName: string };
 }
 
@@ -38,6 +41,25 @@ const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection R
 
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
+
+function format12h(totalMinutes: number): string {
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  const minute = totalMinutes % 60;
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
+}
+
+/** Shift end "HH:mm" / "HH.mm" → "6:30 PM" (when overtime starts). */
+function otStartLabel(r: OtRow): string {
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(r.shiftMaster?.endTime ?? '');
+  return m ? format12h(Number(m[1]) * 60 + Number(m[2])) : '—';
+}
+
+/** Punch-out stored as a neutral wall-clock instant: read it with UTC fields. */
+function otEndLabel(r: OtRow): string {
+  if (!r.outTime) return '—';
+  const d = new Date(r.outTime);
+  return format12h(d.getUTCHours() * 60 + d.getUTCMinutes());
+}
 
 function formatHoursMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -146,6 +168,13 @@ function OtQueueSection({
   const { records, loading, visible, refetch } = useOtQueue(scope);
   const toast = useToast();
   const [approveRow, setApproveRow] = useState<OtRow | null>(null);
+  // OT Pay minutes the approver edited, by attendance id (HR final stage only).
+  const [payEdits, setPayEdits] = useState<Record<number, string>>({});
+  const payOf = (r: OtRow) => {
+    const edited = payEdits[r.id];
+    const n = edited === undefined || edited === '' ? (r.otPayableMinutes ?? r.otMinutesCalculated) : Number(edited);
+    return Number.isFinite(n) ? Math.max(0, Math.min(Math.round(n), r.otMinutesCalculated)) : 0;
+  };
   const [settlementType, setSettlementType] = useState<'OT' | 'COMP_OFF'>('OT');
   const [rejectId, setRejectId] = useState<number | null>(null);
 
@@ -181,7 +210,7 @@ function OtQueueSection({
     const res = await fetch(`/api/workforce/attendance/ot/${approveRow.id}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: scope === 'hr' ? JSON.stringify({ settlementType }) : undefined,
+      body: scope === 'hr' ? JSON.stringify({ settlementType, approvedMinutes: payOf(approveRow) }) : undefined,
     });
     if (!res.ok) {
       const err = await res.json();
@@ -200,7 +229,13 @@ function OtQueueSection({
       const res = await fetch('/api/workforce/attendance/ot/bulk-approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, settlementType: bulkSettlementType }),
+        body: JSON.stringify({
+          ids,
+          settlementType: bulkSettlementType,
+          ...(scope === 'hr'
+            ? { approvedMinutes: Object.fromEntries(records.filter((r) => selectedIds.has(r.id)).map((r) => [String(r.id), payOf(r)])) }
+            : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -279,14 +314,41 @@ function OtQueueSection({
       },
     },
     {
+      key: 'otStart',
+      label: 'OT Start',
+      render: (r) => <span className="tabular-nums" title="Shift end — overtime starts here">{otStartLabel(r)}</span>,
+    },
+    {
+      key: 'otEnd',
+      label: 'OT End',
+      render: (r) => <span className="tabular-nums" title="Punch-out">{otEndLabel(r)}</span>,
+    },
+    {
       key: 'otPayableMinutes',
-      label: 'OT Pay',
+      label: 'OT Pay (min)',
       className: 'text-right',
-      render: (r) => (
-        <span className="font-semibold tabular-nums" title={`Raw OT worked: ${formatHoursMinutes(r.otMinutesCalculated)}`}>
-          {formatHoursMinutes(r.otPayableMinutes ?? r.otMinutesCalculated)}
-        </span>
-      ),
+      render: (r) =>
+        scope === 'hr' ? (
+          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} — OT Pay can be edited, up to that`}>
+            <input
+              type="number"
+              min={0}
+              max={r.otMinutesCalculated}
+              step={1}
+              value={payEdits[r.id] ?? String(r.otPayableMinutes ?? r.otMinutesCalculated)}
+              onChange={(e) => setPayEdits((prev) => ({ ...prev, [r.id]: e.target.value }))}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`OT Pay minutes for ${r.employee.employeeCode}`}
+              className="w-16 rounded-md border px-2 py-1 text-right text-sm font-semibold tabular-nums"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+            />
+            <span className="w-14 text-left text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatHoursMinutes(payOf(r))}</span>
+          </div>
+        ) : (
+          <span className="font-semibold tabular-nums" title={`Raw OT worked: ${formatHoursMinutes(r.otMinutesCalculated)}`}>
+            {formatHoursMinutes(r.otPayableMinutes ?? r.otMinutesCalculated)}
+          </span>
+        ),
     },
   ];
 
@@ -373,8 +435,25 @@ function OtQueueSection({
                   <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>OT Pay</p>
-                  <p className="text-sm font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(approveRow.otPayableMinutes ?? approveRow.otMinutesCalculated)}</p>
+                  <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>OT Start – End</p>
+                  <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{otStartLabel(approveRow)} – {otEndLabel(approveRow)}</p>
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMinutesCalculated} min worked</label>
+                  <div className="mt-1 flex items-center gap-2">
+                    <input
+                      id="ot-pay-edit"
+                      type="number"
+                      min={0}
+                      max={approveRow.otMinutesCalculated}
+                      step={1}
+                      value={payEdits[approveRow.id] ?? String(approveRow.otPayableMinutes ?? approveRow.otMinutesCalculated)}
+                      onChange={(e) => setPayEdits((prev) => ({ ...prev, [approveRow.id]: e.target.value }))}
+                      className="w-24 rounded-md border px-2 py-1.5 text-right text-sm font-semibold tabular-nums"
+                      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+                    />
+                    <span className="text-sm tabular-nums" style={{ color: 'var(--text-muted)' }}>= {formatHoursMinutes(payOf(approveRow))} goes to payroll</span>
+                  </div>
                 </div>
               </div>
 
