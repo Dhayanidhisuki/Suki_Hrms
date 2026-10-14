@@ -139,7 +139,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const payMinutes = limits.payable;
     if (parsed.data.approvedMinutes !== undefined && !isValidOtPayEdit(parsed.data.approvedMinutes, limits)) {
       return NextResponse.json(
-        { error: `OT Pay must be in steps of ${limits.step} min and at most ${limits.max} min for this day` },
+        { error: `OT Pay must be a whole number of minutes, at most ${limits.max} (the OT worked)` },
         { status: 400 }
       );
     }

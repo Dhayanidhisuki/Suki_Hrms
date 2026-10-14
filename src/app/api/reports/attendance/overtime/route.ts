@@ -20,6 +20,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { otPayMinutes } from '@/lib/otPayable';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -97,6 +98,13 @@ export async function GET(request: NextRequest) {
     orderBy: { date: 'asc' },
   });
 
+  // Role of whoever approved each day (for "Approved (edited by HR Admin)").
+  const approverIds = [...new Set(dailyOtRows.map((d) => d.otHrActionByUserId).filter((id): id is number => id != null))];
+  const approvers = approverIds.length
+    ? await prisma.user.findMany({ where: { id: { in: approverIds } }, select: { id: true, role: { select: { name: true } } } })
+    : [];
+  const roleNameByUser = new Map(approvers.map((u) => [u.id, u.role?.name ?? null]));
+
   const dailyOtByEmp = new Map<number, typeof dailyOtRows>();
   for (const d of dailyOtRows) {
     const list = dailyOtByEmp.get(d.employeeId) ?? [];
@@ -156,10 +164,8 @@ export async function GET(request: NextRequest) {
         payableStatus = 'payable_cash';
         totalPayableOtMinutes += approvedMin;
       } else if (d.otApprovalStatus === null && rawOtMinutes > 0) {
-        // No approval workflow — pay calculated minutes
-        payableOtMinutes = rawOtMinutes;
-        payableStatus = 'payable_no_workflow';
-        totalPayableOtMinutes += rawOtMinutes;
+        // Never queued for approval — payroll pays nothing until it is queued and approved.
+        payableStatus = 'not_queued';
       } else if (isCompOff) {
         payableStatus = 'comp_off';
       } else if (isPending) {
@@ -167,6 +173,17 @@ export async function GET(request: NextRequest) {
       } else if (isRejected) {
         payableStatus = 'rejected';
       }
+
+      // Edited at approval: HR confirmed a different figure than the day's computed OT Pay.
+      const computedPay = otPlan
+        ? otPayMinutes(
+            rawOtMinutes,
+            { applicableAfterMinutes: otPlan.applicableAfterMinutes, maxOtHoursPerDay: otPlan.maxOtHoursPerDay, roundingSlabMinutes: otPlan.roundingSlabMinutes },
+            d.shiftMaster?.endTime,
+          )
+        : rawOtMinutes;
+      const edited = isApprovedOt && approvedMin !== null && approvedMin !== computedPay;
+      const approvedByRole = isApprovedOt && d.otHrActionByUserId != null ? roleNameByUser.get(d.otHrActionByUserId) ?? null : null;
 
       // Day type
       let dayType = 'weekday';
@@ -200,6 +217,8 @@ export async function GET(request: NextRequest) {
         factorApplied: factor,
         payableOtMinutes,
         payableStatus,
+        edited,
+        approvedByRole,
         isHolidayWorked: d.isHolidayWorked,
         isWeeklyOffWorked: d.isWeeklyOffWorked,
       };
