@@ -257,18 +257,14 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         // so those modules stay hidden for them and only for them. One WITH an
         // employee record keeps its own ESS (Services, Profile, My Dashboard)
         // in the rail — they still apply for leave and read their payslip.
-        if (isEmployeeModule(mod)) return me ? me.hasEmployeeAccess : false;
+        if (isEmployeeModule(mod)) {
+          // Services also follows the per-role switch in Admin > Roles.
+          if (mod.label === "Services" && !me?.essServicesEnabled) return false;
+          return me ? me.hasEmployeeAccess : false;
+        }
         return true;
       })
-      .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager))
-      // HR-side roles (admin, HR admin, HR viewer, team lead …) get the ESS
-      // Services menu too when they have an employee record and the role switch
-      // in Admin > Roles is on.
-      .concat(
-        me?.hasEmployeeAccess && me.essServicesEnabled
-          ? navigation.filter((mod) => mod.label === "Services" && !moduleOff(mod))
-          : [],
-      );
+      .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager));
   }, [me]);
 
   const canSeeLeaf = (item: NavLeaf) =>
