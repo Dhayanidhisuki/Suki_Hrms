@@ -30,6 +30,7 @@ import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { getMispunchPolicy } from '@/lib/mispunchPolicy';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { findLinkedLeaveDates, linkedLeaveMessage } from '@/lib/leave/leaveDays';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 
 const OPEN_OR_APPROVED = ['pending_manager', 'pending_hr', 'approved'] as const;
@@ -152,6 +153,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'MISPUNCH');
+  if (flowHold) return flowHold;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });

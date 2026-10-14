@@ -116,6 +116,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   const searchRef = useRef<HTMLInputElement>(null);
   const [pendingCounts, setPendingCounts] = useState<Record<string, number>>({});
   const [pendingTotal, setPendingTotal] = useState(0);
+  // Approval pages / ESS pages hidden by Masters > Approval Chain Live / Hold.
+  const [flowHidden, setFlowHidden] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -142,6 +144,20 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!me || me.isSuperAdmin) return;
+    let cancelled = false;
+    fetch("/api/approvals/flow-access")
+      .then((r) => (r.ok ? r.json() : { hidden: [] }))
+      .then((j: { hidden?: string[] }) => {
+        if (!cancelled) setFlowHidden(new Set(j.hidden ?? []));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [me]);
 
   // Pending-approval badges — only worth fetching for a login that can
   // actually see the Approval Center at all (an ESS-only employee with no
@@ -194,7 +210,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   // (admin.* only): an HR Admin has no admin.* grant, and testing the narrow
   // flag used to strip every HR module the moment that person was given an
   // employee record.
-  const visibleNavigation = useMemo(() => {
+  const baseNavigation = useMemo(() => {
     // Services items an admin hid for this role (Admin > Roles > Services card).
     const hiddenEss = new Set(me?.essServicesHidden ?? []);
     const trimServices = (mod: NavModule): NavModule =>
@@ -283,6 +299,23 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       })
       .map((mod) => trimServices(dropManagerOnlyItems(mod, !!me?.isManager)));
   }, [me]);
+
+  // Drop entries a flow on Hold (or not this user's to approve) hides, then any
+  // group / module left empty.
+  const visibleNavigation = useMemo(
+    () =>
+      flowHidden.size === 0
+        ? baseNavigation
+        : baseNavigation
+            .map((mod) => ({
+              ...mod,
+              groups: mod.groups
+                .map((g) => ({ ...g, items: g.items.filter((i) => !flowHidden.has(i.href)) }))
+                .filter((g) => g.items.length > 0),
+            }))
+            .filter((mod) => mod.groups.length > 0),
+    [baseNavigation, flowHidden]
+  );
 
   const canSeeLeaf = (item: NavLeaf) =>
     (!item.requiredRole || me?.roleCode === item.requiredRole || me?.isSuperAdmin) &&

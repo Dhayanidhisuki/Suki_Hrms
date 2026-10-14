@@ -35,6 +35,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { verifyTokenJose } from '@/lib/jwt';
 import { disabledModuleKeys, moduleKeyForPath } from '@/lib/moduleCatalog';
 import { permissionModulesForRole } from '@/lib/rbac';
+import { flowsForPath, hiddenPathsFor } from '@/lib/approvalFlowAccess';
 
 /**
  * HR-side surfaces — pages and the APIs that carry no per-handler permission
@@ -81,6 +82,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/dashboard/') ||
     pathname.startsWith('/api/superadmin/') ||
     pathname.startsWith('/api/workforce/') ||
+    pathname === '/api/approvals/flow-access' ||
     pathname.startsWith('/api/biometric/') ||
     pathname.startsWith('/api/payroll/') ||
     pathname.startsWith('/api/reports/') ||
@@ -247,6 +249,24 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Masters > Approval Chain Live / Hold: a flow's approval page is shown only to
+  // its approvers and admin while Live, to nobody while on Hold; its ESS page is
+  // hidden while on Hold. The sidebar hides them too — this is the server side.
+  if (!isApiRoute && payload.isSuperAdmin !== true && payload.companyId !== undefined) {
+    const codes = flowsForPath(pathname);
+    if (codes.length > 0) {
+      const hidden = await hiddenPathsFor(Number(payload.companyId), {
+        userId: Number(payload.userId) || 0,
+        roleId: payload.roleId !== undefined ? Number(payload.roleId) : null,
+        roleCode: payload.roleCode ?? null,
+        isSuperAdmin: false,
+      }, codes);
+      if (hidden.some((p) => startsWithSegment(pathname, p))) {
+        return NextResponse.redirect(new URL('/', request.url));
+      }
+    }
+  }
+
   // Add user info to request headers for downstream route handlers
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-user-id', String(payload.userId));
@@ -390,6 +410,7 @@ export const config = {
     '/api/platform/audit',
     '/learning/:path*',
     '/approvals/:path*',
+    '/api/approvals/flow-access',
     '/api/auth/me',
   ],
 };

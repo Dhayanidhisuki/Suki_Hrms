@@ -105,3 +105,58 @@ const APPROVAL_PAGES: Record<string, string> = {
 };
 
 export const approvalPageFor = (code: string): string | undefined => APPROVAL_PAGES[code];
+
+/**
+ * The permission that makes someone "HR" for a flow (an approver when a stage
+ * is HR, including the built-in ones). Flows not listed fall back to "holds any
+ * HR permission".
+ */
+const HR_PERMISSIONS: Record<string, string> = {
+  LEAVE: 'workforce.leave.approve',
+  LEAVE_CONFLICT: 'workforce.leave.approve',
+  MISPUNCH: 'workforce.mispunch.approve',
+  ON_DUTY: 'workforce.on-duty.approve',
+  WFH: 'workforce.wfh.approve',
+  PERMISSION: 'workforce.permission.approve',
+  OT: 'workforce.ot.approve',
+  OT_CONVERSION: 'workforce.ot.approve',
+  COMP_OFF: 'workforce.leave.approve',
+  LOM: 'workforce.ot.approve',
+  SHIFT_CHANGE: 'workforce.attendance.edit',
+  EMP_CONFIRMATION: 'employee.edit',
+  EMP_TRANSFER: 'platform.workflow.act',
+  EMP_PROMOTION: 'platform.workflow.act',
+  EMP_DESIGNATION_CHANGE: 'platform.workflow.act',
+  PAYROLL_RUN: 'payroll.processing.approve',
+  SALARY_REVISION: 'payroll.revision.approve',
+  LOAN: 'payroll.processing.manage',
+  OTHER_INCENTIVE: 'payroll.dm.approve',
+  PERFORMANCE_INCENTIVE: 'payroll.pms.approve',
+  FULL_AND_FINAL: 'payroll.processing.manage',
+  LEAVE_ENCASHMENT: 'payroll.processing.manage',
+  TDS_DECLARATION: 'payroll.processing.manage',
+  ARREARS: 'payroll.processing.manage',
+  BONUS: 'payroll.bonus.approve',
+  GRATUITY: 'payroll.gratuity.approve',
+  PETROL_ALLOWANCE: 'payroll.processing.manage',
+  VISITOR_PASS: 'visitor.gate.approve',
+  GNR: 'gnr.authorize',
+  DOCUMENT_VERIFICATION: 'platform.document.verify',
+};
+export const hrPermissionFor = (code: string): string | undefined => HR_PERMISSIONS[code];
+
+/** Employee self-service pages where a flow's requests are raised — hidden while the flow is on Hold. */
+const ESS_PAGES: Record<string, string[]> = {
+  LEAVE: ['/ess/leave'],
+  MISPUNCH: ['/ess/mis-punch'],
+  ON_DUTY: ['/ess/on-duty'],
+  WFH: ['/ess/wfh'],
+  PERMISSION: ['/ess/permission'],
+  OT: ['/ess/ot-request'],
+  COMP_OFF: ['/ess/comp-off'],
+  SHIFT_CHANGE: ['/ess/shift-change'],
+  LEAVE_ENCASHMENT: ['/ess/leave-encashment'],
+  LOAN: ['/ess/loans'],
+  VISITOR_PASS: ['/ess/visitor-request'],
+};
+export const essPagesFor = (code: string): string[] => ESS_PAGES[code] ?? [];
