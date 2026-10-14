@@ -23,6 +23,7 @@ import { creditCompOff } from '@/lib/compOffTransactions';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { loadOtPlanLite, otPayMinutes } from '@/lib/otPayable';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -45,8 +46,9 @@ export async function POST(request: NextRequest) {
   // Fetch all requested rows in one query.
   const records = await prisma.dailyAttendance.findMany({
     where: { id: { in: ids } },
-    include: { employee: { select: { companyId: true } } },
+    include: { employee: { select: { companyId: true } }, shiftMaster: { select: { endTime: true } } },
   });
+  const otPlan = await loadOtPlanLite();
 
   if (records.length === 0) {
     return NextResponse.json({ error: 'No matching attendance records found' }, { status: 404 });
@@ -143,7 +145,8 @@ export async function POST(request: NextRequest) {
             {
               otApprovalStatus: 'approved',
               otSettlementType: 'OT',
-              otMinutesApproved: record.otMinutesCalculated,
+              // OT Pay minutes (plan threshold / slab / cap applied), not raw OT.
+              otMinutesApproved: otPayMinutes(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime),
               otHrActionByUserId: userId,
               otHrActionAt: new Date(),
             },

@@ -29,6 +29,8 @@ interface OtRow {
   otMinutesApproved?: number | null;
   date: string;
   otMinutesCalculated: number;
+  /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. Approval works on this. */
+  otPayableMinutes?: number;
   employee: { employeeCode: string; firstName: string; lastName: string };
 }
 
@@ -154,7 +156,7 @@ function OtQueueSection({
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
 
   useEffect(() => {
-    if (!loading) onCount?.(scope, records.length, records.reduce((a, r) => a + r.otMinutesCalculated, 0));
+    if (!loading) onCount?.(scope, records.length, records.reduce((a, r) => a + (r.otPayableMinutes ?? r.otMinutesCalculated), 0));
   }, [records, loading, scope, onCount]);
 
   if (!visible) return null;
@@ -277,10 +279,14 @@ function OtQueueSection({
       },
     },
     {
-      key: 'otMinutesCalculated',
-      label: 'OT Worked',
+      key: 'otPayableMinutes',
+      label: 'OT Pay',
       className: 'text-right',
-      render: (r) => <span className="font-semibold tabular-nums">{formatHoursMinutes(r.otMinutesCalculated)}</span>,
+      render: (r) => (
+        <span className="font-semibold tabular-nums" title={`Raw OT worked: ${formatHoursMinutes(r.otMinutesCalculated)}`}>
+          {formatHoursMinutes(r.otPayableMinutes ?? r.otMinutesCalculated)}
+        </span>
+      ),
     },
   ];
 
@@ -367,8 +373,8 @@ function OtQueueSection({
                   <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>OT Worked</p>
-                  <p className="text-sm font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(approveRow.otMinutesCalculated)}</p>
+                  <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>OT Pay</p>
+                  <p className="text-sm font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(approveRow.otPayableMinutes ?? approveRow.otMinutesCalculated)}</p>
                 </div>
               </div>
 
@@ -447,7 +453,7 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const columns: Column<OtRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
-    { key: 'otMinutesCalculated', label: 'OT Hours', render: (r) => formatHoursMinutes(r.otMinutesApproved ?? r.otMinutesCalculated) },
+    { key: 'otMinutesCalculated', label: 'OT Pay', render: (r) => formatHoursMinutes(r.otMinutesApproved ?? r.otPayableMinutes ?? r.otMinutesCalculated) },
     {
       key: 'otApprovalStatus',
       label: 'Status',

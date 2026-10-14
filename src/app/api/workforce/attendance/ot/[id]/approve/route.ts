@@ -34,6 +34,7 @@ import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff'
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { loadOtPlanLite, otPayMinutes } from '@/lib/otPayable';
 
 const bodySchema = z.object({
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
@@ -133,6 +134,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json(updated);
     }
 
+    const shiftRow = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId }, select: { shiftMaster: { select: { endTime: true } } } });
+    const payMinutes = otPayMinutes(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime);
     await upsertDailyAttendanceWithHistory(
       prisma,
       record.employeeId,
@@ -140,7 +143,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       {
         otApprovalStatus: 'approved',
         otSettlementType: 'OT',
-        otMinutesApproved: parsed.data.approvedMinutes ?? record.otMinutesCalculated,
+        // Approving pays OT Pay minutes (after the plan's threshold / slab / cap), not raw OT.
+        otMinutesApproved: parsed.data.approvedMinutes ?? payMinutes,
         otHrActionByUserId: userId,
         otHrActionAt: new Date(),
       },
