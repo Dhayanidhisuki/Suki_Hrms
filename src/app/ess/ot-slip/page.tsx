@@ -59,6 +59,8 @@ export default function OTSlipPage() {
   }, [fetchOT]);
 
   const hasAnyOt = rows.some((r) => r.dailyBreakdown.length > 0);
+  const ownRow = rows.find((r) => r.id === viewer?.ownEmployeeId);
+  const notEligible = viewer?.scope === 'self' && ownRow != null && !ownRow.overtimeAllowed;
 
   return (
     <div className="space-y-6">
@@ -102,7 +104,10 @@ export default function OTSlipPage() {
         </div>
       ) : !viewer || !hasAnyOt ? (
         <SectionCard>
-          <EmptyState title={`No overtime for ${monthLabel(year, month)}.`} />
+          <EmptyState
+            title={notEligible ? 'You are not eligible for OT.' : `No overtime for ${monthLabel(year, month)}.`}
+            description={notEligible ? 'Overtime is not calculated for your role. Contact HR if this looks wrong.' : undefined}
+          />
         </SectionCard>
       ) : (
         <OtDetail360 rows={rows} viewer={viewer} periodLabel={monthLabel(year, month)} />
