@@ -68,9 +68,15 @@ export async function PUT(
     );
   }
 
+  const { essServicesHidden, ...roleData } = parsed.data;
   const record = await prisma.role.update({
     where: { id: targetId },
-    data: parsed.data,
+    data: {
+      ...roleData,
+      ...(essServicesHidden !== undefined
+        ? { essServicesHidden: essServicesHidden.length > 0 ? JSON.stringify(essServicesHidden) : null }
+        : {}),
+    },
   });
 
   return NextResponse.json(record);

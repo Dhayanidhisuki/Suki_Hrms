@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useToast } from '@/components/ui';
+import { navigation } from '@/components/layout/navigation';
 
 interface Permission {
   id: number;
@@ -94,6 +95,11 @@ const MODULE_COLORS: Record<string, string> = {
   dashboard: '#a855f7',
 };
 
+// The Services menu items an admin can switch off one by one.
+const SERVICES_ITEMS = (navigation.find((m) => m.label === 'Services')?.groups ?? []).flatMap((g) =>
+  g.items.map((i) => ({ href: i.href, label: i.label, group: g.label })),
+);
+
 const moduleColor = (key: string) => MODULE_COLORS[key.toLowerCase()] ?? '#64748b';
 
 const titleize = (s: string) =>
@@ -109,6 +115,9 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
   // ESS Services menu switch (Role.essServicesEnabled) — shown as one more card.
   const [role, setRole] = useState<{ code: string; name: string; description: string | null; isActive: boolean } | null>(null);
   const [essEnabled, setEssEnabled] = useState(true);
+  // Services items hidden for this role (hrefs) and whether the card is expanded.
+  const [essHidden, setEssHidden] = useState<Set<string>>(new Set());
+  const [essExpanded, setEssExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,6 +132,12 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
           setGrantedIds(new Set(granted));
           setRole({ code: roleRow.code, name: roleRow.name, description: roleRow.description ?? null, isActive: roleRow.isActive });
           setEssEnabled(roleRow.essServicesEnabled !== false);
+          try {
+            const hidden = roleRow.essServicesHidden ? JSON.parse(roleRow.essServicesHidden) : [];
+            setEssHidden(new Set(Array.isArray(hidden) ? hidden : []));
+          } catch {
+            setEssHidden(new Set());
+          }
         }
       })
       .catch((err) => {
@@ -202,7 +217,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
         const roleRes = await fetch(`/api/admin/roles/${roleId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...role, essServicesEnabled: essEnabled }),
+          body: JSON.stringify({ ...role, essServicesEnabled: essEnabled, essServicesHidden: [...essHidden] }),
         });
         if (!roleRes.ok) throw new Error((await roleRes.json().catch(() => ({}))).error ?? 'Saving the Services switch failed');
       }
@@ -432,7 +447,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
           {/* ESS Services — not a permission module: it switches the employee
               self-service menu (leave, permission, OD, WFH ...) for this role. */}
           <div
-            className="overflow-hidden rounded-xl border text-left transition-all duration-200 hover:shadow-md"
+            className={`overflow-hidden rounded-xl border text-left transition-all duration-200 hover:shadow-md ${essExpanded ? 'sm:col-span-2 xl:col-span-3' : ''}`}
             style={{
               borderColor: essEnabled ? 'color-mix(in srgb, #0ea5e9 40%, var(--border, #e2e8f0))' : 'var(--border, #e2e8f0)',
               backgroundColor: 'var(--card, #fff)',
@@ -440,7 +455,11 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
             }}
           >
             <div
-              className="flex items-center gap-3 p-3.5"
+              role="button"
+              tabIndex={0}
+              onClick={() => setEssExpanded((v) => !v)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEssExpanded((v) => !v); } }}
+              className="flex cursor-pointer items-center gap-3 p-3.5"
               style={{
                 backgroundColor: essEnabled ? 'color-mix(in srgb, #0ea5e9 5%, transparent)' : 'transparent',
                 borderLeft: `3px solid ${essEnabled ? '#0ea5e9' : 'transparent'}`,
@@ -466,15 +485,22 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                   </span>
                 </span>
                 <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--text-muted)' }} title="Employee self-service menu: leave, permission, mis-punch, OD, WFH, comp-off, OT, trainings">
-                  ESS menu · Leave, Permission, OD, WFH, Comp-Off…
+                  {SERVICES_ITEMS.length - essHidden.size}/{SERVICES_ITEMS.length} shown · Leave, Permission, OD, WFH, Comp-Off…
                 </span>
+              </span>
+              <span
+                className="text-[10px] transition-transform duration-200"
+                style={{ color: 'var(--text-muted)', transform: essExpanded ? 'rotate(180deg)' : 'none' }}
+              >
+                ▼
               </span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={essEnabled}
                 aria-label={`Services ${essEnabled ? 'enabled' : 'disabled'}`}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setEssEnabled((v) => !v);
                   setDirty(true);
                 }}
@@ -487,6 +513,56 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
                 />
               </button>
             </div>
+
+            {/* Expanded — every Services item gets its own toggle */}
+            {essExpanded && (
+              <div className="space-y-3 border-t px-4 py-3.5" style={{ borderColor: 'var(--border, #e2e8f0)', backgroundColor: 'color-mix(in srgb, #0ea5e9 3%, transparent)' }}>
+                {[...new Set(SERVICES_ITEMS.map((i) => i.group))].map((group) => (
+                  <div key={group}>
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider" style={{ color: '#0ea5e9' }}>{group}</p>
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                      {SERVICES_ITEMS.filter((i) => i.group === group).map((item) => {
+                        const shown = !essHidden.has(item.href);
+                        return (
+                          <button
+                            key={item.href}
+                            type="button"
+                            aria-pressed={shown}
+                            onClick={() => {
+                              setEssHidden((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(item.href)) next.delete(item.href);
+                                else next.add(item.href);
+                                return next;
+                              });
+                              setDirty(true);
+                            }}
+                            className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition hover:shadow-sm"
+                            style={{
+                              borderColor: shown ? 'color-mix(in srgb, #0ea5e9 35%, var(--border, #e2e8f0))' : 'var(--border, #e2e8f0)',
+                              backgroundColor: shown ? 'color-mix(in srgb, #0ea5e9 6%, var(--card, #fff))' : 'var(--card, #fff)',
+                            }}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-medium" style={{ color: 'var(--foreground)' }}>{item.label}</span>
+                              <span className="block truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>{item.href}</span>
+                            </span>
+                            <span
+                              role="switch"
+                              aria-checked={shown}
+                              className="relative shrink-0 rounded-full transition-colors duration-200"
+                              style={{ backgroundColor: shown ? '#0ea5e9' : '#cbd5e1', height: 18, width: 32 }}
+                            >
+                              <span className="absolute top-[2px] h-3.5 w-3.5 rounded-full bg-white shadow transition-all duration-200" style={{ left: shown ? 'calc(100% - 16px)' : '2px' }} />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

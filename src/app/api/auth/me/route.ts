@@ -66,9 +66,15 @@ export async function GET(request: NextRequest) {
   const masters = Object.fromEntries(MASTER_GROUPS.map((g, i) => [g, mastersEdit[i]])) as Record<MasterGroup, boolean>;
   const employeeId = employee?.id ?? (await resolveOwnEmployeeId(Number(userId)));
   // Admin > Roles switch for the ESS Services menu (default ON; superadmin has no ESS).
-  const essServicesEnabled = isSuperAdmin || !roleId
-    ? true
-    : (await prisma.role.findUnique({ where: { id: Number(roleId) }, select: { essServicesEnabled: true } }))?.essServicesEnabled ?? true;
+  const essRole = isSuperAdmin || !roleId
+    ? null
+    : await prisma.role.findUnique({ where: { id: Number(roleId) }, select: { essServicesEnabled: true, essServicesHidden: true } });
+  const essServicesEnabled = essRole?.essServicesEnabled ?? true;
+  let essServicesHidden: string[] = [];
+  try {
+    const parsed = essRole?.essServicesHidden ? JSON.parse(essRole.essServicesHidden) : [];
+    if (Array.isArray(parsed)) essServicesHidden = parsed.filter((h): h is string => typeof h === 'string');
+  } catch { /* malformed value: hide nothing */ }
 
   // Whether this login manages anyone. The manager approval stage is gated
   // on the org chart rather than RBAC, so a plain employee with reports still
@@ -99,6 +105,7 @@ export async function GET(request: NextRequest) {
     masters,
     hasEmployeeAccess: !!employeeId,
     essServicesEnabled,
+    essServicesHidden,
     isManager,
     employeeId,
     employeeCode: employee?.employeeCode ?? null,

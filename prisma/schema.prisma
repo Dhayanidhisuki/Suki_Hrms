@@ -943,6 +943,8 @@ model Role {
   isActive    Boolean   @default(true)
   // Admin > Roles switch: does this role's menu include the ESS Services module?
   essServicesEnabled Boolean @default(true)
+  // JSON array of /ess/... hrefs hidden inside that menu for this role (null = none).
+  essServicesHidden  String? @db.NVarChar(Max)
   deletedAt   DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

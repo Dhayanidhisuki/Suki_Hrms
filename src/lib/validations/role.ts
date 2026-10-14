@@ -13,6 +13,8 @@ export const roleSchema = z.object({
   // Admin > Roles: show the ESS Services menu for logins on this role.
   // Optional with no default: editing a role's name must not flip the switch.
   essServicesEnabled: z.boolean().optional(),
+  // /ess/... hrefs hidden inside the Services menu for this role.
+  essServicesHidden: z.array(z.string().max(100)).max(100).optional(),
 });
 
 export const rolePermissionsSchema = z.object({

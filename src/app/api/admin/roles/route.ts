@@ -75,6 +75,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const record = await prisma.role.create({ data: { ...parsed.data, companyId: scope.companyId } });
+  const { essServicesHidden, ...roleData } = parsed.data;
+  const record = await prisma.role.create({
+    data: {
+      ...roleData,
+      essServicesHidden: essServicesHidden && essServicesHidden.length > 0 ? JSON.stringify(essServicesHidden) : null,
+      companyId: scope.companyId,
+    },
+  });
   return NextResponse.json(record, { status: 201 });
 }

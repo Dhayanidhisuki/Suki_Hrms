@@ -34,6 +34,8 @@ export interface CurrentUser {
   gateName?: string | null;
   /** Admin > Roles: is the ESS Services menu switched on for this login's role? */
   essServicesEnabled?: boolean;
+  /** ESS Services items (hrefs) hidden for this login's role. */
+  essServicesHidden?: string[];
   /** Module catalog keys disabled for this company by the superadmin. */
   disabledModules?: string[];
   /** Top-level permission modules the role holds (masters, payroll, ...). */

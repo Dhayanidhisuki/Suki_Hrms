@@ -25,6 +25,8 @@ interface CurrentUser {
   hasEmployeeAccess: boolean;
   /** Admin > Roles switch for the ESS Services menu. */
   essServicesEnabled: boolean;
+  /** Services items (hrefs) an admin hid for this role. */
+  essServicesHidden: string[];
   isManager: boolean;
   name?: string | null;
   roleName?: string | null;
@@ -127,6 +129,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             roleCode: data.roleCode,
             hasEmployeeAccess: data.hasEmployeeAccess,
             essServicesEnabled: data.essServicesEnabled !== false,
+            essServicesHidden: data.essServicesHidden ?? [],
             isManager: !!data.isManager,
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
@@ -192,6 +195,17 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   // flag used to strip every HR module the moment that person was given an
   // employee record.
   const visibleNavigation = useMemo(() => {
+    // Services items an admin hid for this role (Admin > Roles > Services card).
+    const hiddenEss = new Set(me?.essServicesHidden ?? []);
+    const trimServices = (mod: NavModule): NavModule =>
+      mod.label !== "Services" || hiddenEss.size === 0
+        ? mod
+        : {
+            ...mod,
+            groups: mod.groups
+              .map((g) => ({ ...g, items: g.items.filter((i) => !hiddenEss.has(i.href)) }))
+              .filter((g) => g.items.length > 0),
+          };
     const employeeModules = ["Dashboard", "Services", "Profile", "Visitors"];
     const isEmployeeModule = (mod: NavModule) =>
       mod.label === "Dashboard"
@@ -224,9 +238,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     }
 
     if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
-      const employeeNav = navigation.filter(
-        (mod) => isEmployeeModule(mod) && (mod.label !== "Services" || me.essServicesEnabled),
-      );
+      const employeeNav = navigation
+        .filter((mod) => isEmployeeModule(mod) && (mod.label !== "Services" || me.essServicesEnabled))
+        .map(trimServices);
       // A plain employee who manages someone still has approval queues to
       // work — the manager stage is gated on the org chart, not on RBAC.
       if (me.isManager && !disabled.has("approval-center")) {
@@ -264,7 +278,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         }
         return true;
       })
-      .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager));
+      .map((mod) => trimServices(dropManagerOnlyItems(mod, !!me?.isManager)));
   }, [me]);
 
   const canSeeLeaf = (item: NavLeaf) =>
