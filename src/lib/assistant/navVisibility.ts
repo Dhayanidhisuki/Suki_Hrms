@@ -29,7 +29,7 @@ export function visibleModulesFor(me: CurrentUser | null): NavModule[] {
     return navigation.filter((mod) => mod.label === 'Superadmin');
   }
 
-  if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
+  if (me && !me.hasHrAccess) {
     const employeeNav = navigation.filter(isEmployeeModule);
     if (me.isManager) {
       const approvals = navigation.find((mod) => mod.label === 'Approval Center');

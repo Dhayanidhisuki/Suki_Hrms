@@ -237,7 +237,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       }];
     }
 
-    if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
+    // No permissions at all = an employee login, whether or not it is linked to an
+    // employee record yet. Without the link it used to fall through to the HR
+    // branch and show Performance / Learning / Approvals but no Services.
+    if (me && !me.hasHrAccess) {
       const employeeNav = navigation
         .filter((mod) => isEmployeeModule(mod) && (mod.label !== "Services" || me.essServicesEnabled))
         .map(trimServices);
