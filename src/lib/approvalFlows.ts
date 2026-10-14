@@ -96,7 +96,6 @@ const APPROVAL_PAGES: Record<string, string> = {
   OTHER_INCENTIVE: '/approvals/payroll/other-incentives',
   PERFORMANCE_INCENTIVE: '/approvals/payroll/performance-incentive',
   FULL_AND_FINAL: '/approvals/payroll/full-and-final',
-  TDS_DECLARATION: '/payroll/tds',
   VISITOR_PASS: '/approvals/visitor/pass',
   GNR: '/visitor/gnr',
   TRAINING_NOMINATION: '/approvals/learning/nominations',
