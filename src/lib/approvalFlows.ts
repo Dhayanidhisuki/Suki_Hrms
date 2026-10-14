@@ -68,3 +68,40 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
 ];
 
 export const APPROVAL_FLOW_CODES = new Set(APPROVAL_FLOWS.map((f) => f.code));
+
+/** The page where each flow's approvers act — opened from the flow name / Live badge on the master. */
+const APPROVAL_PAGES: Record<string, string> = {
+  LEAVE: '/approvals/workforce/leave',
+  LEAVE_CONFLICT: '/approvals/workforce/leave-conflicts',
+  MISPUNCH: '/approvals/workforce/mispunch',
+  ON_DUTY: '/approvals/workforce/on-duty',
+  WFH: '/approvals/workforce/wfh',
+  PERMISSION: '/approvals/workforce/permission',
+  OT: '/approvals/workforce/overtime',
+  OT_CONVERSION: '/approvals/workforce/overtime',
+  COMP_OFF: '/workforce/comp-off-request',
+  LOM: '/approvals/workforce/lom',
+  SHIFT_CHANGE: '/workforce/shift-change-request',
+  EMP_CONFIRMATION: '/approvals/employees/confirmation',
+  EMP_TRANSFER: '/approvals/employees/transfer',
+  EMP_PROMOTION: '/approvals/employees/promotion',
+  EMP_DESIGNATION_CHANGE: '/approvals/employees/designation-change',
+  RECRUIT_HIRING: '/approvals/recruitment/hiring',
+  RECRUIT_FINAL_SELECTION: '/approvals/recruitment/final-selection',
+  RECRUIT_OFFER: '/approvals/recruitment/offer',
+  RECRUIT_JOINING: '/approvals/recruitment/joining',
+  PAYROLL_RUN: '/approvals/payroll/salary-processing',
+  SALARY_REVISION: '/approvals/payroll/salary-revision',
+  LOAN: '/approvals/payroll/loans',
+  OTHER_INCENTIVE: '/approvals/payroll/other-incentives',
+  PERFORMANCE_INCENTIVE: '/approvals/payroll/performance-incentive',
+  FULL_AND_FINAL: '/approvals/payroll/full-and-final',
+  TDS_DECLARATION: '/payroll/tds',
+  VISITOR_PASS: '/approvals/visitor/pass',
+  GNR: '/visitor/gnr',
+  TRAINING_NOMINATION: '/approvals/learning/nominations',
+  TRAINING_EXTERNAL: '/learning/external',
+  DOCUMENT_VERIFICATION: '/documents',
+};
+
+export const approvalPageFor = (code: string): string | undefined => APPROVAL_PAGES[code];
