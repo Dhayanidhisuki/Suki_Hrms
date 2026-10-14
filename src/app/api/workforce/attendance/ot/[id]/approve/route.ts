@@ -34,7 +34,7 @@ import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff'
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
-import { loadOtPlanLite, otPayMinutes } from '@/lib/otPayable';
+import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 
 const bodySchema = z.object({
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
@@ -135,10 +135,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const shiftRow = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId }, select: { shiftMaster: { select: { endTime: true } } } });
-    const payMinutes = otPayMinutes(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime);
-    if (parsed.data.approvedMinutes !== undefined && parsed.data.approvedMinutes > record.otMinutesCalculated) {
+    const limits = otPayLimits(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime);
+    const payMinutes = limits.payable;
+    if (parsed.data.approvedMinutes !== undefined && !isValidOtPayEdit(parsed.data.approvedMinutes, limits)) {
       return NextResponse.json(
-        { error: `OT Pay cannot be more than the OT worked (${record.otMinutesCalculated} min)` },
+        { error: `OT Pay must be in steps of ${limits.step} min and at most ${limits.max} min for this day` },
         { status: 400 }
       );
     }

@@ -23,7 +23,7 @@ import { creditCompOff } from '@/lib/compOffTransactions';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
-import { loadOtPlanLite, otPayMinutes } from '@/lib/otPayable';
+import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
@@ -140,6 +140,14 @@ export async function POST(request: NextRequest) {
             { userId, changedBySource: 'manual' }
           );
         } else {
+          const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime);
+          const edited = editedMinutes?.[String(record.id)];
+          if (edited !== undefined && !isValidOtPayEdit(edited, limits)) {
+            results.push({ id: record.id, status: 'error', message: `OT Pay must be in steps of ${limits.step} min, at most ${limits.max}` });
+            skipped++;
+            continue;
+          }
+          const payForRecord = edited ?? limits.payable;
           await upsertDailyAttendanceWithHistory(
             prisma,
             record.employeeId,
@@ -148,10 +156,7 @@ export async function POST(request: NextRequest) {
               otApprovalStatus: 'approved',
               otSettlementType: 'OT',
               // OT Pay minutes (plan threshold / slab / cap applied), not raw OT.
-              otMinutesApproved: Math.min(
-                editedMinutes?.[String(record.id)] ?? otPayMinutes(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime),
-                record.otMinutesCalculated,
-              ),
+              otMinutesApproved: payForRecord,
               otHrActionByUserId: userId,
               otHrActionAt: new Date(),
             },
