@@ -8,7 +8,7 @@ import { buildRouteRegistry, type RegistryEntry } from '@/lib/assistant/routeReg
 import { matchIntent } from '@/lib/assistant/matchIntent';
 import { findPageContext } from '@/lib/assistant/pageContext';
 import VoiceSearchButton from './VoiceSearchButton';
-import { HRMS_MARK_VIEWBOX, HRMS_MARK_LEFT, HRMS_MARK_RIGHT } from '@/components/brand/hrmsMark';
+import AssistantRobot from './AssistantRobot';
 
 interface ChatMessage {
   id: number;
@@ -82,7 +82,11 @@ export default function AssistantWidget() {
   const pathname = usePathname();
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [teaserVisible, setTeaserVisible] = useState(true);
+  // Entrance: Pluto swings down from the top on a web thread after login, says
+  // hello, lets go and settles into the corner. Replays after 30 min away.
+  const [intro, setIntro] = useState<'off' | 'drop' | 'hang' | 'cut'>('off');
   const [teaserFading, setTeaserFading] = useState(false);
   const [input, setInput] = useState('');
   const [speaking, setSpeaking] = useState<number | null>(null);
@@ -112,12 +116,41 @@ export default function AssistantWidget() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, open]);
 
-  // Greeting bubble: shows for the first ~10s after the shell mounts (i.e.
-  // after login), fades out, then stays gone until the next login.
   useEffect(() => {
-    const fade = setTimeout(() => setTeaserFading(true), 9_500);
-    const gone = setTimeout(() => setTeaserVisible(false), 10_000);
+    if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Plays on every login: the login page sets this flag, and it is cleared only
+    // when the drop really starts. Clearing it up front broke the intro in dev:
+    // React runs effects twice, the first run cleared it, the second then skipped.
+    let pending = false;
+    try { pending = sessionStorage.getItem('pluto-intro-pending') === '1'; } catch { /* storage blocked */ }
+    if (!pending) return;
+    const timers = [
+      setTimeout(() => {
+        try { sessionStorage.removeItem('pluto-intro-pending'); } catch { /* ignore */ }
+        setIntro('drop');
+      }, 400),
+      setTimeout(() => setIntro('hang'), 3_400), // 0.4s delay + the 3s web descent
+      setTimeout(() => setIntro('cut'), 5_600),
+      setTimeout(() => setIntro('off'), 6_900),
+    ];
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
+  // "Pluto is here!!!" bubble: pops up every 10 seconds, stays ~4s, fades out.
+  // (Hidden while the chat is open — see the render below.)
+  useEffect(() => {
+    let fade: ReturnType<typeof setTimeout>;
+    let gone: ReturnType<typeof setTimeout>;
+    const show = () => {
+      setTeaserFading(false);
+      setTeaserVisible(true);
+      fade = setTimeout(() => setTeaserFading(true), 4_000);
+      gone = setTimeout(() => setTeaserVisible(false), 4_500);
+    };
+    show();
+    const every = setInterval(show, 10_000);
     return () => {
+      clearInterval(every);
       clearTimeout(fade);
       clearTimeout(gone);
     };
@@ -155,31 +188,38 @@ export default function AssistantWidget() {
     <>
       <button
         ref={launchRef}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setHovered(true)}
+        onBlur={() => setHovered(false)}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Suki Assistant"
-        className={`assistant-launcher fixed bottom-6 right-0 z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
-          open ? 'translate-x-0' : 'translate-x-1/2 hover:translate-x-0 focus-visible:translate-x-0'
+        aria-label="Pluto"
+        className={`assistant-launcher${intro !== 'off' ? ' assistant-launcher--hidden' : ''} fixed z-50 flex items-center justify-center transition-transform duration-300 ease-out ${
+          open ? 'bottom-6 right-6' : 'assistant-launcher--robot bottom-2 right-0'
         }`}
       >
-        {open ? (
-          <X className="h-6 w-6" />
-        ) : (
-          <svg viewBox={HRMS_MARK_VIEWBOX} className="assistant-launcher__logo" aria-hidden="true">
-            <path d={HRMS_MARK_LEFT} fill="var(--primary, #a855f7)" />
-            <path d={HRMS_MARK_RIGHT} fill="#f5f0ec" />
-          </svg>
-        )}
+        {open ? <X className="h-6 w-6" /> : <AssistantRobot className="assistant-launcher__robot" excited={hovered} />}
       </button>
 
-      {!open && teaserVisible && (
+      {intro !== 'off' && (
+        <div className={`pluto-intro pluto-intro--${intro}`} aria-hidden="true">
+          <div className="pluto-intro__rig">
+            <div className="pluto-intro__thread" />
+            <div className="pluto-intro__bubble">Pluto is here!!!</div>
+            <AssistantRobot className="pluto-intro__robot" forceMood={intro === 'cut' ? 'wave' : 'webshot'} />
+          </div>
+        </div>
+      )}
+
+      {!open && teaserVisible && intro === 'off' && (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className={`assistant-teaser fixed bottom-[6.75rem] right-6 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
+          className={`assistant-teaser fixed bottom-[6.25rem] right-4 z-50${teaserFading ? ' assistant-teaser--hide' : ''}`}
         >
           <span className="assistant-teaser__dot" aria-hidden="true" />
-          Hi! I will help you — ask me anything
+          Pluto is here!!!
         </button>
       )}
 
@@ -187,7 +227,7 @@ export default function AssistantWidget() {
         <div className="fixed bottom-24 right-6 z-50 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-card)] shadow-2xl">
           <div className="flex items-center gap-2 border-b border-[var(--border-main)] px-4 py-3">
             <Bot className="h-4 w-4 text-[var(--primary)]" />
-            <span className="text-sm font-bold text-[var(--text-primary)]">HRMS Assistant</span>
+            <span className="text-sm font-bold text-[var(--text-primary)]">Pluto</span>
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-3 py-3">

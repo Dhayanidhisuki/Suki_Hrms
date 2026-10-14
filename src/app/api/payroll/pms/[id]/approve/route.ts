@@ -1,5 +1,7 @@
-/** POST /api/payroll/pms/[id]/approve — HR final approval (payroll.pms.approve).
- *  Also accepts 'draft' rows so HR can bulk-complete selected employees. */
+/** POST /api/payroll/pms/[id]/approve — final approval, Company Admin only.
+ *  HR or the reporting manager enters the amount, HR sends it for approval
+ *  (status pending_admin), and the Admin approves it from Approvals → Payroll →
+ *  Performance Incentive Approval. Only an approved row is paid. */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -12,14 +14,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  if (request.headers.get('x-role-code') !== 'company-admin') {
+    return NextResponse.json({ error: 'Only the Company Admin can approve incentives' }, { status: 403 });
+  }
 
   const { id } = await params;
   const record = await prisma.pmsIncentive.findUnique({ where: { id: Number(id) } });
   if (!record || !(await findEmployeeInCompany(record.employeeId, scope.companyId))) {
     return NextResponse.json({ error: 'PMS incentive submission not found' }, { status: 404 });
   }
-  if (!['draft', 'submitted', 'under_review', 'returned', 'pending_hr'].includes(record.status)) {
-    return NextResponse.json({ error: `Already ${record.status} — nothing to approve` }, { status: 409 });
+  // pending_admin = waiting for the Admin; rejected = the Admin's "on hold", which they can release.
+  if (!['pending_admin', 'rejected'].includes(record.status)) {
+    return NextResponse.json({
+      error: ['draft', 'submitted', 'under_review', 'returned', 'pending_hr'].includes(record.status)
+        ? 'HR has not sent this row for approval yet'
+        : `Already ${record.status} — nothing to approve`,
+    }, { status: 409 });
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;

@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import TimeSelect from '@/components/ui/TimeSelect';
+import { addMinutes, defaultVisitTimes, localDateIso, localHHMM } from '@/lib/localTime';
 import { fetchVisitorOptions } from '@/lib/visitor-form-fields';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import type { FieldOption } from '@/components/ui/Field';
@@ -23,8 +24,6 @@ interface Props {
 
 const YES_NO = [{ label: 'YES', value: 'YES' }, { label: 'NO', value: 'NO' }];
 
-const currentHhMm = () => `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
-
 export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title = 'Visitor Pass Request' }: Props) {
   const [v, setV] = useState<Record<string, string | number>>({
     passType: 'GATE_PASS',
@@ -35,22 +34,25 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
     partyName: '',
     purposeValue: '',
     personToMeetId: '',
+    gateId: '',
     address: '',
     foodRequired: 'NO',
     foodCategory: '',
     foodType: '',
-    visitDate: new Date().toISOString().slice(0, 10),
+    visitDate: localDateIso(),
     validFrom: '',
     validTo: '',
-    plannedInTime: currentHhMm() > '09:00' ? currentHhMm() : '09:00',
-    plannedOutTime: '18:00',
+    plannedInTime: defaultVisitTimes().inTime,
+    plannedOutTime: defaultVisitTimes().outTime,
     noOfPersons: 1,
   });
   const [types, setTypes] = useState<FieldOption[]>([]);
-  const [purposes, setPurposes] = useState<FieldOption[]>([]);
+  // Purposes belong to a visitor type — only the chosen type's are offered.
+  const [allPurposes, setAllPurposes] = useState<{ visitorType: string; label: string; value: string }[]>([]);
   const [foodCats, setFoodCats] = useState<FieldOption[]>([]);
   const [foodTypes, setFoodTypes] = useState<FieldOption[]>([]);
   const [employees, setEmployees] = useState<FieldOption[]>([]);
+  const [gateOptions, setGateOptions] = useState<FieldOption[]>([]);
   const [directory, setDirectory] = useState<Record<string, string[]>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -58,13 +60,25 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
   useEffect(() => {
     if (!isOpen) return;
     const t = setTimeout(() => {
+      // The modal stays mounted between opens, so refresh the defaults — a
+      // check-in captured at page load would already be in the past.
+      const d = defaultVisitTimes();
+      setV((p) => ({
+        ...p,
+        visitDate: String(p.visitDate) < localDateIso() ? localDateIso() : p.visitDate,
+        ...(String(p.visitDate) <= localDateIso() && String(p.plannedInTime) < localHHMM()
+          ? { plannedInTime: d.inTime, plannedOutTime: d.outTime }
+          : {}),
+      }));
       fetchVisitorOptions().then((o) => {
         setTypes(o.visitor_type);
-        setPurposes(o.visitor_purpose);
         setFoodCats(o.visitor_food_category);
         setFoodTypes(o.visitor_food_type);
       }).catch(() => {});
       fetchEmployeeRefs().then((l) => setEmployees(toReportingManagerOptions(l))).catch(() => {});
+      fetch('/api/visitor/purposes').then((r) => (r.ok ? r.json() : { data: [] })).then((j) => setAllPurposes(j.data ?? [])).catch(() => {});
+      fetch('/api/visitor/gates').then((r) => (r.ok ? r.json() : { data: [] })).then((j: { data: { id: number; name: string }[] }) =>
+        setGateOptions((j.data ?? []).map((g) => ({ label: g.name, value: g.id })))).catch(() => {});
       fetch('/api/visitor/directory').then((r) => (r.ok ? r.json() : { data: [] })).then((j) => {
         const map: Record<string, string[]> = {};
         for (const d of (j.data ?? []) as { visitorType: string; name: string }[]) (map[d.visitorType] ??= []).push(d.name);
@@ -79,8 +93,8 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
   const set = (k: string, val: string | number) => setV((p) => ({ ...p, [k]: val }));
   const isPermit = v.passType === 'WORK_PERMIT';
   const partyList = directory[String(v.visitorTypeValue)] ?? [];
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const nowHhMm = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+  const todayIso = localDateIso();
+  const nowHhMm = localHHMM();
 
   const labelCls = 'mb-1 block text-xs font-semibold';
   const inputCls = 'h-9 w-full rounded-lg border px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]';
@@ -96,11 +110,12 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
     if (partyList.length && !v.partyName) e.partyName = 'Required';
     if (!v.purposeValue) e.purposeValue = 'Required';
     if (!v.personToMeetId) e.personToMeetId = 'Required';
+    if (!v.gateId) e.gateId = 'Select the gate';
     if (isPermit ? !v.validFrom || !v.validTo : !v.visitDate) e.visitDate = 'Required';
     const startDate = isPermit ? String(v.validFrom) : String(v.visitDate);
-    if (startDate && startDate < todayIso) e.visitDate = 'Cannot be a past date';
-    if (!isPermit && v.visitDate === todayIso && v.plannedInTime && String(v.plannedInTime) < nowHhMm) {
-      e.visitDate = 'Pick a time from now onwards';
+    if (startDate && startDate < localDateIso()) e.visitDate = 'Cannot be a past date';
+    if (!isPermit && v.visitDate === localDateIso() && v.plannedInTime && String(v.plannedInTime) < localHHMM()) {
+      e.visitDate = `Check-in has passed — pick ${localHHMM()} or later`;
     }
     if (!isPermit && v.plannedOutTime && v.plannedInTime && String(v.plannedOutTime) <= String(v.plannedInTime)) {
       e.visitDate = 'Check-out must be after check-in';
@@ -120,6 +135,7 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
         partyName: v.partyName || undefined,
         purposeValue: v.purposeValue,
         personToMeetId: Number(v.personToMeetId),
+        gateId: Number(v.gateId),
         address: v.address || undefined,
         foodRequired: v.foodRequired,
         foodCategory: v.foodRequired === 'YES' ? v.foodCategory : undefined,
@@ -171,12 +187,14 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
           </div>
           <div>
             <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Visitor Type <span className="text-red-500">*</span></label>
-            <SearchableSelect value={v.visitorTypeValue} onChange={(val: string | number) => setV((p) => ({ ...p, visitorTypeValue: val, partyName: '' }))} options={types} placeholder="Select visitor type" />
+            <SearchableSelect value={v.visitorTypeValue} onChange={(val: string | number) => setV((p) => ({ ...p, visitorTypeValue: val, partyName: '', purposeValue: '' }))} options={types} placeholder="Select visitor type" />
             {errTxt('visitorTypeValue')}
           </div>
           <div>
             <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Purpose <span className="text-red-500">*</span></label>
-            <SearchableSelect value={v.purposeValue} onChange={(val: string | number) => set('purposeValue', val)} options={purposes} placeholder="Select purpose" />
+            <SearchableSelect value={v.purposeValue} onChange={(val: string | number) => set('purposeValue', val)}
+              options={allPurposes.filter((x) => x.visitorType === v.visitorTypeValue).map((x) => ({ label: x.label, value: x.value }))}
+              placeholder={v.visitorTypeValue ? 'Select purpose' : 'Select visitor type first'} />
             {errTxt('purposeValue')}
           </div>
           {partyList.length > 0 && (
@@ -193,6 +211,12 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
             <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Person To Meet <span className="text-red-500">*</span></label>
             <SearchableSelect value={String(v.personToMeetId)} onChange={(val: string | number) => set('personToMeetId', val)} options={employees} placeholder="Search employee..." />
             {errTxt('personToMeetId')}
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Gate <span className="text-red-500">*</span></label>
+            <SearchableSelect value={String(v.gateId)} onChange={(val: string | number) => set('gateId', val)} options={gateOptions}
+              placeholder={gateOptions.length ? 'Select gate' : 'No gates — add them in Visitor → Directory'} />
+            {errTxt('gateId')}
           </div>
           <div className="sm:col-span-2">
             <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Visitor Address</label>
@@ -239,11 +263,9 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Planned Check-In Time <span className="text-red-500">*</span></label>
-                <TimeSelect value={String(v.plannedInTime)} min={v.visitDate === todayIso ? nowHhMm : undefined}
+                <TimeSelect value={String(v.plannedInTime)} notBeforeNow={v.visitDate === todayIso}
                   onChange={(val) => {
-                    const [h, m] = val.split(':').map(Number);
-                    const d = new Date(); d.setHours(h, m + 30, 0, 0);
-                    const bump = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                    const bump = addMinutes(val, 30);
                     setV((p) => ({ ...p, plannedInTime: val, plannedOutTime: String(p.plannedOutTime) <= val ? bump : p.plannedOutTime }));
                   }} />
               </div>

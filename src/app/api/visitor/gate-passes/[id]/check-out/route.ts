@@ -4,6 +4,7 @@ import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { logVisitorAudit } from '@/lib/visitor-audit';
+import { gateMismatch, gateNameMap, getGateScope } from '@/lib/visitor-gate';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -26,6 +27,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (pass.status !== 'CHECKED_IN') return NextResponse.json({ error: 'Pass is not checked in' }, { status: 400 });
 
+  const gateScope = await getGateScope(request, scope.companyId);
+  const gateNames = await gateNameMap(scope.companyId);
+  const wrongGate = gateMismatch(gateScope, pass, gateNames);
+  if (wrongGate) return NextResponse.json({ error: wrongGate }, { status: 403 });
+  const gateLabel = gateScope.kind === 'gate' ? gateScope.gateName : (pass.gateId ? gateNames.get(pass.gateId) : null) ?? (body?.gate ? String(body.gate) : null);
+
   const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
   const cfg = await loadVisitorGateConfig(scope.companyId);
   const now = new Date();
@@ -47,7 +54,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       status: 'CHECKED_OUT',
       checkOutBy: userId,
       checkOutTime: now,
-      checkOutGate: body?.gate ? String(body.gate) : null,
+      checkOutGate: gateLabel,
       // Burn the QR: once the visit is done the token must not verify again —
       // a rescan now reports "scan limit exceeded" (expired), not the pass.
       qrScanCount: pass.qrMaxScans,

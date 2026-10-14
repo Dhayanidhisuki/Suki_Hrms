@@ -14,19 +14,25 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { logActivity } from '@/lib/activity-log';
-import { planTransition, type DmVerb } from '@/lib/payroll/doubleMachineWorkflow';
+import { approverConflict, planTransition, transitionColumns, VERB_PERMISSION, type DmVerb } from '@/lib/payroll/doubleMachineWorkflow';
 import { checkPeriodEditable } from '@/lib/payrollGuard';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const permErr = await checkSpecificPermission(request, 'payroll.dm.approve');
-  if (permErr) return permErr;
-  const scope = getCompanyId(request);
-  if ('error' in scope) return scope.error;
-
   const { id } = await params;
   const body = await request.json().catch(() => ({}));
   const action = body?.action as DmVerb;
-  const reason = typeof body?.reason === 'string' ? body.reason.slice(0, 500) : null;
+  const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : null;
+  if (!VERB_PERMISSION[action]) return NextResponse.json({ error: `Unknown action "${action}"` }, { status: 400 });
+
+  // Entering/submitting and approving are different authorities.
+  const permErr = await checkSpecificPermission(request, VERB_PERMISSION[action]);
+  if (permErr) return permErr;
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  // HR enters and sends for approval; only the Company Admin approves.
+  if (action === 'approve' && request.headers.get('x-role-code') !== 'company-admin') {
+    return NextResponse.json({ error: 'Only the Company Admin can approve incentives' }, { status: 403 });
+  }
 
   const record = await prisma.doubleMachineIncentive.findUnique({ where: { id: Number(id) } });
   if (!record || record.companyId !== scope.companyId
@@ -41,18 +47,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const plan = planTransition(action, record.status);
   if ('error' in plan) return NextResponse.json({ error: plan.error }, { status: 409 });
+  if (action === 'return' && record.status === 'submitted' && !reason) {
+    return NextResponse.json({ error: 'Give a reason for sending a submitted row back' }, { status: 400 });
+  }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
+  if (action === 'approve') {
+    const conflict = approverConflict(record, userId, request.headers.get('x-role-code') === 'company-admin');
+    if (conflict) return NextResponse.json({ error: conflict }, { status: 403 });
+  }
   const updated = await prisma.$transaction(async (tx) => {
     const saved = await tx.doubleMachineIncentive.update({
       where: { id: record.id },
-      data: {
-        status: plan.to,
-        updatedByUserId: userId,
-        approvedByUserId: plan.to === 'complete' ? userId : null,
-        approvedAt: plan.to === 'complete' ? new Date() : null,
-        rejectionReason: plan.to === 'complete' ? null : reason,
-      },
+      data: transitionColumns(plan.to, userId, reason),
     });
     await logActivity(tx, {
       employeeId: record.employeeId,

@@ -4,8 +4,13 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { generateGatePassNo, generateQrToken } from '@/lib/visitor-helpers';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { z } from 'zod';
+import { findActiveGate } from '@/lib/visitor-gate';
+import { purposeProblem } from '@/lib/visitor-purpose';
+import { loadVisitorGateConfig } from '@/lib/visitorConfig';
 
 const requestSchema = z.object({
+  // Required — the gate the visitor will come through (admin's Directory list).
+  gateId: z.coerce.number().int().positive('Select a gate'),
   visitorName: z.string().min(1).max(100),
   mobileNo: z.string().regex(/^\d{10}$/, 'Must be 10 digits'),
   // Required — the QR pass, mini pass and checkout reminder all go to the
@@ -59,6 +64,12 @@ export async function GET(request: NextRequest) {
         createdAt: true,
         validFrom: true,
         validTo: true,
+        gateId: true,
+        // Who actually came and when — the host's own record of their visitors.
+        checkInTime: true,
+        checkOutTime: true,
+        photoUrl: true,
+        noOfPersons: true,
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -67,16 +78,23 @@ export async function GET(request: NextRequest) {
     // the ESS request collects identical fields instead of hardcoding them.
     // Directory = admin-maintained name lists per visitor type — when the
     // requester picks Supplier/Customer, the party field offers these names.
-    const [visitorTypes, purposes, directoryRows] = await Promise.all([
+    const [visitorTypes, purposes, directoryRows, gateRows] = await Promise.all([
       prisma.dropdownMaster.findMany({ where: { category: 'visitor_type', isActive: true, deletedAt: null }, orderBy: { sortOrder: 'asc' }, select: { label: true, value: true } }),
-      prisma.dropdownMaster.findMany({ where: { category: 'visitor_purpose', isActive: true, deletedAt: null }, orderBy: { sortOrder: 'asc' }, select: { label: true, value: true } }),
+      prisma.visitorTypePurpose.findMany({ where: { companyId: emp?.companyId ?? -1, isActive: true, deletedAt: null }, orderBy: { label: 'asc' }, select: { visitorType: true, label: true, value: true } }),
       prisma.visitorDirectoryEntry.findMany({ where: { companyId: emp?.companyId ?? -1, isActive: true, deletedAt: null }, orderBy: { name: 'asc' }, select: { visitorType: true, name: true } }),
+      prisma.visitorGate.findMany({ where: { companyId: emp?.companyId ?? -1, deletedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, isActive: true } }),
     ]);
+    const gateName = new Map(gateRows.map((g) => [g.id, g.name]));
     const directory: Record<string, string[]> = {};
     for (const d of directoryRows) {
       (directory[d.visitorType] ??= []).push(d.name);
     }
-    return NextResponse.json({ data, options: { visitorTypes, purposes, directory } });
+    return NextResponse.json({
+      // The photo itself is served by .../[id]/photo (host-only), so only
+      // whether one exists goes out here.
+      data: data.map(({ photoUrl, gateId, ...p }) => ({ ...p, hasPhoto: !!photoUrl, gateName: gateId ? gateName.get(gateId) ?? null : null })),
+      options: { visitorTypes, purposes, directory, gates: gateRows.filter((g) => g.isActive).map((g) => ({ id: g.id, name: g.name })) },
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to fetch visitor passes' },
@@ -116,7 +134,16 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
-    const qrValidMinutes = Math.round(data.qrValidHours * 60);
+    const purposeErr = await purposeProblem(employee.companyId, data.visitorTypeValue, data.purposeValue);
+    if (purposeErr) return NextResponse.json({ error: purposeErr }, { status: 400 });
+    const gate = await findActiveGate(employee.companyId, data.gateId);
+    if (!gate) {
+      return NextResponse.json({ error: 'Select a valid gate for this visit' }, { status: 400 });
+    }
+    // QR validity and the scan cap are company settings (Visitor → Directory →
+    // QR & Gate Rules) — an employee's request can't override them.
+    const gateConfig = await loadVisitorGateConfig(employee.companyId);
+    const qrValidMinutes = gateConfig.defaultQrValidMinutes;
 
     // Work permit → explicit date range. Gate pass → the visit day carries
     // the planned times; fall back to the whole day when they're missing.
@@ -182,6 +209,8 @@ export async function POST(request: NextRequest) {
           foodType: data.foodType || null,
           gadgets: data.gadgets || null,
           qrValidMinutes,
+          qrMaxScans: gateConfig.defaultQrMaxScans,
+          gateId: gate.id,
           personToMeetId: employeeId,
           createdBy: userId,
         },

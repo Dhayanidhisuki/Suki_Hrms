@@ -5,6 +5,16 @@
 
 interface MailRow { label: string; value: string }
 
+const BADGE_TONES = {
+  success: { bg: '#dcfce7', fg: '#166534' },
+  danger: { bg: '#fee2e2', fg: '#991b1b' },
+  warning: { bg: '#fef3c7', fg: '#92400e' },
+  info: { bg: '#dbeafe', fg: '#1e40af' },
+  neutral: { bg: '#e5e7eb', fg: '#374151' },
+} as const;
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 export function visitorMailHtml(opts: {
   companyName: string;
   heading: string;
@@ -13,7 +23,12 @@ export function visitorMailHtml(opts: {
   rows: MailRow[];
   qrCid?: string;
   footer: string;
+  /** Status chip above the heading, e.g. "Approved". */
+  badge?: { text: string; tone: keyof typeof BADGE_TONES };
+  /** Call-to-action button under the details — only when a full URL is known. */
+  cta?: { label: string; url: string };
 }): string {
+  const tone = opts.badge ? BADGE_TONES[opts.badge.tone] : null;
   const rowHtml = opts.rows
     .map(
       (r) => `<tr>
@@ -30,6 +45,7 @@ export function visitorMailHtml(opts: {
       <div style="font-size:11px;letter-spacing:1.5px;color:#94a3b8;text-transform:uppercase;">Visitor Gate Pass</div>
     </div>
     <div style="padding:22px;">
+      ${opts.badge && tone ? `<span style="display:inline-block;margin:0 0 10px;padding:3px 10px;border-radius:999px;background:${tone.bg};color:${tone.fg};font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;">${esc(opts.badge.text)}</span>` : ''}
       <h2 style="margin:0 0 6px;font-size:18px;color:#0f172a;">${opts.heading}</h2>
       <p style="margin:0 0 14px;font-size:13px;line-height:1.6;color:#4b5563;">${opts.greeting} ${opts.intro}</p>
       ${opts.qrCid ? `
@@ -40,6 +56,7 @@ export function visitorMailHtml(opts: {
       <table style="width:100%;border-collapse:collapse;background:#fafbfc;border-radius:10px;border:1px solid #eef0f3;">
         ${rowHtml}
       </table>
+      ${opts.cta ? `<div style="text-align:center;margin:20px 0 4px;"><a href="${esc(opts.cta.url)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:11px 26px;border-radius:9px;">${esc(opts.cta.label)}</a></div>` : ''}
       <p style="margin:16px 0 0;font-size:12px;line-height:1.6;color:#6b7280;">${opts.footer}</p>
     </div>
     <div style="background:#f8fafc;border-top:1px solid #eef0f3;padding:12px 22px;font-size:11px;color:#94a3b8;">

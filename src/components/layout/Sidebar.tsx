@@ -205,15 +205,17 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     const disabled = new Set(me?.disabledModules ?? []);
     const moduleOff = (mod: NavModule) => mod.key !== undefined && disabled.has(mod.key);
 
-    // Gate security sees the Security Desk and nothing else — their login
-    // holds visitor.gate.* grants (hasHrAccess) but the desk is their job.
-    if (me?.roleCode === 'security') {
+    // Gate security (one login per gate, used by third-party guards) and the
+    // Security Lead (all gates) get the gate screens only — the live Security
+    // Dashboard and the Security Desk. Not ESS, not the admin/HR overview.
+    if (me?.roleCode === 'security' || me?.roleCode === 'security-lead') {
       const visitor = navigation.find((mod) => mod.label === "Visitor");
       if (!visitor) return [];
+      const gate = ["/dashboard/security", "/visitor/security-desk"];
       return [{
         ...visitor,
         groups: visitor.groups
-          .map((g) => ({ ...g, items: g.items.filter((i) => ["/visitor/security-desk", "/visitor/dashboard"].includes(i.href)) }))
+          .map((g) => ({ ...g, items: g.items.filter((i) => gate.includes(i.href)) }))
           .filter((g) => g.items.length > 0),
       }];
     }
@@ -257,7 +259,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   }, [me]);
 
   const canSeeLeaf = (item: NavLeaf) =>
-    !item.requiredRole || me?.roleCode === item.requiredRole || me?.isSuperAdmin;
+    (!item.requiredRole || me?.roleCode === item.requiredRole || me?.isSuperAdmin) &&
+    !(item.hiddenForRole && me?.roleCode === item.hiddenForRole);
 
   const isLeafActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -290,6 +293,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     return allNavLeaves
       .filter((leaf) => visibleLeafHrefs.has(leaf.href))
       .filter((leaf) => !leaf.requiredRole || me?.roleCode === leaf.requiredRole || me?.isSuperAdmin)
+      .filter((leaf) => !(leaf.hiddenForRole && me?.roleCode === leaf.hiddenForRole))
       .filter(
         (leaf) =>
           leaf.label.toLowerCase().includes(term) ||

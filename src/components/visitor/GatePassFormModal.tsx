@@ -11,6 +11,7 @@ import {
 } from '@/lib/visitor-form-fields';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import TimeSelect from '@/components/ui/TimeSelect';
+import { addMinutes, localDateIso } from '@/lib/localTime';
 import { type FieldOption } from '@/components/ui/Field';
 
 interface GatePassFormModalProps {
@@ -50,6 +51,8 @@ export default function GatePassFormModal({
     visitor_gadgets: [],
   });
   const [directory, setDirectory] = useState<Record<string, string[]>>({});
+  const [gateOptions, setGateOptions] = useState<FieldOption[]>([]);
+  const [allPurposes, setAllPurposes] = useState<{ visitorType: string; label: string; value: string }[]>([]);
 
   // Load dropdown options + employee list + party directory when modal opens
   useEffect(() => {
@@ -61,7 +64,11 @@ export default function GatePassFormModal({
       fetchVisitorOptions(),
       fetchEmployeeRefs(),
       fetch('/api/visitor/directory').then((r) => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
-    ]).then(([opts, emps, dir]) => {
+      fetch('/api/visitor/gates').then((r) => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+      fetch('/api/visitor/purposes').then((r) => (r.ok ? r.json() : { data: [] })).catch(() => ({ data: [] })),
+    ]).then(([opts, emps, dir, gates, purposes]) => {
+      setAllPurposes((purposes.data ?? []) as { visitorType: string; label: string; value: string }[]);
+      setGateOptions(((gates.data ?? []) as { id: number; name: string }[]).map((g) => ({ label: g.name, value: g.id })));
       setOptions(opts);
       setEmployeeOptions(toReportingManagerOptions(emps));
       const map: Record<string, string[]> = {};
@@ -85,6 +92,7 @@ export default function GatePassFormModal({
     if (!values.visitorTypeValue) errs.visitorTypeValue = 'Visitor type is required';
     if (!values.purposeValue) errs.purposeValue = 'Purpose is required';
     if (!values.personToMeetId) errs.personToMeetId = 'Person to meet is required';
+    if (!values.gateId) errs.gateId = 'Select the gate for this pass';
     if (!values.visitDate) errs.visitDate = 'Visit date is required';
     // Same rule as the ESS request: a Pass derives its window from the visit
     // date + planned times; a Permit asks for the date range explicitly.
@@ -135,7 +143,7 @@ export default function GatePassFormModal({
   const baseInputClass = 'rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
   const inputClass = `${baseInputClass} w-full`;
   const baseStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localDateIso();
   const labelClass = 'text-sm font-medium';
 
   return (
@@ -230,7 +238,7 @@ export default function GatePassFormModal({
                 <SearchableSelect
                   value={values.visitorTypeValue as string | undefined}
                   options={toFieldOptions(options.visitor_type)}
-                  onChange={(v) => { handleChange('visitorTypeValue', v); handleChange('partyName', ''); }}
+                  onChange={(v) => { handleChange('visitorTypeValue', v); handleChange('partyName', ''); handleChange('purposeValue', ''); }}
                   placeholder="—"
                 />
                 {errors.visitorTypeValue && <span className="text-xs text-red-500">{errors.visitorTypeValue}</span>}
@@ -331,9 +339,7 @@ export default function GatePassFormModal({
                   <TimeSelect
                     value={values.plannedInTime as string | undefined}
                     onChange={(v) => {
-                      const [h, m] = v.split(':').map(Number);
-                      const d = new Date(); d.setHours(h, m + 30, 0, 0);
-                      const bump = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                      const bump = addMinutes(v, 30);
                       handleChange('plannedInTime', v);
                       if (String(values.plannedOutTime ?? '') <= v) handleChange('plannedOutTime', bump);
                     }}
@@ -363,6 +369,17 @@ export default function GatePassFormModal({
               </div>
 
               <div>
+                <label className={labelClass}>Gate *</label>
+                <SearchableSelect
+                  value={values.gateId as string | number | undefined}
+                  options={gateOptions}
+                  onChange={(v) => handleChange('gateId', v)}
+                  placeholder={gateOptions.length ? 'Select gate' : 'No gates — add them in Visitor → Directory'}
+                />
+                {errors.gateId && <span className="text-xs text-red-500">{errors.gateId}</span>}
+              </div>
+
+              <div>
                 <label className={labelClass}>No of Persons *</label>
                 <input
                   type="number"
@@ -378,9 +395,9 @@ export default function GatePassFormModal({
                 <label className={labelClass}>Purpose *</label>
                 <SearchableSelect
                   value={values.purposeValue as string | undefined}
-                  options={toFieldOptions(options.visitor_purpose)}
+                  options={allPurposes.filter((x) => x.visitorType === values.visitorTypeValue).map((x) => ({ label: x.label, value: x.value }))}
                   onChange={(v) => handleChange('purposeValue', v)}
-                  placeholder="—"
+                  placeholder={values.visitorTypeValue ? '—' : 'Select visitor type first'}
                 />
                 {errors.purposeValue && <span className="text-xs text-red-500">{errors.purposeValue}</span>}
               </div>

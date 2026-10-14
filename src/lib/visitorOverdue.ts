@@ -29,6 +29,7 @@ export async function runVisitorOverdueScan(): Promise<{ flagged: number }> {
       visitorName: true,
       validTo: true,
       checkInGate: true,
+      gateId: true,
       personToMeet: { select: { user: { select: { email: true } } } },
     },
     take: 200,
@@ -37,14 +38,18 @@ export async function runVisitorOverdueScan(): Promise<{ flagged: number }> {
   // Security desk = company users whose role holds visitor.gate.checkin —
   // plus the per-company escalation contact from VisitorGateConfig.
   // Resolved once per affected company, cached per run.
-  const securityCache = new Map<number, string[]>();
-  const securityRecipients = async (companyId: number): Promise<string[]> => {
-    const cached = securityCache.get(companyId);
+  // A gate's overstay alert goes to that gate's login plus the all-gates users
+  // (Security Lead, admin) — not to the other gates' logins.
+  const securityCache = new Map<string, string[]>();
+  const securityRecipients = async (companyId: number, gateId: number | null): Promise<string[]> => {
+    const cacheKey = `${companyId}:${gateId ?? 'none'}`;
+    const cached = securityCache.get(cacheKey);
     if (cached) return cached;
     const [users, cfg] = await Promise.all([
       prisma.user.findMany({
         where: {
           companyId, isActive: true,
+          ...(gateId ? { OR: [{ gateId: null }, { gateId }] } : { gateId: null }),
           role: {
             isActive: true, deletedAt: null,
             rolePermissions: {
@@ -70,7 +75,7 @@ export async function runVisitorOverdueScan(): Promise<{ flagged: number }> {
       if (esc?.user?.email) addrs.push(esc.user.email);
     }
     const unique = [...new Set(addrs)];
-    securityCache.set(companyId, unique);
+    securityCache.set(cacheKey, unique);
     return unique;
   };
 
@@ -82,7 +87,7 @@ export async function runVisitorOverdueScan(): Promise<{ flagged: number }> {
     });
     if (claimed.count === 0) continue;
 
-    const security = await securityRecipients(pass.companyId).catch(() => [] as string[]);
+    const security = await securityRecipients(pass.companyId, pass.gateId).catch(() => [] as string[]);
     const hostEmail = pass.personToMeet?.user?.email ?? null;
 
     notifyVisitorEvent({

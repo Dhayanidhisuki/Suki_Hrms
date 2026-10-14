@@ -10,6 +10,8 @@ import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
 import { getCompanyId } from '@/lib/companyScope';
 import { userCreateSchema } from '@/lib/validations/user';
+import { resolveLoginGate } from '@/lib/visitor-gate-login';
+import { gateNameMap } from '@/lib/visitor-gate';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkAdminPermission(request);
@@ -42,14 +44,16 @@ export async function GET(request: NextRequest) {
         deletedAt: true,
         createdAt: true,
         updatedAt: true,
+        gateId: true,
         role: { select: { id: true, code: true, name: true } },
       },
     }),
     prisma.user.count({ where }),
   ]);
+  const gateNames = await gateNameMap(scope.companyId);
 
   return NextResponse.json({
-    data,
+    data: data.map((u) => ({ ...u, gateName: u.gateId ? gateNames.get(u.gateId) ?? null : null })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
 }
@@ -121,6 +125,10 @@ export async function POST(request: NextRequest) {
       linkedEmployeeId = employee.id;
     }
 
+    // Security gate logins must be tied to exactly one gate.
+    const gate = await resolveLoginGate(scope.companyId, role.code, parsed.data.gateId);
+    if ('error' in gate) return NextResponse.json({ error: gate.error }, { status: 400 });
+
     const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
     const record = await prisma.$transaction(async (tx) => {
@@ -132,6 +140,7 @@ export async function POST(request: NextRequest) {
           companyId: scope.companyId,
           roleId: parsed.data.roleId,
           isActive: parsed.data.isActive,
+          gateId: gate.gateId,
         },
         select: {
           id: true,

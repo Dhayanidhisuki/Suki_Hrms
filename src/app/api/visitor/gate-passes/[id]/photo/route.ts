@@ -10,6 +10,7 @@ import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { saveUploadedFile } from '@/lib/file-storage';
 import { logVisitorAudit } from '@/lib/visitor-audit';
+import { gateMismatch, gateNameMap, getGateScope } from '@/lib/visitor-gate';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -24,9 +25,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const passId = parseInt(id);
   const pass = await prisma.visitorGatePass.findFirst({
     where: { id: passId, companyId: scope.companyId, deletedAt: null },
-    select: { id: true, status: true },
+    select: { id: true, status: true, gateId: true },
   });
   if (!pass) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const wrongGate = gateMismatch(await getGateScope(request, scope.companyId), pass, await gateNameMap(scope.companyId));
+  if (wrongGate) return NextResponse.json({ error: wrongGate }, { status: 403 });
 
   const form = await request.formData().catch(() => null);
   const file = form?.get('file');

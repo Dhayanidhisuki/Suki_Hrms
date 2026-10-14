@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import TimeSelect from '@/components/ui/TimeSelect';
+import { addMinutes, defaultVisitTimes, localDateIso, localHHMM } from '@/lib/localTime';
 
 interface VisitorPass {
   id: number;
@@ -16,6 +17,11 @@ interface VisitorPass {
   validTo: string;
   status: string;
   createdAt: string;
+  gateName?: string | null;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  hasPhoto?: boolean;
+  noOfPersons?: number;
 }
 
 const STATUS_TONE: Record<string, BadgeTone> = {
@@ -34,31 +40,38 @@ export default function VisitorPassRequestPage() {
   const [passes, setPasses] = useState<VisitorPass[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const nowHhMm = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
-  const [formData, setFormData] = useState(() => ({
-    passType: 'GATE_PASS',
-    visitorName: '',
-    mobileNo: '',
-    email: '',
-    address: '',
-    visitorTypeValue: '',
-    partyName: '',
-    purposeValue: '',
-    visitDate: new Date().toISOString().split('T')[0],
-    validFrom: new Date().toISOString().split('T')[0],
-    validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    plannedInTime: nowHhMm > '09:00' ? nowHhMm : '09:00',
-    plannedOutTime: '18:00',
-    qrValidHours: 24,
-    noOfPersons: 1,
-  }));
+  const todayIso = localDateIso();
+  // Built when the form opens (not at page load) so the default check-in is
+  // never already in the past.
+  const freshForm = () => {
+    const { inTime, outTime } = defaultVisitTimes();
+    return {
+      passType: 'GATE_PASS',
+      visitorName: '',
+      mobileNo: '',
+      email: '',
+      address: '',
+      visitorTypeValue: '',
+      partyName: '',
+      purposeValue: '',
+      gateId: '' as string | number,
+      visitDate: localDateIso(),
+      validFrom: localDateIso(),
+      validTo: localDateIso(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
+      plannedInTime: inTime,
+      plannedOutTime: outTime,
+      qrValidHours: 24,
+      noOfPersons: 1,
+    };
+  };
+  const [formData, setFormData] = useState(freshForm);
   const [submitting, setSubmitting] = useState(false);
   const [options, setOptions] = useState<{
     visitorTypes: { label: string; value: string }[];
-    purposes: { label: string; value: string }[];
+    purposes: { visitorType: string; label: string; value: string }[];
     directory: Record<string, string[]>;
-  }>({ visitorTypes: [], purposes: [], directory: {} });
+    gates: { id: number; name: string }[];
+  }>({ visitorTypes: [], purposes: [], directory: {}, gates: [] });
 
   useEffect(() => {
     const fetchPasses = async () => {
@@ -84,12 +97,16 @@ export default function VisitorPassRequestPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Same-day request — the in-time can't already be past.
-    if (formData.visitDate === todayIso && formData.plannedInTime < nowHhMm) {
-      toast.error('Planned check-in time must be from now onwards for today');
+    if (!formData.gateId) {
+      toast.error('Select the gate the visitor will come through');
       return;
     }
-    if (formData.plannedOutTime <= formData.plannedInTime) {
+    // Same-day request — the in-time can't already be past (clock read now).
+    if (formData.passType === 'GATE_PASS' && formData.visitDate === localDateIso() && formData.plannedInTime < localHHMM()) {
+      toast.error(`Planned check-in time has passed — pick ${localHHMM()} or later for today`);
+      return;
+    }
+    if (formData.passType === 'GATE_PASS' && formData.plannedOutTime <= formData.plannedInTime) {
       toast.error('Planned check-out time must be after check-in time');
       return;
     }
@@ -98,7 +115,14 @@ export default function VisitorPassRequestPage() {
       const res = await fetch('/api/workforce/visitor-pass-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        // A Pass is a single-day visit — the API derives its window from
+        // visitDate + planned times. Sending validFrom/validTo (date-only
+        // defaults) would make it read midnight today, which is already past.
+        body: JSON.stringify(
+          formData.passType === 'GATE_PASS'
+            ? { ...formData, validFrom: null, validTo: null }
+            : { ...formData, visitDate: null, plannedInTime: null, plannedOutTime: null }
+        ),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -117,23 +141,7 @@ export default function VisitorPassRequestPage() {
       const newPass = await res.json();
       setPasses([newPass, ...passes]);
       setShowForm(false);
-      setFormData({
-        passType: 'GATE_PASS',
-        visitorName: '',
-        mobileNo: '',
-        email: '',
-        address: '',
-        visitorTypeValue: '',
-        partyName: '',
-        purposeValue: '',
-        visitDate: new Date().toISOString().split('T')[0],
-        validFrom: new Date().toISOString().split('T')[0],
-        validTo: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        plannedInTime: nowHhMm > '09:00' ? nowHhMm : '09:00',
-        plannedOutTime: '18:00',
-        qrValidHours: 24,
-        noOfPersons: 1,
-      });
+      setFormData(freshForm());
       toast.success('Visitor pass request submitted successfully.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create visitor pass');
@@ -157,6 +165,30 @@ export default function VisitorPassRequestPage() {
     { key: 'visitorTypeValue', label: 'Type' },
     { key: 'purposeValue', label: 'Purpose' },
     { key: 'visitDate', label: 'Visit Date', render: (pass) => new Date(pass.visitDate).toLocaleDateString('en-IN') },
+    { key: 'gateName', label: 'Gate', render: (pass) => pass.gateName ?? '—' },
+    {
+      key: 'checkInTime',
+      label: 'Check-in / out',
+      render: (pass) => {
+        const t = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+        return pass.checkInTime ? (
+          <div className="text-xs tabular-nums">
+            <div>In {t(pass.checkInTime)}</div>
+            <div style={{ color: 'var(--text-muted)' }}>Out {t(pass.checkOutTime)}</div>
+          </div>
+        ) : <span style={{ color: 'var(--text-muted)' }}>Not arrived</span>;
+      },
+    },
+    {
+      key: 'hasPhoto',
+      label: 'Photo',
+      render: (pass) => pass.hasPhoto ? (
+        // eslint-disable-next-line @next/next/no-img-element -- gate photo, served per-host
+        <a href={`/api/workforce/visitor-pass-request/${pass.id}/photo`} target="_blank" rel="noopener noreferrer">
+          <img src={`/api/workforce/visitor-pass-request/${pass.id}/photo`} alt={pass.visitorName} className="h-10 w-10 rounded-lg object-cover" />
+        </a>
+      ) : <span style={{ color: 'var(--text-muted)' }}>—</span>,
+    },
     { key: 'createdAt', label: 'Requested', render: (pass) => new Date(pass.createdAt).toLocaleDateString('en-IN') },
     {
       key: 'status',
@@ -170,9 +202,9 @@ export default function VisitorPassRequestPage() {
       <PageHeader
         eyebrow="Self Service"
         title="My Visitor Pass Requests"
-        description="Request a gate pass for visitors coming to meet you."
+        description="Request a gate pass for visitors coming to meet you — and see who came, when they checked in and out, and their photo."
         actions={
-          <Button variant="primary" onClick={() => setShowForm(!showForm)}>
+          <Button variant="primary" onClick={() => { if (!showForm) setFormData(freshForm()); setShowForm(!showForm); }}>
             {showForm ? 'Cancel' : '+ Request Visitor Pass'}
           </Button>
         }
@@ -241,7 +273,7 @@ export default function VisitorPassRequestPage() {
                 <select
                   required
                   value={formData.visitorTypeValue}
-                  onChange={(e) => setFormData({ ...formData, visitorTypeValue: e.target.value, partyName: '' })}
+                  onChange={(e) => setFormData({ ...formData, visitorTypeValue: e.target.value, partyName: '', purposeValue: '' })}
                   className="form-control"
                 >
                   <option value="" disabled>Select visitor type</option>
@@ -258,8 +290,8 @@ export default function VisitorPassRequestPage() {
                   onChange={(e) => setFormData({ ...formData, purposeValue: e.target.value })}
                   className="form-control"
                 >
-                  <option value="" disabled>Select purpose</option>
-                  {options.purposes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  <option value="" disabled>{formData.visitorTypeValue ? 'Select purpose' : 'Select visitor type first'}</option>
+                  {options.purposes.filter((o) => o.visitorType === formData.visitorTypeValue).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
               {(options.directory[formData.visitorTypeValue]?.length ?? 0) > 0 && (
@@ -290,6 +322,21 @@ export default function VisitorPassRequestPage() {
                   placeholder="Visitor's address (optional)"
                 />
               </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Gate <span className="text-red-500">*</span>
+                </label>
+                <select
+                  required
+                  value={formData.gateId}
+                  onChange={(e) => setFormData({ ...formData, gateId: e.target.value })}
+                  className="form-control"
+                >
+                  <option value="" disabled>{options.gates.length ? 'Select gate' : 'No gates set up yet'}</option>
+                  {options.gates.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                </select>
+                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>The visitor can only be scanned in at this gate.</span>
+              </div>
               {formData.passType === 'GATE_PASS' ? (
                 <>
                   <div className="flex flex-col gap-1.5">
@@ -303,10 +350,14 @@ export default function VisitorPassRequestPage() {
                       value={formData.visitDate}
                       onChange={(e) => {
                         const d = e.target.value;
-                        // Picking today — move the in-time to the next
-                        // half-hour if the default is already past.
-                        const inTime = d === todayIso && formData.plannedInTime < nowHhMm ? nowHhMm : formData.plannedInTime;
-                        setFormData({ ...formData, visitDate: d, plannedInTime: inTime });
+                        // Picking today — if the in-time has already passed,
+                        // move it (and the out-time) to the next valid slot.
+                        if (d === localDateIso() && formData.plannedInTime < localHHMM()) {
+                          const t = defaultVisitTimes();
+                          setFormData({ ...formData, visitDate: d, plannedInTime: t.inTime, plannedOutTime: t.outTime });
+                        } else {
+                          setFormData({ ...formData, visitDate: d });
+                        }
                       }}
                       className="form-control"
                     />
@@ -317,10 +368,10 @@ export default function VisitorPassRequestPage() {
                     </label>
                     <TimeSelect
                       value={formData.plannedInTime}
-                      min={formData.visitDate === todayIso ? nowHhMm : undefined}
+                      notBeforeNow={formData.visitDate === todayIso}
                       onChange={(v) => {
                         // Keep out > in — bump it 30 min past a moved in-time.
-                        const bump = (() => { const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m + 30, 0, 0); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; })();
+                        const bump = addMinutes(v, 30);
                         setFormData((f) => ({ ...f, plannedInTime: v, plannedOutTime: f.plannedOutTime <= v ? bump : f.plannedOutTime }));
                       }}
                     />

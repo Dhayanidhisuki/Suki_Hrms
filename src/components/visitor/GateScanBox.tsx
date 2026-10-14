@@ -8,7 +8,9 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { DoorOpen } from 'lucide-react';
 import { useToast } from '@/components/ui';
+import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
 import LiveCameraCapture from './LiveCameraCapture';
 import QrCameraScanner from './QrCameraScanner';
 
@@ -21,6 +23,7 @@ interface VerifiedPass {
   purposeValue: string | null;
   personToMeet: string;
   status: string;
+  gateName?: string | null;
   isWalkIn: boolean;
   photoUrl?: string | null;
   validFrom: string;
@@ -38,14 +41,17 @@ interface VerifyResponse {
   ok: boolean;
   reason?: string;
   watchlist?: string | null;
+  /** Company setting "Photo required at check-in". */
+  photoRequired?: boolean;
   pass?: VerifiedPass;
 }
 
-export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-in' | 'check-out' | 'auto'; onDone?: () => void }) {
+export default function GateScanBox({ mode = 'auto', onDone, autoToken }: { mode?: 'check-in' | 'check-out' | 'auto'; onDone?: () => void; /** A token to load and verify straight away — set by the walk-in form. */ autoToken?: string | null }) {
   const toast = useToast();
   const [token, setToken] = useState('');
-  const [gate, setGate] = useState('');
-  const [gates, setGates] = useState<{ label: string; value: string }[]>([]);
+  // The gate is no longer picked here: a gate login is tied to one gate (the
+  // server enforces it), and the Security Lead scans any pass at any gate.
+  const [me, setMe] = useState<CurrentUser | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<VerifyResponse | null>(null);
   const [acting, setActing] = useState(false);
@@ -56,19 +62,23 @@ export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-i
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch('/api/masters/gate-locations?limit=100&status=active')
-      .then((r) => (r.ok ? r.json() : { data: [] }))
-      .then((j) => setGates((j.data as { name: string }[]).map((g) => ({ label: g.name, value: g.name }))))
-      .catch(() => {});
+    fetchCurrentUser().then(setMe).catch(() => {});
     inputRef.current?.focus();
   }, [mode]);
+
+  useEffect(() => {
+    if (!autoToken) return;
+    setToken(autoToken);
+    void verify(autoToken);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoToken]);
 
   const verify = async (tokenOverride?: string) => {
     const t = (tokenOverride ?? token).trim();
     if (!t) return;
     setVerifying(true);
     try {
-      const res = await fetch(`/api/visitor/gate-passes/verify?token=${encodeURIComponent(t)}${gate ? `&gate=${encodeURIComponent(gate)}` : ''}`);
+      const res = await fetch(`/api/visitor/gate-passes/verify?token=${encodeURIComponent(t)}`);
       const json: VerifyResponse = await res.json().catch(() => ({} as VerifyResponse));
       if (!res.ok) {
         setResult({ ok: false, reason: (json as { error?: string }).error ?? 'Verification failed' });
@@ -103,7 +113,7 @@ export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-i
       const res = await fetch(`/api/visitor/gate-passes/${result.pass.id}/${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gate: gate || undefined }),
+        body: JSON.stringify({}),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -161,7 +171,8 @@ export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-i
   // Auto: APPROVED → check-in (photo mandatory — it lands on the mini pass),
   // CHECKED_IN → check-out.
   const isCheckIn = mode === 'auto' ? pass?.status === 'APPROVED' : mode === 'check-in';
-  const photoReady = !isCheckIn || !!photoFile || !!pass?.photoUrl;
+  const photoRequired = result?.photoRequired !== false;
+  const photoReady = !isCheckIn || !photoRequired || !!photoFile || !!pass?.photoUrl;
   const actionAllowed =
     !!pass &&
     !!result?.ok &&
@@ -182,15 +193,14 @@ export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-i
             style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
           />
         </div>
-        <select
-          value={gate}
-          onChange={(e) => setGate(e.target.value)}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+        <span
+          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+          title={me?.roleCode === 'security' ? 'This login only scans passes issued for its own gate' : 'Scan any pass at any gate'}
         >
-          <option value="">— Gate —</option>
-          {gates.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
-        </select>
+          <DoorOpen className="h-4 w-4" style={{ color: 'var(--primary)' }} />
+          {me?.roleCode === 'security' ? (me.gateName ?? 'No gate assigned') : 'All gates'}
+        </span>
         <button
           onClick={() => void verify()}
           disabled={verifying || !token.trim()}
@@ -243,6 +253,7 @@ export default function GateScanBox({ mode = 'auto', onDone }: { mode?: 'check-i
               <p style={{ color: 'var(--text-muted)' }}>
                 To meet: {pass.personToMeet} · {pass.purposeValue ?? '—'} · {pass.visitorTypeValue ?? '—'}
               </p>
+              <p style={{ color: 'var(--text-muted)' }}>Gate: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{pass.gateName ?? 'Not assigned'}</span></p>
               <p style={{ color: 'var(--text-muted)' }}>
                 Valid: {new Date(pass.validFrom).toLocaleString()} → {new Date(pass.validTo).toLocaleString()} · Status: {pass.status}
               </p>

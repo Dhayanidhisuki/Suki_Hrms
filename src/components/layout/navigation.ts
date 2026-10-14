@@ -17,6 +17,8 @@ export type NavLeaf = {
   ready?: boolean;
   /** Restrict to a specific role code (e.g. 'company-admin'). */
   requiredRole?: string;
+  /** Hide from this role code (e.g. an entry screen the role only approves, never enters). */
+  hiddenForRole?: string;
   /**
    * This queue has a Reporting-Manager stage, so a plain employee who manages
    * someone should see it. Everything without this flag is HR-only and stays
@@ -398,8 +400,9 @@ export const navigation: NavModule[] = [
         items: [
           // Benefit components themselves are configured in Masters → Benefit
           // Components; the KPI card view lives under Overview above.
-          { label: "Performance Incentive", href: "/payroll/processing/pms-incentive", ready: true },
-          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/payroll/processing/double-machine", ready: true },
+          { label: "Performance Incentive", href: "/workforce/benefits/performance-incentive", hiddenForRole: "company-admin", ready: true },
+          // HR enters here; the Company Admin approves from Approvals → Payroll, so it is hidden from that role.
+          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/workforce/benefits/other-incentives", hiddenForRole: "company-admin", ready: true },
         ],
       },
     ],
@@ -479,6 +482,8 @@ export const navigation: NavModule[] = [
           { label: "My Assessment", href: "/performance/my-assessment", ready: true, selfService: true },
           { label: "My Performance", href: "/performance/my-performance", ready: true, selfService: true },
           { label: "Team Assessment", short: "Team", href: "/performance/team-assessment", ready: true, managerQueue: true, managerOnly: true },
+          // Reporting managers enter the Individual % for their team here (HR enters the Company % under Workforce → Benefits).
+          { label: "Team Incentive", short: "Team Incentive", href: "/performance/team-incentive", ready: true, selfService: true, managerOnly: true },
           { label: "HR Finalisation", short: "Finalisation", href: "/performance/hr-finalization", ready: true },
         ],
       },
@@ -528,7 +533,7 @@ export const navigation: NavModule[] = [
       {
         label: "Overview",
         items: [
-          { label: "Visitor Dashboard", href: "/visitor/dashboard", ready: true },
+          { label: "Visitor Overview", href: "/visitor/overview", ready: true },
           { label: "Security Dashboard", href: "/dashboard/security", ready: true },
         ],
       },
@@ -645,6 +650,9 @@ export const navigation: NavModule[] = [
           { label: "Salary Processing Approval", short: "Salary Processing", href: "/approvals/payroll/salary-processing", ready: true },
           { label: "Salary Revision Approval", short: "Salary Revision", href: "/approvals/payroll/salary-revision", ready: true },
           { label: "Loan Approval", short: "Loans", href: "/approvals/payroll/loans", ready: true },
+          // HR sends these for approval; only the Company Admin approves, so only they see the queues.
+          { label: "Performance Incentive Approval", short: "Perf. Incentive Approval", href: "/approvals/payroll/performance-incentive", requiredRole: "company-admin", ready: true },
+          { label: "Other Incentive Approval", short: "Other Incentive Approval", href: "/approvals/payroll/other-incentives", requiredRole: "company-admin", ready: true },
           { label: "Full & Final Settlement Approval", short: "Full & Final", href: "/approvals/payroll/full-and-final", ready: true },
         ],
       },

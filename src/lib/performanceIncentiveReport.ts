@@ -44,6 +44,7 @@ const STATUS_REMARKS: Record<string, string> = {
   under_review: 'PROCESS',
   returned: 'PROCESS',
   pending_hr: 'PROCESS',
+  pending_admin: 'PROCESS',
   rejected: 'HOLD',
   approved: 'COMPLETE',
   finalized: 'COMPLETE',

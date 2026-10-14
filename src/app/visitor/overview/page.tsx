@@ -1,0 +1,640 @@
+'use client';
+
+/**
+ * Visitor Overview (admin / HR) — everything about visitors in one place:
+ * pass counts per type and per party, food coupons, the check-in hour pattern,
+ * a gate-wise split, and the full visitor list — what was entered on the pass,
+ * gate, check-in / check-out time and the gate photo — for a chosen period and
+ * gate (or all gates). The visitor list downloads as CSV; "Send to Finance"
+ * mails the party breakup for deductions.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { Button, CardSkeleton, Drawer, EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
+import { CalendarDays, Clock, DoorOpen, Download, RefreshCw, Search, Send, Ticket, Users, UtensilsCrossed } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { localDateIso } from '@/lib/localTime';
+import { fetchCurrentUser } from '@/lib/currentUser';
+
+type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+interface Dash {
+  label: string;
+  date: string;
+  total: number;
+  visitors: number;
+  foodCoupons: number;
+  byType: Record<string, number>;
+  byParty: Record<string, { passes: number; visitors: number; foodCoupons: number }>;
+  byHour: Record<string, number>;
+  prevTotal: number;
+  delta: number | null;
+}
+
+interface Row {
+  id: number; gatePassNo: string; passType: string; status: string;
+  visitorName: string; mobileNo: string; email: string | null; address: string | null;
+  visitorType: string | null; partyName: string | null; purpose: string | null; noOfPersons: number;
+  host: string; hostCode: string | null; gateId: number | null; gateName: string | null;
+  visitDate: string; validFrom: string; validTo: string; plannedInTime: string | null; plannedOutTime: string | null;
+  vehicleNumber: string | null; foodRequired: boolean; isWalkIn: boolean;
+  checkInTime: string | null; checkOutTime: string | null; photoUrl: string | null;
+}
+interface Overview {
+  label: string; total: number; truncated: boolean;
+  gates: { id: number; name: string }[];
+  byGate: { id: number; name: string; passes: number; inside: number; visited: number; completed: number }[];
+  unassigned: number;
+  rows: Row[];
+}
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  PENDING_APPROVAL: 'warning', APPROVED: 'info', CHECKED_IN: 'success', CHECKED_OUT: 'neutral',
+  COMPLETED: 'neutral', REJECTED: 'danger', CANCELLED: 'danger', RETURNED: 'warning', EXPIRED: 'danger',
+};
+const fmtStatus = (st: string) => st.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+const fmtDay = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+const fmtDayTime = (iso: string | null) => (iso ? `${fmtDay(iso)} ${fmtTime(iso)}` : '—');
+const PAGE = 25;
+
+const PERIODS: { key: Period; label: string }[] = [
+  { key: 'daily', label: 'Daily' },
+  { key: 'weekly', label: 'Weekly' },
+  { key: 'monthly', label: 'Monthly' },
+  { key: 'yearly', label: 'Yearly' },
+];
+
+const PREV_LABEL: Record<Period, string> = { daily: 'yesterday', weekly: 'prev. range', monthly: 'last month', yearly: 'last year' };
+
+const TYPE_COLORS = ['#3b82f6', '#f97316', '#a855f7', '#10b981', '#ef4444', '#eab308', '#06b6d4', '#ec4899'];
+
+const weekAgo = () => localDateIso(new Date(Date.now() - 6 * 86400000));
+const titleCase = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** 08:00–20:00 by default, widened to cover any hour that actually has check-ins. */
+function hourRange(byHour: Record<string, number>) {
+  const hrs = Object.keys(byHour).map((k) => Number(k.slice(0, 2))).filter((n) => !Number.isNaN(n));
+  const lo = Math.min(8, ...hrs);
+  const hi = Math.max(20, ...hrs);
+  return Array.from({ length: hi - lo + 1 }, (_, i) => `${String(lo + i).padStart(2, '0')}:00`);
+}
+
+export default function VisitorOverviewPage() {
+  const toast = useToast();
+  const [period, setPeriod] = useState<Period>('daily');
+  const [date, setDate] = useState(() => localDateIso());
+  const [fromDate, setFromDate] = useState(weekAgo);
+  const [toDate, setToDate] = useState(() => localDateIso());
+  const [data, setData] = useState<Dash | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [gateId, setGateId] = useState('');
+  const [ov, setOv] = useState<Overview | null>(null);
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(PAGE);
+  const [selected, setSelected] = useState<Row | null>(null);
+  // Directory upkeep and the Finance mail are admin jobs — gate staff only
+  // read the numbers. Same company-admin test the options API enforces.
+  const [canManage, setCanManage] = useState(false);
+  useEffect(() => {
+    fetchCurrentUser().then((u) => setCanManage(!!u && (u.isSuperAdmin || u.roleCode === 'company-admin'))).catch(() => {});
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const q = period === 'weekly'
+        ? `period=weekly&from=${fromDate}&to=${toDate}`
+        : `period=${period}&date=${date}`;
+      const g = gateId ? `&gateId=${gateId}` : '';
+      const [res, res2] = await Promise.all([
+        fetch(`/api/visitor/pass-stats?${q}${g}`),
+        fetch(`/api/visitor/overview?${q}${g}`),
+      ]);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? 'Failed to load visitor stats');
+      setData(j);
+      const j2 = await res2.json().catch(() => ({}));
+      if (res2.ok) { setOv(j2); setShown(PAGE); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load visitor stats');
+    } finally {
+      setLoading(false);
+    }
+  }, [period, date, fromDate, toDate, gateId]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void load(), 0);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  /** Every visitor in view: what was entered on the pass, gate, times and photo link. */
+  const downloadVisitorsCsv = () => {
+    if (!ov || ov.rows.length === 0) return;
+    const head = ['Pass No', 'Type', 'Status', 'Visitor', 'Mobile', 'Email', 'Address', 'Visitor Type', 'Party', 'Purpose', 'Persons',
+      'Host', 'Host Code', 'Gate', 'Visit Date', 'Planned In', 'Planned Out', 'Checked In', 'Checked Out', 'Vehicle', 'Food', 'Walk-in', 'Photo'];
+    const photo = (u: string | null) => (u ? `${window.location.origin}${u}` : '');
+    const lines = [
+      head.join(','),
+      ...ov.rows.map((r) => [
+        r.gatePassNo, r.passType === 'GATE_PASS' ? 'Pass' : 'Permit', fmtStatus(r.status), r.visitorName, r.mobileNo, r.email, r.address,
+        r.visitorType, r.partyName, r.purpose, r.noOfPersons, r.host, r.hostCode, r.gateName ?? 'Unassigned',
+        fmtDay(r.visitDate), r.plannedInTime ?? '', r.plannedOutTime ?? '', fmtDayTime(r.checkInTime), fmtDayTime(r.checkOutTime),
+        r.vehicleNumber, r.foodRequired ? 'Yes' : 'No', r.isWalkIn ? 'Yes' : 'No', photo(r.photoUrl),
+      ].map(csvCell).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const gateTag = gateId ? `-${(ov.gates.find((g) => String(g.id) === gateId)?.name ?? 'gate').replace(/\W+/g, '_')}` : '';
+    a.download = `visitors-${period}${gateTag}-${data?.date ?? localDateIso()}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const downloadPartyCsv = () => {
+    if (!data) return;
+    const lines = [
+      'Party,Passes,Visitors,Food Coupons',
+      ...Object.entries(data.byParty).map(([p, e]) => `"${p}",${e.passes},${e.visitors},${e.foodCoupons}`),
+      `"TOTAL",${data.total},${data.visitors},${data.foodCoupons}`,
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `visitor-${period}-${data.date}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const sendToFinance = async () => {
+    setSending(true);
+    try {
+      const res = await fetch('/api/visitor/pass-stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(period === 'weekly' ? { period, from: fromDate, to: toDate } : { period, date }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { toast.error(j.error ?? 'Send failed'); return; }
+      toast.success(`Sent to ${(j.sentTo ?? []).join(', ')}`);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const typeEntries = Object.entries(data?.byType ?? {}).sort((a, b) => b[1] - a[1]);
+  const typeTotal = typeEntries.reduce((s, [, n]) => s + n, 0);
+  const donut = typeEntries.map(([name, value], i) => ({ name: titleCase(name), value, fill: TYPE_COLORS[i % TYPE_COLORS.length] }));
+  const hourData = hourRange(data?.byHour ?? {}).map((h) => ({ hour: h, value: data?.byHour?.[h] ?? 0 }));
+  const checkIns = hourData.reduce((s, d) => s + d.value, 0);
+  const peak = hourData.reduce((best, d) => (d.value > best.value ? d : best), { hour: '', value: 0 });
+  const parties = Object.entries(data?.byParty ?? {}).sort((a, b) => b[1].passes - a[1].passes);
+  const maxPartyPasses = Math.max(1, ...parties.map(([, e]) => e.passes));
+
+  const inputCls = 'h-9 rounded-lg border bg-transparent px-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]';
+  const inputStyle = { borderColor: 'var(--border-main)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' };
+
+  const trend = data?.delta == null
+    ? undefined
+    : { direction: data.delta > 0 ? 'up' as const : data.delta < 0 ? 'down' as const : 'neutral' as const, value: `${data.delta > 0 ? '+' : ''}${data.delta}%`, label: `vs ${PREV_LABEL[period]}` };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Visitor"
+        title="Visitor Overview"
+        description="Every visitor by period and gate — what was entered on the pass, check-in and check-out times, and photos. Download it any time."
+        actions={
+          <>
+            <Button variant="secondary" size="sm" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={downloadVisitorsCsv} disabled={!ov || ov.rows.length === 0}>
+              Download visitors
+            </Button>
+            {canManage && (
+              <Button variant="primary" size="sm" leftIcon={<Send className="h-3.5 w-3.5" />} onClick={() => void sendToFinance()} loading={sending} disabled={!data}>
+                Send to Finance
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {/* Period toolbar */}
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border p-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <div role="tablist" aria-label="Period" className="flex rounded-xl p-1" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+          {PERIODS.map((p) => {
+            const on = period === p.key;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setPeriod(p.key)}
+                className="rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all"
+                style={on
+                  ? { backgroundColor: 'var(--bg-card)', color: 'var(--primary)', boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }
+                  : { color: 'var(--text-secondary)' }}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <CalendarDays className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+          {period === 'weekly' ? (
+            <>
+              <input type="date" aria-label="From" value={fromDate} max={toDate} onChange={(e) => e.target.value && setFromDate(e.target.value)} className={inputCls} style={inputStyle} />
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>to</span>
+              <input type="date" aria-label="To" value={toDate} min={fromDate} onChange={(e) => e.target.value && setToDate(e.target.value)} className={inputCls} style={inputStyle} />
+            </>
+          ) : period === 'monthly' ? (
+            <input type="month" aria-label="Month" value={date.slice(0, 7)} onChange={(e) => e.target.value && setDate(`${e.target.value}-01`)} className={inputCls} style={inputStyle} />
+          ) : period === 'yearly' ? (
+            <select aria-label="Year" value={date.slice(0, 4)} onChange={(e) => setDate(`${e.target.value}-01-01`)} className={inputCls} style={inputStyle}>
+              {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          ) : (
+            <input type="date" aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={inputCls} style={inputStyle} />
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <DoorOpen className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+          <select aria-label="Gate" value={gateId} onChange={(e) => setGateId(e.target.value)} className={inputCls} style={inputStyle}>
+            <option value="">All gates (overall)</option>
+            {(ov?.gates ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </div>
+
+        <div className="ml-auto flex items-center gap-2 pr-1">
+          {data && (
+            <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+              {data.label}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void load()}
+            aria-label="Refresh"
+            className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <SectionCard>
+          <EmptyState
+            title="Couldn't load visitor stats"
+            description={error}
+            action={<Button variant="secondary" size="sm" onClick={() => void load()}>Retry</Button>}
+          />
+        </SectionCard>
+      ) : !data && loading ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <CardSkeleton key={i} />)}</div>
+          <div className="grid gap-4 lg:grid-cols-3"><CardSkeleton /><div className="lg:col-span-2"><CardSkeleton /></div></div>
+        </div>
+      ) : (
+        <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          {/* KPIs */}
+          <KPIGrid columns={4}>
+            <KPICard label="Passes" value={data?.total ?? 0} tone="info" icon={<Ticket className="h-5 w-5" />} trend={trend}
+              subtitle={data ? `${data.prevTotal} ${PREV_LABEL[period]}` : undefined} />
+            <KPICard label="Visitors" value={data?.visitors ?? 0} tone="success" icon={<Users className="h-5 w-5" />}
+              subtitle={data && data.total > 0 ? `${(data.visitors / data.total).toFixed(1)} per pass` : 'Head-count on passes'} />
+            <KPICard label="Food Coupons" value={data?.foodCoupons ?? 0} tone="warning" icon={<UtensilsCrossed className="h-5 w-5" />}
+              subtitle="Billed to supplier / customer" />
+            <KPICard label="Peak Check-in" value={peak.value > 0 ? peak.hour : '—'} tone="accent" icon={<Clock className="h-5 w-5" />}
+              subtitle={peak.value > 0 ? `${peak.value} of ${checkIns} check-ins` : 'No check-ins yet'} />
+          </KPIGrid>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* By visitor type — donut */}
+            <SectionCard title="By Visitor Type" description="Share of passes">
+              {typeEntries.length === 0 ? (
+                <EmptyState compact title="No passes" description="Nothing booked in this period." icon={<Ticket className="h-5 w-5" />} />
+              ) : (
+                <div className="space-y-4">
+                  <div className="relative mx-auto h-44 w-44">
+                    <ResponsiveContainer>
+                      <PieChart>
+                        <Pie data={donut} dataKey="value" nameKey="name" innerRadius="68%" outerRadius="100%" paddingAngle={donut.length > 1 ? 2 : 0} stroke="none" isAnimationActive={false}>
+                          {donut.map((d) => <Cell key={d.name} fill={d.fill} />)}
+                        </Pie>
+                        <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v) => [v, 'Passes']} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-3xl font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{typeTotal}</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Passes</span>
+                    </div>
+                  </div>
+                  <ul className="space-y-2.5">
+                    {donut.map((d) => {
+                      const pct = Math.round((d.value / Math.max(1, typeTotal)) * 100);
+                      return (
+                        <li key={d.name} className="space-y-1">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: d.fill }} />
+                            <span className="flex-1 truncate font-medium" style={{ color: 'var(--text-primary)' }}>{d.name}</span>
+                            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>{pct}%</span>
+                            <span className="w-6 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.value}</span>
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                            <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: d.fill }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </SectionCard>
+
+            {/* Check-in hours */}
+            <div className="lg:col-span-2">
+              <SectionCard
+                title="Check-ins by Hour"
+                description={checkIns > 0 ? `${checkIns} gate check-in${checkIns === 1 ? '' : 's'} · peak at ${peak.hour}` : 'Gate check-ins recorded at the security desk'}
+              >
+                {checkIns === 0 ? (
+                  <EmptyState compact title="No check-ins yet" description="Bars fill in as visitors are checked in at the gate." icon={<Clock className="h-5 w-5" />} />
+                ) : (
+                  <div className="h-64">
+                    <ResponsiveContainer>
+                      <BarChart data={hourData} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
+                        <CartesianGrid vertical={false} stroke="var(--border-main)" strokeDasharray="3 3" />
+                        <XAxis dataKey="hour" tick={{ fontSize: 10, fill: 'var(--text-muted)' }} tickLine={false} axisLine={false} interval={1} />
+                        <YAxis tick={{ fontSize: 10, fill: 'var(--text-muted)' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                        <Tooltip cursor={{ fill: 'var(--bg-subtle)' }} contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v) => [v, 'Check-ins']} />
+                        <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={28}>
+                          {hourData.map((d) => (
+                            <Cell key={d.hour} fill="var(--primary)" fillOpacity={d.hour === peak.hour ? 1 : 0.45} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </SectionCard>
+            </div>
+          </div>
+
+          {/* Gate-wise split — only meaningful across all gates */}
+          {ov && !gateId && ov.byGate.length > 0 && (
+            <SectionCard title="Gate-wise" description="How the period split across your gates — click a gate to filter" flush count={ov.byGate.length}>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
+                      <th className="px-4 py-2.5">Gate</th>
+                      <th className="px-4 py-2.5 text-right">Passes</th>
+                      <th className="px-4 py-2.5 text-right">Visited</th>
+                      <th className="px-4 py-2.5 text-right">Inside now</th>
+                      <th className="px-4 py-2.5 text-right">Completed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ov.byGate.map((g) => (
+                      <tr key={g.id} className="cursor-pointer border-t hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-main)' }} onClick={() => setGateId(String(g.id))}>
+                        <td className="px-4 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>{g.name}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{g.passes}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{g.visited}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums" style={{ color: g.inside ? 'var(--color-success)' : undefined }}>{g.inside}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{g.completed}</td>
+                      </tr>
+                    ))}
+                    {ov.unassigned > 0 && (
+                      <tr className="border-t" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
+                        <td className="px-4 py-2.5 italic">No gate assigned</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{ov.unassigned}</td>
+                        <td colSpan={3} />
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
+          )}
+
+          {/* Visitor details */}
+          <SectionCard
+            title="Visitors"
+            description={ov ? `${ov.label}${gateId ? ` · ${ov.gates.find((g) => String(g.id) === gateId)?.name ?? ''}` : ' · all gates'} — click a row for everything entered on the pass` : undefined}
+            count={ov?.total}
+            flush={(ov?.rows.length ?? 0) > 0}
+            actions={
+              <div className="flex h-8 items-center gap-2 rounded-lg border px-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                <Search className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
+                <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }} placeholder="Name, mobile, pass no, host…"
+                  className="w-48 bg-transparent text-xs focus:outline-none" style={{ color: 'var(--text-primary)' }} />
+              </div>
+            }
+          >
+            {(() => {
+              const needle = query.trim().toLowerCase();
+              const rows = (ov?.rows ?? []).filter((r) => !needle || [r.visitorName, r.mobileNo, r.gatePassNo, r.host, r.partyName, r.purpose, r.gateName].some((x) => (x ?? '').toLowerCase().includes(needle)));
+              if (!ov || rows.length === 0) {
+                return <EmptyState compact title="No visitors" description={needle ? 'Nothing matches your search.' : 'No passes in this period for the selected gate.'} icon={<Users className="h-5 w-5" />} />;
+              }
+              return (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
+                          <th className="px-4 py-2.5">Visitor</th>
+                          <th className="px-4 py-2.5">Pass</th>
+                          <th className="px-4 py-2.5">Host</th>
+                          <th className="px-4 py-2.5">Gate</th>
+                          <th className="px-4 py-2.5">Planned</th>
+                          <th className="px-4 py-2.5">Check-in</th>
+                          <th className="px-4 py-2.5">Check-out</th>
+                          <th className="px-4 py-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.slice(0, shown).map((r) => (
+                          <tr key={r.id} className="cursor-pointer border-t hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-main)' }} onClick={() => setSelected(r)}>
+                            <td className="px-4 py-2.5">
+                              <div className="flex items-center gap-3">
+                                {r.photoUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element -- gate photo from the uploads route
+                                  <img src={r.photoUrl} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+                                ) : (
+                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ backgroundColor: 'var(--primary)' }}>
+                                    {r.visitorName.charAt(0).toUpperCase()}
+                                  </span>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{r.visitorName}{r.noOfPersons > 1 ? ` +${r.noOfPersons - 1}` : ''}</p>
+                                  <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.mobileNo}{r.partyName ? ` · ${r.partyName}` : r.visitorType ? ` · ${titleCase(r.visitorType)}` : ''}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                              <p className="font-medium" style={{ color: 'var(--text-primary)' }}>{r.gatePassNo}</p>
+                              <p>{r.purpose ? titleCase(r.purpose) : '—'}</p>
+                            </td>
+                            <td className="px-4 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{r.host}</td>
+                            <td className="px-4 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{r.gateName ?? '—'}</td>
+                            <td className="px-4 py-2.5 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                              <p>{fmtDay(r.visitDate)}</p>
+                              <p style={{ color: 'var(--text-muted)' }}>{r.plannedInTime ?? fmtTime(r.validFrom)} – {r.plannedOutTime ?? fmtTime(r.validTo)}</p>
+                            </td>
+                            <td className="px-4 py-2.5 text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtTime(r.checkInTime)}</td>
+                            <td className="px-4 py-2.5 text-xs tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmtTime(r.checkOutTime)}</td>
+                            <td className="px-4 py-2.5"><StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{fmtStatus(r.status)}</StatusBadge></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
+                    <span>Showing {Math.min(shown, rows.length)} of {rows.length}{ov.truncated ? ' (first 2000 — narrow the period to see the rest)' : ''}</span>
+                    {shown < rows.length && (
+                      <button type="button" onClick={() => setShown((n) => n + PAGE)} className="font-semibold" style={{ color: 'var(--primary)' }}>Show more</button>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </SectionCard>
+
+          {/* By supplier / customer */}
+          <SectionCard
+            title="By Supplier / Customer"
+            description="Passes and food coupons per directory party — the breakup sent to Finance"
+            count={parties.length || undefined}
+            actions={
+              <div className="flex items-center gap-2">
+                {parties.length > 0 && (
+                  <button type="button" onClick={downloadPartyCsv} className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                    <Download className="h-3.5 w-3.5" /> Party breakup
+                  </button>
+                )}
+              </div>
+            }
+            flush={parties.length > 0}
+          >
+            {parties.length === 0 ? (
+              <EmptyState
+                compact
+                title="No party-linked passes"
+                description="Passes and food are counted per party once passes carry a party name."
+                icon={<Users className="h-5 w-5" />}
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
+                      <th className="px-4 py-2.5">Party</th>
+                      <th className="px-4 py-2.5">Share</th>
+                      <th className="px-4 py-2.5 text-right">Passes</th>
+                      <th className="px-4 py-2.5 text-right">Visitors</th>
+                      <th className="px-4 py-2.5 text-right">Food Coupons</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parties.map(([party, e], i) => (
+                      <tr key={party} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: TYPE_COLORS[i % TYPE_COLORS.length] }}>
+                              {party.charAt(0).toUpperCase()}
+                            </span>
+                            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{party}</span>
+                          </div>
+                        </td>
+                        <td className="w-1/4 px-4 py-2.5">
+                          <div className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                            <div className="h-full rounded-full" style={{ width: `${(e.passes / maxPartyPasses) * 100}%`, backgroundColor: TYPE_COLORS[i % TYPE_COLORS.length] }} />
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.passes}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.visitors}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums" style={{ color: 'var(--primary)' }}>{e.foodCoupons}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t font-semibold" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                      <td className="px-4 py-2.5" colSpan={2} style={{ color: 'var(--text-primary)' }}>Total</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{parties.reduce((s, [, e]) => s + e.passes, 0)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{parties.reduce((s, [, e]) => s + e.visitors, 0)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--primary)' }}>{parties.reduce((s, [, e]) => s + e.foodCoupons, 0)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      )}
+
+      <Drawer open={selected !== null} onClose={() => setSelected(null)} width="md"
+        title={selected?.visitorName ?? ''} subtitle={selected ? `${selected.gatePassNo} · ${fmtStatus(selected.status)}` : undefined}>
+        {selected && (
+          <div className="space-y-4">
+            {selected.photoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- gate photo from the uploads route
+              <img src={selected.photoUrl} alt={selected.visitorName} className="h-56 w-full rounded-2xl object-cover" />
+            ) : (
+              <div className="flex h-32 items-center justify-center rounded-2xl text-xs" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>No photo captured yet</div>
+            )}
+            {[
+              { title: 'Movement', rows: [
+                ['Gate', selected.gateName ?? 'Not assigned'],
+                ['Checked in', fmtDayTime(selected.checkInTime)],
+                ['Checked out', fmtDayTime(selected.checkOutTime)],
+                ['Planned', `${fmtDay(selected.visitDate)} · ${selected.plannedInTime ?? fmtTime(selected.validFrom)} – ${selected.plannedOutTime ?? fmtTime(selected.validTo)}`],
+                ...(selected.isWalkIn ? [['Walk-in', 'Yes']] : []),
+              ] },
+              { title: 'Entered on the pass', rows: [
+                ['Visitor', selected.visitorName],
+                ['Mobile', selected.mobileNo],
+                ['Email', selected.email ?? '—'],
+                ['Address', selected.address ?? '—'],
+                ['Visitor type', selected.visitorType ? titleCase(selected.visitorType) : '—'],
+                ['Party', selected.partyName ?? '—'],
+                ['Purpose', selected.purpose ? titleCase(selected.purpose) : '—'],
+                ['Persons', String(selected.noOfPersons)],
+                ['Vehicle', selected.vehicleNumber ?? '—'],
+                ['Food', selected.foodRequired ? 'Yes' : 'No'],
+                ['Pass type', selected.passType === 'GATE_PASS' ? 'Pass' : 'Permit'],
+              ] },
+              { title: 'Host', rows: [
+                ['Person to meet', selected.host],
+                ['Employee code', selected.hostCode ?? '—'],
+              ] },
+            ].map((g) => (
+              <div key={g.title}>
+                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>{g.title}</p>
+                <dl className="divide-y rounded-xl border text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                  {g.rows.map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-4 px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                      <dt style={{ color: 'var(--text-muted)' }}>{k}</dt>
+                      <dd className="text-right font-medium" style={{ color: 'var(--text-primary)' }}>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
+          </div>
+        )}
+      </Drawer>
+    </div>
+  );
+}

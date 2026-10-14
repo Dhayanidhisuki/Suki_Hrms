@@ -11,6 +11,9 @@ import type { Prisma } from '@prisma/client';
 const VISITOR_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'RETURNED'] as const;
 
 export const gatePassSchema = z.object({
+  // The gate this pass is valid at. Required when HR/admin/employee creates a
+  // pass; a gate login's walk-in takes its own gate and may omit it.
+  gateId: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().int().positive().nullable()).optional(),
   passType: z.enum(['GATE_PASS', 'WORK_PERMIT']),
   status: z.enum(VISITOR_STATUSES).default('DRAFT'),
   visitorName: z.string().min(1).max(100),

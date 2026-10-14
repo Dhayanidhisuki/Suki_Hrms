@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { checkAdminPermission } from '@/lib/rbac-admin';
 import { getCompanyId } from '@/lib/companyScope';
 import { userUpdateSchema } from '@/lib/validations/user';
+import { resolveLoginGate } from '@/lib/visitor-gate-login';
 
 /**
  * True if `userId` is currently the only active company-admin IN THIS
@@ -38,6 +39,7 @@ const userSelect = {
   id: true,
   email: true,
   roleId: true,
+  gateId: true,
   isActive: true,
   deletedAt: true,
   createdAt: true,
@@ -127,15 +129,20 @@ export async function PUT(
     return NextResponse.json({ error: 'Invalid role — it may be inactive or deleted' }, { status: 400 });
   }
 
+  const gate = await resolveLoginGate(scope.companyId, role.code, parsed.data.gateId);
+  if ('error' in gate) return NextResponse.json({ error: gate.error }, { status: 400 });
+
   const data: {
     email: string;
     roleId: number;
     isActive: boolean;
+    gateId: number | null;
     passwordHash?: string;
   } = {
     email: parsed.data.email,
     roleId: parsed.data.roleId,
     isActive: parsed.data.isActive,
+    gateId: gate.gateId,
   };
 
   if (parsed.data.password) {

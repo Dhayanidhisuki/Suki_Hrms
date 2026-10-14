@@ -7,7 +7,6 @@ import { fetchVisitorOptions, type VisitorOptions } from '@/lib/visitor-form-fie
 
 const CATEGORIES: { key: keyof VisitorOptions; label: string }[] = [
   { key: 'visitor_type', label: 'Visitor Type' },
-  { key: 'visitor_purpose', label: 'Purpose' },
 ];
 
 export default function VendorPage() {

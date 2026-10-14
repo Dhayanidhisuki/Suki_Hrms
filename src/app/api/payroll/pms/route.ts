@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
 
     const statusMap: Record<string, string[]> = {
       draft: [PMS_STATUSES.DRAFT],
-      process: [PMS_STATUSES.SUBMITTED, PMS_STATUSES.UNDER_REVIEW, PMS_STATUSES.RETURNED, 'pending_hr'],
+      process: [PMS_STATUSES.SUBMITTED, PMS_STATUSES.UNDER_REVIEW, PMS_STATUSES.RETURNED, 'pending_hr', 'pending_admin'],
       hold: [PMS_STATUSES.REJECTED],
       complete: [PMS_STATUSES.APPROVED, PMS_STATUSES.FINALIZED],
     };
@@ -319,8 +319,15 @@ export async function POST(request: NextRequest) {
     where: { employeeId_year_month: { employeeId, year: period.year, month: period.month } },
   });
 
-  if (existing && existing.status !== PMS_STATUSES.DRAFT && existing.status !== PMS_STATUSES.RETURNED) {
-    return NextResponse.json({ error: `This record is already ${existing.status} and cannot be saved as a draft.` }, { status: 409 });
+  // The reporting manager (Individual %) and HR (Company %) each fill their half of the
+  // same row, so it stays editable until HR sends it for approval.
+  const EDITABLE = [PMS_STATUSES.DRAFT, PMS_STATUSES.RETURNED, PMS_STATUSES.SUBMITTED, PMS_STATUSES.UNDER_REVIEW, 'pending_hr'];
+  if (existing && !EDITABLE.includes(existing.status as never)) {
+    return NextResponse.json({
+      error: existing.status === 'pending_admin'
+        ? 'This record is waiting for the Admin — ask for it to be returned before changing it.'
+        : `This record is already ${existing.status} and cannot be changed.`,
+    }, { status: 409 });
   }
 
   const basisMap = await resolveBasisAmounts([employeeId], config);
@@ -386,8 +393,8 @@ export async function POST(request: NextRequest) {
         ...money,
         status: newStatus,
         remarks: parsed.data.remarks ?? null,
-        managerActionByUserId: parsed.data.submit ? access.userId : null,
-        managerActionAt: parsed.data.submit ? new Date() : null,
+        managerActionByUserId: parsed.data.submit || hasValue ? access.userId : null,
+        managerActionAt: parsed.data.submit || hasValue ? new Date() : null,
       },
       update: {
         configId: config.id,
@@ -407,8 +414,9 @@ export async function POST(request: NextRequest) {
         ...money,
         status: newStatus,
         remarks: parsed.data.remarks ?? null,
-        managerActionByUserId: parsed.data.submit ? access.userId : existing?.managerActionByUserId,
-        managerActionAt: parsed.data.submit ? new Date() : existing?.managerActionAt,
+        // Whoever saves an amount is the entrant — they cannot approve it later.
+        managerActionByUserId: parsed.data.submit || hasValue ? access.userId : existing?.managerActionByUserId,
+        managerActionAt: parsed.data.submit || hasValue ? new Date() : existing?.managerActionAt,
       },
     });
 

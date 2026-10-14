@@ -21,6 +21,8 @@ interface User {
   createdAt: string;
   updatedAt: string;
   role: { id: number; code: string; name: string } | null;
+  gateId?: number | null;
+  gateName?: string | null;
 }
 
 interface ApiResponse {
@@ -66,6 +68,10 @@ export default function UsersPage() {
 
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [roleOptions, setRoleOptions] = useState<FieldOption[]>([]);
+  // A Security login is created for exactly one gate — typed in here, from
+  // the list the admin keeps at Visitor → Directory.
+  const [securityRoleIds, setSecurityRoleIds] = useState<number[]>([]);
+  const [gateOptions, setGateOptions] = useState<FieldOption[]>([]);
 
   // Employee ID picker (Add User only) — fetched once, keyed by id, so
   // picking one can synchronously derive Name / Login ID (via `compute`)
@@ -76,15 +82,23 @@ export default function UsersPage() {
   useEffect(() => {
     fetch('/api/admin/roles?limit=100')
       .then((r) => r.json())
-      .then((json: { data: { id: number; name: string; isActive: boolean }[] }) =>
+      .then((json: { data: { id: number; name: string; code?: string; isActive: boolean }[] }) => {
         // Only offer active roles for assignment — an inactive role can
         // still be someone's current role (shown as-is on the row), but
         // shouldn't be newly assignable.
         setRoleOptions(
           json.data.filter((r) => r.isActive).map((r) => ({ label: r.name, value: r.id }))
-        )
-      )
+        );
+        setSecurityRoleIds(json.data.filter((r) => r.code === 'security').map((r) => r.id));
+      })
       .catch(() => setRoleOptions([]));
+
+    fetch('/api/visitor/gates')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((json: { data: { id: number; name: string }[] }) =>
+        setGateOptions((json.data ?? []).map((g) => ({ label: g.name, value: g.id })))
+      )
+      .catch(() => setGateOptions([]));
 
     fetch('/api/employees?limit=500')
       .then((r) => r.json())
@@ -146,6 +160,17 @@ export default function UsersPage() {
       helpText: editingId !== null ? 'Leave blank to keep the current password' : undefined,
     },
     { name: 'roleId', label: 'Role', type: 'select', required: true, options: roleOptions },
+    {
+      name: 'gateId',
+      label: 'Gate',
+      type: 'select',
+      options: gateOptions,
+      required: true,
+      showIf: (v) => securityRoleIds.includes(Number(v.roleId)),
+      helpText: gateOptions.length
+        ? 'The one gate this Security login works at — it can only see and scan passes issued for it.'
+        : 'No gates yet — add them at Visitor → Directory first.',
+    },
     { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
   ];
 
@@ -180,6 +205,7 @@ export default function UsersPage() {
     setInitialValues({
       email: row.email,
       roleId: row.roleId,
+      gateId: row.gateId ?? undefined,
       isActive: row.isActive,
     });
     setModalOpen(true);
@@ -190,6 +216,7 @@ export default function UsersPage() {
       email: values.email,
       roleId: Number(values.roleId),
       isActive: Boolean(values.isActive),
+      gateId: securityRoleIds.includes(Number(values.roleId)) && values.gateId ? Number(values.gateId) : null,
     };
     if (values.password) {
       payload.password = values.password;
@@ -229,6 +256,7 @@ export default function UsersPage() {
     { key: 'email', label: 'Email', sortable: true, className: 'font-medium' },
     { key: 'loginId', label: 'Login ID', render: (row) => row.loginId ?? '—' },
     { key: 'role', label: 'Role', render: (row) => row.role?.name ?? '—' },
+    { key: 'gateName', label: 'Gate', render: (row) => row.gateName ?? '—' },
     {
       key: 'isActive',
       label: 'Status',

@@ -10,14 +10,14 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { PageHeader, useToast } from '@/components/ui';
+import { ConfirmDialog, PageHeader, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { fetchVisitorOptions } from '@/lib/visitor-form-fields';
+import { fetchCurrentUser } from '@/lib/currentUser';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import type { FieldOption } from '@/components/ui/Field';
-import { Clock, Mail, Plus, Settings2, Trash2, Users, UtensilsCrossed } from 'lucide-react';
+import { Clock, DoorOpen, ListChecks, Mail, Plus, Settings2, Trash2, UtensilsCrossed } from 'lucide-react';
 
-interface Entry { id: number; visitorType: string; name: string; contact: string | null }
 interface Opt { label: string; value: string }
 interface GateConfig {
   defaultQrMaxScans: number;
@@ -44,9 +44,6 @@ export default function VisitorDirectoryPage() {
   const toast = useToast();
   const [types, setTypes] = useState<Opt[]>([]);
   const [activeType, setActiveType] = useState('');
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
   const [newType, setNewType] = useState('');
   const [foodCats, setFoodCats] = useState<Opt[]>([]);
   const [foodTypes, setFoodTypes] = useState<Opt[]>([]);
@@ -55,7 +52,18 @@ export default function VisitorDirectoryPage() {
   const [qrHours, setQrHours] = useState('');
   const [cfg, setCfg] = useState<GateConfig>(EMPTY_CFG);
   const [employees, setEmployees] = useState<FieldOption[]>([]);
-  const [saving, setSaving] = useState(false);
+  const [gates, setGates] = useState<{ id: number; name: string }[]>([]);
+  const [newGate, setNewGate] = useState('');
+  const [purposes, setPurposes] = useState<{ id: number; visitorType: string; label: string; value: string }[]>([]);
+  const [newPurpose, setNewPurpose] = useState('');
+  const [typeToRemove, setTypeToRemove] = useState<Opt | null>(null);
+  // Types, food options, gate rules and finance mails are company-admin
+  // only (the options API already refuses anyone else). Other visitor roles,
+  // e.g. Security, keep the party name lists — that's their gate-side job.
+  const [canManage, setCanManage] = useState(false);
+  useEffect(() => {
+    fetchCurrentUser().then((u) => setCanManage(!!u && (u.isSuperAdmin || u.roleCode === 'company-admin'))).catch(() => {});
+  }, []);
 
   const loadTypes = useCallback(async () => {
     const o = await fetchVisitorOptions().catch(() => null);
@@ -67,12 +75,17 @@ export default function VisitorDirectoryPage() {
     }
   }, []);
 
+  const loadPurposes = useCallback(async () => {
+    const res = await fetch('/api/visitor/purposes').catch(() => null);
+    if (res?.ok) setPurposes((await res.json()).data ?? []);
+  }, []);
+
+  const loadGates = useCallback(async () => {
+    const res = await fetch('/api/visitor/gates').catch(() => null);
+    if (res?.ok) setGates((await res.json()).data ?? []);
+  }, []);
+
   const load = useCallback(async () => {
-    const res = await fetch('/api/visitor/directory');
-    if (res.ok) {
-      const j = await res.json();
-      setEntries(j.data ?? []);
-    }
     const c = await fetch('/api/visitor/config').then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (c) {
       if (c.defaultQrValidMinutes != null) setQrHours(String(Math.round(c.defaultQrValidMinutes / 60)));
@@ -91,9 +104,54 @@ export default function VisitorDirectoryPage() {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => { void loadTypes(); void load(); }, 0);
+    const t = setTimeout(() => { void loadTypes(); void load(); void loadGates(); void loadPurposes(); }, 0);
     return () => clearTimeout(t);
-  }, [loadTypes, load]);
+  }, [loadTypes, load, loadGates, loadPurposes]);
+
+  const addPurpose = async () => {
+    const label = newPurpose.trim();
+    if (!label || !activeType) return;
+    const res = await fetch('/api/visitor/purposes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitorType: activeType, label }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(j.error ?? 'Could not add purpose'); return; }
+    toast.success(`${label.toUpperCase()} added to ${activeType.replace(/_/g, ' ').toLowerCase()}`);
+    setNewPurpose('');
+    void loadPurposes();
+  };
+
+  const removePurpose = async (pu: { id: number; label: string }) => {
+    const res = await fetch(`/api/visitor/purposes?id=${pu.id}`, { method: 'DELETE' });
+    if (!res.ok) { toast.error('Could not remove purpose'); return; }
+    toast.success(`${pu.label} removed`);
+    void loadPurposes();
+  };
+
+  const addGate = async () => {
+    const name = newGate.trim();
+    if (!name) return;
+    const res = await fetch('/api/visitor/gates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(j.error ?? 'Could not add gate'); return; }
+    toast.success(`${name} added`);
+    setNewGate('');
+    void loadGates();
+  };
+
+  const removeGate = async (g: { id: number; name: string }) => {
+    const res = await fetch(`/api/visitor/gates?id=${g.id}`, { method: 'DELETE' });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { toast.error(j.error ?? 'Could not remove gate'); return; }
+    toast.success(`${g.name} removed`);
+    void loadGates();
+  };
 
   const inputCls = 'h-9 rounded-lg border px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[var(--primary)]';
   const inputStyle = { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' };
@@ -151,34 +209,6 @@ export default function VisitorDirectoryPage() {
     }
   };
 
-  // ---- name entries ----
-  const add = async () => {
-    if (!activeType || !name.trim()) return;
-    setSaving(true);
-    try {
-      const res = await fetch('/api/visitor/directory', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ visitorType: activeType, name: name.trim(), contact: contact.trim() || undefined }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) { toast.error(j.error ?? 'Add failed'); return; }
-      toast.success(`${name.trim()} added`);
-      setName('');
-      setContact('');
-      void load();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const remove = async (id: number, n: string) => {
-    const res = await fetch(`/api/visitor/directory?id=${id}`, { method: 'DELETE' });
-    if (res.ok) { toast.success(`${n} removed`); void load(); }
-    else toast.error('Remove failed');
-  };
-
-  const typeEntries = entries.filter((e) => e.visitorType === activeType);
   const typeLabel = types.find((t) => t.value === activeType)?.label ?? activeType;
   const optionList = (list: Opt[], value: string, setValue: (v: string) => void, cat: 'visitor_food_category' | 'visitor_food_type', placeholder: string) => (
     <div className="min-w-0 flex-1">
@@ -212,21 +242,37 @@ export default function VisitorDirectoryPage() {
       <PageHeader
         eyebrow="Visitor"
         title="Directory"
-        description="Visitor types, their party name lists, food options and QR validity — everything the pass form offers."
+        description={canManage
+          ? 'Visitor types, purposes, gates, food options and QR validity — everything the pass form offers.'
+          : 'Visitor types, purposes and gates the pass form offers.'}
       />
 
       {/* Visitor types + add-type */}
       <div className="flex flex-wrap items-center gap-2">
-        {types.map((t) => (
-          <button key={t.value} type="button" onClick={() => setActiveType(t.value)}
-            className="rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors"
-            style={activeType === t.value
-              ? { backgroundColor: 'var(--primary)', color: '#fff' }
-              : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-main)' }}>
-            {t.label}
-          </button>
-        ))}
-        <div className="flex items-center gap-1.5">
+        {types.map((t) => {
+          const on = activeType === t.value;
+          return (
+            <span key={t.value} className="inline-flex items-center overflow-hidden rounded-xl text-xs font-semibold transition-colors"
+              style={on
+                ? { backgroundColor: 'var(--primary)', color: '#fff' }
+                : { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-main)' }}>
+              <button type="button" onClick={() => setActiveType(t.value)} className={canManage ? 'py-2 pl-3.5 pr-2' : 'px-3.5 py-2'}>
+                {t.label}
+              </button>
+              {canManage && (
+                <button type="button" onClick={() => {
+                  // Every pass needs a visitor type — never leave the form with none.
+                  if (types.length <= 1) { toast.error('Keep at least one visitor type — add the replacement first, then delete this one.'); return; }
+                  setTypeToRemove(t);
+                }} aria-label={`Delete ${t.label}`} title={`Delete ${t.label}`}
+                  className="flex h-full items-center py-2 pl-1 pr-2.5 opacity-70 hover:opacity-100 hover:text-rose-500">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </span>
+          );
+        })}
+        {canManage && <div className="flex items-center gap-1.5">
           <input value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="New type…"
             className={`${inputCls} w-32`} style={inputStyle}
             onKeyDown={(e) => { if (e.key === 'Enter') void addType(); }} />
@@ -235,39 +281,83 @@ export default function VisitorDirectoryPage() {
             style={{ backgroundColor: 'var(--primary)' }}>
             <Plus className="h-3.5 w-3.5" /> Type
           </button>
+        </div>}
+      </div>
+
+      {/* Purposes of visit for the selected type */}
+      {activeType && (
+        <div className={cardCls} style={cardStyle}>
+          <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+            <ListChecks className="h-4 w-4" style={{ color: 'var(--primary)' }} /> Purposes — {typeLabel}
+            <span className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>— the Purpose dropdown shows only these once a pass is for this visitor type</span>
+          </h3>
+          {canManage && (
+            <div className="mb-3 mt-3 flex items-center gap-2">
+              <input value={newPurpose} onChange={(e) => setNewPurpose(e.target.value)} placeholder={`Add a purpose for ${typeLabel.toLowerCase()}, e.g. Machine service`}
+                className={`${inputCls} flex-1`} style={inputStyle} maxLength={150}
+                onKeyDown={(e) => { if (e.key === 'Enter') void addPurpose(); }} />
+              <button type="button" onClick={() => void addPurpose()} disabled={!newPurpose.trim()}
+                className="flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-white disabled:opacity-50"
+                style={{ backgroundColor: 'var(--primary)' }}>
+                <Plus className="h-3.5 w-3.5" /> Add Purpose
+              </button>
+            </div>
+          )}
+          {(() => {
+            const mine = purposes.filter((x) => x.visitorType === activeType);
+            if (mine.length === 0) {
+              return <p className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                No purposes for {typeLabel.toLowerCase()} yet{canManage ? ' — add one above' : ''}. Passes can't be requested for this type until it has at least one.
+              </p>;
+            }
+            return (
+              <ul className="flex flex-wrap gap-2">
+                {mine.map((x) => (
+                  <li key={x.id} className="flex items-center gap-1.5 rounded-xl border py-1 pl-3 text-sm font-medium"
+                    style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)', paddingRight: canManage ? '0.25rem' : '0.75rem' }}>
+                    {x.label}
+                    {canManage && (
+                      <button type="button" onClick={() => void removePurpose(x)} aria-label={`Remove ${x.label}`}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/15 hover:text-rose-500">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
         </div>
-      </div>
+      )}
 
-      {/* Names under the active type */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={`${typeLabel} name`}
-          className={`${inputCls} min-w-48 flex-1`} style={inputStyle}
-          onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} />
-        <input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contact (optional)"
-          className={`${inputCls} min-w-40 flex-1`} style={inputStyle} />
-        <button type="button" onClick={() => void add()} disabled={saving || !name.trim()}
-          className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          style={{ backgroundColor: 'var(--primary)' }}>
-          <Plus className="h-4 w-4" /> Add
-        </button>
-      </div>
-
-      <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-        {typeEntries.length === 0 ? (
-          <p className="flex items-center gap-2 px-4 py-8 text-sm" style={{ color: 'var(--text-muted)' }}>
-            <Users className="h-4 w-4" /> No {typeLabel.toLowerCase()} entries yet — add one above.
-          </p>
+      {canManage && <>
+      {/* Gates — every pass is issued for one of these; Security logins are tied to one */}
+      <div className={cardCls} style={cardStyle}>
+        <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+          <DoorOpen className="h-4 w-4" style={{ color: 'var(--primary)' }} /> Gates
+          <span className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>— employees pick one on a pass; each Security login is tied to one</span>
+        </h3>
+        <div className="mb-3 mt-3 flex items-center gap-2">
+          <input value={newGate} onChange={(e) => setNewGate(e.target.value)} placeholder="Gate name, e.g. Gate 1 / Main Gate"
+            className={`${inputCls} flex-1`} style={inputStyle} maxLength={100}
+            onKeyDown={(e) => { if (e.key === 'Enter') void addGate(); }} />
+          <button type="button" onClick={() => void addGate()} disabled={!newGate.trim()}
+            className="flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-white disabled:opacity-50"
+            style={{ backgroundColor: 'var(--primary)' }}>
+            <Plus className="h-3.5 w-3.5" /> Add Gate
+          </button>
+        </div>
+        {gates.length === 0 ? (
+          <p className="py-3 text-xs" style={{ color: 'var(--text-muted)' }}>No gates yet — add your first one above. Passes can't be requested until at least one exists.</p>
         ) : (
-          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
-            {typeEntries.map((e) => (
-              <li key={e.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{e.name}</p>
-                  {e.contact && <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{e.contact}</p>}
-                </div>
-                <button type="button" onClick={() => void remove(e.id, e.name)} aria-label={`Remove ${e.name}`}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-500/15 hover:text-rose-500">
-                  <Trash2 className="h-4 w-4" />
+          <ul className="flex flex-wrap gap-2">
+            {gates.map((g) => (
+              <li key={g.id} className="flex items-center gap-1.5 rounded-xl border py-1 pl-3 pr-1 text-sm font-medium"
+                style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+                {g.name}
+                <button type="button" onClick={() => void removeGate(g)} aria-label={`Remove ${g.name}`}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/15 hover:text-rose-500">
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </li>
             ))}
@@ -351,6 +441,21 @@ export default function VisitorDirectoryPage() {
           <Clock className="mr-1 inline h-3.5 w-3.5" /> Save Settings
         </button>
       </div>
+      </>}
+
+      <ConfirmDialog
+        title="Delete visitor type"
+        message={typeToRemove ? `Delete "${typeToRemove.label}"? It will no longer be offered on new passes. Existing passes keep it, but the supplier/customer names saved under it won't show until it is added again.` : ''}
+        isOpen={typeToRemove !== null}
+        onConfirm={async () => {
+          const t = typeToRemove;
+          setTypeToRemove(null);
+          if (!t) return;
+          await removeOption('visitor_type', t.value);
+          setActiveType((cur) => (cur === t.value ? '' : cur));
+        }}
+        onClose={() => setTypeToRemove(null)}
+      />
     </div>
   );
 }
