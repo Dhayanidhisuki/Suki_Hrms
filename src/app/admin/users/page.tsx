@@ -151,7 +151,7 @@ export default function UsersPage() {
           },
         ] as FieldDef[])
       : []),
-    { name: 'email', label: 'Email', type: 'text', required: true, placeholder: 'e.g. jane.doe@company.com' },
+    { name: 'email', label: 'Email', type: 'text', required: true, placeholder: 'e.g. jane.doe@company.com', helpText: 'With an Employee ID picked: filled from their office email. If they have none, type it here — it is saved as their office email in Employee Master.' },
     {
       name: 'password',
       label: 'Password',
@@ -303,14 +303,14 @@ export default function UsersPage() {
         onSubmit={handleSubmit}
         submitLabel={editingId ? 'Update' : 'Create'}
         onFieldChange={(name, value) => {
-          // One-time suggestion when an Employee is picked — office email
-          // first, personal email as fallback, blank if neither is set.
-          // Doesn't fire again on later edits, so it never fights a manual
-          // correction to the suggested address.
+          // One-time suggestion when an Employee is picked — the employee's
+          // office email, or blank when none is set (the admin then types one
+          // and it is saved to the employee's office email on Create). Doesn't
+          // fire again on later edits, so it never fights a manual correction.
           if (name !== 'employeeId') return;
           const emp = value ? employeesById[Number(value)] : undefined;
           if (!emp) return;
-          return { email: emp.officeEmail || emp.personalDetails?.personalEmail || '' };
+          return { email: emp.officeEmail || '' };
         }}
       />
 

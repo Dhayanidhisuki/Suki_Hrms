@@ -110,10 +110,13 @@ export async function POST(request: NextRequest) {
     // when it's blank.
     let loginId: string | null = null;
     let linkedEmployeeId: number | null = null;
+    // Set when the picked employee has no office email yet: the login email the
+    // admin typed becomes that employee's office email (Employee Master).
+    let officeEmailToSave: string | null = null;
     if (parsed.data.employeeId) {
       const employee = await prisma.employee.findFirst({
         where: { id: parsed.data.employeeId, companyId: scope.companyId, deletedAt: null },
-        select: { id: true, oldEmployeeCode: true, userId: true },
+        select: { id: true, oldEmployeeCode: true, userId: true, officeEmail: true },
       });
       if (!employee) {
         return NextResponse.json({ error: 'Employee not found in this company' }, { status: 400 });
@@ -123,6 +126,9 @@ export async function POST(request: NextRequest) {
       }
       loginId = employee.oldEmployeeCode;
       linkedEmployeeId = employee.id;
+      if (!employee.officeEmail?.trim() && parsed.data.email.length <= 100) {
+        officeEmailToSave = parsed.data.email;
+      }
     }
 
     // Security gate logins must be tied to exactly one gate.
@@ -154,7 +160,10 @@ export async function POST(request: NextRequest) {
         },
       });
       if (linkedEmployeeId) {
-        await tx.employee.update({ where: { id: linkedEmployeeId }, data: { userId: user.id } });
+        await tx.employee.update({
+          where: { id: linkedEmployeeId },
+          data: { userId: user.id, ...(officeEmailToSave ? { officeEmail: officeEmailToSave } : {}) },
+        });
       }
       return user;
     });
