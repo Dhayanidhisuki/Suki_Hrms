@@ -31,6 +31,9 @@ interface OtRow {
   otMinutesCalculated: number;
   /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. Approval works on this. */
   otPayableMinutes?: number;
+  /** The master's OT round-off slab (edits move in steps of this) and the most that may be approved. */
+  otSlabMinutes?: number;
+  otMaxPayMinutes?: number;
   /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
   outTime?: string | null;
   shiftMaster?: { endTime: string } | null;
@@ -172,8 +175,15 @@ function OtQueueSection({
   const [payEdits, setPayEdits] = useState<Record<number, string>>({});
   const payOf = (r: OtRow) => {
     const edited = payEdits[r.id];
-    const n = edited === undefined || edited === '' ? (r.otPayableMinutes ?? r.otMinutesCalculated) : Number(edited);
-    return Number.isFinite(n) ? Math.max(0, Math.min(Math.round(n), r.otMinutesCalculated)) : 0;
+    const base = r.otPayableMinutes ?? r.otMinutesCalculated;
+    if (edited === undefined || edited === '') return base;
+    const n = Number(edited);
+    if (!Number.isFinite(n)) return base;
+    // Edits snap down to a whole slab (e.g. 45 -> 30 on a 30-min slab) within the day's maximum.
+    const step = r.otSlabMinutes && r.otSlabMinutes > 0 ? r.otSlabMinutes : 1;
+    const max = r.otMaxPayMinutes ?? r.otMinutesCalculated;
+    const snapped = Math.floor(n / step) * step;
+    return Math.max(0, Math.min(n === base ? base : snapped, max));
   };
   const [settlementType, setSettlementType] = useState<'OT' | 'COMP_OFF'>('OT');
   const [rejectId, setRejectId] = useState<number | null>(null);
@@ -329,12 +339,12 @@ function OtQueueSection({
       className: 'text-right',
       render: (r) =>
         scope === 'hr' ? (
-          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} — OT Pay can be edited, up to that`}>
+          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · edit OT Pay in steps of ${r.otSlabMinutes ?? 1} min, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated}`}>
             <input
               type="number"
               min={0}
-              max={r.otMinutesCalculated}
-              step={1}
+              max={r.otMaxPayMinutes ?? r.otMinutesCalculated}
+              step={r.otSlabMinutes ?? 1}
               value={payEdits[r.id] ?? String(r.otPayableMinutes ?? r.otMinutesCalculated)}
               onChange={(e) => setPayEdits((prev) => ({ ...prev, [r.id]: e.target.value }))}
               onClick={(e) => e.stopPropagation()}
@@ -439,14 +449,14 @@ function OtQueueSection({
                   <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{otStartLabel(approveRow)} – {otEndLabel(approveRow)}</p>
                 </div>
                 <div className="col-span-2">
-                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMinutesCalculated} min worked</label>
+                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable in steps of {approveRow.otSlabMinutes ?? 1} min, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated}</label>
                   <div className="mt-1 flex items-center gap-2">
                     <input
                       id="ot-pay-edit"
                       type="number"
                       min={0}
-                      max={approveRow.otMinutesCalculated}
-                      step={1}
+                      max={approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated}
+                      step={approveRow.otSlabMinutes ?? 1}
                       value={payEdits[approveRow.id] ?? String(approveRow.otPayableMinutes ?? approveRow.otMinutesCalculated)}
                       onChange={(e) => setPayEdits((prev) => ({ ...prev, [approveRow.id]: e.target.value }))}
                       className="w-24 rounded-md border px-2 py-1.5 text-right text-sm font-semibold tabular-nums"

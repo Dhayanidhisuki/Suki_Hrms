@@ -16,11 +16,14 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { loadOtPlanLite, otPayMinutes, type OtPlanLite } from '@/lib/otPayable';
+import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
 
 /** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
 function withOtPay<T extends { otMinutesCalculated: number; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
-  return rows.map((r) => ({ ...r, otPayableMinutes: otPayMinutes(r.otMinutesCalculated, plan, r.shiftMaster?.endTime) }));
+  return rows.map((r) => {
+    const limits = otPayLimits(r.otMinutesCalculated, plan, r.shiftMaster?.endTime);
+    return { ...r, otPayableMinutes: limits.payable, otSlabMinutes: limits.step, otMaxPayMinutes: limits.max };
+  });
 }
 
 export async function GET(request: NextRequest) {
