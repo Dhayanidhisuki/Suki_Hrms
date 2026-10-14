@@ -314,7 +314,10 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
                       key={s.person.id}
                       className="cursor-pointer border-b last:border-b-0 hover:bg-[var(--bg-hover)]"
                       style={{ borderColor: 'var(--border-main)' }}
-                      onClick={() => setPerson(s.person.id)}
+                      onClick={() => {
+                        setView('TEAM');
+                        setMember(s.person.id);
+                      }}
                       title="Open this employee's OT 360"
                     >
                       <td className="px-3 py-2.5">
