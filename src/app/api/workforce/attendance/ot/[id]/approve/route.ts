@@ -136,6 +136,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const shiftRow = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId }, select: { shiftMaster: { select: { endTime: true } } } });
     const payMinutes = otPayMinutes(record.otMinutesCalculated, await loadOtPlanLite(), shiftRow?.shiftMaster?.endTime);
+    if (parsed.data.approvedMinutes !== undefined && parsed.data.approvedMinutes > record.otMinutesCalculated) {
+      return NextResponse.json(
+        { error: `OT Pay cannot be more than the OT worked (${record.otMinutesCalculated} min)` },
+        { status: 400 }
+      );
+    }
     await upsertDailyAttendanceWithHistory(
       prisma,
       record.employeeId,

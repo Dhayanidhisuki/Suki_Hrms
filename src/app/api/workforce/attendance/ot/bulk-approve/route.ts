@@ -28,6 +28,8 @@ import { loadOtPlanLite, otPayMinutes } from '@/lib/otPayable';
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
+  // OT Pay minutes edited in the table, by attendance id (others use the computed OT Pay).
+  approvedMinutes: z.record(z.string(), z.number().int().min(0)).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -41,7 +43,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { ids, settlementType: requestedSettlement } = parsed.data;
+  const { ids, settlementType: requestedSettlement, approvedMinutes: editedMinutes } = parsed.data;
 
   // Fetch all requested rows in one query.
   const records = await prisma.dailyAttendance.findMany({
@@ -146,7 +148,10 @@ export async function POST(request: NextRequest) {
               otApprovalStatus: 'approved',
               otSettlementType: 'OT',
               // OT Pay minutes (plan threshold / slab / cap applied), not raw OT.
-              otMinutesApproved: otPayMinutes(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime),
+              otMinutesApproved: Math.min(
+                editedMinutes?.[String(record.id)] ?? otPayMinutes(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime),
+                record.otMinutesCalculated,
+              ),
               otHrActionByUserId: userId,
               otHrActionAt: new Date(),
             },

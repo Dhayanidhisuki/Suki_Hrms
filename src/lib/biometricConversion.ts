@@ -54,7 +54,6 @@ import type { BiometricAttendanceImport } from '@prisma/client';
 import { getFreeHoursPerMonthForEmployee } from './permissionPolicy';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { parseShiftTime } from './attendanceCalc';
-import { loadOtPlanLite, otPayMinutes } from './otPayable';
 
 const HALF_DAY_THRESHOLD_HOURS = 7; // documented guess — see plan; only used when no in/out punch exists
 const FALLBACK_STANDARD_SHIFT_MINUTES = 8 * 60; // used only when the employee has no shift assigned at all
@@ -583,9 +582,7 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
 
   const days = await prisma.dailyAttendance.findMany({
     where: { employeeId, date: { gte: monthStart, lt: monthEnd } },
-    include: { shiftMaster: { select: { endTime: true } } },
   });
-  const otPlan = await loadOtPlanLite();
 
   // Permission excess → LOP: approved PermissionRequests with excessHours
   // beyond the company's free allowance are converted to LOP days. The
@@ -679,10 +676,10 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
 
     // otMinutesTotal is the month's APPROVED OT Pay minutes: a day counts only
     // once its OT is approved as paid overtime, and only for the minutes that
-    // are payable after the OT plan's threshold / slab / cap. Days still in the
+    // are the approved OT Pay (as confirmed or edited at approval). Days still in the
     // approval queue, rejected days and comp-off settlements add nothing.
     if (['Present', 'HalfDay', 'OnDuty'].includes(d.status) && d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT') {
-      otMinutesApprovedTotal += otPayMinutes(d.otMinutesApproved ?? 0, otPlan, d.shiftMaster?.endTime);
+      otMinutesApprovedTotal += d.otMinutesApproved ?? 0;
     }
     lateMinutesTotal += d.lateMinutes;
     earlyOutMinutesTotal += d.earlyOutMinutes;
