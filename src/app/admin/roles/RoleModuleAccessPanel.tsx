@@ -26,6 +26,7 @@ import {
   BarChart3,
   Settings2,
   Blocks,
+  ConciergeBell,
   type LucideIcon,
 } from 'lucide-react';
 import { useToast } from '@/components/ui';
@@ -105,17 +106,23 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // ESS Services menu switch (Role.essServicesEnabled) — shown as one more card.
+  const [role, setRole] = useState<{ code: string; name: string; description: string | null; isActive: boolean } | null>(null);
+  const [essEnabled, setEssEnabled] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetch('/api/admin/permissions'), fetch(`/api/admin/roles/${roleId}/permissions`)])
-      .then(async ([permsRes, grantedRes]) => {
-        if (!permsRes.ok || !grantedRes.ok) throw new Error('Failed to load');
+    Promise.all([fetch('/api/admin/permissions'), fetch(`/api/admin/roles/${roleId}/permissions`), fetch(`/api/admin/roles/${roleId}`)])
+      .then(async ([permsRes, grantedRes, roleRes]) => {
+        if (!permsRes.ok || !grantedRes.ok || !roleRes.ok) throw new Error('Failed to load');
         const perms: Permission[] = await permsRes.json();
         const granted: number[] = await grantedRes.json();
+        const roleRow = await roleRes.json();
         if (!cancelled) {
           setAllPermissions(perms);
           setGrantedIds(new Set(granted));
+          setRole({ code: roleRow.code, name: roleRow.name, description: roleRow.description ?? null, isActive: roleRow.isActive });
+          setEssEnabled(roleRow.essServicesEnabled !== false);
         }
       })
       .catch((err) => {
@@ -153,7 +160,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
       });
   }, [allPermissions, grantedIds]);
 
-  const enabledCount = groups.filter((g) => g.state === 'on').length;
+  const enabledCount = groups.filter((g) => g.state === 'on').length + (essEnabled ? 1 : 0);
   // Which module card is expanded to show its individual permission toggles.
   const [expandedModule, setExpandedModule] = useState<string | null>(null);
 
@@ -191,6 +198,14 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'Save failed');
+      if (role) {
+        const roleRes = await fetch(`/api/admin/roles/${roleId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...role, essServicesEnabled: essEnabled }),
+        });
+        if (!roleRes.ok) throw new Error((await roleRes.json().catch(() => ({}))).error ?? 'Saving the Services switch failed');
+      }
       toast.success(`Module access saved for ${roleName}`);
       setDirty(false);
     } catch (err) {
@@ -242,7 +257,7 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
               color: enabledCount > 0 ? '#1d4ed8' : '#64748b',
             }}
           >
-            {enabledCount} / {groups.length} Enabled
+            {enabledCount} / {groups.length + 1} Enabled
           </span>
         </div>
       </div>
@@ -413,6 +428,66 @@ export function RoleModuleAccessPanel({ roleId, roleName }: { roleId: number; ro
               </div>
             );
           })}
+
+          {/* ESS Services — not a permission module: it switches the employee
+              self-service menu (leave, permission, OD, WFH ...) for this role. */}
+          <div
+            className="overflow-hidden rounded-xl border text-left transition-all duration-200 hover:shadow-md"
+            style={{
+              borderColor: essEnabled ? 'color-mix(in srgb, #0ea5e9 40%, var(--border, #e2e8f0))' : 'var(--border, #e2e8f0)',
+              backgroundColor: 'var(--card, #fff)',
+              opacity: essEnabled ? 1 : 0.75,
+            }}
+          >
+            <div
+              className="flex items-center gap-3 p-3.5"
+              style={{
+                backgroundColor: essEnabled ? 'color-mix(in srgb, #0ea5e9 5%, transparent)' : 'transparent',
+                borderLeft: `3px solid ${essEnabled ? '#0ea5e9' : 'transparent'}`,
+              }}
+            >
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors"
+                style={{
+                  backgroundColor: essEnabled ? 'color-mix(in srgb, #0ea5e9 14%, transparent)' : '#f1f5f9',
+                  color: essEnabled ? '#0ea5e9' : '#94a3b8',
+                }}
+              >
+                <ConciergeBell size={17} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Services</span>
+                  <span
+                    className="shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold"
+                    style={essEnabled ? { backgroundColor: '#dcfce7', color: '#166534' } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
+                  >
+                    {essEnabled ? 'On' : 'Off'}
+                  </span>
+                </span>
+                <span className="mt-0.5 block truncate text-xs" style={{ color: 'var(--text-muted)' }} title="Employee self-service menu: leave, permission, mis-punch, OD, WFH, comp-off, OT, trainings">
+                  ESS menu · Leave, Permission, OD, WFH, Comp-Off…
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={essEnabled}
+                aria-label={`Services ${essEnabled ? 'enabled' : 'disabled'}`}
+                onClick={() => {
+                  setEssEnabled((v) => !v);
+                  setDirty(true);
+                }}
+                className="relative shrink-0 rounded-full transition-colors duration-200"
+                style={{ backgroundColor: essEnabled ? '#0ea5e9' : '#cbd5e1', height: 22, width: 40 }}
+              >
+                <span
+                  className="absolute top-[3px] h-4 w-4 rounded-full bg-white shadow transition-all duration-200"
+                  style={{ left: essEnabled ? 'calc(100% - 19px)' : '3px' }}
+                />
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
