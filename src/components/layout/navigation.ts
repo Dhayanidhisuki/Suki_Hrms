@@ -649,6 +649,7 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Salary Processing Approval", short: "Salary Processing", href: "/approvals/payroll/salary-processing", ready: true },
           { label: "Salary Revision Approval", short: "Salary Revision", href: "/approvals/payroll/salary-revision", ready: true },
+          { label: "Loan Approval", short: "Loans", href: "/approvals/payroll/loans", ready: true },
           // HR sends these for approval; only the Company Admin approves, so only they see the queues.
           { label: "Performance Incentive Approval", short: "Perf. Incentive Approval", href: "/approvals/payroll/performance-incentive", requiredRole: "company-admin", ready: true },
           { label: "Other Incentive Approval", short: "Other Incentive Approval", href: "/approvals/payroll/other-incentives", requiredRole: "company-admin", ready: true },
