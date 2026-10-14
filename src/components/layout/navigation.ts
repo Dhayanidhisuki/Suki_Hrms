@@ -727,7 +727,7 @@ export const navigation: NavModule[] = [
           { label: "Profile Update", href: "/ess/profile", ready: true },
           { label: "Document Download", short: "Documents", href: "/ess/documents", ready: true },
           { label: "Payslip Download", short: "Payslip", href: "/ess/payslip", ready: true },
-          { label: "My OT", short: "My OT", href: "/ess/ot-slip", ready: true },
+          { label: "My OT", short: "My OT", href: "/reports/attendance/overtime", ready: true },
           { label: "My Loans", short: "Loans", href: "/ess/loans", ready: true },
           { label: "My Benefits", short: "Benefits", href: "/ess/benefits", ready: true },
           { label: "Full & Final Statement", short: "F&F", href: "/ess/fnf", ready: true },

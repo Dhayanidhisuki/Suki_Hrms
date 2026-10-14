@@ -222,7 +222,15 @@ export async function proxy(request: NextRequest) {
   // HR-side gate — superadmin is handled by its own section/routes.
   if (payload.isSuperAdmin !== true) {
     const rules = isApiRoute ? HR_ONLY_API_RULES : HR_ONLY_PAGE_RULES;
-    const rule = rules.find(([prefix]) => startsWithSegment(pathname, prefix));
+    // The OT report doubles as the OT 360 view for employees and team leads: it is
+    // open to every signed-in login except gate security, and the report API itself
+    // scopes the rows to the viewer (everyone / team / self).
+    const openOt360 =
+      !isApiRoute &&
+      startsWithSegment(pathname, '/reports/attendance/overtime') &&
+      payload.roleCode !== 'security' &&
+      payload.roleCode !== 'security-lead';
+    const rule = openOt360 ? undefined : rules.find(([prefix]) => startsWithSegment(pathname, prefix));
     if (rule) {
       const roleId = payload.roleId !== undefined ? Number(payload.roleId) : null;
       let allowed = false;
