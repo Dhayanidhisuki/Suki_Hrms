@@ -49,17 +49,31 @@ export default function ApprovalChainConfigPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  // Live / Hold per flow, requests pending per flow, and the flows ticked for a bulk action.
+  const [statuses, setStatuses] = useState<Record<string, 'LIVE' | 'HOLD'>>({});
+  const [pending, setPending] = useState<Record<string, number>>({});
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [switching, setSwitching] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [chainRes, peopleRes] = await Promise.all([fetch('/api/masters/approval-chain'), fetch('/api/masters/approval-chain/people')]);
+      const [chainRes, peopleRes, statusRes] = await Promise.all([
+        fetch('/api/masters/approval-chain'),
+        fetch('/api/masters/approval-chain/people'),
+        fetch('/api/masters/approval-chain/status'),
+      ]);
       if (!chainRes.ok) throw new Error((await chainRes.json().catch(() => ({}))).error ?? 'Failed to load approval flows');
       setRows((await chainRes.json()).data ?? []);
       if (peopleRes.ok) {
         const j = await peopleRes.json();
         setRoles(j.roles ?? []);
         setPeople(j.people ?? []);
+      }
+      if (statusRes.ok) {
+        const j = await statusRes.json();
+        setStatuses(j.statuses ?? {});
+        setPending(j.pending ?? {});
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load approval flows');
@@ -142,10 +156,48 @@ export default function ApprovalChainConfigPage() {
     }
   };
 
+  const statusOf = (code: string) => statuses[code] ?? 'LIVE';
+  const toggle = (code: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+
+  const setStatus = async (status: 'LIVE' | 'HOLD') => {
+    if (selected.size === 0) return;
+    setSwitching(true);
+    try {
+      const res = await fetch('/api/masters/approval-chain/status', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modules: [...selected], status }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? 'Could not change the status');
+      const updated: string[] = j.updated ?? [];
+      const blocked: { label: string; pending: number }[] = j.blocked ?? [];
+      if (updated.length) toast.success(`${updated.length} flow${updated.length === 1 ? '' : 's'} set to ${status === 'LIVE' ? 'Live' : 'Hold'}`);
+      if (blocked.length) {
+        toast.error(`Not put on hold — requests still pending: ${blocked.map((b) => `${b.label} (${b.pending})`).join(', ')}. Clear them first.`);
+      }
+      setSelected(new Set(blocked.map((b) => APPROVAL_FLOWS.find((f) => f.label === b.label)?.code ?? '').filter(Boolean)));
+      await fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not change the status');
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   const q = search.trim().toLowerCase();
   const visibleFlows = (group: string) =>
     APPROVAL_FLOWS.filter((f) => f.group === group && (!q || f.label.toLowerCase().includes(q) || f.group.toLowerCase().includes(q)));
   const configuredCount = APPROVAL_FLOWS.filter((f) => (byFlow.get(f.code) ?? []).length > 0).length;
+  const holdCount = APPROVAL_FLOWS.filter((f) => statusOf(f.code) === 'HOLD').length;
+  const shownCodes = GROUPS.flatMap((g) => visibleFlows(g).map((f) => f.code));
+  const allShownSelected = shownCodes.length > 0 && shownCodes.every((c) => selected.has(c));
   const approverCols = Math.max(2, ...APPROVAL_FLOWS.map((f) => (byFlow.get(f.code) ?? []).length || f.defaults.length));
 
   const cell = 'px-3 py-2.5 text-sm align-middle';
@@ -158,6 +210,22 @@ export default function ApprovalChainConfigPage() {
         title="Approval Chain Configuration"
         description="Every approval flow in one list. Set Approver 1, Approver 2 and more for a flow — Reporting Manager, HR, or a role (optionally one person in that role). Leave a flow blank to keep how it works today."
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              <input
+                type="checkbox"
+                checked={allShownSelected}
+                onChange={() => setSelected(allShownSelected ? new Set() : new Set(shownCodes))}
+                aria-label="Select all approval flows"
+              />
+              Select all
+            </label>
+            <Button size="sm" variant="success" disabled={selected.size === 0 || switching} onClick={() => void setStatus('LIVE')}>
+              Make Live{selected.size ? ` (${selected.size})` : ''}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={selected.size === 0 || switching} onClick={() => void setStatus('HOLD')}>
+              Hold{selected.size ? ` (${selected.size})` : ''}
+            </Button>
           <input
             type="search"
             value={search}
@@ -166,11 +234,15 @@ export default function ApprovalChainConfigPage() {
             aria-label="Search approval flows"
             className="form-control h-9 w-56 text-sm"
           />
+          </div>
         }
       />
 
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-        {configuredCount} of {APPROVAL_FLOWS.length} flows have approvers set; <span className="italic">greyed</span> approvers are the built-in ones a flow uses until you set it. <StatusBadge tone="success">Live</StatusBadge> flows already follow this page; for the others the setting is saved and takes effect as each flow is connected.
+        <StatusBadge tone="success">Live</StatusBadge> — the approval page shows to that flow's approvers and admin.{' '}
+        <StatusBadge tone="warning">Hold</StatusBadge> — the approval page is hidden from everyone (admin too), the employee entry is hidden and no new requests can be raised; a flow with pending requests can't be put on hold.{' '}
+        <StatusBadge tone="info">Connected</StatusBadge> — the flow already follows the approvers set here; for the others they are saved and used once connected.{' '}
+        {APPROVAL_FLOWS.length - holdCount} live, {holdCount} on hold · {configuredCount} with approvers set · <span className="italic">greyed</span> = built-in approvers.
       </p>
 
       {loading ? (
@@ -185,7 +257,26 @@ export default function ApprovalChainConfigPage() {
                 <table className="w-full">
                   <thead>
                     <tr className="border-b" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-subtle)' }}>
+                      <th className={`${head} w-10`}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select all ${group} flows`}
+                          checked={flows.every((f) => selected.has(f.code))}
+                          onChange={() =>
+                            setSelected((prev) => {
+                              const next = new Set(prev);
+                              const all = flows.every((f) => next.has(f.code));
+                              for (const f of flows) {
+                                if (all) next.delete(f.code);
+                                else next.add(f.code);
+                              }
+                              return next;
+                            })
+                          }
+                        />
+                      </th>
                       <th className={head}>Approval flow</th>
+                      <th className={head}>Status</th>
                       {Array.from({ length: approverCols }, (_, i) => (
                         <th key={i} className={head}>Approver {i + 1}</th>
                       ))}
@@ -198,9 +289,16 @@ export default function ApprovalChainConfigPage() {
                       const chain = byFlow.get(f.code) ?? [];
                       const blank = <span style={{ color: 'var(--text-muted)' }}>—</span>;
                       return (
-                        <tr key={f.code} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                        <tr
+                          key={f.code}
+                          className="border-b last:border-b-0"
+                          style={{ borderColor: 'var(--border-main)', backgroundColor: statusOf(f.code) === 'HOLD' ? 'color-mix(in srgb, var(--color-warning) 6%, transparent)' : undefined }}
+                        >
+                          <td className={`${cell} w-10`}>
+                            <input type="checkbox" checked={selected.has(f.code)} onChange={() => toggle(f.code)} aria-label={`Select ${f.label}`} />
+                          </td>
                           <td className={cell}>
-                            {/* The flow name and its Live badge open the page where its approvers act. */}
+                            {/* The flow name and its Connected badge open the page where its approvers act. */}
                             {approvalPageFor(f.code) ? (
                               <Link href={approvalPageFor(f.code)!} className="font-medium hover:underline" style={{ color: 'var(--primary)' }} title={`Open the ${f.label} approval page`}>
                                 {f.label}
@@ -211,12 +309,20 @@ export default function ApprovalChainConfigPage() {
                             {f.wired && (
                               <span className="ml-2">
                                 {approvalPageFor(f.code) ? (
-                                  <Link href={approvalPageFor(f.code)!} title={`Live — open the ${f.label} approval page`}>
-                                    <StatusBadge tone="success">Live ↗</StatusBadge>
+                                  <Link href={approvalPageFor(f.code)!} title={`Connected — open the ${f.label} approval page`}>
+                                    <StatusBadge tone="info">Connected ↗</StatusBadge>
                                   </Link>
                                 ) : (
-                                  <StatusBadge tone="success">Live</StatusBadge>
+                                  <StatusBadge tone="info">Connected</StatusBadge>
                                 )}
+                              </span>
+                            )}
+                          </td>
+                          <td className={cell}>
+                            {statusOf(f.code) === 'HOLD' ? <StatusBadge tone="warning">Hold</StatusBadge> : <StatusBadge tone="success">Live</StatusBadge>}
+                            {(pending[f.code] ?? 0) > 0 && (
+                              <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }} title="Requests waiting for a decision — the flow can't be put on hold until they are cleared">
+                                {pending[f.code]} pending
                               </span>
                             )}
                           </td>

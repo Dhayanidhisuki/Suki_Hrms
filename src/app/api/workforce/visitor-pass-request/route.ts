@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { findActiveGate } from '@/lib/visitor-gate';
 import { purposeProblem } from '@/lib/visitor-purpose';
 import { loadVisitorGateConfig } from '@/lib/visitorConfig';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 const requestSchema = z.object({
   // Required — the gate the visitor will come through (admin's Directory list).
@@ -104,6 +105,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'VISITOR_PASS');
+  if (flowHold) return flowHold;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

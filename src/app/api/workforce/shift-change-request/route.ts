@@ -15,6 +15,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { resolveEmployeeShiftConfig, resolveDailyShift } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD expected');
 
@@ -108,6 +109,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'SHIFT_CHANGE');
+  if (flowHold) return flowHold;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });

@@ -25,6 +25,7 @@ import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
 import { createApprovedLeave } from '@/lib/leave/hrLeave';
 import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
@@ -110,6 +111,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'LEAVE');
+  if (flowHold) return flowHold;
   const permErr = await checkSpecificPermission(request, 'workforce.leave.edit');
   if (permErr) return permErr;
   const scope = getCompanyId(request);

@@ -1529,6 +1529,21 @@ model ApprovalChainConfig {
   @@map("ApprovalChainConfig")
 }
 
+// Masters > Approval Chain Configuration: is a flow Live or on Hold for this
+// company. No row = LIVE. HOLD hides the flow's approval page from everyone
+// (admin included) and its ESS entry, and blocks new requests.
+model ApprovalFlowSetting {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  module          String   @db.NVarChar(50) // ApprovalChainConfig.module / flow code
+  status          String   @default("LIVE") @db.NVarChar(10) // LIVE | HOLD
+  updatedByUserId Int?
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, module])
+  @@map("ApprovalFlowSetting")
+}
+
 // Phase TimeOffice — Employee shift change request.
 // Employee requests a shift change for a specific date. The request flows
 // through the configured approval chain (ApprovalChainConfig for module

@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 /** Codes treated as encashable when the config says earned-leave only. */
 const EARNED_LEAVE_CODES = ['EL', 'PL'];
@@ -124,6 +125,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'LEAVE_ENCASHMENT');
+  if (flowHold) return flowHold;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
