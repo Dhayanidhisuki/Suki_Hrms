@@ -78,7 +78,7 @@ interface OtRow {
 }
 
 interface ReportData {
-  viewer?: OtViewer;
+  viewer?: OtViewer & { canSeeAmounts?: boolean };
   run: { id: number; status: string } | null;
   otPlan: {
     code: string;
@@ -197,12 +197,20 @@ export default function AttendanceOtReportPage() {
     [data]
   );
 
+  // HR / admin: the full report. Anyone else: the OT 360 view only — their own OT, and
+  // their team's when they manage people (the API already limits the rows).
+  const isHr = data?.viewer ? data.viewer.canSeeAmounts !== false : true;
+
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Reports"
-        title="Attendance OT Report"
-        description="Per-day OT detail from attendance alongside the OT amount computed by payroll, with the OT plan config and slab match used."
+        eyebrow={isHr ? 'Reports' : 'Self Service'}
+        title={isHr ? 'Attendance OT Report' : data?.viewer?.scope === 'team' ? 'OT — me and my team' : 'My OT'}
+        description={
+          isHr
+            ? 'Per-day OT detail from attendance alongside the OT amount computed by payroll, with the OT plan config and slab match used.'
+            : 'Your overtime day by day — OT start and end, OT Raw, OT Pay, and whether each day is approved, on hold or declined.'
+        }
         actions={
           <>
             <div className="w-40">
@@ -219,12 +227,16 @@ export default function AttendanceOtReportPage() {
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"
             />
-            <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
-              Export Summary CSV
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
-              Export Detail CSV
-            </Button>
+            {isHr && (
+              <>
+                <Button variant="primary" size="sm" onClick={() => handleExport(false)}>
+                  Export Summary CSV
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => handleExport(true)}>
+                  Export Detail CSV
+                </Button>
+              </>
+            )}
           </>
         }
       />
@@ -235,8 +247,8 @@ export default function AttendanceOtReportPage() {
         <div className="space-y-4">
           {/* OT 360 — the same view employees and team leads get, here across every employee. */}
           <SectionCard
-            title="OT 360 view"
-            description="Pick an employee (or My OT) to see every OT day: start, end, OT Raw, OT Pay and whether it is approved, on hold or declined."
+            title={isHr ? 'OT 360 view' : 'Overtime'}
+            description={isHr ? 'Pick an employee (or My OT) to see every OT day: start, end, OT Raw, OT Pay and whether it is approved, on hold or declined.' : undefined}
           >
             <OtDetail360
               rows={data.rows as unknown as OtPerson[]}
@@ -245,6 +257,8 @@ export default function AttendanceOtReportPage() {
             />
           </SectionCard>
 
+          {isHr && (
+            <>
           {/* OT Plan Config */}
           {data.otPlan && (
             <SectionCard title="OT Plan Config Used">
@@ -440,6 +454,8 @@ export default function AttendanceOtReportPage() {
               </table>
             </div>
           </SectionCard>
+            </>
+          )}
         </div>
       ) : null}
     </div>
