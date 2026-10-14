@@ -12,7 +12,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { KPICard, KPIGrid, SearchableSelect, SectionCard } from '@/components/ui';
+import { KPICard, KPIGrid, SectionCard } from '@/components/ui';
 
 export interface OtDay {
   id: number;
@@ -167,29 +167,19 @@ export function OtDayTable({ person, days }: { person: OtPerson; days: OtDay[] }
 
 export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPerson[]; viewer: OtViewer; periodLabel: string }) {
   const own = rows.find((r) => r.id === viewer.ownEmployeeId) ?? null;
-  const multi = rows.length > 1;
-  // 'ALL' = roll-up of everyone in view; otherwise one employee's full detail.
-  const [person, setPerson] = useState<'ALL' | number>(viewer.scope === 'self' ? own?.id ?? 'ALL' : 'ALL');
+  const team = rows.filter((r) => r.id !== own?.id);
+  const hasTeam = viewer.scope === 'team' && team.length > 0;
+  // Team lead: pick "Me" or "My team", then (for the team) all members or one member.
+  const [view, setView] = useState<'ME' | 'TEAM'>(hasTeam ? 'TEAM' : 'ME');
+  const [member, setMember] = useState<'ALL' | number>('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
-
-  const personOptions = useMemo(() => {
-    const list: { value: string; label: string }[] = [
-      { value: 'ALL', label: viewer.scope === 'all' ? 'All employees' : 'Me + my team' },
-    ];
-    if (own) list.push({ value: String(own.id), label: `My OT · ${own.employeeName}${own.overtimeAllowed ? '' : ' · not eligible for OT'}` });
-    for (const r of rows) {
-      if (r.id === own?.id) continue;
-      list.push({ value: String(r.id), label: `${r.employeeCode} · ${r.employeeName}${r.overtimeAllowed ? '' : ' · not eligible for OT'}` });
-    }
-    return list;
-  }, [rows, own, viewer.scope]);
 
   const matches = (d: OtDay) => statusFilter === 'ALL' || keyOf(d) === statusFilter;
 
   /** Roll-up per person over the days that match the status filter. */
   const summary = useMemo(
     () =>
-      rows
+      (hasTeam ? team : rows)
         .map((r) => {
           const days = r.dailyBreakdown.filter(matches);
           const count = (k: StatusKey) => days.filter((d) => keyOf(d) === k).length;
@@ -206,10 +196,12 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
         .filter((s) => s.days > 0)
         .sort((a, b) => b.raw - a.raw),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, statusFilter]
+    [rows, statusFilter, hasTeam]
   );
 
-  const selected = person === 'ALL' ? null : rows.find((r) => r.id === person) ?? null;
+  // Which employee is open: me, one team member, or none (team roll-up).
+  const selected =
+    view === 'ME' || !hasTeam ? own : member === 'ALL' ? null : team.find((r) => r.id === member) ?? null;
   const days = selected ? selected.dailyBreakdown.filter(matches) : [];
   const totals = selected
     ? {
@@ -224,19 +216,56 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {multi && (
-          <div className="w-72">
-            <SearchableSelect
-              value={person === 'ALL' ? 'ALL' : String(person)}
-              options={personOptions}
-              onChange={(v) => setPerson(v === 'ALL' || v === '' ? 'ALL' : Number(v))}
-              placeholder="Employee"
-            />
-          </div>
+        {hasTeam && (
+          <>
+            <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              View
+              <select
+                value={view}
+                onChange={(e) => {
+                  setView(e.target.value as 'ME' | 'TEAM');
+                  setMember('ALL');
+                }}
+                aria-label="View my OT or my team's OT"
+                className="form-control h-9 text-sm w-36"
+              >
+                <option value="ME">Me</option>
+                <option value="TEAM">My team</option>
+              </select>
+            </label>
+            {view === 'TEAM' && (
+              <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                Team member
+                <select
+                  value={member === 'ALL' ? 'ALL' : String(member)}
+                  onChange={(e) => setMember(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                  aria-label="Team member"
+                  className="form-control h-9 text-sm w-56"
+                >
+                  <option value="ALL">All team members</option>
+                  {team.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.employeeName} · {r.employeeCode}{r.overtimeAllowed ? '' : ' · not eligible for OT'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
         )}
-        <div className="w-44">
-          <SearchableSelect value={statusFilter} options={FILTER_OPTIONS} onChange={(v) => setStatusFilter(String(v) || 'ALL')} placeholder="Status" />
-        </div>
+        <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+          Status
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by approval status"
+            className="form-control h-9 text-sm w-40"
+          >
+            {FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </label>
         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{periodLabel}</span>
       </div>
 
@@ -262,7 +291,7 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
           </SectionCard>
         </>
       ) : (
-        <SectionCard title={viewer.scope === 'all' ? 'OT by employee' : 'OT — me and my team'} flush>
+        <SectionCard title={hasTeam ? 'OT — my team' : 'OT by employee'} flush>
           {summary.length === 0 ? (
             <p className="p-5 text-sm" style={{ color: 'var(--text-muted)' }}>No overtime in {periodLabel}{statusFilter !== 'ALL' ? ' for this status' : ''}.</p>
           ) : (
