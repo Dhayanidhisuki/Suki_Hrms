@@ -154,7 +154,11 @@ export async function GET(request: NextRequest) {
   const rows = employees.map((emp) => {
     const jobInfo = emp.jobInfos[0];
     const summary = summaryByEmp.get(emp.id);
-    const dailyRows = dailyOtByEmp.get(emp.id) ?? [];
+    // OT is calculated only for OT-eligible employees. An ineligible one has no OT
+    // days here — apart from days HR approved as paid OT (comp-off converted to OT).
+    const dailyRows = (dailyOtByEmp.get(emp.id) ?? []).filter(
+      (d) => (jobInfo?.overtimeAllowed ?? false) || (d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT'),
+    );
     const payrollLine = payrollLineByEmp.get(emp.id);
 
     const otMinutesTotal = Number(summary?.otMinutesTotal ?? 0);

@@ -110,7 +110,7 @@ function payOf(d: OtDay): number | null {
 function statusText(d: OtDay, eligible: boolean): string {
   const k = keyOf(d);
   if (k === 'APPROVED' && d.edited) return `Approved (edited by ${d.approvedByRole ?? 'approver'})`;
-  if (k === 'NOT_QUEUED' && !eligible) return 'Not eligible';
+  if (k === 'NOT_QUEUED' && !eligible) return 'Not eligible for OT';
   if (k === 'HOLD') return d.otApprovalStatus === 'pending_hr' ? 'Hold · with HR' : 'Hold · with Reporting Manager';
   return LABEL[k];
 }
@@ -131,10 +131,10 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
     const list: { value: string; label: string }[] = [
       { value: 'ALL', label: viewer.scope === 'all' ? 'All employees' : 'Me + my team' },
     ];
-    if (own) list.push({ value: String(own.id), label: `My OT · ${own.employeeName}` });
+    if (own) list.push({ value: String(own.id), label: `My OT · ${own.employeeName}${own.overtimeAllowed ? '' : ' · not eligible for OT'}` });
     for (const r of rows) {
       if (r.id === own?.id) continue;
-      list.push({ value: String(r.id), label: `${r.employeeCode} · ${r.employeeName}` });
+      list.push({ value: String(r.id), label: `${r.employeeCode} · ${r.employeeName}${r.overtimeAllowed ? '' : ' · not eligible for OT'}` });
     }
     return list;
   }, [rows, own, viewer.scope]);
@@ -206,7 +206,11 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
 
           <SectionCard title={`${selected.employeeName} — OT day by day`} flush>
             {days.length === 0 ? (
-              <p className="p-5 text-sm" style={{ color: 'var(--text-muted)' }}>No overtime matches this status in {periodLabel}.</p>
+              <p className="p-5 text-sm" style={{ color: 'var(--text-muted)' }}>
+                {selected.overtimeAllowed
+                  ? `No overtime matches this status in ${periodLabel}.`
+                  : 'Not eligible for OT — overtime is not calculated for this employee.'}
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">

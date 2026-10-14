@@ -50,6 +50,8 @@ interface AttendanceRow {
   otMinutesCalculated: number;
   lomMinutes: number;
   otPayableMinutes: number;
+  /** Job Info > Overtime allowed. OT is only calculated for eligible employees. */
+  otEligible?: boolean;
   permissionExcusedMinutes?: number;
   permissionOverrideMinutes?: number | null;
   metricsManual?: boolean;
@@ -221,6 +223,11 @@ function SourceTag({ source }: { source: string | null }) {
 }
 
 /** Tinted only when non-zero (DataTable already dims the zeros), so the eye lands on rows that lost or earned time. */
+/** Shown in the OT columns of an employee who is not OT-eligible. */
+function NotOtEligible() {
+  return <span className="text-[11px] italic" style={{ color: 'var(--text-muted)' }} title="Overtime is not calculated for this employee (Job Info > Overtime allowed is off)">Not eligible for OT</span>;
+}
+
 function MinutesCell({ value, color }: { value: number; color: string }) {
   if (!value) return <>0</>;
   return <span className="font-medium" style={{ color }}>{value}</span>;
@@ -862,10 +869,13 @@ export default function DailyAttendancePage() {
       key: 'permissionExcusedMinutes', label: 'Permission (h)', numeric: true, numericValue: (r) => r.permissionExcusedMinutes ?? 0,
       render: (r) => <MinutesCell value={Math.round(((r.permissionExcusedMinutes ?? 0) / 60) * 100) / 100} color="var(--text-primary)" />,
     },
-    { key: 'otMinutesCalculated', label: 'OT Raw (min)', numeric: true },
+    {
+      key: 'otMinutesCalculated', label: 'OT Raw (min)', numeric: true, numericValue: (r) => (r.otEligible === false ? 0 : r.otMinutesCalculated),
+      render: (r) => (r.otEligible === false ? <NotOtEligible /> : <>{r.otMinutesCalculated}</>),
+    },
     {
       key: 'otPayableMinutes', label: 'OT Pay (min)', numeric: true, numericValue: (r) => r.otPayableMinutes,
-      render: (r) => <MinutesCell value={r.otPayableMinutes} color="var(--color-success)" />,
+      render: (r) => (r.otEligible === false ? <NotOtEligible /> : <MinutesCell value={r.otPayableMinutes} color="var(--color-success)" />),
     },
     {
       key: 'lomMinutes', label: 'LOM (min)', numeric: true, numericValue: (r) => r.lomMinutes,
