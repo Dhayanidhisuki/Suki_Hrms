@@ -10,8 +10,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Button, PageHeader, SectionCard, StatusBadge, useToast } from '@/components/ui';
-import { APPROVAL_FLOWS, type ApprovalFlowDef } from '@/lib/approvalFlows';
+import { APPROVAL_FLOWS, approvalPageFor, type ApprovalFlowDef } from '@/lib/approvalFlows';
 
 type ApproverType = 'REPORTING_MANAGER' | 'HR' | 'ROLE' | 'SPECIFIC_USER';
 
@@ -199,8 +200,25 @@ export default function ApprovalChainConfigPage() {
                       return (
                         <tr key={f.code} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
                           <td className={cell}>
-                            <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{f.label}</span>
-                            {f.wired && <span className="ml-2"><StatusBadge tone="success">Live</StatusBadge></span>}
+                            {/* The flow name and its Live badge open the page where its approvers act. */}
+                            {approvalPageFor(f.code) ? (
+                              <Link href={approvalPageFor(f.code)!} className="font-medium hover:underline" style={{ color: 'var(--primary)' }} title={`Open the ${f.label} approval page`}>
+                                {f.label}
+                              </Link>
+                            ) : (
+                              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{f.label}</span>
+                            )}
+                            {f.wired && (
+                              <span className="ml-2">
+                                {approvalPageFor(f.code) ? (
+                                  <Link href={approvalPageFor(f.code)!} title={`Live — open the ${f.label} approval page`}>
+                                    <StatusBadge tone="success">Live ↗</StatusBadge>
+                                  </Link>
+                                ) : (
+                                  <StatusBadge tone="success">Live</StatusBadge>
+                                )}
+                              </span>
+                            )}
                           </td>
                           {Array.from({ length: approverCols }, (_, i) =>
                             chain.length ? (
