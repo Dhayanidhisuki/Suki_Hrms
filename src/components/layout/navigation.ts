@@ -189,7 +189,7 @@ export const navigation: NavModule[] = [
           { label: "Full & Final Config", href: "/masters/full-and-final-config", ready: true },
           { label: "LWF Rates", href: "/masters/lwf-rates", ready: true },
           { label: "LOM Config", href: "/masters/lom-config", ready: true },
-          { label: "Approval Chain Config", short: "Approval Chain", href: "/masters/approval-chain", ready: true },
+          { label: "Approval Chain Configuration", short: "Approval Chain", href: "/masters/approval-chain", ready: true },
           { label: "Rounding Config", href: "/masters/rounding-config", ready: true },
           { label: "Payroll Validation Config", short: "Validation", href: "/masters/payroll-validation-config", ready: true },
           { label: "Payroll Workflow Config", short: "Workflow", href: "/masters/payroll-workflow-config", ready: true },
