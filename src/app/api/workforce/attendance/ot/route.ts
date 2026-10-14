@@ -22,7 +22,7 @@ import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
 function withOtPay<T extends { otMinutesCalculated: number; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
   return rows.map((r) => {
     const limits = otPayLimits(r.otMinutesCalculated, plan, r.shiftMaster?.endTime);
-    return { ...r, otPayableMinutes: limits.payable, otSlabMinutes: limits.step, otMaxPayMinutes: limits.max };
+    return { ...r, otPayableMinutes: limits.payable, otMaxPayMinutes: limits.max };
   });
 }
 

@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
           const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime);
           const edited = editedMinutes?.[String(record.id)];
           if (edited !== undefined && !isValidOtPayEdit(edited, limits)) {
-            results.push({ id: record.id, status: 'error', message: `OT Pay must be in steps of ${limits.step} min, at most ${limits.max}` });
+            results.push({ id: record.id, status: 'error', message: `OT Pay must be a whole number of minutes, at most ${limits.max}` });
             skipped++;
             continue;
           }

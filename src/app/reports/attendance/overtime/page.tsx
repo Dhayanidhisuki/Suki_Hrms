@@ -111,7 +111,7 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
 
 const payableStatusTone: Record<string, BadgeTone> = {
   payable_cash: 'success',
-  payable_no_workflow: 'info',
+  not_queued: 'warning',
   comp_off: 'accent',
   pending: 'warning',
   rejected: 'danger',

@@ -31,8 +31,7 @@ interface OtRow {
   otMinutesCalculated: number;
   /** OT Pay minutes — raw OT after the OT plan's threshold / slab / cap. Approval works on this. */
   otPayableMinutes?: number;
-  /** The master's OT round-off slab (edits move in steps of this) and the most that may be approved. */
-  otSlabMinutes?: number;
+  /** The most OT Pay that may be approved — the OT worked. HR edits OT Pay freely up to it. */
   otMaxPayMinutes?: number;
   /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
   outTime?: string | null;
@@ -179,11 +178,9 @@ function OtQueueSection({
     if (edited === undefined || edited === '') return base;
     const n = Number(edited);
     if (!Number.isFinite(n)) return base;
-    // Edits snap down to a whole slab (e.g. 45 -> 30 on a 30-min slab) within the day's maximum.
-    const step = r.otSlabMinutes && r.otSlabMinutes > 0 ? r.otSlabMinutes : 1;
+    // Free-form whole minutes, from 0 up to the OT worked — no slab on edits.
     const max = r.otMaxPayMinutes ?? r.otMinutesCalculated;
-    const snapped = Math.floor(n / step) * step;
-    return Math.max(0, Math.min(n === base ? base : snapped, max));
+    return Math.max(0, Math.min(Math.round(n), max));
   };
   const [settlementType, setSettlementType] = useState<'OT' | 'COMP_OFF'>('OT');
   const [rejectId, setRejectId] = useState<number | null>(null);
@@ -339,12 +336,12 @@ function OtQueueSection({
       className: 'text-right',
       render: (r) =>
         scope === 'hr' ? (
-          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · edit OT Pay in steps of ${r.otSlabMinutes ?? 1} min, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated}`}>
+          <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · type any OT Pay minutes, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated}`}>
             <input
               type="number"
               min={0}
               max={r.otMaxPayMinutes ?? r.otMinutesCalculated}
-              step={r.otSlabMinutes ?? 1}
+              step={1}
               value={payEdits[r.id] ?? String(r.otPayableMinutes ?? r.otMinutesCalculated)}
               onChange={(e) => setPayEdits((prev) => ({ ...prev, [r.id]: e.target.value }))}
               onClick={(e) => e.stopPropagation()}
@@ -449,14 +446,14 @@ function OtQueueSection({
                   <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{otStartLabel(approveRow)} – {otEndLabel(approveRow)}</p>
                 </div>
                 <div className="col-span-2">
-                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable in steps of {approveRow.otSlabMinutes ?? 1} min, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated}</label>
+                  <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated} (OT worked)</label>
                   <div className="mt-1 flex items-center gap-2">
                     <input
                       id="ot-pay-edit"
                       type="number"
                       min={0}
                       max={approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated}
-                      step={approveRow.otSlabMinutes ?? 1}
+                      step={1}
                       value={payEdits[approveRow.id] ?? String(approveRow.otPayableMinutes ?? approveRow.otMinutesCalculated)}
                       onChange={(e) => setPayEdits((prev) => ({ ...prev, [approveRow.id]: e.target.value }))}
                       className="w-24 rounded-md border px-2 py-1.5 text-right text-sm font-semibold tabular-nums"
