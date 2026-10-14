@@ -411,6 +411,7 @@ function OtQueueSection({
             : `Forward ${selectedIds.size} selected OT entries to HR for final approval?`
         }
         confirmLabel="Approve All"
+        tone="success"
         isOpen={bulkApproveOpen}
         onConfirm={handleBulkApprove}
         onClose={() => setBulkApproveOpen(false)}
@@ -421,6 +422,7 @@ function OtQueueSection({
           title="Approve Overtime"
           message="This sends the OT on to HR for final approval. Continue?"
           confirmLabel="Approve"
+          tone="success"
           isOpen={approveRow !== null}
           onConfirm={handleApprove}
           onClose={() => setApproveRow(null)}
@@ -538,7 +540,7 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
 
   const columns: Column<OtRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
-    { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
+    { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }) },
     { key: 'otMinutesCalculated', label: 'OT Pay', render: (r) => formatHoursMinutes(r.otMinutesApproved ?? r.otPayableMinutes ?? r.otMinutesCalculated) },
     {
       key: 'otApprovalStatus',

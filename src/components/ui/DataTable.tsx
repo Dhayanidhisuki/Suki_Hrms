@@ -496,7 +496,7 @@ export default function DataTable<T extends { id?: number | string }>({
             <Fragment key={rowId}>
             <tr
               id={`datatable-row-${String(rowId)}`}
-              className={`transition-colors hover:bg-[var(--bg-hover)] ${onRowClick ? 'cursor-pointer' : ''}`}
+              className={`group transition-colors hover:bg-[var(--bg-hover)] ${onRowClick ? 'cursor-pointer' : ''}`}
               style={{
                 borderTop: '1px solid var(--border-main)',
                 backgroundColor: zebraBg,
@@ -538,9 +538,11 @@ export default function DataTable<T extends { id?: number | string }>({
               })}
               {hasActions && (
                 <td
-                  className="px-3 py-2 align-middle text-right whitespace-nowrap"
+                  // Opaque so scrolled content doesn't show through, but it follows the row's hover
+                  // colour (an inline background here stayed unhighlighted while the rest of the row lit up).
+                  className={`px-3 py-2 align-middle text-right whitespace-nowrap group-hover:bg-[var(--bg-hover)] ${isHighlighted ? 'bg-[var(--primary-light)]' : zebraBg === 'transparent' ? 'bg-[var(--bg-card)]' : 'bg-[var(--bg-subtle)]'}`}
                   onClick={onRowClick ? (e) => e.stopPropagation() : undefined}
-                  style={{ position: 'sticky', right: 0, backgroundColor: zebraBg === 'transparent' ? 'var(--bg-card)' : zebraBg, boxShadow: '-1px 0 0 var(--border-main)' }}
+                  style={{ position: 'sticky', right: 0, boxShadow: '-1px 0 0 var(--border-main)' }}
                 >
                   {renderRowActions && (
                     <span className={`inline-flex items-center ${onView || onEdit || onDelete ? 'mr-3' : ''}`}>
