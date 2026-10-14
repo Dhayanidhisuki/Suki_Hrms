@@ -41,6 +41,7 @@ export type { OverlayModalProps } from './OverlayModal';
 export { Drawer } from './Drawer';
 export type { DrawerProps } from './Drawer';
 export { StatusPillTabs } from './StatusPillTabs';
+export { StatusFilterTabs } from './StatusFilterTabs';
 export type { StatusPillItem } from './StatusPillTabs';
 export { MasterTableCard, MasterSearchInput } from './MasterTableCard';
 export { SearchSelect } from './SearchSelect';

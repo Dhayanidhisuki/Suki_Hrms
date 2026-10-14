@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Button, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
+import { Button, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ShiftChangeRequest {
   id: number;
@@ -13,6 +14,9 @@ interface ShiftChangeRequest {
   createdAt: string;
 }
 
+const SHIFT_STATUSES = ['pending', 'approved', 'rejected'];
+const getShiftStatus = (r: { status: string }) => r.status;
+
 function formatTime(time: string) {
   if (!time) return 'N/A';
   return time.substring(0, 5);
@@ -23,6 +27,7 @@ export default function ShiftChangePage() {
   const [requests, setRequests] = useState<ShiftChangeRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const tabs = useStatusTabs(requests, getShiftStatus, { statuses: SHIFT_STATUSES });
 
   useEffect(() => {
     const fetchRequests = async () => {
@@ -76,7 +81,13 @@ export default function ShiftChangePage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {requests.map((req) => (
+          <StatusFilterTabs tabs={tabs} className="mb-0" />
+          {tabs.filtered.length === 0 && (
+            <div className="card p-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+              No {tabs.value} shift change requests.
+            </div>
+          )}
+          {tabs.filtered.map((req) => (
             <div key={req.id} className="card p-5">
               <div className="flex items-start justify-between">
                 <div className="flex-1">

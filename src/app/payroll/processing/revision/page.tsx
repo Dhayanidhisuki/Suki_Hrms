@@ -9,7 +9,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, statusTone, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface EmployeeOption {
   id: number;
@@ -53,6 +54,11 @@ function revisionTone(status: string): BadgeTone {
   if (status === 'DRAFT' || status === 'CANCELLED') return 'neutral';
   return statusTone(status);
 }
+
+// Revision lifecycle order (the full set the API can hold, including the multi-level PENDING_* states).
+const REVISION_STATUSES = ['DRAFT', 'SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
+const REVISION_TONES = { draft: 'neutral', cancelled: 'neutral' } as const;
+const getRevisionStatus = (r: RevisionRow) => r.status;
 
 function round(n: number) {
   return Math.round(n);
@@ -518,12 +524,14 @@ export default function SalaryRevisionPage() {
   const toast = useToast();
   const [records, setRecords] = useState<RevisionRow[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ row: RevisionRow; action: 'approve' | 'cancel' | 'release-hold' } | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: RevisionRow; action: 'reject' | 'hold' } | null>(null);
+
+  // One fetch; the status pills filter locally (replaces the status select + re-fetch).
+  const tabs = useStatusTabs(records, getRevisionStatus, { statuses: REVISION_STATUSES, tones: REVISION_TONES });
 
   useEffect(() => {
     fetch('/api/employees?limit=200')
@@ -541,7 +549,7 @@ export default function SalaryRevisionPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/payroll/revisions${statusFilter ? `?status=${statusFilter}` : ''}`);
+      const res = await fetch('/api/payroll/revisions');
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? 'Failed to load salary revisions');
       if (seq !== fetchSeqRef.current) return;
@@ -554,7 +562,7 @@ export default function SalaryRevisionPage() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [statusFilter, toast]);
+  }, [toast]);
 
   useEffect(() => {
     fetchData();
@@ -653,33 +661,25 @@ export default function SalaryRevisionPage() {
         title="Salary Revision"
         description="Employee-wise salary revision requests — draft or submit for approval; approving versions the employee's salary and can generate an arrear."
         actions={
-          <>
-            <div className="w-44">
-              <SearchableSelect
-                value={statusFilter}
-                onChange={(v) => setStatusFilter(String(v))}
-                placeholder="All Statuses"
-                options={[
-                  { value: 'DRAFT', label: 'Draft' },
-                  { value: 'SUBMITTED', label: 'Submitted' },
-                  { value: 'APPROVED', label: 'Approved' },
-                  { value: 'REJECTED', label: 'Rejected' },
-                  { value: 'HOLD', label: 'Hold' },
-                  { value: 'CANCELLED', label: 'Cancelled' },
-                ]}
-              />
-            </div>
-            <Button variant="primary" onClick={() => setAddOpen(true)}>
-              Add Revision
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => setAddOpen(true)}>
+            Add Revision
+          </Button>
         }
       />
 
       {error ? (
         <Alert tone="danger">{error}</Alert>
       ) : (
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No salary revisions yet." />
+        <div>
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={tabs.filtered}
+            loading={loading}
+            emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} salary revisions.` : 'No salary revisions yet.'}
+          />
+        </div>
       )}
 
       <AddRevisionModal isOpen={addOpen} onClose={() => setAddOpen(false)} onCreated={fetchData} employees={employees} />

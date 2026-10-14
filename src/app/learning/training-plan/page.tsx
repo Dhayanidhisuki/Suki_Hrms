@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, statusTone } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
 import type { ButtonVariant, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface TrainingPlan {
   id: number;
@@ -68,6 +69,8 @@ interface ApiResponse {
 const months = Array.from({ length: 12 }, (_, i) => ({ label: new Date(0, i).toLocaleString('default', { month: 'long' }), value: i + 1 }));
 const statuses = ['DRAFT', 'SUBMITTED', 'APPROVED', 'SCHEDULED'];
 const priorities = ['LOW', 'MEDIUM', 'HIGH'];
+// Plan-line list is server-paged: pills carry no counts, `status` goes to the API.
+const getLineStatus = (l: TrainingPlanLine) => l.status;
 const traineeCategories = ['STAFF', 'WORKER'];
 const mentorTypes = ['INTERNAL', 'EXTERNAL'];
 const schedulePeriods = [
@@ -95,7 +98,8 @@ export default function TrainingPlanPage() {
   const [error, setError] = useState<string | null>(null);
   const [year, setYear] = useState(new Date().getFullYear().toString());
   const [month, setMonth] = useState('');
-  const [status, setStatus] = useState('');
+  const tabs = useStatusTabs<TrainingPlanLine>([], getLineStatus, { statuses, hideCounts: true });
+  const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
@@ -403,6 +407,7 @@ export default function TrainingPlanPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusPillTabs items={tabs.items} value={tabs.value} onChange={(v) => { tabs.setValue(v); setPage(1); }} className="mb-3" />
       <DataTable
         variant="card"
         columns={columns}
@@ -412,7 +417,7 @@ export default function TrainingPlanPage() {
         onPageChange={setPage}
         onEdit={(row) => { setEditingLine(row); setLineModalOpen(true); }}
         onDelete={(row) => setDeleteTarget(row)}
-        emptyMessage="No plan lines yet."
+        emptyMessage={tabs.value ? `No ${tabs.value} plan lines.` : 'No plan lines yet.'}
         filters={
           <>
             <input
@@ -428,14 +433,6 @@ export default function TrainingPlanPage() {
                 options={months.map((m) => ({ label: m.label, value: m.value }))}
                 onChange={(v) => { setMonth(String(v)); setPage(1); }}
                 placeholder="All months"
-              />
-            </div>
-            <div className="w-44">
-              <SearchableSelect
-                value={status}
-                options={statuses.map((s) => ({ label: s, value: s }))}
-                onChange={(v) => { setStatus(String(v)); setPage(1); }}
-                placeholder="All statuses"
               />
             </div>
           </>

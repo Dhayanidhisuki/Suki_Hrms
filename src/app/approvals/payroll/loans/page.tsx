@@ -1,17 +1,20 @@
 /**
- * Loan Approval — pending loan requests (raised by HR on Payroll > Loans or
- * by the employee from ESS > My Loans). Open a row to review the terms and
- * repayment schedule, then approve or reject.
+ * Loan Approval — loan requests (raised by HR on Payroll > Loans or by the
+ * employee from ESS > My Loans). Opens on the Pending tab; open a row to
+ * review the terms and repayment schedule, then approve or reject. Approved
+ * and rejected requests stay viewable on their own tabs (read-only).
  */
 
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, FormModal, OverlayModal, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, FormModal, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface PendingLoan {
   id: number;
   code: string;
+  status: string;
   principal: string;
   interestRate: string;
   tenureMonths: number;
@@ -24,6 +27,10 @@ interface PendingLoan {
   employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
   loanType: { code: string; name: string };
 }
+
+// Only the approval-stage outcomes get tabs; active/closed loans (disbursed) are still counted under All.
+const APPROVAL_STATUSES = ['pending', 'approved', 'rejected'];
+const getLoanStatus = (l: PendingLoan) => l.status;
 
 const inr = (v: string | number) => Number(v).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const fmtDate = (v: string) => new Date(v).toLocaleDateString('en-IN', { timeZone: 'UTC' });
@@ -65,10 +72,12 @@ export default function LoanApprovalPage() {
   const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
 
+  const tabs = useStatusTabs(rows, getLoanStatus, { statuses: APPROVAL_STATUSES, initial: 'pending', includeUnknown: false });
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/payroll/loans?status=pending');
+      const res = await fetch('/api/payroll/loans');
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? 'Failed to load loan requests');
       setRows(json.data ?? []);
@@ -114,7 +123,7 @@ export default function LoanApprovalPage() {
     { key: 'installmentAmount', label: 'EMI', numeric: true, render: (r) => inr(r.installmentAmount), numericValue: (r) => Number(r.installmentAmount) },
     { key: 'tenureMonths', label: 'Tenure', render: (r) => `${r.tenureMonths} mo` },
     { key: 'createdAt', label: 'Requested', render: (r) => fmtDate(r.createdAt) },
-    { key: 'status', label: 'Status', render: () => <StatusBadge tone="warning">Pending</StatusBadge> },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={r.status === 'active' ? 'info' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge> },
   ];
 
   const review = rows.find((r) => r.id === reviewId) ?? null;
@@ -130,17 +139,20 @@ export default function LoanApprovalPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <div>
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No pending loan requests."
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} loan requests.` : 'No loan requests.'}
         onRowClick={(r) => setReviewId(r.id)}
-        renderRowActions={(r) => (
+        renderRowActions={(r) => r.status === 'pending' ? (
           <ApprovalActions onApprove={() => setApproveId(r.id)} onReject={() => setRejectId(r.id)} />
-        )}
+        ) : null}
       />
+      </div>
 
       <OverlayModal
         open={review !== null}
@@ -151,8 +163,12 @@ export default function LoanApprovalPage() {
         footer={review && (
           <>
             <Button variant="secondary" onClick={() => setReviewId(null)}>Close</Button>
-            <Button variant="danger" onClick={() => setRejectId(review.id)}>Reject</Button>
-            <Button variant="success" onClick={() => setApproveId(review.id)}>Approve</Button>
+            {review.status === 'pending' && (
+              <>
+                <Button variant="danger" onClick={() => setRejectId(review.id)}>Reject</Button>
+                <Button variant="success" onClick={() => setApproveId(review.id)}>Approve</Button>
+              </>
+            )}
           </>
         )}
       >

@@ -12,9 +12,11 @@
 import { Eye } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge,
+  Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
   type Column, type BadgeTone, RowAction,
 } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 
 interface Cycle { id: number; code: string; name: string; status: string; startDate: string; endDate: string }
 interface Employee {
@@ -46,7 +48,7 @@ interface AssignmentRow {
   id: number;
   employeeId: number;
   cycleId: number;
-  status: 'DRAFT' | 'PENDING_ACCEPTANCE' | 'ACCEPTED' | 'RETURNED' | 'COMPLETED';
+  status: string; // goal-setting statuses, then the assessment phase (see ASSESSMENT_STATUS_LABEL)
   createdAt: string;
   submittedAt: string | null;
   employeeRemark: string | null;
@@ -73,20 +75,26 @@ interface AssignmentRow {
 
 interface Option { id: number; code: string; name: string }
 
-const STATUS_TONE: Record<AssignmentRow['status'], BadgeTone> = {
-  DRAFT: 'neutral',
-  PENDING_ACCEPTANCE: 'warning',
+const STATUS_TONE: Record<string, BadgeTone> = {
+  ...ASSESSMENT_STATUS_TONE,
   ACCEPTED: 'success',
-  RETURNED: 'danger',
-  COMPLETED: 'success',
 };
-const STATUS_LABEL: Record<AssignmentRow['status'], string> = {
+const STATUS_LABEL: Record<string, string> = {
   DRAFT: 'Draft',
   PENDING_ACCEPTANCE: 'Pending Acceptance',
   ACCEPTED: 'Accepted',
   RETURNED: 'Returned',
-  COMPLETED: 'Completed',
+  ...ASSESSMENT_STATUS_LABEL,
+  // RETURNED above is the employee sending goals back; this one is a reviewer sending an assessment back.
+  ASSESSMENT_RETURNED: 'Assessment Returned',
 };
+
+// Tabs follow the goal-setting lifecycle; every assessment-phase status folds into one "In Assessment" tab.
+const ASSIGNMENT_STATUSES = ['DRAFT', 'PENDING_ACCEPTANCE', 'RETURNED', 'ACCEPTED', 'IN_ASSESSMENT', 'COMPLETED'];
+const ASSIGNMENT_TAB_LABELS = { PENDING_ACCEPTANCE: 'Pending Acceptance', IN_ASSESSMENT: 'In Assessment' };
+const ASSIGNMENT_TAB_TONES = { pending_acceptance: 'warning', in_assessment: 'default', accepted: 'success' } as const;
+const IN_ASSESSMENT = new Set(['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'HR_FINALIZATION', 'ASSESSMENT_RETURNED']);
+const getAssignmentStatus = (r: AssignmentRow) => (IN_ASSESSMENT.has(r.status) ? 'IN_ASSESSMENT' : r.status);
 
 const fullName = (e: AssignmentRow['employee'] | Employee | null) =>
   e ? `${e.employeeCode} — ${e.firstName} ${e.lastName}` : 'Unknown employee';
@@ -100,7 +108,6 @@ export default function GoalAssignmentPage() {
 
   const [cycleId, setCycleId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
-  const [status, setStatus] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -116,13 +123,14 @@ export default function GoalAssignmentPage() {
   const [selected, setSelected] = useState<number[]>([]);
   const [viewing, setViewing] = useState<AssignmentRow | null>(null);
 
+  const tabs = useStatusTabs(rows, getAssignmentStatus, { statuses: ASSIGNMENT_STATUSES, labels: ASSIGNMENT_TAB_LABELS, tones: ASSIGNMENT_TAB_TONES });
+
   const fetchRows = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         ...(cycleId ? { cycleId } : {}),
         ...(departmentId ? { departmentId } : {}),
-        ...(status ? { status } : {}),
       });
       const res = await fetch(`/api/performance/goal-assignment?${params}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Failed to load assignments');
@@ -132,7 +140,7 @@ export default function GoalAssignmentPage() {
     } finally {
       setLoading(false);
     }
-  }, [cycleId, departmentId, status]);
+  }, [cycleId, departmentId]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void fetchRows(); }, [fetchRows]);
@@ -232,7 +240,7 @@ export default function GoalAssignmentPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => <StatusBadge tone={STATUS_TONE[r.status]} dot>{STATUS_LABEL[r.status]}</StatusBadge>,
+      render: (r) => <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'} dot>{STATUS_LABEL[r.status] ?? r.status}</StatusBadge>,
     },
     {
       key: 'assigned',
@@ -263,7 +271,7 @@ export default function GoalAssignmentPage() {
         <SectionCard
           title={fullName(viewing.employee)}
           description={`${viewing.cycle.code} — ${viewing.template ? `${viewing.template.code} ${viewing.template.name}` : 'Custom'}`}
-          actions={<StatusBadge tone={STATUS_TONE[viewing.status]} dot>{STATUS_LABEL[viewing.status]}</StatusBadge>}
+          actions={<StatusBadge tone={STATUS_TONE[viewing.status] ?? 'neutral'} dot>{STATUS_LABEL[viewing.status] ?? viewing.status}</StatusBadge>}
         >
           {viewing.status === 'RETURNED' && viewing.employeeRemark && (
             <Alert tone="warning">Returned: “{viewing.employeeRemark}”</Alert>
@@ -416,10 +424,12 @@ export default function GoalAssignmentPage() {
       ) : loading ? (
         <div className="flex justify-center p-8"><Spinner /></div>
       ) : (
+        <>
+        <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
           columns={columns}
-          data={rows}
+          data={tabs.filtered}
           searchPlaceholder="Filter in this list…"
           filters={
             <>
@@ -439,28 +449,16 @@ export default function GoalAssignmentPage() {
                   placeholder="All departments"
                 />
               </div>
-              <div className="w-44">
-                <SearchableSelect
-                  value={status}
-                  options={[
-                    { value: 'PENDING_ACCEPTANCE', label: 'Pending' },
-                    { value: 'ACCEPTED', label: 'Accepted' },
-                    { value: 'RETURNED', label: 'Returned' },
-                    { value: 'DRAFT', label: 'Draft' },
-                  ]}
-                  onChange={(v) => setStatus(String(v))}
-                  placeholder="All statuses"
-                />
-              </div>
             </>
           }
-          emptyMessage="No goal assignments yet. Use Assign Goals to copy a template onto employees."
+          emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} goal assignments` : 'No goal assignments yet. Use Assign Goals to copy a template onto employees.'}
           renderRowActions={(row) => (
             <RowAction label="View" onClick={() => void openView(row)}>
               <Eye className="h-3.5 w-3.5" />
             </RowAction>
           )}
         />
+        </>
       )}
     </div>
   );

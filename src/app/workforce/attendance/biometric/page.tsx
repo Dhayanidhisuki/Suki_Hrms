@@ -25,9 +25,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Icon from '@/components/layout/NavIcons';
 
 /** Distinguishes the automated 8-hourly job from a person clicking "Sync Now" — same icon language as the rest of the page, no new visual system. */
@@ -239,11 +240,17 @@ interface ImportSummary {
   apiErrors: string[];
 }
 
+// An import row either resolved to an employee or did not.
+const MATCH_STATUSES = ['matched', 'unmatched'];
+const MATCH_TONES = { matched: 'success', unmatched: 'danger' } as const;
+const getMatchStatus = (r: ImportRow) => (r.matchedEmployee ? 'matched' : 'unmatched');
+
 export default function BiometricAttendancePage() {
   const toast = useToast();
   const [date, setDate] = useState(todayIso());
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const tabs = useStatusTabs(rows, getMatchStatus, { statuses: MATCH_STATUSES, tones: MATCH_TONES });
   const [monthStatus, setMonthStatus] = useState<'OPEN' | 'FINALIZED' | 'FROZEN'>('OPEN');
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
 
@@ -828,11 +835,12 @@ export default function BiometricAttendancePage() {
         description="Overview of the latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
         actions={<StatusBadge tone="success">{rows.length} records found</StatusBadge>}
       >
+        {!loading && (rows.length > 0 || tabs.value) && <StatusFilterTabs tabs={tabs} />}
         <DataTable
           columns={sNoColumns}
-          data={rows.map((r, i) => ({ ...r, sNo: i + 1 }))}
+          data={tabs.filtered.map((r, i) => ({ ...r, sNo: i + 1 }))}
           loading={loading}
-          emptyMessage="No attendance data available for this date. Sync the device or upload a file."
+          emptyMessage={tabs.value ? `No ${tabs.value} records for this date.` : 'No attendance data available for this date. Sync the device or upload a file.'}
         />
       </SectionCard>
 

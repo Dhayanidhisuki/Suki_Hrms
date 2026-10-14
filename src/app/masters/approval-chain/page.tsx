@@ -7,7 +7,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useColumnFilters } from '@/components/MasterFilterColumns';
 
 interface ApprovalChainRow {
   id: number;
@@ -41,6 +43,11 @@ const fields: FieldDef[] = [
   { name: 'approverType', label: 'Approver Type', type: 'select', required: true, options: approverTypeOptions },
   { name: 'approverUserId', label: 'Approver User ID (for SPECIFIC_USER)', type: 'number' },
 ];
+
+const STAGE_STATUSES = ['active', 'inactive'];
+const STAGE_TONES = { active: 'success', inactive: 'neutral' } as const;
+const getStageStatus = (r: ApprovalChainRow) => (r.isActive ? 'active' : 'inactive');
+const MODULE_FILTER = [{ key: 'module', label: 'Modules' }];
 
 export default function ApprovalChainConfigPage() {
   const toast = useToast();
@@ -110,6 +117,10 @@ export default function ApprovalChainConfigPage() {
     { key: 'isActive', label: 'Active', render: (r) => r.isActive ? 'Yes' : 'No' },
   ];
 
+  const tabs = useStatusTabs(records, getStageStatus, { statuses: STAGE_STATUSES, tones: STAGE_TONES, includeUnknown: false });
+  // The Module column renders the human label, so the select lists labels, not codes.
+  const { filtered, control: moduleFilter } = useColumnFilters(tabs.filtered, MODULE_FILTER, columns, true);
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -132,9 +143,16 @@ export default function ApprovalChainConfigPage() {
 
       <DataTable
         columns={columns}
-        data={records}
+        data={filtered}
         loading={loading}
-        emptyMessage="No approval chain stages configured. Add one to get started."
+        filtersLead
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix="approval-chain-status" />
+            {moduleFilter}
+          </div>
+        }
+        emptyMessage={records.length ? 'No stages match these filters.' : 'No approval chain stages configured. Add one to get started.'}
         renderRowActions={(row) => (
           <button
             onClick={() => setDeleteId(row.id)}

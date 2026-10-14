@@ -22,6 +22,8 @@ const extraColumns: Column<SimpleMaster>[] = [
   },
 ];
 
+const FILTER_COLUMNS = [{ key: 'department', label: 'Departments' }];
+
 export default function SubDepartmentsPage() {
   return (
     <Suspense fallback={<div className="p-6 text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div>}>
@@ -99,6 +101,7 @@ function SubDepartmentsPageInner() {
         extraFields={[{ name: 'departmentId', label: 'Department', type: 'select', required: true, options: deptOptions }]}
         detailFields={detailFields}
         extraColumns={extraColumns}
+        filterColumns={FILTER_COLUMNS}
         extraInitialValues={(row) => ({
           departmentId: row.departmentId as number,
           sanctionedHeadcount: (row.sanctionedHeadcount as number | null) ?? '',

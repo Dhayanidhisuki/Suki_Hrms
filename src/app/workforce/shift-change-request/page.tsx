@@ -9,8 +9,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ShiftChangeRequestRow {
   id: number;
@@ -39,6 +40,9 @@ const requestFields: FieldDef[] = [
 ];
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+const REQUEST_STATUSES = ['pending', 'approved', 'rejected'];
+const getRequestStatus = (r: ShiftChangeRequestRow) => r.status;
 
 function useQueue(scope: 'my' | 'pending') {
   const toast = useToast();
@@ -73,6 +77,7 @@ export default function ShiftChangeRequestPage() {
   const toast = useToast();
   const myQueue = useQueue('my');
   const pendingQueue = useQueue('pending');
+  const myTabs = useStatusTabs(myQueue.records, getRequestStatus, { statuses: REQUEST_STATUSES });
   const [shifts, setShifts] = useState<ShiftOption[]>([]);
   const [requestOpen, setRequestOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
@@ -247,12 +252,15 @@ export default function ShiftChangeRequestPage() {
       </SectionCard>
 
       <SectionCard title="My Requests" description="Requests you have raised, with their current approval stage." count={myQueue.loading ? undefined : myQueue.records.length} flush>
+        <div className="px-4 pt-3">
+          <StatusFilterTabs tabs={myTabs} />
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={myQueue.records}
+          data={myTabs.filtered}
           loading={myQueue.loading}
-          emptyMessage="You haven't raised any shift change requests."
+          emptyMessage={myTabs.value ? `No ${myTabs.value} shift change requests.` : "You haven't raised any shift change requests."}
         />
       </SectionCard>
 

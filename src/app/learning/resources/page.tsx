@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Resource { id: number; name: string; resourceType: string | null; quantity: number; status: string; venueId: number | null; serialNumber: string | null; }
 
@@ -23,6 +24,10 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   RETIRED: 'neutral',
 };
 
+const RESOURCE_STATUSES = ['AVAILABLE', 'BOOKED', 'MAINTENANCE', 'RETIRED'];
+const RESOURCE_TONES = { maintenance: 'warning', retired: 'neutral' } as const;
+const getResourceStatus = (r: Resource) => r.status;
+
 export default function ResourcesPage() {
   const [records, setRecords] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,6 +37,8 @@ export default function ResourcesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getResourceStatus, { statuses: RESOURCE_STATUSES, tones: RESOURCE_TONES });
 
   useEffect(() => {
     let mounted = true;
@@ -95,7 +102,8 @@ export default function ResourcesPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <StatusFilterTabs tabs={tabs} />
+      <DataTable variant="card" clientPaging columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} resources.` : 'No resources found.'} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, resourceType: row.resourceType ?? '', venueId: row.venueId ?? '', serialNumber: row.serialNumber ?? '', quantity: row.quantity, status: row.status });
         setModalOpen(true);

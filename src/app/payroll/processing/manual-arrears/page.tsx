@@ -7,7 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, FormModal, PageHeader, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Row {
   id: number;
@@ -45,6 +46,10 @@ function monthLabel(year: number, month: number) {
   return `${MONTH_NAMES[month]} ${year}`;
 }
 
+// Manual arrear lifecycle: PENDING -> APPROVED -> APPLIED (into a payroll run), or REJECTED.
+const ARREAR_STATUSES = ['PENDING', 'APPROVED', 'APPLIED', 'REJECTED'];
+const getArrearStatus = (r: Row) => r.status;
+
 const fields: FieldDef[] = [
   { name: 'employeeId', label: 'Employee ID', type: 'number', required: true },
   { name: 'arrearType', label: 'Arrear Type', type: 'select', required: true, options: [
@@ -73,6 +78,8 @@ export default function ManualArrearsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [applyId, setApplyId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(rows, getArrearStatus, { statuses: ARREAR_STATUSES, initial: 'pending' });
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -155,11 +162,13 @@ export default function ManualArrearsPage() {
           {error}
         </div>
       ) : (
+        <>
+        <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
-          data={rows}
+          data={tabs.filtered}
           columns={columns}
-          emptyMessage="No manual arrears"
+          emptyMessage={tabs.value ? `No ${tabs.value} manual arrears` : 'No manual arrears'}
           renderRowActions={(row) => (
             <div className="flex gap-2">
               {row.status === 'PENDING' && (
@@ -176,6 +185,7 @@ export default function ManualArrearsPage() {
             </div>
           )}
         />
+        </>
       )}
       <FormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="Add Manual Arrear" fields={fields} onSubmit={handleSubmit} />
       <FormModal

@@ -14,6 +14,8 @@ import type { FieldDef, FieldOption } from '@/components/ui';
 interface DepartmentRef { id: number; code: string; name: string }
 interface EmployeeRef { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null }
 
+const FILTER_COLUMNS = [{ key: 'department', label: 'Departments' }];
+
 export default function CostCentresPage() {
   const [departmentOptions, setDepartmentOptions] = useState<FieldOption[]>([]);
   const [employeeOptions, setEmployeeOptions] = useState<FieldOption[]>([]);
@@ -52,6 +54,7 @@ export default function CostCentresPage() {
         addLabel="Add Cost Centre"
         codeLabel="CC Code"
         extraFields={extraFields}
+        filterColumns={FILTER_COLUMNS}
         extraColumns={[
           {
             key: 'department',

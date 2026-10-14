@@ -19,11 +19,13 @@ import {
   SearchableSelect,
   SectionCard,
   StatusBadge,
+  StatusFilterTabs,
   useToast,
   type Column,
 } from '@/components/ui';
 import { FNF_CLEARANCE_CODES } from '@/lib/fnf/types';
 import { displayName } from '@/lib/displayName';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface EmployeeOption {
   id: number;
@@ -80,10 +82,15 @@ function clearedCount(r: SeparationRow): number {
   return FNF_CLEARANCE_CODES.filter((code) => r.clearanceChecks?.some((c) => c.checkCode === code && c.status === 'CLEARED')).length;
 }
 
+const CLEARANCE_STATUSES = ['PENDING', 'CLEARED'];
+const CLEARANCE_TONES = { PENDING: 'warning', CLEARED: 'success' } as const;
+const getClearanceStatus = (r: SeparationRow) => r.clearanceStatus ?? 'PENDING';
+
 export default function ExitFormPage() {
   const toast = useToast();
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [separations, setSeparations] = useState<SeparationRow[]>([]);
+  const tabs = useStatusTabs(separations, getClearanceStatus, { statuses: CLEARANCE_STATUSES, tones: CLEARANCE_TONES });
   const [loading, setLoading] = useState(true);
 
   const [employeeId, setEmployeeId] = useState<number | ''>('');
@@ -319,7 +326,16 @@ export default function ExitFormPage() {
       </SectionCard>
 
       <SectionCard title="Recorded Separations" count={loading ? undefined : separations.length} flush>
-        <DataTable variant="card" columns={columns} data={separations} loading={loading} emptyMessage="No separations recorded yet." />
+        <div className="px-4 pt-3">
+          <StatusFilterTabs tabs={tabs} className="mb-0" />
+        </div>
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          emptyMessage={tabs.value ? `No separations with ${tabs.value} clearance.` : 'No separations recorded yet.'}
+        />
       </SectionCard>
 
       <ConfirmDialog

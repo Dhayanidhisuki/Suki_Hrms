@@ -1,12 +1,14 @@
 /**
  * Salary Revision Approval — approve salary revision requests.
- * Statuses: DRAFT → SUBMITTED → APPROVED
+ * Statuses: DRAFT → SUBMITTED → APPROVED (also PENDING_MANAGER / PENDING_HR, REJECTED, HOLD, CANCELLED)
+ * Opens on the Pending tab; Approve/Reject are offered on SUBMITTED rows only.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface SalaryRevision {
   id: number;
@@ -20,6 +22,16 @@ interface SalaryRevision {
   createdAt: string;
 }
 
+// Pending = every state still waiting on a decision. Draft/Cancelled are only under All.
+const PENDING_STATUSES = ['SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR'];
+const REVISION_TABS = ['pending', 'hold', 'approved', 'rejected'];
+const REVISION_TAB_TONES = { pending: 'warning', hold: 'warning', approved: 'success', rejected: 'danger' } as const;
+const getRevisionTab = (r: SalaryRevision) => (PENDING_STATUSES.includes(r.status) ? 'pending' : r.status);
+// Lifecycle gap: /api/payroll/revisions/[id]/approve only accepts PENDING_MANAGER / PENDING_HR (409 for
+// SUBMITTED), yet this page has always offered actions on SUBMITTED. Eligibility is kept exactly as it was
+// (SUBMITTED only) — the PENDING_* rows are visible on the Pending tab but read-only here.
+const canDecide = (r: SalaryRevision) => r.status === 'SUBMITTED';
+
 const rejectFields: FieldDef[] = [{ name: 'reason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 export default function SalaryRevisionApprovalPage() {
@@ -31,10 +43,12 @@ export default function SalaryRevisionApprovalPage() {
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
 
+  const tabs = useStatusTabs(revisions, getRevisionTab, { statuses: REVISION_TABS, tones: REVISION_TAB_TONES, initial: 'pending', includeUnknown: false });
+
   const fetchRevisions = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/payroll/revisions?status=SUBMITTED');
+      const res = await fetch('/api/payroll/revisions');
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error ?? 'Failed to load salary revisions');
@@ -117,6 +131,11 @@ export default function SalaryRevisionApprovalPage() {
       label: 'Effective',
       render: (r) => new Date(r.effectiveDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }),
     },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => <StatusBadge tone={r.status === 'DRAFT' || r.status === 'CANCELLED' ? 'neutral' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge>,
+    },
   ];
 
   return (
@@ -127,21 +146,24 @@ export default function SalaryRevisionApprovalPage() {
         description="Review and approve salary revision requests from HR."
       />
 
+      <div>
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={revisions}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No pending salary revision requests."
-        renderRowActions={(row) => (
+        emptyMessage={tabs.value ? `No ${tabs.value} salary revision requests.` : 'No salary revision requests.'}
+        renderRowActions={(row) => canDecide(row) ? (
           <ApprovalActions
             onApprove={() => setApproveId(row.id)}
             onReject={() => setRejectId(row.id)}
             approving={approving}
             rejecting={rejecting}
           />
-        )}
+        ) : null}
       />
+      </div>
 
       <ConfirmDialog
         title="Approve Salary Revision"

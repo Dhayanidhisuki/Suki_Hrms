@@ -7,9 +7,11 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, type Column, type FieldDef, type FieldValue, type RepeaterRow, KPICard, KPIGrid, type KPITone } from '@/components/ui';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
 import type { MasterGroup } from '@/lib/rbac-masters';
 
 /** One KPI card, computed client-side from the loaded rows — see `kpis`. */
@@ -35,6 +37,29 @@ interface SlabRecord {
   isActive: boolean;
   [key: string]: unknown;
 }
+
+/** Local calendar day as YYYY-MM-DD — effectiveFrom/To are date-only values, so compare as strings. */
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Version state of a slab row, derived from isActive + the effective window. */
+function getSlabStatus(r: SlabRecord): 'current' | 'upcoming' | 'expired' | 'inactive' {
+  if (!r.isActive) return 'inactive';
+  const today = todayKey();
+  if (r.effectiveFrom && String(r.effectiveFrom).slice(0, 10) > today) return 'upcoming';
+  if (r.effectiveTo && String(r.effectiveTo).slice(0, 10) < today) return 'expired';
+  return 'current';
+}
+
+const SLAB_STATUSES = ['current', 'upcoming', 'expired', 'inactive'];
+const SLAB_TONES = { current: 'success', upcoming: 'default', expired: 'neutral', inactive: 'danger' } as const;
+// A master whose rows carry no effective dates is just Active / Inactive.
+const PLAIN_STATUSES = ['current', 'inactive'];
+const PLAIN_LABELS = { current: 'Active' };
+// Server-paged fallback: the hook must not filter the one loaded page itself.
+const NO_SERVER_COUNTS: Record<string, number> = {};
 
 interface ApiResponse<T extends SlabRecord> {
   data: T[];
@@ -68,6 +93,13 @@ interface SlabPageProps<T extends SlabRecord> {
   /** Override the default "Deactivate" confirm dialog copy — for a page
    * whose Delete really deletes rather than soft-deactivating. */
   deleteDialog?: { title: string; message: string; confirmLabel: string };
+  /**
+   * Categorical filters next to the status pills: one "All <label>" select per
+   * entry, listing the distinct values the loaded rows show in that column
+   * (`key` = a column key from `columns`, matched on what the column displays).
+   * Client-side, so only offered when the whole list is loaded. Omit for none.
+   */
+  filterColumns?: FilterColumn[];
 }
 
 export default function SlabPage<T extends SlabRecord>({
@@ -80,6 +112,7 @@ export default function SlabPage<T extends SlabRecord>({
   kpis,
   renderRowActions,
   deleteDialog,
+  filterColumns,
 }: SlabPageProps<T>) {
   const [records, setRecords] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,6 +124,19 @@ export default function SlabPage<T extends SlabRecord>({
   // client-side sort/search/status-filter only give correct results against
   // the whole dataset.
   const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
+
+  // Current / Upcoming / Expired / Inactive pills with counts — only once the
+  // whole list is in memory (the same condition the old built-in select had).
+  const hasDates = records.some((r) => !!r.effectiveFrom);
+  const tabs = useStatusTabs(records, getSlabStatus, {
+    statuses: hasDates ? SLAB_STATUSES : PLAIN_STATUSES,
+    labels: hasDates ? undefined : PLAIN_LABELS,
+    tones: SLAB_TONES,
+    includeUnknown: false,
+    initial: 'current',
+    serverCounts: fitsOnOnePage === true ? undefined : NO_SERVER_COUNTS,
+  });
+  const { filtered: visibleRows, control: filterControls } = useColumnFilters(tabs.filtered, filterColumns, columns, fitsOnOnePage === true);
 
   const { masters, loading: permsLoading, error: permsError } = useMastersPermissions();
   const canEdit = permsLoading || permsError ? false : (masters?.[mastersGroup] ?? false);
@@ -236,11 +282,18 @@ export default function SlabPage<T extends SlabRecord>({
         </KPIGrid>
       )}
 
-      <DataTable columns={allColumns} data={records} pagination={pagination} loading={loading}
+      <DataTable columns={allColumns} data={visibleRows} pagination={pagination} loading={loading}
+        filtersLead={fitsOnOnePage === true}
+        filters={fitsOnOnePage === true ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix={`${apiPath}-status`} />
+            {filterControls}
+          </div>
+        ) : undefined}
         searchValue={search} onSearchChange={(v) => { setSearch(v); setPage(1); }} onPageChange={setPage}
         onEdit={canEdit ? handleEdit : undefined} onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
         renderRowActions={canEdit && renderRowActions ? (row) => renderRowActions(row, fetchData) : undefined}
-        clientPaging={fitsOnOnePage === true} clientPageSize={20} statusFilterKey="isActive" />
+        clientPaging={fitsOnOnePage === true} clientPageSize={20} />
       <FormModal title={editingId ? `Edit ${itemLabel}` : `Add ${itemLabel}`} fields={resolveFields(editingId !== null)}
         initialValues={initialValues} isOpen={modalOpen} onClose={() => setModalOpen(false)}
         onSubmit={handleSubmit} submitLabel={editingId ? 'Update' : 'Create'} layout="two-column" />

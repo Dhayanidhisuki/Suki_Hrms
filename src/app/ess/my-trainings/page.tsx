@@ -11,7 +11,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, Checkbox, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ScheduleLite {
   id: number;
@@ -125,6 +126,12 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   SCHEDULED: 'info',
 };
 
+const NOMINATION_STATUSES = ['PENDING', 'NOMINATED', 'APPROVED', 'RETURNED', 'REJECTED', 'CANCELLED'];
+const TRAINING_REQUEST_STATUSES = ['SUBMITTED', 'RETURNED', 'PLANNED', 'APPROVED', 'REJECTED'];
+// Pill tones are looked up by the lower-cased status; match the row badges.
+const TRAINING_PILL_TONES = { nominated: 'warning', returned: 'warning', planned: 'default', cancelled: 'neutral' } as const;
+const getTrainingStatus = (r: { status: string }) => r.status;
+
 function TrainingStatusBadge({ status }: { status: string }) {
   return <StatusBadge tone={STATUS_TONE[status] ?? statusTone(status)} dot>{status}</StatusBadge>;
 }
@@ -132,6 +139,8 @@ function TrainingStatusBadge({ status }: { status: string }) {
 export default function MyTrainingsPage() {
   const [data, setData] = useState<MyTrainings>({ nominations: [], upcoming: [], history: [], pendingFeedback: [], mandatoryPending: [], myRequests: [] });
   const [loading, setLoading] = useState(true);
+  const nominationTabs = useStatusTabs(data.nominations, getTrainingStatus, { statuses: NOMINATION_STATUSES, tones: TRAINING_PILL_TONES });
+  const requestTabs = useStatusTabs(data.myRequests, getTrainingStatus, { statuses: TRAINING_REQUEST_STATUSES, tones: TRAINING_PILL_TONES });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checkingIn, setCheckingIn] = useState<number | null>(null);
@@ -668,24 +677,26 @@ export default function MyTrainingsPage() {
 
       <section>
         <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Upcoming & Pending</h2>
+        <StatusFilterTabs tabs={nominationTabs} />
         <DataTable
           variant="card"
           columns={nominationColumns}
-          data={data.nominations}
+          data={nominationTabs.filtered}
           loading={loading}
-          emptyMessage="No training nominations yet."
+          emptyMessage={nominationTabs.value ? `No ${nominationTabs.value} nominations.` : 'No training nominations yet.'}
         />
       </section>
 
       {data.myRequests.length > 0 && (
         <section>
           <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>My Training Requests</h2>
+          <StatusFilterTabs tabs={requestTabs} />
           <DataTable
             variant="card"
             columns={requestColumns}
-            data={data.myRequests}
+            data={requestTabs.filtered}
             loading={loading}
-            emptyMessage="No requests yet."
+            emptyMessage={requestTabs.value ? `No ${requestTabs.value} requests.` : 'No requests yet.'}
           />
         </section>
       )}

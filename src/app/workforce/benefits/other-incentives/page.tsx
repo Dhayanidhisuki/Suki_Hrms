@@ -20,11 +20,13 @@ import {
   SearchableSelect,
   SectionCard,
   StatusBadge,
+  StatusFilterTabs,
   useToast,
   type BadgeTone,
 } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import {
   buildDoubleMachineTemplateWorkbook,
   monthName,
@@ -84,14 +86,10 @@ const MONTH_OPTIONS = [
   { value: 12, label: 'December' },
 ];
 
-const STATUS_FILTERS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'draft', label: 'Draft' },
-  { value: 'process', label: 'Process' },
-  { value: 'submitted', label: 'Awaiting approval' },
-  { value: 'hold', label: 'Hold' },
-  { value: 'complete', label: 'Complete' },
-];
+const INCENTIVE_STATUSES = ['draft', 'process', 'submitted', 'hold', 'complete'];
+const INCENTIVE_STATUS_LABELS = { submitted: 'Awaiting approval' };
+const INCENTIVE_PILL_TONES = { draft: 'neutral', process: 'warning', submitted: 'default', hold: 'danger', complete: 'success' } as const;
+const getIncentiveStatus = (r: IncentiveRow) => r.status;
 
 const STATUS_TONES: Record<string, BadgeTone> = {
   draft: 'neutral',
@@ -233,7 +231,6 @@ export default function DoubleMachineIncentivePage() {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [departmentId, setDepartmentId] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<IncentiveRow[]>([]);
@@ -284,6 +281,17 @@ export default function DoubleMachineIncentivePage() {
     const y = new Date().getFullYear();
     return [y - 2, y - 1, y, y + 1];
   }, []);
+
+  // Server-paged: the counts come from the API (whole period, ignoring the
+  // other filters) and the selected pill is sent back as `status`.
+  const statusTabs = useStatusTabs(rows, getIncentiveStatus, {
+    statuses: INCENTIVE_STATUSES,
+    labels: INCENTIVE_STATUS_LABELS,
+    tones: INCENTIVE_PILL_TONES,
+    serverCounts: statusCounts,
+  });
+  const statusFilter = statusTabs.value;
+  const setStatusFilter = statusTabs.setValue;
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -672,7 +680,7 @@ export default function DoubleMachineIncentivePage() {
 
       {/* Filters */}
       <SectionCard>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
           <Field label="Year">
             <SearchableSelect
               value={year}
@@ -697,14 +705,6 @@ export default function DoubleMachineIncentivePage() {
               placeholder="All Departments"
             />
           </Field>
-          <Field label="Status">
-            <SearchableSelect
-              value={statusFilter}
-              options={STATUS_FILTERS.filter((s) => s.value !== '')}
-              onChange={(v) => setStatusFilter(String(v))}
-              placeholder="All Statuses"
-            />
-          </Field>
           <Field label="Search By">
             <input
               value={searchInput}
@@ -720,23 +720,15 @@ export default function DoubleMachineIncentivePage() {
       </SectionCard>
 
       {/* Records grid */}
-      {Object.keys(statusCounts).length > 0 && (
-        <section className="flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-sm"
-          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-          <span style={{ color: 'var(--text-secondary)' }}>
-            This period{filtersActive ? ' (all rows — ignores the filters below)' : ''}:
-          </span>
-          {(['draft', 'process', 'submitted', 'hold', 'complete'] as const).map((st) => (
-            <span key={st} className="inline-flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
-              <strong>{statusCounts[st] ?? 0}</strong>
-              <span style={{ color: 'var(--text-muted)' }}>{st === 'submitted' ? 'awaiting approval' : st}</span>
-            </span>
-          ))}
-          <span className="ml-auto text-xs" style={{ color: 'var(--text-muted)' }}>
+      {(Object.keys(statusCounts).length > 0 || statusFilter !== '') && (
+        <section className="rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <StatusFilterTabs tabs={statusTabs} className="mb-1.5" />
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Counts cover the whole period{filtersActive ? ' (they ignore the filters above)' : ''}.{' '}
             {(statusCounts.complete ?? 0) === 0
               ? 'Nothing is approved yet — payroll will pay none of this.'
               : `Only the ${statusCounts.complete} complete row(s) will be paid.`}
-          </span>
+          </p>
         </section>
       )}
 

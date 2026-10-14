@@ -16,7 +16,8 @@ import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
-import { Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, StatusBadge, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 
@@ -55,6 +56,10 @@ const UPLOAD_ROW_TONE: Record<UploadRow['status'], BadgeTone> = {
   applied: 'success',
   failed: 'danger',
 };
+
+const UPLOAD_STATUSES = ['ready', 'applying', 'applied', 'failed'];
+const UPLOAD_TONES = { ready: 'default', applying: 'warning', applied: 'success', failed: 'danger' } as const;
+const getUploadStatus = (r: UploadRow) => r.status;
 
 function BulkAdhocContent() {
   const runId = useSearchParams().get('runId');
@@ -197,6 +202,8 @@ function BulkAdhocContent() {
     { key: 'error', label: 'Details', render: (r) => r.error ?? '' },
   ];
 
+  const tabs = useStatusTabs(rows, getUploadStatus, { statuses: UPLOAD_STATUSES, tones: UPLOAD_TONES });
+
   if (!runId) return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Open this page from Salary Processing (needs a runId).</p>;
   if (error) {
     return <Alert tone="danger">{error}</Alert>;
@@ -253,7 +260,8 @@ function BulkAdhocContent() {
             </Button>
           }
         >
-          <DataTable columns={columns} data={rows} emptyMessage="No rows." />
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable columns={columns} data={tabs.filtered} emptyMessage={tabs.value ? `No ${tabs.value} rows.` : 'No rows.'} />
         </SectionCard>
       )}
 

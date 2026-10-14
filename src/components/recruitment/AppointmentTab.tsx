@@ -5,7 +5,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface OfferOption { id: number; offerNo: string; candidate: { firstName: string; lastName: string } }
@@ -22,9 +23,15 @@ interface ApptRow {
   createdAt: string;
 }
 
+// AppointmentOrder.status lifecycle.
+const APPT_STATUSES = ['Draft', 'Sent', 'Accepted', 'Declined', 'Expired', 'Closed'];
+const APPT_TONES = { Draft: 'neutral', Sent: 'warning', Accepted: 'success', Declined: 'danger', Expired: 'danger', Closed: 'neutral' } as const;
+const getApptStatus = (a: ApptRow) => a.status;
+
 export default function AppointmentTab() {
   const toast = useToast();
   const [records, setRecords] = useState<ApptRow[]>([]);
+  const tabs = useStatusTabs(records, getApptStatus, { statuses: APPT_STATUSES, tones: APPT_TONES });
   const [loading, setLoading] = useState(true);
   const [candidates, setCandidates] = useState<CandidateOption[]>([]);
   const [offers, setOffers] = useState<OfferOption[]>([]);
@@ -113,10 +120,13 @@ export default function AppointmentTab() {
         <button onClick={() => setFormOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Generate Appointment</button>
       </div>
 
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
+
       <DataTable
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value} appointment orders.` : undefined}
         renderRowActions={(row) => (
           <div className="flex gap-1">
             {row.status === 'Draft' && (

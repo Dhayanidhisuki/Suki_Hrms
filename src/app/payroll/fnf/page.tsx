@@ -12,10 +12,12 @@ import {
   PageHeader,
   SearchableSelect,
   StatusBadge,
+  StatusFilterTabs,
   type Column,
   type FieldDef,
 } from '@/components/ui';
 import { payableStatuses, FNF_STATUS_TONE } from '@/lib/fnf/workflow';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FnFOverview from '@/components/fnf/FnFOverview';
 import { formatInr } from '@/lib/fnf/presentation';
 
@@ -90,6 +92,20 @@ function money(v: string | number | null | undefined) {
   return formatInr(v);
 }
 
+// 12 raw statuses are too many for tabs — group them by where the settlement stands.
+const FNF_BUCKET_BY_STATUS: Record<string, string> = {
+  pending: 'in_progress', reopened: 'in_progress', calculated: 'in_progress', on_hold: 'in_progress',
+  pending_manager: 'awaiting_approval', submitted: 'awaiting_approval',
+  approved: 'approved', finance_verified: 'approved',
+  paid: 'paid', completed: 'paid',
+  rejected: 'rejected', cancelled: 'rejected',
+};
+const FNF_BUCKETS = ['in_progress', 'awaiting_approval', 'approved', 'paid', 'rejected'];
+const FNF_BUCKET_LABELS = { in_progress: 'In Progress', awaiting_approval: 'Awaiting Approval', approved: 'Approved', paid: 'Paid / Completed', rejected: 'Rejected / Cancelled' };
+const FNF_BUCKET_TONES = { in_progress: 'default', awaiting_approval: 'warning', approved: 'success', paid: 'success', rejected: 'danger' } as const;
+// An unmapped status falls through as its own tab rather than disappearing.
+const getFnfBucket = (r: FnFSettlement) => FNF_BUCKET_BY_STATUS[r.status] ?? r.status;
+
 export default function FnFPage() {
   const [records, setRecords] = useState<FnFSettlement[]>([]);
   const [eligible, setEligible] = useState<EligibleExit[]>([]);
@@ -106,6 +122,7 @@ export default function FnFPage() {
   // button anyway just earns the user a 409 from mark-paid.
   const [approvalStages, setApprovalStages] = useState<string>('HR_FINANCE');
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
+  const tabs = useStatusTabs(records, getFnfBucket, { statuses: FNF_BUCKETS, labels: FNF_BUCKET_LABELS, tones: FNF_BUCKET_TONES });
   const [actionModal, setActionModal] = useState<{ title: string; label: string; fieldType: 'text' | 'textarea'; required: boolean; submitLabel: string; run: (value: string) => Promise<void> } | null>(null);
 
   // Discards a stale response rather than letting it clobber a later one —
@@ -289,11 +306,13 @@ export default function FnFPage() {
         </div>
       </div>
 
+      <div>
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
-        data={records}
+        data={tabs.filtered}
         columns={columns}
         loading={loading}
-        emptyMessage="No F&F settlements yet. Record a separation on Exit Form, then create a draft here."
+        emptyMessage={tabs.value ? `No ${(FNF_BUCKET_LABELS as Record<string, string>)[tabs.value] ?? tabs.value.replace(/_/g, ' ')} settlements.` : 'No F&F settlements yet. Record a separation on Exit Form, then create a draft here.'}
         renderRowActions={(row) => (
           <Button size="xs" variant="ghost" onClick={() => refreshSelected(row.id)}>
             Open
@@ -301,6 +320,7 @@ export default function FnFPage() {
         )}
         highlightKey={openId}
       />
+      </div>
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setSelected(null)}>

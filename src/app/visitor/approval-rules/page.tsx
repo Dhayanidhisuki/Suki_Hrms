@@ -8,7 +8,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import { fetchVisitorOptions, type VisitorOptions } from '@/lib/visitor-form-fields';
 
@@ -24,6 +25,10 @@ interface Rule {
   departmentName: string | null;
 }
 
+const RULE_STATUSES = ['active', 'inactive'];
+const getRuleStatus = (r: Rule) => (r.isActive ? 'active' : 'inactive');
+const RULE_TONES = { active: 'success', inactive: 'neutral' } as const;
+
 export default function VisitorApprovalRulesPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Rule[]>([]);
@@ -35,6 +40,8 @@ export default function VisitorApprovalRulesPage() {
   const [employeeOptions, setEmployeeOptions] = useState<FieldOption[]>([]);
   const [deptOptions, setDeptOptions] = useState<FieldOption[]>([]);
   const [typeOptions, setTypeOptions] = useState<FieldOption[]>([]);
+
+  const tabs = useStatusTabs(records, getRuleStatus, { statuses: RULE_STATUSES, tones: RULE_TONES });
 
   useEffect(() => {
     fetchEmployeeRefs()
@@ -133,12 +140,14 @@ export default function VisitorApprovalRulesPage() {
         </button>
       </div>
 
+      <StatusFilterTabs tabs={tabs} className="" />
+
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No approval rules — passes route to the host by default."
+        emptyMessage={tabs.value ? `No ${tabs.value} rules` : "No approval rules — passes route to the host by default."}
         renderRowActions={(row) => (
           <span className="inline-flex items-center gap-1">
             <button

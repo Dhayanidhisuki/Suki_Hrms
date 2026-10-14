@@ -6,7 +6,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface LevelOption { id: number; levelName: string; levelCode: string; }
@@ -32,9 +33,18 @@ const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-non
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
 
+// InterviewSchedule.status (the [id] PATCH accepts exactly these).
+const SCHEDULE_STATUSES = ['Pending', 'Scheduled', 'Completed', 'Cancelled'];
+const SCHEDULE_TONES = { Pending: 'warning', Scheduled: 'default', Completed: 'success', Cancelled: 'danger' } as const;
+const getScheduleStatus = (r: ScheduleRow) => r.status;
+
 export default function SchedulingTab() {
   const toast = useToast();
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
+  // Server-paged + server-filtered (`status` param), so the pills carry no counts.
+  const tabs = useStatusTabs(schedules, getScheduleStatus, { statuses: SCHEDULE_STATUSES, tones: SCHEDULE_TONES, includeUnknown: false, hideCounts: true });
+  // The hook lower-cases its value; the API matches the stored casing.
+  const statusFilter = SCHEDULE_STATUSES.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
@@ -56,6 +66,7 @@ export default function SchedulingTab() {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
+      if (statusFilter) params.set('status', statusFilter);
       const res = await fetch(`/api/recruitment/interview-schedules?${params}`);
       const json = await res.json();
       setSchedules(json.data ?? []);
@@ -65,7 +76,7 @@ export default function SchedulingTab() {
     } finally {
       setLoading(false);
     }
-  }, [page, toast]);
+  }, [page, statusFilter, toast]);
 
   useEffect(() => {
     fetchSchedules();
@@ -158,12 +169,15 @@ export default function SchedulingTab() {
         </button>
       </div>
 
+      <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="mb-0" />
+
       <DataTable
         columns={columns}
         data={schedules}
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
+        emptyMessage={statusFilter ? `No ${statusFilter} interviews.` : undefined}
       />
 
       {formOpen && (

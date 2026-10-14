@@ -10,7 +10,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SectionCard, Spinner, StatusBadge, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 
@@ -45,6 +46,11 @@ interface GoalSet {
 const TYPE_LABEL = new Map(MEASUREMENT_TYPE_OPTIONS.map((o) => [o.value, o.label]));
 const RELEVANT = new Set(['MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'ASSESSMENT_RETURNED']);
 
+const TEAM_STATUSES = ['MANAGER_ASSESSMENT', 'REVIEWER_ASSESSMENT', 'ASSESSMENT_RETURNED'];
+const TEAM_TAB_LABELS = { ASSESSMENT_RETURNED: 'Returned' };
+const TEAM_TAB_TONES = { assessment_returned: 'danger' } as const;
+const getGoalSetStatus = (r: GoalSet) => r.status;
+
 type Draft = Record<number, { actualValue: string; rating: string; comments: string }>;
 
 export default function TeamAssessmentPage() {
@@ -56,6 +62,8 @@ export default function TeamAssessmentPage() {
   const [draft, setDraft] = useState<Draft>({});
   const [busy, setBusy] = useState(false);
   const [returning, setReturning] = useState<GoalSet | null>(null);
+
+  const tabs = useStatusTabs(rows, getGoalSetStatus, { statuses: TEAM_STATUSES, labels: TEAM_TAB_LABELS, tones: TEAM_TAB_TONES, includeUnknown: false });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -223,7 +231,16 @@ export default function TeamAssessmentPage() {
       ) : rows.length === 0 ? (
         <EmptyState title="Nothing awaiting your action" description="Your reports' assessments will appear here once they reach your stage." />
       ) : (
-        <DataTable variant="card" columns={columns} data={rows} onRowClick={open} emptyMessage="Nothing awaiting your action." />
+        <>
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={tabs.filtered}
+            onRowClick={open}
+            emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} assessments` : 'Nothing awaiting your action.'}
+          />
+        </>
       )}
 
       <FormModal

@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 // §9: Training Method master — delivery/mode classification.
 interface Method { id: number; code: string | null; name: string; delivery: string | null; mode: string | null; description: string | null; isActive: boolean; }
@@ -15,6 +16,12 @@ const fields: FieldDef[] = [
   { name: 'description', label: 'Description', type: 'textarea' },
 ];
 
+// Active / Inactive on `isActive`, filtered client-side with counts (replaces
+// DataTable's built-in native select).
+const ACTIVE_STATUSES = ['ACTIVE', 'INACTIVE'];
+const ACTIVE_TONES = { inactive: 'neutral' } as const;
+const getMethodStatus = (r: Method) => (r.isActive ? 'ACTIVE' : 'INACTIVE');
+
 export default function MethodsPage() {
   const [records, setRecords] = useState<Method[]>([]);
   const [loading, setLoading] = useState(true);
@@ -24,6 +31,8 @@ export default function MethodsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getMethodStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
 
   useEffect(() => {
     let mounted = true;
@@ -87,7 +96,8 @@ export default function MethodsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable variant="card" clientPaging statusFilterKey="isActive" columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <StatusFilterTabs tabs={tabs} />
+      <DataTable variant="card" clientPaging columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} methods.` : 'No methods found.'} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ code: row.code ?? '', name: row.name, delivery: row.delivery ?? '', mode: row.mode ?? '', description: row.description ?? '' });
         setModalOpen(true);

@@ -1,9 +1,10 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, ApprovalActions, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, type Column, type FieldDef } from '@/components/ui';
+import { Alert, ApprovalActions, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, type Column, type FieldDef } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatInr } from '@/lib/fnf/presentation';
 
 type Row = {
@@ -13,6 +14,14 @@ type Row = {
   lastWorkingDay: string;
   employee: { employeeCode: string; firstName: string; lastName: string };
 };
+
+type Queue = 'manager' | 'hr' | 'finance';
+// A row tagged with the approval queue it came from — the queues are disjoint (by status), so one table can hold all three.
+type QueueRow = Row & { queue: Queue };
+
+const QUEUES: Queue[] = ['manager', 'hr', 'finance'];
+const QUEUE_LABELS = { manager: 'Manager', hr: 'HR', finance: 'Finance' };
+const getQueue = (r: QueueRow) => r.queue;
 
 function useQueue(queue: string) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -47,6 +56,15 @@ function FnFApprovalInner() {
   const manager = useQueue('manager');
   const hr = useQueue('hr');
   const finance = useQueue('finance');
+  const queueRows = useMemo<QueueRow[]>(
+    () => [
+      ...manager.rows.map((r) => ({ ...r, queue: 'manager' as const })),
+      ...hr.rows.map((r) => ({ ...r, queue: 'hr' as const })),
+      ...finance.rows.map((r) => ({ ...r, queue: 'finance' as const })),
+    ],
+    [manager.rows, hr.rows, finance.rows],
+  );
+  const tabs = useStatusTabs(queueRows, getQueue, { statuses: QUEUES, labels: QUEUE_LABELS, tones: { manager: 'warning', hr: 'warning', finance: 'warning' } });
   const [banner, setBanner] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const [rejectRow, setRejectRow] = useState<Row | null>(null);
@@ -66,7 +84,7 @@ function FnFApprovalInner() {
     await Promise.all([manager.load(), hr.load(), finance.load()]);
   };
 
-  const columns: Column<Row>[] = [
+  const columns: Column<QueueRow>[] = [
     { key: 'code', label: 'Code', render: (r) => r.employee.employeeCode, className: 'font-medium' },
     { key: 'name', label: 'Name', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
     { key: 'lastWorkingDay', label: 'LWD', render: (r) => String(r.lastWorkingDay).slice(0, 10) },
@@ -78,7 +96,8 @@ function FnFApprovalInner() {
     },
   ];
 
-  const actions = (row: Row, kind: 'manager' | 'hr' | 'finance') => {
+  const actions = (row: QueueRow) => {
+    const kind = row.queue;
     const name = `${row.employee.firstName} ${row.employee.lastName}`.trim();
     const approveConfig =
       kind === 'manager'
@@ -108,34 +127,15 @@ function FnFApprovalInner() {
         description="Manager (if configured) → HR → Finance. Open a row to view the KUN statement and PDF."
       />
       {banner && <Alert tone="danger">{banner}</Alert>}
-      {manager.error && <Alert tone="danger">{manager.error}</Alert>}
-      <SectionCard title={`Pending manager (${manager.rows.length})`}>
+      {[manager.error, hr.error, finance.error].filter(Boolean).map((e, i) => <Alert key={i} tone="danger">{e}</Alert>)}
+      <SectionCard title={`Pending approval (${queueRows.length})`}>
+        <StatusFilterTabs tabs={tabs} />
         <DataTable
-          data={manager.rows}
+          data={tabs.filtered}
           columns={columns}
-          loading={manager.loading}
-          emptyMessage="No F&F waiting on reporting manager."
-          renderRowActions={(r) => actions(r, 'manager')}
-          highlightKey={openId}
-        />
-      </SectionCard>
-      <SectionCard title={`Pending HR (${hr.rows.length})`}>
-        <DataTable
-          data={hr.rows}
-          columns={columns}
-          loading={hr.loading}
-          emptyMessage="No F&F submitted to HR."
-          renderRowActions={(r) => actions(r, 'hr')}
-          highlightKey={openId}
-        />
-      </SectionCard>
-      <SectionCard title={`Pending finance (${finance.rows.length})`}>
-        <DataTable
-          data={finance.rows}
-          columns={columns}
-          loading={finance.loading}
-          emptyMessage="No F&F waiting on finance verify."
-          renderRowActions={(r) => actions(r, 'finance')}
+          loading={manager.loading || hr.loading || finance.loading}
+          emptyMessage={tabs.value === 'manager' ? 'No F&F waiting on reporting manager.' : tabs.value === 'hr' ? 'No F&F submitted to HR.' : tabs.value === 'finance' ? 'No F&F waiting on finance verify.' : 'No F&F waiting on approval.'}
+          renderRowActions={actions}
           highlightKey={openId}
         />
       </SectionCard>

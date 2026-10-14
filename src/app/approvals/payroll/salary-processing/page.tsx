@@ -1,12 +1,14 @@
 /**
  * Salary Processing Approval — approve payroll runs.
- * Statuses: DRAFT → CALCULATED → VALIDATED → SUBMITTED → APPROVED
+ * Statuses: DRAFT → CALCULATED → VALIDATED → SUBMITTED → APPROVED → LOCKED → POSTED
+ * Opens on Pending Approval (CALCULATED / VALIDATED / SUBMITTED) — the only runs that can be approved.
  */
 
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, ConfirmDialog, PageHeader, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { DataTable, ConfirmDialog, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface PayrollRun {
   id: number;
@@ -28,6 +30,13 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   REJECTED: 'danger',
 };
 
+// The three pre-approval states share one tab; the rest map 1:1. Other statuses (e.g. DRAFT) are only under All.
+const PENDING_APPROVAL = ['CALCULATED', 'VALIDATED', 'SUBMITTED'];
+const RUN_TABS = ['pending_approval', 'approved', 'locked', 'posted'];
+const RUN_TAB_LABELS = { pending_approval: 'Pending Approval' };
+const RUN_TAB_TONES = { pending_approval: 'warning', approved: 'success', locked: 'neutral', posted: 'success' } as const;
+const getRunTab = (r: PayrollRun) => (PENDING_APPROVAL.includes(r.status) ? 'pending_approval' : r.status);
+
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default function SalaryProcessingApprovalPage() {
@@ -36,6 +45,8 @@ export default function SalaryProcessingApprovalPage() {
   const toast = useToast();
   const [approveId, setApproveId] = useState<number | null>(null);
   const [approving, setApproving] = useState(false);
+
+  const tabs = useStatusTabs(runs, getRunTab, { statuses: RUN_TABS, labels: RUN_TAB_LABELS, tones: RUN_TAB_TONES, initial: 'pending_approval', includeUnknown: false });
 
   const fetchRuns = useCallback(async () => {
     setLoading(true);
@@ -46,11 +57,7 @@ export default function SalaryProcessingApprovalPage() {
         throw new Error(data.error ?? 'Failed to load payroll runs');
       }
       const json = await res.json();
-      // Filter to runs that can be approved (CALCULATED, VALIDATED, SUBMITTED)
-      const approvable = (json.data ?? []).filter((r: PayrollRun) =>
-        ['CALCULATED', 'VALIDATED', 'SUBMITTED'].includes(r.status)
-      );
-      setRuns(approvable);
+      setRuns(json.data ?? []);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load payroll runs');
     } finally {
@@ -114,13 +121,15 @@ export default function SalaryProcessingApprovalPage() {
         description="Review and approve payroll runs before final processing."
       />
 
+      <div>
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={runs}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No pending payroll runs for approval."
-        renderRowActions={(row) => (
+        emptyMessage={tabs.value ? `No ${RUN_TAB_LABELS[tabs.value as keyof typeof RUN_TAB_LABELS] ?? tabs.value} payroll runs.` : 'No payroll runs.'}
+        renderRowActions={(row) => PENDING_APPROVAL.includes(row.status) ? (
           <button
             onClick={() => setApproveId(row.id)}
             disabled={approving}
@@ -129,8 +138,9 @@ export default function SalaryProcessingApprovalPage() {
           >
             Approve
           </button>
-        )}
+        ) : null}
       />
+      </div>
 
       <ConfirmDialog
         title="Approve Payroll Run"

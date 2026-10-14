@@ -23,6 +23,7 @@ import {
   PageBreadcrumb,
   SectionCard,
   StatusBadge,
+  StatusFilterTabs,
   useToast,
   useConfirm,
   type BadgeTone,
@@ -30,6 +31,7 @@ import {
   type FieldDef,
 } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface LeaveType {
   id: number;
@@ -89,6 +91,10 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
+const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const LEAVE_PILL_TONES = { cancelled: 'neutral' } as const;
+const getLeaveStatus = (a: { status: string }) => a.status;
+
 const CANCELLABLE = new Set(['pending_manager', 'pending_hr', 'approved']);
 
 function formatDate(iso: string) {
@@ -128,7 +134,6 @@ function EssLeavePageInner() {
   const toast = useToast();
 
   const [typeFilter, setTypeFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
 
   // Re-seeds FormModal's internal values when its object identity changes
   // (even while already open) — how the Comp-Off dialog below feeds its
@@ -270,13 +275,12 @@ function EssLeavePageInner() {
     });
   }
 
-  const filteredApplications = useMemo(() => {
-    return applications.filter((a) => {
-      if (typeFilter !== 'All' && String(a.leaveMaster.id) !== typeFilter) return false;
-      if (statusFilter !== 'All' && a.status !== statusFilter) return false;
-      return true;
-    });
-  }, [applications, typeFilter, statusFilter]);
+  // Leave type narrows the rows first, so the status tab counts follow it.
+  const typeFilteredApplications = useMemo(
+    () => (typeFilter === 'All' ? applications : applications.filter((a) => String(a.leaveMaster.id) === typeFilter)),
+    [applications, typeFilter],
+  );
+  const tabs = useStatusTabs(typeFilteredApplications, getLeaveStatus, { statuses: LEAVE_STATUSES, labels: STATUS_LABEL, tones: LEAVE_PILL_TONES });
 
   // FormModal owns its own field state; these mirror just the fields the
   // preview panel needs, kept in sync via onFieldChange below.
@@ -482,12 +486,13 @@ function EssLeavePageInner() {
           </>
         }
       >
+        <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
           columns={columns}
-          data={filteredApplications}
+          data={tabs.filtered}
           loading={loading}
-          emptyMessage={`No leave applications for ${year}.`}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} leave applications for ${year}.` : `No leave applications for ${year}.`}
           highlightKey={openId}
           renderRowActions={(row) =>
             CANCELLABLE.has(row.status) ? (
@@ -506,12 +511,6 @@ function EssLeavePageInner() {
                 <option value="All">All leave types</option>
                 {types.map((t) => (
                   <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Status" className={inputClass}>
-                <option value="All">All statuses</option>
-                {Object.entries(STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
                 ))}
               </select>
               <input
