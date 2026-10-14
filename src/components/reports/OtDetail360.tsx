@@ -1,0 +1,300 @@
+/**
+ * OT 360 view — one employee's overtime in full (OT start / end, OT Raw, OT Pay,
+ * approval status, who edited, decline reason), or a roll-up across a team / the
+ * whole company that drills into one person. Fed by /api/reports/attendance/overtime,
+ * which already scopes the rows to the viewer: HR / admin get every employee, a
+ * team lead gets themselves plus their direct reports, an employee gets only
+ * themselves.
+ *
+ * Status colours: Approved green, Hold orange, Declined red.
+ */
+
+'use client';
+
+import { useMemo, useState } from 'react';
+import { KPICard, KPIGrid, SearchableSelect, SectionCard } from '@/components/ui';
+
+export interface OtDay {
+  id: number;
+  date: string;
+  dayOfWeek: string;
+  shiftCode: string;
+  inTime: string; // HH:MM:SS or '—'
+  outTime: string;
+  otMinutesCalculated: number;
+  otMinutesApproved: number | null;
+  otApprovalStatus: string;
+  payableOtMinutes: number;
+  payableStatus: string;
+  edited?: boolean;
+  approvedByRole?: string | null;
+  otPayComputed?: number;
+  otStart?: string | null;
+  rejectionReason?: string | null;
+  dayType: string;
+}
+
+export interface OtPerson {
+  id: number;
+  employeeCode: string;
+  employeeName: string;
+  department: string;
+  overtimeAllowed: boolean;
+  dailyBreakdown: OtDay[];
+}
+
+export interface OtViewer {
+  scope: 'all' | 'team' | 'self';
+  ownEmployeeId: number | null;
+}
+
+type StatusKey = 'APPROVED' | 'HOLD' | 'DECLINED' | 'COMP_OFF' | 'NOT_QUEUED';
+
+const KEY_OF: Record<string, StatusKey> = {
+  payable_cash: 'APPROVED',
+  pending: 'HOLD',
+  rejected: 'DECLINED',
+  comp_off: 'COMP_OFF',
+  not_queued: 'NOT_QUEUED',
+};
+const LABEL: Record<StatusKey, string> = {
+  APPROVED: 'Approved',
+  HOLD: 'Hold',
+  DECLINED: 'Declined',
+  COMP_OFF: 'Comp-off',
+  NOT_QUEUED: 'Not submitted',
+};
+const COLOR: Record<StatusKey, string> = {
+  APPROVED: '#16a34a',
+  HOLD: '#ea580c',
+  DECLINED: '#dc2626',
+  COMP_OFF: '#2563eb',
+  NOT_QUEUED: 'var(--text-muted)',
+};
+const FILTER_OPTIONS = [
+  { value: 'ALL', label: 'All statuses' },
+  { value: 'APPROVED', label: 'Approved' },
+  { value: 'HOLD', label: 'Hold' },
+  { value: 'DECLINED', label: 'Declined' },
+  { value: 'COMP_OFF', label: 'Comp-off' },
+  { value: 'NOT_QUEUED', label: 'Not submitted' },
+];
+
+const keyOf = (d: OtDay): StatusKey => KEY_OF[d.payableStatus] ?? 'NOT_QUEUED';
+
+function fmtMin(m: number): string {
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return h > 0 ? `${h}h ${String(r).padStart(2, '0')}m` : `${r}m`;
+}
+
+function time12(totalMinutes: number): string {
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(totalMinutes % 60).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
+}
+
+/** "HH:MM:SS" / "HH:MM" / "HH.MM" → "7:46 PM"; '—' when there is none. */
+function clock(t: string | null | undefined): string {
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(t ?? '');
+  return m ? time12(Number(m[1]) * 60 + Number(m[2])) : '—';
+}
+
+/** OT Pay for a day: approved minutes once approved, the expected figure while on hold, otherwise nothing. */
+function payOf(d: OtDay): number | null {
+  const k = keyOf(d);
+  if (k === 'APPROVED') return d.payableOtMinutes;
+  if (k === 'HOLD') return d.otPayComputed ?? 0;
+  return null;
+}
+
+function statusText(d: OtDay, eligible: boolean): string {
+  const k = keyOf(d);
+  if (k === 'APPROVED' && d.edited) return `Approved (edited by ${d.approvedByRole ?? 'approver'})`;
+  if (k === 'NOT_QUEUED' && !eligible) return 'Not eligible';
+  if (k === 'HOLD') return d.otApprovalStatus === 'pending_hr' ? 'Hold · with HR' : 'Hold · with Reporting Manager';
+  return LABEL[k];
+}
+
+const dateLabel = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+
+const TH = 'px-3 py-2.5 text-xs font-semibold';
+
+export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPerson[]; viewer: OtViewer; periodLabel: string }) {
+  const own = rows.find((r) => r.id === viewer.ownEmployeeId) ?? null;
+  const multi = rows.length > 1;
+  // 'ALL' = roll-up of everyone in view; otherwise one employee's full detail.
+  const [person, setPerson] = useState<'ALL' | number>(viewer.scope === 'self' ? own?.id ?? 'ALL' : 'ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+
+  const personOptions = useMemo(() => {
+    const list: { value: string; label: string }[] = [
+      { value: 'ALL', label: viewer.scope === 'all' ? 'All employees' : 'Me + my team' },
+    ];
+    if (own) list.push({ value: String(own.id), label: `My OT · ${own.employeeName}` });
+    for (const r of rows) {
+      if (r.id === own?.id) continue;
+      list.push({ value: String(r.id), label: `${r.employeeCode} · ${r.employeeName}` });
+    }
+    return list;
+  }, [rows, own, viewer.scope]);
+
+  const matches = (d: OtDay) => statusFilter === 'ALL' || keyOf(d) === statusFilter;
+
+  /** Roll-up per person over the days that match the status filter. */
+  const summary = useMemo(
+    () =>
+      rows
+        .map((r) => {
+          const days = r.dailyBreakdown.filter(matches);
+          const count = (k: StatusKey) => days.filter((d) => keyOf(d) === k).length;
+          return {
+            person: r,
+            days: days.length,
+            raw: days.reduce((s, d) => s + d.otMinutesCalculated, 0),
+            pay: days.filter((d) => keyOf(d) === 'APPROVED').reduce((s, d) => s + d.payableOtMinutes, 0),
+            approved: count('APPROVED'),
+            hold: count('HOLD'),
+            declined: count('DECLINED'),
+          };
+        })
+        .filter((s) => s.days > 0)
+        .sort((a, b) => b.raw - a.raw),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, statusFilter]
+  );
+
+  const selected = person === 'ALL' ? null : rows.find((r) => r.id === person) ?? null;
+  const days = selected ? selected.dailyBreakdown.filter(matches) : [];
+  const totals = selected
+    ? {
+        days: selected.dailyBreakdown.length,
+        raw: selected.dailyBreakdown.reduce((s, d) => s + d.otMinutesCalculated, 0),
+        pay: selected.dailyBreakdown.filter((d) => keyOf(d) === 'APPROVED').reduce((s, d) => s + d.payableOtMinutes, 0),
+        hold: selected.dailyBreakdown.filter((d) => keyOf(d) === 'HOLD').length,
+        declined: selected.dailyBreakdown.filter((d) => keyOf(d) === 'DECLINED').length,
+      }
+    : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {multi && (
+          <div className="w-72">
+            <SearchableSelect
+              value={person === 'ALL' ? 'ALL' : String(person)}
+              options={personOptions}
+              onChange={(v) => setPerson(v === 'ALL' || v === '' ? 'ALL' : Number(v))}
+              placeholder="Employee"
+            />
+          </div>
+        )}
+        <div className="w-44">
+          <SearchableSelect value={statusFilter} options={FILTER_OPTIONS} onChange={(v) => setStatusFilter(String(v) || 'ALL')} placeholder="Status" />
+        </div>
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{periodLabel}</span>
+      </div>
+
+      {selected && totals ? (
+        <>
+          <KPIGrid columns={4}>
+            <KPICard label="OT days" value={String(totals.days)} subtitle={`${selected.employeeCode} · ${selected.employeeName}`} />
+            <KPICard label="OT Raw" value={fmtMin(totals.raw)} subtitle={`${totals.raw} min worked`} />
+            <KPICard label="Approved OT Pay" value={fmtMin(totals.pay)} subtitle="Goes to payroll" tone="success" />
+            <KPICard label="On hold / declined" value={`${totals.hold} / ${totals.declined}`} subtitle="Hold · Declined days" tone="warning" />
+          </KPIGrid>
+
+          <SectionCard title={`${selected.employeeName} — OT day by day`} flush>
+            {days.length === 0 ? (
+              <p className="p-5 text-sm" style={{ color: 'var(--text-muted)' }}>No overtime matches this status in {periodLabel}.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+                      <th className={TH}>Date</th>
+                      <th className={TH}>OT Start</th>
+                      <th className={TH}>OT End</th>
+                      <th className={`${TH} text-right`}>OT Raw (min)</th>
+                      <th className={`${TH} text-right`}>OT Pay (min)</th>
+                      <th className={TH}>Status</th>
+                      <th className={TH}>Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {days.map((d) => {
+                      const k = keyOf(d);
+                      const pay = payOf(d);
+                      return (
+                        <tr key={d.id} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="px-3 py-2.5">
+                            <span className="tabular-nums">{dateLabel(d.date)}</span>{' '}
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</span>
+                          </td>
+                          <td className="px-3 py-2.5 tabular-nums">{clock(d.otStart)}</td>
+                          <td className="px-3 py-2.5 tabular-nums">{clock(d.outTime)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{d.otMinutesCalculated}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums" title={k === 'HOLD' ? 'Expected — not yet approved' : undefined} style={k === 'HOLD' ? { color: 'var(--text-muted)' } : undefined}>
+                            {pay === null ? '—' : pay}
+                          </td>
+                          <td className="px-3 py-2.5 font-semibold" style={{ color: COLOR[k] }}>{statusText(d, selected.overtimeAllowed)}</td>
+                          <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                            {k === 'DECLINED' ? d.rejectionReason ?? 'No reason recorded' : d.dayType === 'holiday' ? 'Holiday' : d.dayType === 'weeklyOff' ? 'Weekly off' : ''}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionCard>
+        </>
+      ) : (
+        <SectionCard title={viewer.scope === 'all' ? 'OT by employee' : 'OT — me and my team'} flush>
+          {summary.length === 0 ? (
+            <p className="p-5 text-sm" style={{ color: 'var(--text-muted)' }}>No overtime in {periodLabel}{statusFilter !== 'ALL' ? ' for this status' : ''}.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+                    <th className={TH}>Employee</th>
+                    <th className={`${TH} text-right`}>OT days</th>
+                    <th className={`${TH} text-right`}>OT Raw</th>
+                    <th className={`${TH} text-right`}>Approved OT Pay</th>
+                    <th className={`${TH} text-right`}>Approved</th>
+                    <th className={`${TH} text-right`}>Hold</th>
+                    <th className={`${TH} text-right`}>Declined</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.map((s) => (
+                    <tr
+                      key={s.person.id}
+                      className="cursor-pointer border-b last:border-b-0 hover:bg-[var(--bg-hover)]"
+                      style={{ borderColor: 'var(--border-main)' }}
+                      onClick={() => setPerson(s.person.id)}
+                      title="Open this employee's OT 360"
+                    >
+                      <td className="px-3 py-2.5">
+                        <span className="font-medium" style={{ color: 'var(--primary)' }}>{s.person.employeeName}</span>
+                        <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.person.employeeCode}{s.person.id === own?.id ? ' · me' : ''}</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{s.days}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{fmtMin(s.raw)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{s.pay > 0 ? fmtMin(s.pay) : '—'}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold" style={{ color: s.approved ? COLOR.APPROVED : 'var(--text-muted)' }}>{s.approved}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold" style={{ color: s.hold ? COLOR.HOLD : 'var(--text-muted)' }}>{s.hold}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold" style={{ color: s.declined ? COLOR.DECLINED : 'var(--text-muted)' }}>{s.declined}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      )}
+    </div>
+  );
+}
