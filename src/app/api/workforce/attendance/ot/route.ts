@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { chainQueueStages } from '@/lib/approvalChainEngine';
 import { loadOtPlanLite, otPayLimits, type OtPlanLite } from '@/lib/otPayable';
 
 /** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
@@ -41,13 +42,19 @@ export async function GET(request: NextRequest) {
   };
   const plan = await loadOtPlanLite();
 
+  const roleId = Number(request.headers.get('x-role-id')) || null;
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId) {
+    // OT assigned to this caller's role / login by Masters > Approval Chain.
+    const { assigned } = await chainQueueStages(scope.companyId, 'OT', { userId, roleId });
+    if (!ownEmployeeId && assigned.length === 0) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
+    const mine: Record<string, unknown>[] = [];
+    if (ownEmployeeId) mine.push({ otApprovalStatus: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } });
+    if (assigned.length) mine.push({ otApprovalStatus: { in: ['pending_manager', 'pending_hr'] }, otApprovalStage: { in: assigned }, employee: { companyId: scope.companyId } });
     const data = await prisma.dailyAttendance.findMany({
-      where: { otApprovalStatus: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId } },
+      where: { OR: mine },
       include,
       orderBy: { date: 'asc' },
     });
@@ -59,7 +66,14 @@ export async function GET(request: NextRequest) {
     const permErr = await checkSpecificPermission(request, 'workforce.ot.view');
     if (permErr) return permErr;
     const data = await prisma.dailyAttendance.findMany({
-      where: { otApprovalStatus: 'pending_hr', employee: { companyId: scope.companyId } },
+      where: await (async () => {
+        // Stages the chain gives to a role / named person are theirs, not the HR queue's.
+        const { assigned, other } = await chainQueueStages(scope.companyId, 'OT', { userId, roleId });
+        const notHr = [...assigned, ...other];
+        return notHr.length
+          ? { otApprovalStatus: 'pending_hr', employee: { companyId: scope.companyId }, OR: [{ otApprovalStage: null }, { otApprovalStage: { notIn: notHr } }] }
+          : { otApprovalStatus: 'pending_hr', employee: { companyId: scope.companyId } };
+      })(),
       include,
       orderBy: { date: 'asc' },
     });

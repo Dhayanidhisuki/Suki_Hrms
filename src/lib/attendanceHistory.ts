@@ -13,6 +13,7 @@
  */
 
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { chainStart } from './approvalChainEngine';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -27,6 +28,8 @@ export interface DailyAttendanceValues {
   otMinutesCalculated?: number;
   otMinutesApproved?: number | null;
   otApprovalStatus?: string | null;
+  /** Masters > Approval Chain stage (null = built-in Manager -> HR). */
+  otApprovalStage?: number | null;
   otSettlementType?: string | null;
   otManagerActionByUserId?: number | null;
   otManagerActionAt?: Date | null;
@@ -93,6 +96,7 @@ function isUnchanged(
     otMinutesCalculated: number;
     otMinutesApproved: number | null;
     otApprovalStatus: string | null;
+    otApprovalStage: number | null;
     lomApprovalStatus: string | null;
     permissionOverrideMinutes: number | null;
     metricsManual: boolean;
@@ -129,6 +133,7 @@ function isUnchanged(
   if (next.otMinutesCalculated !== undefined && next.otMinutesCalculated !== current.otMinutesCalculated) return false;
   if (next.otMinutesApproved !== undefined && next.otMinutesApproved !== current.otMinutesApproved) return false;
   if (next.otApprovalStatus !== undefined && next.otApprovalStatus !== current.otApprovalStatus) return false;
+  if (next.otApprovalStage !== undefined && next.otApprovalStage !== current.otApprovalStage) return false;
   if (next.lomApprovalStatus !== undefined && next.lomApprovalStatus !== current.lomApprovalStatus) return false;
   if (next.permissionOverrideMinutes !== undefined && next.permissionOverrideMinutes !== current.permissionOverrideMinutes) return false;
   if (next.metricsManual !== undefined && next.metricsManual !== current.metricsManual) return false;
@@ -271,7 +276,18 @@ export async function upsertDailyAttendanceWithHistory(
     const otMinutesChanged = !existing || existing.otMinutesCalculated !== values.otMinutesCalculated;
     if (otMinutesChanged) {
       const otEligible = values.otMinutesCalculated > 0 && (await resolveOtEligibility(db, employeeId));
-      resolvedValues = { ...values, otApprovalStatus: otEligible ? 'pending_manager' : null, otMinutesApproved: null };
+      // Masters > Approval Chain: with OT approvers set, the day starts at Approver 1.
+      let chain: { stage: number; status: string } | null = null;
+      if (otEligible) {
+        const companyId = (await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId;
+        if (companyId) chain = await chainStart(companyId, 'OT', employeeId, db);
+      }
+      resolvedValues = {
+        ...values,
+        otApprovalStatus: otEligible ? chain?.status ?? 'pending_manager' : null,
+        otApprovalStage: otEligible ? chain?.stage ?? null : null,
+        otMinutesApproved: null,
+      };
     }
   }
 
@@ -308,6 +324,7 @@ export async function upsertDailyAttendanceWithHistory(
         otMinutesCalculated: resolvedValues.otMinutesCalculated ?? 0,
         otMinutesApproved: resolvedValues.otMinutesApproved ?? null,
         otApprovalStatus: resolvedValues.otApprovalStatus ?? null,
+        otApprovalStage: resolvedValues.otApprovalStage ?? null,
         lomApprovalStatus: resolvedValues.lomApprovalStatus ?? null,
         permissionOverrideMinutes: resolvedValues.permissionOverrideMinutes ?? null,
         metricsManual: resolvedValues.metricsManual ?? false,

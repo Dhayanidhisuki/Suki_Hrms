@@ -18,6 +18,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
 
 const bodySchema = z.object({
@@ -62,6 +63,22 @@ export async function POST(request: NextRequest) {
   for (const record of records) {
     const base = { id: record.id, employeeCode: record.employee.employeeCode };
     try {
+      // Masters > Approval Chain first; legacy Manager → HR below.
+      const rej = await decideChainReject(scope.companyId, 'LEAVE', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
+      if (rej.kind === 'forbidden') {
+        results.push({ ...base, status: 'skipped', message: rej.message });
+        skipped++;
+        continue;
+      }
+      if (rej.kind === 'allowed') {
+        await prisma.leaveApplication.update({
+          where: { id: record.id },
+          data: rej.managerStage ? { status: 'rejected', managerRejectionReason: rejectionReason } : { status: 'rejected', rejectionReason },
+        });
+        results.push({ ...base, status: 'ok', message: 'Rejected' });
+        rejected++;
+        continue;
+      }
       if (record.status === 'pending_manager') {
         if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
           results.push({ ...base, status: 'skipped', stage: 'manager', message: 'Not the reporting manager' });

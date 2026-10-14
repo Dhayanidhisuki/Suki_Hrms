@@ -17,13 +17,13 @@ export interface ApprovalFlowDef {
 
 export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   // Workforce
-  { code: 'LEAVE', label: 'Leave', group: 'Workforce', current: 'Reporting Manager → HR' },
+  { code: 'LEAVE', label: 'Leave', group: 'Workforce', current: 'Reporting Manager → HR', wired: true },
   { code: 'LEAVE_CONFLICT', label: 'Leave Conflict', group: 'Workforce', current: 'HR' },
   { code: 'MISPUNCH', label: 'Mispunch', group: 'Workforce', current: 'Reporting Manager → HR' },
   { code: 'ON_DUTY', label: 'On-Duty', group: 'Workforce', current: 'Reporting Manager → HR' },
   { code: 'WFH', label: 'Work From Home', group: 'Workforce', current: 'Reporting Manager → HR' },
   { code: 'PERMISSION', label: 'Permission', group: 'Workforce', current: 'Reporting Manager → HR' },
-  { code: 'OT', label: 'Overtime', group: 'Workforce', current: 'Reporting Manager → HR' },
+  { code: 'OT', label: 'Overtime', group: 'Workforce', current: 'Reporting Manager → HR', wired: true },
   { code: 'OT_CONVERSION', label: 'OT ↔ Comp-Off Conversion', group: 'Workforce', current: 'HR' },
   { code: 'COMP_OFF', label: 'Comp-Off Claim', group: 'Workforce', current: 'HR' },
   { code: 'LOM', label: 'LOM (Loss of Minutes)', group: 'Workforce', current: 'HR' },

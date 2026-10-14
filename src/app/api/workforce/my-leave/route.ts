@@ -24,6 +24,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { chainStart } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { myLeaveApplicationSchema } from '@/lib/validations/workforce';
 import { validateLeaveSubmission, planSummary } from '@/lib/leave/submission';
@@ -128,6 +129,8 @@ export async function POST(request: NextRequest) {
       where: { reportingManagerId: ownEmployeeId, deletedAt: null, isActive: true },
     })) > 0;
 
+  // Masters > Approval Chain: with approvers set for Leave, start at Approver 1.
+  const chain = await chainStart(companyId, 'LEAVE', ownEmployeeId);
   const record = await prisma.leaveApplication.create({
     data: {
       employeeId: ownEmployeeId,
@@ -140,7 +143,9 @@ export async function POST(request: NextRequest) {
       nonWorkingDaysCounted: checked.plan.nonWorkingCounted,
       isHalfDay,
       reason: reason ?? null,
-      status: isManagerApplicant ? 'pending_hr' : 'pending_manager',
+      ...(chain
+        ? { status: chain.status, approvalStage: chain.stage }
+        : { status: isManagerApplicant ? 'pending_hr' : 'pending_manager' }),
     },
     include: { leaveMaster: { select: { code: true, name: true } } },
   });

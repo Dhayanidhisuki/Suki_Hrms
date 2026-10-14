@@ -35,6 +35,7 @@ import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 
 const bodySchema = z.object({
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
@@ -54,7 +55,28 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Attendance record not found' }, { status: 404 });
   }
 
-  if (record.otApprovalStatus === 'pending_manager') {
+  // ── Masters > Approval Chain ───────────────────────────────────────────
+  // OT that entered the queue under configured approvers follows them; other
+  // days use the built-in Manager → HR stages below.
+  const chainStep = await decideChainApproval((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'OT', { currentStage: record.otApprovalStage, status: record.otApprovalStatus }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+  if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
+  if (chainStep.kind === 'advance') {
+    const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
+    if (freezeErr) return freezeErr;
+    await upsertDailyAttendanceWithHistory(
+      prisma,
+      record.employeeId,
+      record.date,
+      { otApprovalStatus: chainStep.status, otApprovalStage: chainStep.stage, otManagerActionByUserId: userId, otManagerActionAt: new Date() },
+      { userId, changedBySource: 'manual' }
+    );
+    await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+    const updated = await prisma.dailyAttendance.findUnique({ where: { id: attendanceId } });
+    return NextResponse.json(updated);
+  }
+  const chainFinal = chainStep.kind === 'final';
+
+  if (!chainFinal && record.otApprovalStatus === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
       return NextResponse.json({ error: "Forbidden — only this employee's Reporting Manager can approve this stage" }, { status: 403 });
@@ -77,9 +99,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(updated);
   }
 
-  if (record.otApprovalStatus === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.ot.approve');
-    if (permErr) return permErr;
+  if (chainFinal || record.otApprovalStatus === 'pending_hr') {
+    if (!chainFinal) {
+      const permErr = await checkSpecificPermission(request, 'workforce.ot.approve');
+      if (permErr) return permErr;
+    }
 
     const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
     if (freezeErr) return freezeErr;
