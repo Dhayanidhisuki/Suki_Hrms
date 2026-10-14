@@ -247,10 +247,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         // for plain employees.
         if (mod.label === "Visitors") return !(me?.hasAdminAccess || me?.hasHrAccess);
         // An HR user with no employee record has no self-service data to show,
-        // so those modules stay hidden for them and only for them.
-        // The admin menu carries no self-service modules: an HR-side login
-        // reaches its own ESS at /ess/* directly, not through this rail.
-        if (isEmployeeModule(mod)) return false;
+        // so those modules stay hidden for them and only for them. One WITH an
+        // employee record keeps its own ESS (Services, Profile, My Dashboard)
+        // in the rail — they still apply for leave and read their payslip.
+        if (isEmployeeModule(mod)) return me ? me.hasEmployeeAccess : false;
         return true;
       })
       .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager));
