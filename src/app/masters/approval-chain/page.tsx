@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Button, PageHeader, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import { Button, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast } from '@/components/ui';
 import { APPROVAL_FLOWS, approvalPageFor, type ApprovalFlowDef } from '@/lib/approvalFlows';
 
 type ApproverType = 'REPORTING_MANAGER' | 'HR' | 'ROLE' | 'SPECIFIC_USER';
@@ -165,24 +165,28 @@ export default function ApprovalChainConfigPage() {
       return next;
     });
 
-  const setStatus = async (status: 'LIVE' | 'HOLD') => {
-    if (selected.size === 0) return;
+  const setStatus = async (status: 'LIVE' | 'HOLD', codes: string[] = [...selected]) => {
+    if (codes.length === 0) return;
     setSwitching(true);
     try {
       const res = await fetch('/api/masters/approval-chain/status', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modules: [...selected], status }),
+        body: JSON.stringify({ modules: codes, status }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error ?? 'Could not change the status');
       const updated: string[] = j.updated ?? [];
       const blocked: { label: string; pending: number }[] = j.blocked ?? [];
-      if (updated.length) toast.success(`${updated.length} flow${updated.length === 1 ? '' : 's'} set to ${status === 'LIVE' ? 'Live' : 'Hold'}`);
+      if (updated.length) toast.success(`${updated.length} flow${updated.length === 1 ? '' : 's'} ${status === 'LIVE' ? 'connected' : 'blocked'}`);
       if (blocked.length) {
-        toast.error(`Not put on hold — requests still pending: ${blocked.map((b) => `${b.label} (${b.pending})`).join(', ')}. Clear them first.`);
+        toast.error(`Not blocked — requests still pending: ${blocked.map((b) => `${b.label} (${b.pending})`).join(', ')}. Clear them first.`);
       }
-      setSelected(new Set(blocked.map((b) => APPROVAL_FLOWS.find((f) => f.label === b.label)?.code ?? '').filter(Boolean)));
+      setSelected((prev) => {
+        const next = new Set(prev);
+        for (const c of updated) next.delete(c);
+        return next;
+      });
       await fetchData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not change the status');
@@ -196,6 +200,8 @@ export default function ApprovalChainConfigPage() {
     APPROVAL_FLOWS.filter((f) => f.group === group && (!q || f.label.toLowerCase().includes(q) || f.group.toLowerCase().includes(q)));
   const configuredCount = APPROVAL_FLOWS.filter((f) => (byFlow.get(f.code) ?? []).length > 0).length;
   const holdCount = APPROVAL_FLOWS.filter((f) => statusOf(f.code) === 'HOLD').length;
+  const pendingTotal = Object.values(pending).reduce((a, n) => a + n, 0);
+  const flowsWithPending = APPROVAL_FLOWS.filter((f) => (pending[f.code] ?? 0) > 0).length;
   const shownCodes = GROUPS.flatMap((g) => visibleFlows(g).map((f) => f.code));
   const allShownSelected = shownCodes.length > 0 && shownCodes.every((c) => selected.has(c));
   const approverCols = Math.max(2, ...APPROVAL_FLOWS.map((f) => (byFlow.get(f.code) ?? []).length || f.defaults.length));
@@ -221,10 +227,10 @@ export default function ApprovalChainConfigPage() {
               Select all
             </label>
             <Button size="sm" variant="success" disabled={selected.size === 0 || switching} onClick={() => void setStatus('LIVE')}>
-              Make Live{selected.size ? ` (${selected.size})` : ''}
+              Connect{selected.size ? ` (${selected.size})` : ''}
             </Button>
-            <Button size="sm" variant="secondary" disabled={selected.size === 0 || switching} onClick={() => void setStatus('HOLD')}>
-              Hold{selected.size ? ` (${selected.size})` : ''}
+            <Button size="sm" variant="danger" disabled={selected.size === 0 || switching} onClick={() => void setStatus('HOLD')}>
+              Block{selected.size ? ` (${selected.size})` : ''}
             </Button>
           <input
             type="search"
@@ -238,11 +244,17 @@ export default function ApprovalChainConfigPage() {
         }
       />
 
+      <KPIGrid columns={4}>
+        <KPICard label="Approval flows" value={String(APPROVAL_FLOWS.length)} subtitle={`${configuredCount} with approvers set`} tone="info" />
+        <KPICard label="Connected" value={String(APPROVAL_FLOWS.length - holdCount)} subtitle="Approval page shown to approvers and admin" tone="success" />
+        <KPICard label="Blocked" value={String(holdCount)} subtitle="Hidden from everyone · no new requests" tone="danger" />
+        <KPICard label="Pending requests" value={String(pendingTotal)} subtitle={`Across ${flowsWithPending} flow${flowsWithPending === 1 ? '' : 's'} · block needs 0 pending`} tone="warning" />
+      </KPIGrid>
+
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-        <StatusBadge tone="success">Live</StatusBadge> — the approval page shows to that flow's approvers and admin.{' '}
-        <StatusBadge tone="warning">Hold</StatusBadge> — the approval page is hidden from everyone (admin too), the employee entry is hidden and no new requests can be raised; a flow with pending requests can't be put on hold.{' '}
-        <StatusBadge tone="info">Connected</StatusBadge> — the flow already follows the approvers set here; for the others they are saved and used once connected.{' '}
-        {APPROVAL_FLOWS.length - holdCount} live, {holdCount} on hold · {configuredCount} with approvers set · <span className="italic">greyed</span> = built-in approvers.
+        <StatusBadge tone="success">Connected</StatusBadge> the approval page shows to that flow's approvers and admin.{' '}
+        <StatusBadge tone="danger">Blocked</StatusBadge> the approval page is hidden from everyone (admin too), the employee entry is hidden and no new requests can be raised; a flow with pending requests can't be blocked.{' '}
+        <span className="italic">Greyed</span> approvers are the built-in ones a flow uses until you set it.
       </p>
 
       {loading ? (
@@ -252,7 +264,24 @@ export default function ApprovalChainConfigPage() {
           const flows = visibleFlows(group);
           if (flows.length === 0) return null;
           return (
-            <SectionCard key={group} title={group} count={flows.length} flush>
+            <SectionCard
+              key={group}
+              title={group}
+              count={flows.length}
+              flush
+              actions={(() => {
+                // Module buttons act on the ticked flows of this module, or the whole module when none are ticked.
+                const ticked = flows.filter((f) => selected.has(f.code)).map((f) => f.code);
+                const target = ticked.length ? ticked : flows.map((f) => f.code);
+                const suffix = ticked.length ? ` (${ticked.length})` : ' all';
+                return (
+                  <div className="flex gap-2">
+                    <Button size="xs" variant="success" disabled={switching} onClick={() => void setStatus('LIVE', target)}>Connect{suffix}</Button>
+                    <Button size="xs" variant="danger" disabled={switching} onClick={() => void setStatus('HOLD', target)}>Block{suffix}</Button>
+                  </div>
+                );
+              })()}
+            >
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
@@ -292,13 +321,13 @@ export default function ApprovalChainConfigPage() {
                         <tr
                           key={f.code}
                           className="border-b last:border-b-0"
-                          style={{ borderColor: 'var(--border-main)', backgroundColor: statusOf(f.code) === 'HOLD' ? 'color-mix(in srgb, var(--color-warning) 6%, transparent)' : undefined }}
+                          style={{ borderColor: 'var(--border-main)', backgroundColor: statusOf(f.code) === 'HOLD' ? 'color-mix(in srgb, var(--color-danger) 5%, transparent)' : undefined }}
                         >
                           <td className={`${cell} w-10`}>
                             <input type="checkbox" checked={selected.has(f.code)} onChange={() => toggle(f.code)} aria-label={`Select ${f.label}`} />
                           </td>
                           <td className={cell}>
-                            {/* The flow name and its Connected badge open the page where its approvers act. */}
+                            {/* The flow name opens the page where its approvers act. */}
                             {approvalPageFor(f.code) ? (
                               <Link href={approvalPageFor(f.code)!} className="font-medium hover:underline" style={{ color: 'var(--primary)' }} title={`Open the ${f.label} approval page`}>
                                 {f.label}
@@ -306,22 +335,11 @@ export default function ApprovalChainConfigPage() {
                             ) : (
                               <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{f.label}</span>
                             )}
-                            {f.wired && (
-                              <span className="ml-2">
-                                {approvalPageFor(f.code) ? (
-                                  <Link href={approvalPageFor(f.code)!} title={`Connected — open the ${f.label} approval page`}>
-                                    <StatusBadge tone="info">Connected ↗</StatusBadge>
-                                  </Link>
-                                ) : (
-                                  <StatusBadge tone="info">Connected</StatusBadge>
-                                )}
-                              </span>
-                            )}
                           </td>
                           <td className={cell}>
-                            {statusOf(f.code) === 'HOLD' ? <StatusBadge tone="warning">Hold</StatusBadge> : <StatusBadge tone="success">Live</StatusBadge>}
+                            {statusOf(f.code) === 'HOLD' ? <StatusBadge tone="danger">Blocked</StatusBadge> : <StatusBadge tone="success">Connected</StatusBadge>}
                             {(pending[f.code] ?? 0) > 0 && (
-                              <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }} title="Requests waiting for a decision — the flow can't be put on hold until they are cleared">
+                              <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }} title="Requests waiting for a decision — the flow can't be blocked until they are cleared">
                                 {pending[f.code]} pending
                               </span>
                             )}
@@ -372,7 +390,10 @@ export default function ApprovalChainConfigPage() {
             <div>
               <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{editing.label} — approvers</h2>
               <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Approvals go in order: Approver 1, then Approver 2, and so on. Pick a role and leave the person empty to let anyone in that role approve. Built-in: {editing.defaults.join(' → ')}.
+                Approvals go in order: Approver 1, then Approver 2, and so on. Pick a role and leave the person empty to let anyone in that role approve. Built-in: {editing.defaults.join(' → ')}.{' '}
+                {editing.wired
+                  ? 'This flow uses the approvers you save here straight away.'
+                  : 'This flow keeps its built-in approvers for now; what you save here is kept and used once the flow is wired to this page.'}
               </p>
             </div>
 
