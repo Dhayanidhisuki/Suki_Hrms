@@ -15,8 +15,9 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
 import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface BulkRowResult {
   row: number;
@@ -223,9 +224,15 @@ function LeaveCalendarGrid({ rows }: { rows: CalendarRow[] }) {
   );
 }
 
+// Two-stage chain, then the outcome; cancelled is a withdrawal, not a denial.
+const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const LEAVE_TONES = { cancelled: 'neutral' } as const;
+const getApplicationStatus = (a: LeaveApplicationRow) => a.status;
+
 export default function LeaveEntryPage() {
   const toast = useToast();
   const [records, setRecords] = useState<LeaveApplicationRow[]>([]);
+  const statusTabs = useStatusTabs(records, getApplicationStatus, { statuses: LEAVE_STATUSES, tones: LEAVE_TONES });
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [leaveMasters, setLeaveMasters] = useState<LeaveMasterOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -890,13 +897,16 @@ export default function LeaveEntryPage() {
             <KPICard label="Rejected / Cancelled" value={recordStats.closedOut} tone="danger" />
           </KPIGrid>
           <SectionCard title="Leave Applications" count={loading ? undefined : records.length} flush>
+          <div className="px-4 pt-3">
+            <StatusFilterTabs tabs={statusTabs} />
+          </div>
           <DataTable
             variant="card"
             columns={columns}
-            data={records}
+            data={statusTabs.filtered}
             loading={loading}
             zebra
-            emptyMessage={monthFilter ? 'No leave applications for this month.' : 'No leave applications yet.'}
+            emptyMessage={statusTabs.value ? `No ${statusTabs.value.replace(/_/g, ' ')} leave applications${monthFilter ? ' for this month' : ''}.` : monthFilter ? 'No leave applications for this month.' : 'No leave applications yet.'}
             filters={
               <div className="flex items-center gap-2">
                 <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Month</label>

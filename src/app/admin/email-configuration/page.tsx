@@ -8,7 +8,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, StatusBadge, Checkbox, DataTable, PageHeader, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Alert, StatusBadge, Checkbox, DataTable, PageHeader, SectionCard, Spinner, StatusPillTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useColumnFilters } from '@/components/MasterFilterColumns';
 
 interface NotificationEvent {
   id: number;
@@ -22,6 +24,11 @@ interface NotificationEvent {
   pushEnabled: boolean;
   isActive: boolean;
 }
+
+const EVENT_STATUSES = ['active', 'inactive'];
+const EVENT_TONES = { active: 'success', inactive: 'neutral' } as const;
+const getEventStatus = (r: NotificationEvent) => (r.isActive ? 'active' : 'inactive');
+const MODULE_FILTER = [{ key: 'moduleCode', label: 'Modules' }];
 
 export default function EmailConfigurationPage() {
   const toast = useToast();
@@ -85,6 +92,10 @@ export default function EmailConfigurationPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toggling is a state id
   ], [toggling]);
 
+  const tabs = useStatusTabs(rows, getEventStatus, { statuses: EVENT_STATUSES, tones: EVENT_TONES, includeUnknown: false });
+  // Module options are the moduleCode values actually present (the column renders a badge, so the helper reads the raw field).
+  const { filtered, control: moduleFilter } = useColumnFilters(tabs.filtered, MODULE_FILTER, columns, true);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -101,7 +112,18 @@ export default function EmailConfigurationPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No notification events registered for this company." />
+          <DataTable
+            columns={columns}
+            data={filtered}
+            filtersLead
+            filters={
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix="email-event-status" />
+                {moduleFilter}
+              </div>
+            }
+            emptyMessage={rows.length ? 'No notification events match these filters.' : 'No notification events registered for this company.'}
+          />
         )}
       </SectionCard>
     </div>

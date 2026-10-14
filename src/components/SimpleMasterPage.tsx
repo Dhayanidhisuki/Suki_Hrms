@@ -9,6 +9,8 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Boxes, CircleCheck } from 'lucide-react';
 import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, Button, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { useModuleStats } from '@/hooks/useModuleStats';
@@ -52,6 +54,12 @@ interface ApiResponse {
 
 const descriptionField: FieldDef = { name: 'description', label: 'Description', type: 'textarea', placeholder: 'Optional' };
 const activeField: FieldDef = { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true };
+
+const MASTER_STATUSES = ['active', 'inactive'];
+const MASTER_STATUS_TONES = { active: 'success', inactive: 'neutral' } as const;
+const getMasterStatus = (r: SimpleMaster) => (r.isActive ? 'active' : 'inactive');
+// Server-paged fallback: the hook must not filter the one loaded page itself.
+const NO_SERVER_COUNTS: Record<string, number> = {};
 
 interface SimpleMasterPageProps {
   title: string;
@@ -123,6 +131,14 @@ interface SimpleMasterPageProps {
    * `render` can. Omit to fall back to Code/Name/Description/Status.
    */
   exportColumns?: { label: string; value: (row: SimpleMaster) => string | number }[];
+  /**
+   * Categorical filters next to the status pills: one "All <label>" select per
+   * entry, listing the distinct values the loaded rows show in that column
+   * (`key` = a column key from `extraColumns`, matched on what the column
+   * displays). Client-side, so only offered when the whole list is loaded;
+   * hidden in the server-paged fallback. Omit for none.
+   */
+  filterColumns?: FilterColumn[];
 }
 
 export default function SimpleMasterPage({
@@ -150,15 +166,12 @@ export default function SimpleMasterPage({
   addDefaults,
   deleteDialog,
   exportColumns,
+  filterColumns,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   const [search, setSearch] = useState('');
-  // Server-side, not a filter over the current page: the list is paginated at
-  // 20, so filtering client-side would only ever hide rows from the page you
-  // happen to be on and silently misreport the counts.
-  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   // null = not yet determined. Every current master comfortably fits in one
@@ -167,6 +180,21 @@ export default function SimpleMasterPage({
   // this is tried first; the server-paged fallback below only kicks in if a
   // master ever legitimately exceeds it.
   const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);
+
+  // Whole list loaded -> filter client-side with live counts. Server-paged
+  // fallback -> the status goes to the API (filtering one page client-side
+  // would only hide rows from the page you happen to be on and misreport
+  // counts), so the pills carry no counts and the hook must not filter.
+  const tabs = useStatusTabs(records, getMasterStatus, {
+    statuses: MASTER_STATUSES,
+    tones: MASTER_STATUS_TONES,
+    includeUnknown: false,
+    hideCounts: fitsOnOnePage !== true,
+    serverCounts: fitsOnOnePage === false ? NO_SERVER_COUNTS : undefined,
+  });
+  // Only meaningful (and only a fetch dependency) in the fallback, so picking a
+  // tab never refetches while the full list is already in memory.
+  const serverStatus = fitsOnOnePage === false ? tabs.value : '';
 
   const codeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', required: true, placeholder: codePlaceholder };
   const autoCodeField: FieldDef = { name: 'code', label: codeLabel, type: 'text', disabled: true, helpText: 'Generated automatically' };
@@ -193,7 +221,6 @@ export default function SimpleMasterPage({
       const bulkParams = new URLSearchParams(scopeQuery);
       bulkParams.set('page', '1');
       bulkParams.set('limit', '500');
-      if (status) bulkParams.set('status', status);
       const res = await fetch(`${apiPath}?${bulkParams}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
@@ -211,7 +238,7 @@ export default function SimpleMasterPage({
       params.set('page', String(page));
       params.set('limit', '20');
       if (search) params.set('search', search);
-      if (status) params.set('status', status);
+      if (serverStatus) params.set('status', serverStatus);
       const res2 = await fetch(`${apiPath}?${params}`);
       if (!res2.ok) throw new Error('Failed to fetch');
       const json2: ApiResponse = await res2.json();
@@ -222,7 +249,7 @@ export default function SimpleMasterPage({
     } finally {
       setLoading(false);
     }
-  }, [apiPath, page, search, status, scopeQuery, toast]);
+  }, [apiPath, page, search, serverStatus, scopeQuery, toast]);
 
   useEffect(() => {
     fetchData();
@@ -278,6 +305,8 @@ export default function SimpleMasterPage({
     toast.success('Deleted successfully.');
   };
 
+  const { filtered: visibleRows, control: filterControls } = useColumnFilters(tabs.filtered, filterColumns, extraColumns, fitsOnOnePage === true);
+
   const kpiCards = kpis?.(records) ?? [];
   const kpiColumns = kpiCards.length >= 4 ? 4 : kpiCards.length === 3 ? 3 : 2;
 
@@ -290,7 +319,7 @@ export default function SimpleMasterPage({
     ];
     handleExport({
       filename: title.toLowerCase().replace(/\s+/g, '-'),
-      data: records.map((row) => Object.fromEntries(cols.map((c) => [c.label, c.value(row)]))),
+      data: visibleRows.map((row) => Object.fromEntries(cols.map((c) => [c.label, c.value(row)]))),
       format: 'csv',
       title,
     });
@@ -338,7 +367,7 @@ export default function SimpleMasterPage({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="secondary" size="md" leftIcon={<Icon name="download" />} onClick={handleExportClick} disabled={records.length === 0}>
+          <Button variant="secondary" size="md" leftIcon={<Icon name="download" />} onClick={handleExportClick} disabled={visibleRows.length === 0}>
             Export
           </Button>
           {canEdit && (
@@ -403,24 +432,23 @@ export default function SimpleMasterPage({
 
       <DataTable
         columns={columns}
-        data={records}
+        data={visibleRows}
         pagination={pagination}
         loading={loading}
         filtersLead
         filters={
-          <StatusPillTabs
-            items={[
-              { value: '', label: 'All' },
-              { value: 'active', label: 'Active', tone: 'success' },
-              { value: 'inactive', label: 'Inactive', tone: 'neutral' },
-            ]}
-            value={status}
-            onChange={(v) => {
-              setStatus(v as '' | 'active' | 'inactive');
-              setPage(1);
-            }}
-            idPrefix={`${apiPath}-status`}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPillTabs
+              items={tabs.items}
+              value={tabs.value}
+              onChange={(v) => {
+                tabs.setValue(v);
+                setPage(1);
+              }}
+              idPrefix={`${apiPath}-status`}
+            />
+            {filterControls}
+          </div>
         }
         searchValue={search}
         onSearchChange={(v) => {

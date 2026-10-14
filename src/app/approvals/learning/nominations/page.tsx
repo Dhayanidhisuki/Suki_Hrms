@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, type ReactNode } from 'react';
-import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge, statusTone } from '@/components/ui';
+import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs, statusTone } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Nomination {
   id: number;
@@ -17,6 +18,11 @@ interface Nomination {
 interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
 interface Schedule { id: number; title: string | null; scheduledDate: string | null; trainingProgram?: { name: string } | null }
 
+// The full queue (limit 200) is fetched once; the tabs filter it with counts.
+const NOMINATION_STATUSES = ['PENDING', 'RETURNED', 'APPROVED', 'REJECTED', 'CANCELLED'];
+const NOMINATION_TONES = { returned: 'warning', cancelled: 'neutral' } as const;
+const getNominationStatus = (r: Nomination) => r.status;
+
 export default function NominationApprovalsPage() {
   const [records, setRecords] = useState<Nomination[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -25,8 +31,9 @@ export default function NominationApprovalsPage() {
   const [acting, setActing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [statusFilter, setStatusFilter] = useState('PENDING');
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
+
+  const tabs = useStatusTabs(records, getNominationStatus, { statuses: NOMINATION_STATUSES, tones: NOMINATION_TONES, initial: 'PENDING' });
 
   const empName = (id: number) => {
     const e = employees.find((x) => x.id === id);
@@ -44,7 +51,7 @@ export default function NominationApprovalsPage() {
       setError(null);
       try {
         const [nRes, eRes, sRes] = await Promise.all([
-          fetch(`/api/training-nominations?limit=200${statusFilter ? `&status=${statusFilter}` : ''}`),
+          fetch('/api/training-nominations?limit=200'),
           fetch('/api/employees?limit=500'),
           fetch('/api/training-schedules?limit=200'),
         ]);
@@ -61,7 +68,7 @@ export default function NominationApprovalsPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [refresh, statusFilter]);
+  }, [refresh]);
 
   const act = async (id: number, action: 'APPROVE' | 'REJECT' | 'RETURN' | 'RESUBMIT') => {
     setActing(id);
@@ -145,21 +152,6 @@ export default function NominationApprovalsPage() {
       <PageHeader
         eyebrow="Approvals"
         title="Training Nomination Approvals"
-        actions={
-          <div className="w-44">
-            <SearchableSelect
-              value={statusFilter}
-              options={[
-                { value: 'PENDING', label: 'Pending' },
-                { value: 'APPROVED', label: 'Approved' },
-                { value: 'REJECTED', label: 'Rejected' },
-                { value: 'RETURNED', label: 'Returned' },
-              ]}
-              onChange={(v) => setStatusFilter(String(v))}
-              placeholder="All"
-            />
-          </div>
-        }
       />
 
       <KPIGrid columns={3}>
@@ -170,7 +162,14 @@ export default function NominationApprovalsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No nominations in this queue." />
+      <StatusFilterTabs tabs={tabs} />
+      <DataTable
+        variant="card"
+        columns={columns}
+        data={tabs.filtered}
+        loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value} nominations.` : 'No nominations in this queue.'}
+      />
 
       <ConfirmDialog
         isOpen={confirm !== null}

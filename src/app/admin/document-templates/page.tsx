@@ -25,6 +25,7 @@ import {
   type Column,
 } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import TemplateLayoutEditor from '@/components/admin/TemplateLayoutEditor';
 import { LAYOUT_FIELDS } from '@/lib/document-template-layout';
 import { Eye, Upload } from 'lucide-react';
@@ -61,6 +62,12 @@ const GROUP_TABS = [
   { value: 'LETTERS', label: 'Letters' },
   { value: 'PASSES_REPORTS', label: 'Passes & Reports' },
 ];
+
+// Template state, mirrors statusOf() below: an active uploaded version, only inactive uploads, or nothing uploaded.
+const TEMPLATE_STATUSES = ['custom', 'uploaded_inactive', 'built_in'];
+const TEMPLATE_LABELS = { custom: 'Custom', uploaded_inactive: 'Uploaded · inactive', built_in: 'Built-in' };
+const TEMPLATE_TONES = { custom: 'success', uploaded_inactive: 'warning', built_in: 'neutral' } as const;
+const getTemplateState = (row: TemplateItem) => (row.active ? 'custom' : row.versions.length ? 'uploaded_inactive' : 'built_in');
 
 function shortDate(iso: string | null) {
   if (!iso) return '—';
@@ -107,10 +114,13 @@ export default function DocumentTemplatesPage() {
     void load();
   }, [load]);
 
-  const rows = useMemo(
+  const inGroup = useMemo(
     () => items.filter((i) => group === 'ALL' || i.group === group),
     [items, group],
   );
+  // Counts follow the selected group, so the status pills describe what that group holds.
+  const tabs = useStatusTabs(inGroup, getTemplateState, { statuses: TEMPLATE_STATUSES, labels: TEMPLATE_LABELS, tones: TEMPLATE_TONES, includeUnknown: false });
+  const rows = tabs.filtered;
 
   const upload = async () => {
     if (!uploadFor || !file) return;
@@ -237,8 +247,13 @@ export default function DocumentTemplatesPage() {
         clientPageSize={25}
         searchPlaceholder="Search document types…"
         filtersLead
-        filters={<StatusPillTabs items={GROUP_TABS} value={group} onChange={setGroup} idPrefix="doc-template-group" />}
-        emptyMessage="No document types in this group."
+        filters={
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <StatusPillTabs items={GROUP_TABS} value={group} onChange={setGroup} idPrefix="doc-template-group" />
+            <StatusPillTabs items={tabs.items} value={tabs.value} onChange={tabs.setValue} idPrefix="doc-template-status" />
+          </div>
+        }
+        emptyMessage="No document types match these filters."
         renderRowActions={(row) => (
           <>
             {(row.active ?? row.versions[0]) && (

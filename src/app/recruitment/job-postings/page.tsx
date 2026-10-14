@@ -6,8 +6,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface JdOption {
   id: number;
@@ -27,9 +28,18 @@ interface JobPosting {
 
 const labelClass = 'mb-1 block text-xs font-medium';
 
+// JobPosting.status: new postings are Open; the hiring approval queue works on Pending / Rejected.
+const POSTING_STATUSES = ['Open', 'Pending', 'Rejected'];
+const POSTING_TONES = { Open: 'success', Pending: 'warning', Rejected: 'danger' } as const;
+const getPostingStatus = (p: JobPosting) => p.status;
+
 export default function JobPostingsPage() {
   const toast = useToast();
   const [records, setRecords] = useState<JobPosting[]>([]);
+  // Server-paged + server-filtered (`status` param), so the pills carry no counts.
+  const tabs = useStatusTabs(records, getPostingStatus, { statuses: POSTING_STATUSES, tones: POSTING_TONES, includeUnknown: false, hideCounts: true });
+  // The hook lower-cases its value; the API matches the stored casing.
+  const status = POSTING_STATUSES.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -40,7 +50,7 @@ export default function JobPostingsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
       const res = await fetch(`/api/recruitment/job-postings?${params}`);
       if (!res.ok) throw new Error('Failed to fetch job postings');
       const json = await res.json();
@@ -51,7 +61,7 @@ export default function JobPostingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, search, status, toast]);
 
   useEffect(() => {
     fetchData();
@@ -80,6 +90,7 @@ export default function JobPostingsPage() {
           </Button>
         }
       />
+      <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="mb-0" />
       <DataTable
         variant="card"
         columns={columns}
@@ -93,7 +104,7 @@ export default function JobPostingsPage() {
         }}
         onPageChange={setPage}
         onDelete={(row) => setDeleteId(row.id)}
-        emptyMessage="No job postings yet."
+        emptyMessage={status ? `No ${status} job postings.` : 'No job postings yet.'}
       />
       {modalOpen && (
         <CreatePostingModal

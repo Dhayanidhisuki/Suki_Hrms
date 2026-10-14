@@ -20,8 +20,9 @@
 
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OtRow {
   id: number;
@@ -529,6 +530,10 @@ const HIST_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const HIST_TONES = { pending_hr: 'default' } as const;
+const getOtStatus = (r: OtRow) => r.otApprovalStatus;
+
 /**
  * What this approver has already decided. A day leaves both pending queues
  * the moment it is actioned, so without this the approver has no record of
@@ -536,6 +541,7 @@ const HIST_LABEL: Record<string, string> = {
  */
 function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useOtQueue('actioned');
+  const tabs = useStatusTabs(records, getOtStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   if (!visible) return null;
 
   const columns: Column<OtRow>[] = [
@@ -556,7 +562,10 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any overtime yet." highlightKey={highlightKey} />
+      <div className="px-4 pt-3">
+        <StatusFilterTabs tabs={tabs} />
+      </div>
+      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} overtime.` : 'You have not actioned any overtime yet.'} highlightKey={highlightKey} />
     </SectionCard>
   );
 }

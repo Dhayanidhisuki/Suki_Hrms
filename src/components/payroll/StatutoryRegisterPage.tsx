@@ -8,7 +8,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
@@ -41,6 +42,13 @@ interface RegisterResponse {
   totals: { gross: number; employeeShare: number; employerShare: number; total: number; count: number };
 }
 
+// Payroll-line statuses collapse to what matters for a statutory filing: lines that
+// count toward the totals (OK + PROCESSED) vs lines held out of them.
+const REGISTER_BUCKETS = ['payable', 'hold'];
+const REGISTER_LABELS = { payable: 'Payable', hold: 'On Hold' };
+const REGISTER_TONES = { payable: 'success', hold: 'warning' } as const;
+const getRegisterBucket = (r: RegisterRow) => (['OK', 'PROCESSED'].includes(r.status.toUpperCase()) ? 'payable' : r.status);
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default function StatutoryRegisterPage({ type, title, hasEmployerShare }: {
@@ -53,6 +61,9 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
   const [runId, setRunId] = useState<number | null>(null);
   const [data, setData] = useState<RegisterResponse | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const registerRows = useMemo(() => data?.rows ?? [], [data]);
+  const tabs = useStatusTabs(registerRows, getRegisterBucket, { statuses: REGISTER_BUCKETS, labels: REGISTER_LABELS, tones: REGISTER_TONES });
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -169,10 +180,11 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
           <p className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>Pick a payroll run to see the register.</p>
         ) : (
           <>
+            <StatusFilterTabs tabs={tabs} />
             <DataTable
               columns={columns}
-              data={data.rows}
-              emptyMessage="No payroll lines in this run."
+              data={tabs.filtered}
+              emptyMessage={tabs.value ? `No ${REGISTER_LABELS[tabs.value as keyof typeof REGISTER_LABELS]?.toLowerCase() ?? tabs.value} lines in this run.` : 'No payroll lines in this run.'}
             />
             {data.rows.length > 0 && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>

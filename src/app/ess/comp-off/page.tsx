@@ -12,7 +12,8 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import OtConversionPanel from '@/components/ess/OtConversionPanel';
-import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 
 interface CompOffRow {
   id: number;
@@ -46,7 +47,15 @@ const STATUS_LABEL: Record<string, string> = {
   pending_hr: 'Pending HR',
   approved: 'Approved',
   rejected: 'Rejected',
+  cancelled: 'Cancelled',
 };
+
+// The tab filter collapses the two-stage pending states into one 'Pending' tab
+// (the row badge still shows which stage); the statuses are a union of the
+// dedicated form's single stage and the leave-calendar flow's two stages.
+const COMPOFF_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'];
+const COMPOFF_PILL_TONES = { cancelled: 'neutral' } as const;
+const getCompOffTab = (r: { status: string }) => (r.status === 'pending_manager' || r.status === 'pending_hr' ? 'pending' : r.status);
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—');
 
@@ -57,6 +66,7 @@ function EssCompOffInner() {
   const [balance, setBalance] = useState<CompOffBalance | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getCompOffTab, { statuses: COMPOFF_STATUSES, labels: STATUS_LABEL, tones: COMPOFF_PILL_TONES });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -115,7 +125,17 @@ function EssCompOffInner() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No comp-off history yet." highlightKey={openId} />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} comp-off requests.` : 'No comp-off history yet.'}
+          highlightKey={openId}
+        />
+      </div>
 
       <OtConversionPanel />
     </div>

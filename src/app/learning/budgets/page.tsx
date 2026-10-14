@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Budget {
   id: number;
@@ -15,6 +16,12 @@ interface Budget {
 
 interface Department { id: number; name: string }
 
+// Active / Inactive on `isActive`, filtered client-side with counts (replaces
+// DataTable's built-in native select).
+const ACTIVE_STATUSES = ['ACTIVE', 'INACTIVE'];
+const ACTIVE_TONES = { inactive: 'neutral' } as const;
+const getBudgetStatus = (r: Budget) => (r.isActive ? 'ACTIVE' : 'INACTIVE');
+
 export default function BudgetsPage() {
   const [records, setRecords] = useState<Budget[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -25,6 +32,8 @@ export default function BudgetsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getBudgetStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
 
   const deptName = (id: number | null) => departments.find((d) => d.id === id)?.name ?? 'All Departments';
   const money = (v: string | number) => `₹${Number(v).toLocaleString('en-IN')}`;
@@ -130,13 +139,14 @@ export default function BudgetsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         clientPaging
-        statusFilterKey="isActive"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value} budgets.` : 'No budgets found.'}
         onEdit={(r) => {
           setEditingId(r.id);
           setInitialValues({

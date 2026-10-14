@@ -11,8 +11,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
+import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 /** Both approval stages read as "pending" to the generic status vocabulary, but which one a row is in changes who can act on it — worth its own two-way color split rather than one shared "pending" tone. */
 function stageTone(status: string | undefined): BadgeTone {
@@ -36,12 +37,20 @@ interface LeaveApplicationRow {
   leaveMaster: { code: string; name: string };
 }
 
+// The queue holds both approval stages; "Pending" (the catch-all tab) is the whole queue.
+const STAGE_STATUSES = ['pending_manager', 'pending_hr'];
+const STAGE_LABELS = { pending_manager: 'With Manager', pending_hr: 'With HR' };
+const STAGE_TONES = { pending_hr: 'default' } as const;
+const getStage = (r: LeaveApplicationRow) => r.status;
+
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 export default function LeaveApprovalPage() {
   const toast = useToast();
   const [records, setRecords] = useState<LeaveApplicationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const tabs = useStatusTabs(records, getStage, { statuses: STAGE_STATUSES, labels: STAGE_LABELS, tones: STAGE_TONES, allLabel: 'Pending' });
+  const visible = tabs.filtered;
   const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
 
@@ -69,21 +78,23 @@ export default function LeaveApprovalPage() {
     fetchData();
   }, [fetchData]);
 
-  // Drop selections for rows that are no longer in the queue — after a bulk
-  // action the approved ones disappear, and a stale id would be re-sent.
+  // Drop selections for rows that are no longer in view — after a bulk
+  // action the approved ones disappear, and a stale id would be re-sent. Rows
+  // hidden by a stage tab leave the selection too, so a bulk action only ever
+  // touches what the user can see.
   useEffect(() => {
     setSelectedIds((prev) => {
-      const live = new Set(records.map((r) => r.id));
+      const live = new Set(visible.map((r) => r.id));
       const next = new Set([...prev].filter((id) => live.has(id)));
       return next.size === prev.size ? prev : next;
     });
-  }, [records]);
+  }, [visible]);
 
-  const allSelected = records.length > 0 && selectedIds.size === records.length;
+  const allSelected = visible.length > 0 && selectedIds.size === visible.length;
   const someSelected = selectedIds.size > 0 && !allSelected;
 
   const toggleAll = () => {
-    setSelectedIds(allSelected ? new Set() : new Set(records.map((r) => r.id)));
+    setSelectedIds(allSelected ? new Set() : new Set(visible.map((r) => r.id)));
   };
   const toggleOne = (id: number) => {
     setSelectedIds((prev) => {
@@ -146,7 +157,7 @@ export default function LeaveApprovalPage() {
             checked={allSelected}
             indeterminate={someSelected}
             onChange={toggleAll}
-            disabled={records.length === 0}
+            disabled={visible.length === 0}
             aria-label="Select all"
           />
         ),
@@ -180,7 +191,7 @@ export default function LeaveApprovalPage() {
     ],
     // toggleAll/toggleOne are stable enough for this table's size; the
     // checkbox state is what actually needs to re-render.
-    [records, selectedIds, allSelected, someSelected] // eslint-disable-line react-hooks/exhaustive-deps
+    [visible, selectedIds, allSelected, someSelected] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   return (
@@ -206,12 +217,15 @@ export default function LeaveApprovalPage() {
       />
 
       <SectionCard title="Pending Applications" count={loading ? undefined : records.length} flush>
+        <div className="px-4 pt-3">
+          <StatusFilterTabs tabs={tabs} />
+        </div>
         <DataTable
           columns={columns}
-          data={records}
+          data={visible}
           loading={loading}
           zebra
-          emptyMessage="No pending leave applications."
+          emptyMessage={tabs.value ? `No leave applications ${STAGE_LABELS[tabs.value as keyof typeof STAGE_LABELS]?.toLowerCase() ?? tabs.value}.` : 'No pending leave applications.'}
           renderRowActions={(row) => (
             <div className="inline-flex items-center gap-1.5">
               <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>Approve</Button>

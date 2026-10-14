@@ -7,8 +7,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, SearchableSelect, useToast, periodStatusTone, type Column } from '@/components/ui';
+import { DataTable, StatusBadge, StatusFilterTabs, PageHeader, SectionCard, KPICard, KPIGrid, SearchableSelect, useToast, periodStatusTone, type Column } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 /** Days short of `totalWorkingDays` before a Payable shortfall counts as a genuine exception rather than routine LOP. */
 const PAYABLE_SHORTFALL_THRESHOLD = 3;
@@ -80,12 +81,18 @@ const columns: Column<TimeOfficeRow>[] = [
   },
 ];
 
+// Period lifecycle. Freeze/reopen can target a single employee, so a month is not always one status.
+const PERIOD_STATUSES = ['OPEN', 'FINALIZED', 'FROZEN', 'READY_FOR_PAYROLL'];
+const PERIOD_TONES = { open: 'warning', finalized: 'default', frozen: 'success', ready_for_payroll: 'success' } as const;
+const getPeriodStatus = (r: TimeOfficeRow) => r.summaryStatus;
+
 export default function TimeOfficeFinalPage() {
   const toast = useToast();
   const [rows, setRows] = useState<TimeOfficeRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [month, setMonth] = useState(new Date().getUTCMonth() + 1);
+  const tabs = useStatusTabs(rows, getPeriodStatus, { statuses: PERIOD_STATUSES, tones: PERIOD_TONES });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -106,14 +113,6 @@ export default function TimeOfficeFinalPage() {
   const exceedsCapCount = rows.filter((r) => r.exceedsWeeklyCap).length;
   const openCount = rows.filter((r) => r.summaryStatus === 'OPEN').length;
   const totalLopDays = rows.reduce((sum, r) => sum + r.lopDays, 0);
-
-  // Freeze/reopen can target a single employee, so status is not always
-  // uniform across the period — this breaks it down instead of repeating one
-  // word per row down the whole Status column.
-  const statusCounts = rows.reduce<Record<string, number>>((acc, r) => {
-    acc[r.summaryStatus] = (acc[r.summaryStatus] ?? 0) + 1;
-    return acc;
-  }, {});
 
   return (
     <div className="space-y-6">
@@ -151,26 +150,20 @@ export default function TimeOfficeFinalPage() {
         <KPICard label="Exceed Weekly OT Cap" value={exceedsCapCount} tone={exceedsCapCount > 0 ? 'danger' : 'success'} />
       </KPIGrid>
 
-      {/* Period status breakdown — replaces repeating the status word down every row */}
-      {!loading && rows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Period status:</span>
-          {Object.entries(statusCounts).map(([status, count]) => (
-            <StatusBadge key={status} tone={periodStatusTone(status)} size="sm">
-              {count} {status}
-            </StatusBadge>
-          ))}
-        </div>
-      )}
-
       {/* Grid */}
       <SectionCard title="Employees" count={loading ? undefined : rows.length} flush>
+        {/* Period status filter — replaces repeating the status word down every row */}
+        {!loading && (rows.length > 0 || tabs.value) && (
+          <div className="px-4 pt-3">
+            <StatusFilterTabs tabs={tabs} />
+          </div>
+        )}
         <DataTable
           variant="card"
-          data={rows}
+          data={tabs.filtered}
           loading={loading}
           columns={columns}
-          emptyMessage="No attendance data for this period"
+          emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} summaries for this period` : 'No attendance data for this period'}
           zebra
         />
       </SectionCard>

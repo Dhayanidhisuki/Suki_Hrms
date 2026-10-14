@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface SkillLevel {
   id: number;
@@ -57,12 +58,11 @@ const views = [
   { label: 'Skill-wise', value: 'skill' },
 ];
 
-const gapStatuses = [
-  { label: 'All', value: '' },
-  { label: 'Met', value: 'met' },
-  { label: 'Open', value: 'open' },
-  { label: 'Critical', value: 'critical' },
-];
+// Gap tabs filter client-side (counts come from the fetched rows); the other
+// filters still go to the API.
+const GAP_STATUSES = ['critical', 'open', 'met'];
+const GAP_PILL_TONES = { critical: 'danger', open: 'warning', met: 'success' } as const;
+const getGapStatus = (r: MatrixRow) => r.gapStatus;
 
 const GAP_TONE: Record<'met' | 'open' | 'critical', BadgeTone> = {
   met: 'success',
@@ -76,7 +76,6 @@ export default function SkillMatrixPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState('employee');
-  const [gapStatus, setGapStatus] = useState('');
   const [search, setSearch] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [designationId, setDesignationId] = useState('');
@@ -88,6 +87,8 @@ export default function SkillMatrixPage() {
   const [skillLevels, setSkillLevels] = useState<SkillLevel[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<MatrixRow | null>(null);
+
+  const tabs = useStatusTabs(records, getGapStatus, { statuses: GAP_STATUSES, tones: GAP_PILL_TONES });
 
   useEffect(() => {
     const loadLevels = async () => {
@@ -127,7 +128,6 @@ export default function SkillMatrixPage() {
       setError(null);
       try {
         const params = new URLSearchParams({ view });
-        if (gapStatus) params.set('gapStatus', gapStatus);
         if (search) params.set('search', search);
         if (departmentId) params.set('departmentId', departmentId);
         if (designationId) params.set('designationId', designationId);
@@ -149,7 +149,7 @@ export default function SkillMatrixPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [view, gapStatus, search, departmentId, designationId, locationId, myTeam]);
+  }, [view, search, departmentId, designationId, locationId, myTeam]);
 
   const handleEdit = (row: MatrixRow) => {
     setEditingRow(row);
@@ -318,12 +318,14 @@ export default function SkillMatrixPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <SectionCard title="Skill Gaps" count={loading ? undefined : records.length} flush>
+      <StatusFilterTabs tabs={tabs} />
+      <SectionCard title="Skill Gaps" count={loading ? undefined : tabs.filtered.length} flush>
         <DataTable
           variant="card"
           columns={columns}
-          data={records}
+          data={tabs.filtered}
           loading={loading}
+          emptyMessage={tabs.value ? `No ${tabs.value} skill gaps.` : undefined}
           onEdit={handleEdit}
           searchValue={search}
           searchPlaceholder="Search employee or skill..."
@@ -336,14 +338,6 @@ export default function SkillMatrixPage() {
                   options={views}
                   onChange={(v) => { if (v !== '') setView(String(v)); }}
                   placeholder="View"
-                />
-              </div>
-              <div className="w-32">
-                <SearchableSelect
-                  value={gapStatus}
-                  options={gapStatuses.filter((s) => s.value !== '')}
-                  onChange={(v) => setGapStatus(String(v))}
-                  placeholder="All"
                 />
               </div>
               <div className="w-44">

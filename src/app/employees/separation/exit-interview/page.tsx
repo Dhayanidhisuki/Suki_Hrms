@@ -10,10 +10,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Button, DataTable, FormModal, PageHeader, SectionCard, Spinner,
-  StatusBadge, statusTone, useToast, type Column, type FieldDef,
+  StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef,
 } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Separation {
   id: number;
@@ -41,9 +42,14 @@ const EXIT_TYPES = [
   { label: 'Other', value: 'other' },
 ];
 
+const CLEARANCE_STATUSES = ['PENDING', 'CLEARED'];
+const CLEARANCE_TONES = { PENDING: 'warning', CLEARED: 'success' } as const;
+const getClearanceStatus = (r: Separation) => r.clearanceStatus;
+
 export default function ExitInterviewPage() {
   const toast = useToast();
   const [rows, setRows] = useState<Separation[]>([]);
+  const tabs = useStatusTabs(rows, getClearanceStatus, { statuses: CLEARANCE_STATUSES, tones: CLEARANCE_TONES });
   const [employees, setEmployees] = useState<EmployeeRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -135,7 +141,14 @@ export default function ExitInterviewPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No separations recorded yet." />
+          <>
+            <StatusFilterTabs tabs={tabs} />
+            <DataTable
+              columns={columns}
+              data={tabs.filtered}
+              emptyMessage={tabs.value ? `No separations with ${tabs.value} clearance.` : 'No separations recorded yet.'}
+            />
+          </>
         )}
       </SectionCard>
 

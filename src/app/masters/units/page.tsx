@@ -19,6 +19,8 @@ const extraColumns: Column<SimpleMaster>[] = [
   { key: 'address', label: 'Address', render: (row) => (row.address as string | null) ?? '—' },
 ];
 
+const FILTER_COLUMNS = [{ key: 'company', label: 'Companies' }];
+
 export default function UnitsPage() {
   const [companyOptions, setCompanyOptions] = useState<FieldOption[]>([]);
   const { stats } = useModuleStats('units');
@@ -64,6 +66,7 @@ export default function UnitsPage() {
         namePlaceholder="e.g. Chennai Plant"
         detailFields={detailFields}
         extraColumns={extraColumns}
+        filterColumns={FILTER_COLUMNS}
         extraInitialValues={(row) => ({
           companyId: row.companyId as number,
           gstNumber: (row.gstNumber as string | null) ?? '',

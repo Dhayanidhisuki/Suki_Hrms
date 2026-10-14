@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, DataTable, Field, OverlayModal, PageHeader, StatusBadge, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { DOCUMENT_CATEGORIES, DOCUMENT_CLASSES, OWNER_ENTITY_TYPES } from '@/lib/platform/document/rules';
 import {
   BUSINESS_CATEGORY_LABELS,
@@ -28,6 +29,10 @@ interface DocType {
   isActive: boolean;
 }
 
+const TYPE_STATUSES = ['active', 'inactive'];
+const TYPE_TONES = { active: 'success', inactive: 'neutral' } as const;
+const getTypeStatus = (r: DocType) => (r.isActive ? 'active' : 'inactive');
+
 const emptyForm = {
   code: '',
   name: '',
@@ -52,6 +57,8 @@ export default function DocumentTypesPage() {
   const [editing, setEditing] = useState<DocType | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+
+  const tabs = useStatusTabs(rows, getTypeStatus, { statuses: TYPE_STATUSES, tones: TYPE_TONES });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -167,12 +174,13 @@ export default function DocumentTypesPage() {
         </Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
+      <StatusFilterTabs tabs={tabs} className="" />
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No document types. Seed types or add one."
+        emptyMessage={tabs.value ? `No ${tabs.value} document types.` : 'No document types. Seed types or add one.'}
         onEdit={openEdit}
         rowKey={(r) => r.id}
       />

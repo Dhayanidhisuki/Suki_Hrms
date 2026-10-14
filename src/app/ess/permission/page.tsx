@@ -9,7 +9,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -30,7 +31,8 @@ const STATUS_LABEL: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
 };
-
+const PERMISSION_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const getPermissionStatus = (r: { status: string }) => r.status;
 
 function formatWallClockTime(iso: string | null): string {
   if (!iso) return '—';
@@ -76,6 +78,7 @@ function PermissionRequestsInner() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getPermissionStatus, { statuses: PERMISSION_STATUSES, labels: STATUS_LABEL });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -167,7 +170,17 @@ function PermissionRequestsInner() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} highlightKey={highlightKey} emptyMessage="No permission requests yet." />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          highlightKey={highlightKey}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} permission requests.` : 'No permission requests yet.'}
+        />
+      </div>
 
       <PermissionModal
         isOpen={modalOpen}

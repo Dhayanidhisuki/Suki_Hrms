@@ -12,6 +12,8 @@ import type { FieldOption } from '@/components/ui';
 import { Layers, Users } from 'lucide-react';
 import { useModuleStats } from '@/hooks/useModuleStats';
 
+const FILTER_COLUMNS = [{ key: 'grade', label: 'Grades' }];
+
 export default function LevelsPage() {
   const [gradeOptions, setGradeOptions] = useState<FieldOption[]>([]);
   const { stats } = useModuleStats('levels');
@@ -47,6 +49,7 @@ export default function LevelsPage() {
         apiPath="/api/masters/levels"
         mastersGroup="org"
         autoCode
+        filterColumns={FILTER_COLUMNS}
         codeLabel="Level Code"
         nameLabel="Level Name"
         extraFields={[{ name: 'gradeId', label: 'Grade', type: 'select', required: true, options: gradeOptions }]}

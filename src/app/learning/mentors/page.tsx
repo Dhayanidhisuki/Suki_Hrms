@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Mentor { id: number; name: string; role: string | null; expertise: string | null; email: string | null; phone: string | null; startDate: string | null; endDate: string | null; }
 
@@ -19,6 +20,11 @@ const fields: FieldDef[] = [
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
+// Derived from endDate (no end date, or one still in the future = Active), like the Active KPI.
+const MENTOR_STATUSES = ['ACTIVE', 'ENDED'];
+const MENTOR_TONES = { ended: 'neutral' } as const;
+const getMentorStatus = (r: Mentor) => (!r.endDate || new Date(r.endDate) >= new Date() ? 'ACTIVE' : 'ENDED');
+
 export default function MentorsPage() {
   const [records, setRecords] = useState<Mentor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,6 +34,8 @@ export default function MentorsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getMentorStatus, { statuses: MENTOR_STATUSES, tones: MENTOR_TONES });
 
   useEffect(() => {
     let mounted = true;
@@ -90,7 +98,8 @@ export default function MentorsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={(row) => {
+      <StatusFilterTabs tabs={tabs} />
+      <DataTable variant="card" clientPaging columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} mentors.` : 'No mentors found.'} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, role: row.role ?? '', expertise: row.expertise ?? '', email: row.email ?? '', phone: row.phone ?? '', startDate: row.startDate ? row.startDate.slice(0, 10) : '', endDate: row.endDate ? row.endDate.slice(0, 10) : '' });
         setModalOpen(true);

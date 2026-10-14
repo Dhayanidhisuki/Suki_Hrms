@@ -9,9 +9,10 @@
  * as the employee's own My Requests page.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { DataTable, type Column } from '@/components/ui';
+import { DataTable, StatusFilterTabs, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import LeaveTypeKpiCard, { leaveCardColor } from '@/components/ess/LeaveTypeKpiCard';
 
 interface DayRow {
@@ -60,6 +61,20 @@ const STATUS_COLOR: Record<string, string> = {
   HalfDay: '#f5a623',
 };
 
+// Day-status tabs: lifecycle-ish order, and only statuses the month actually
+// has (a month rarely has all of them, so zero-count tabs would just be noise).
+const DAY_STATUSES = ['Present', 'Absent', 'HalfDay', 'Leave', 'WeeklyOff', 'Holiday', 'LOP', 'OnDuty', 'MissingPunch', 'Permission'];
+const DAY_STATUS_LABELS: Record<string, string> = {
+  HalfDay: 'Half Day',
+  WeeklyOff: 'Weekly Off',
+  OnDuty: 'On Duty',
+  MissingPunch: 'Missing Punch',
+};
+// Pill tones are looked up by the lower-cased status; same colours as the row text.
+const DAY_PILL_TONES = { onduty: 'success', lop: 'danger', missingpunch: 'danger', permission: 'warning' } as const;
+const getDayStatus = (d: DayRow) => d.status;
+const EMPTY_DAYS: DayRow[] = [];
+
 export default function TeamMemberAttendancePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -69,6 +84,10 @@ export default function TeamMemberAttendancePage() {
   const [data, setData] = useState<AttendanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const days = data?.days ?? EMPTY_DAYS;
+  const dayStatuses = useMemo(() => DAY_STATUSES.filter((st) => days.some((d) => d.status === st)), [days]);
+  const tabs = useStatusTabs(days, getDayStatus, { statuses: dayStatuses, labels: DAY_STATUS_LABELS, tones: DAY_PILL_TONES });
+  const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
 
   useEffect(() => {
     let cancelled = false;
@@ -163,13 +182,16 @@ export default function TeamMemberAttendancePage() {
         </div>
       )}
 
-      <DataTable
-        columns={columns}
-        data={data?.days ?? []}
-        loading={loading}
-        rowKey={(d) => d.id}
-        emptyMessage={error ?? 'No attendance recorded for this month.'}
-      />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          rowKey={(d) => d.id}
+          emptyMessage={error ?? (tabs.value ? `No ${tabLabel.toLowerCase()} days this month.` : 'No attendance recorded for this month.')}
+        />
+      </div>
     </div>
   );
 }

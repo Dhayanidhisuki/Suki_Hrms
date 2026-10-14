@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Nomination {
   id: number;
@@ -51,20 +52,18 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   CANCELLED: 'neutral',
 };
 
-const STATUS_OPTIONS = [
-  { value: 'PENDING', label: 'Pending' },
-  { value: 'APPROVED', label: 'Approved' },
-  { value: 'REJECTED', label: 'Rejected' },
-  { value: 'CANCELLED', label: 'Cancelled' },
-  { value: 'RETURNED', label: 'Returned' },
-  { value: 'NOMINATED', label: 'Nominated' },
-];
+// Nomination lifecycle. The list is server-paged, so the pills carry no counts
+// and the selected status goes to the API as `status`.
+const NOMINATION_STATUSES = ['PENDING', 'NOMINATED', 'RETURNED', 'APPROVED', 'REJECTED', 'CANCELLED'];
+const NOMINATION_TONES = { cancelled: 'neutral' } as const;
+const getNominationStatus = (n: Nomination) => n.status;
 
 export default function NominationsPage() {
   const [records, setRecords] = useState<Nomination[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState('');
+  const tabs = useStatusTabs<Nomination>([], getNominationStatus, { statuses: NOMINATION_STATUSES, tones: NOMINATION_TONES, initial: 'PENDING', hideCounts: true });
+  const statusFilter = tabs.value.toUpperCase();
   const [myTeam, setMyTeam] = useState(false);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
@@ -224,6 +223,7 @@ export default function NominationsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusPillTabs items={tabs.items} value={tabs.value} onChange={(v) => { tabs.setValue(v); setPage(1); }} className="mb-3" />
       <DataTable
         variant="card"
         columns={columns}
@@ -232,16 +232,9 @@ export default function NominationsPage() {
         loading={loading}
         onPageChange={setPage}
         onDelete={(row) => setDeleteId(row.id)}
+        emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} nominations` : 'No nominations found'}
         filters={
           <>
-            <div className="w-44">
-              <SearchableSelect
-                value={statusFilter}
-                options={STATUS_OPTIONS}
-                onChange={(v) => { setStatusFilter(String(v)); setPage(1); }}
-                placeholder="All Status"
-              />
-            </div>
             <Checkbox
               checked={myTeam}
               onChange={(c) => { setMyTeam(c); setPage(1); }}

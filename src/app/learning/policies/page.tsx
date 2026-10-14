@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Policy {
   id: number;
@@ -40,6 +41,12 @@ const fields: FieldDef[] = [
   { name: 'remarks', label: 'Remarks', type: 'textarea' },
 ];
 
+// Active / Inactive on `isActive`, filtered client-side with counts (replaces
+// DataTable's built-in native select).
+const ACTIVE_STATUSES = ['ACTIVE', 'INACTIVE'];
+const ACTIVE_TONES = { inactive: 'neutral' } as const;
+const getPolicyStatus = (r: Policy) => (r.isActive ? 'ACTIVE' : 'INACTIVE');
+
 export default function PoliciesPage() {
   const [records, setRecords] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,6 +56,8 @@ export default function PoliciesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getPolicyStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
 
   useEffect(() => {
     let mounted = true;
@@ -124,13 +133,14 @@ export default function PoliciesPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         clientPaging
-        statusFilterKey="isActive"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value} policies.` : 'No policies found.'}
         onEdit={(r) => {
           setEditingId(r.id);
           setInitialValues({

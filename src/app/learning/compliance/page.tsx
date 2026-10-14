@@ -6,11 +6,12 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Row {
   id: number;
@@ -33,19 +34,26 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   EXEMPTED: 'neutral',
 };
 
+// Compliance is derived server-side per mandatory nomination; the whole list is
+// fetched once and the tabs filter it here.
+const COMPLIANCE_STATUSES = ['NOT_STARTED', 'PENDING', 'OVERDUE', 'COMPLIANT', 'NOT_COMPLETED', 'EXEMPTED'];
+const COMPLIANCE_TONES = { not_started: 'default', compliant: 'success', overdue: 'danger', not_completed: 'danger', pending: 'warning', exempted: 'neutral' } as const;
+const getCompliance = (r: Row) => r.compliance;
+
 export default function CompliancePage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [kpis, setKpis] = useState({ total: 0, compliant: 0, overdue: 0, notStarted: 0, pending: 0 });
-  const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const tabs = useStatusTabs(rows, getCompliance, { statuses: COMPLIANCE_STATUSES, tones: COMPLIANCE_TONES });
 
   useEffect(() => {
     let mounted = true;
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/training-compliance${status ? `?status=${status}` : ''}`);
+        const res = await fetch('/api/training-compliance');
         if (!res.ok) throw new Error('Failed to load');
         const json = await res.json();
         if (!mounted) return;
@@ -59,7 +67,7 @@ export default function CompliancePage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [status]);
+  }, []);
 
   const columns: Column<Row>[] = [
     { key: 'employeeCode', label: 'Code' },
@@ -133,22 +141,13 @@ export default function CompliancePage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No mandatory training assignments."
-        filters={
-          <div className="w-48">
-            <SearchableSelect
-              value={status}
-              options={Object.keys(STATUS_TONE).map((s) => ({ value: s, label: s.replace('_', ' ') }))}
-              onChange={(v) => setStatus(String(v))}
-              placeholder="All Statuses"
-            />
-          </div>
-        }
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} mandatory training assignments.` : 'No mandatory training assignments.'}
       />
     </div>
   );

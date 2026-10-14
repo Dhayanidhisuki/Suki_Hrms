@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Users, Layers, ListChecks } from 'lucide-react';
-import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, EmptyState, OverlayModal, useToast } from '@/components/ui';
+import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, EmptyState, OverlayModal, useToast } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface BenefitEmployee {
   id: number;
@@ -49,6 +50,9 @@ interface PetrolEntry {
   rejectionReason: string | null;
 }
 
+const PETROL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
+const getPetrolStatus = (e: PetrolEntry) => e.status;
+
 export default function BenefitsOverviewPage() {
   const toast = useToast();
   const [data, setData] = useState<OverviewResponse | null>(null);
@@ -57,7 +61,7 @@ export default function BenefitsOverviewPage() {
   const [selectedBenefit, setSelectedBenefit] = useState<BenefitSummary | null>(null);
 
   const [petrolEntries, setPetrolEntries] = useState<PetrolEntry[]>([]);
-  const [petrolTab, setPetrolTab] = useState<'PENDING' | 'ALL'>('PENDING');
+  const petrolTabs = useStatusTabs(petrolEntries, getPetrolStatus, { statuses: PETROL_STATUSES, initial: 'pending' });
   const [actingId, setActingId] = useState<number | null>(null);
   const [rejectingEntry, setRejectingEntry] = useState<PetrolEntry | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -190,24 +194,8 @@ export default function BenefitsOverviewPage() {
         <SectionCard
           title="Petrol Expense Claims"
           count={petrolEntries.filter((e) => e.status === 'PENDING').length}
-          actions={
-            <div className="flex rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
-              {(['PENDING', 'ALL'] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setPetrolTab(t)}
-                  className="px-3 py-1.5 text-xs font-medium"
-                  style={{
-                    backgroundColor: petrolTab === t ? 'var(--primary)' : 'transparent',
-                    color: petrolTab === t ? '#fff' : 'var(--text-secondary)',
-                  }}
-                >
-                  {t === 'PENDING' ? 'Pending' : 'All'}
-                </button>
-              ))}
-            </div>
-          }
         >
+          <StatusFilterTabs tabs={petrolTabs} />
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -218,9 +206,7 @@ export default function BenefitsOverviewPage() {
                 </tr>
               </thead>
               <tbody>
-                {petrolEntries
-                  .filter((e) => (petrolTab === 'PENDING' ? e.status === 'PENDING' : true))
-                  .map((e) => (
+                {petrolTabs.filtered.map((e) => (
                     <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)' }}>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                         {e.employeeName}
@@ -272,8 +258,8 @@ export default function BenefitsOverviewPage() {
                   ))}
               </tbody>
             </table>
-            {petrolEntries.filter((e) => (petrolTab === 'PENDING' ? e.status === 'PENDING' : true)).length === 0 && (
-              <div className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>No pending claims.</div>
+            {petrolTabs.filtered.length === 0 && (
+              <div className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>{petrolTabs.value ? `No ${petrolTabs.value} claims.` : 'No claims.'}</div>
             )}
           </div>
         </SectionCard>

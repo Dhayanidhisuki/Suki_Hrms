@@ -11,9 +11,10 @@
 import { Eye, Pencil } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge,
+  Alert, Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
   type Column, type BadgeTone, RowAction,
 } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import WeightageBuilder, { type BuilderKra, type MasterKpi, type MasterKra } from '@/components/performance/WeightageBuilder';
 
 interface TemplateKpi {
@@ -56,6 +57,9 @@ const STATUS_TONE: Record<TemplateRow['status'], BadgeTone> = {
   INACTIVE: 'danger',
 };
 
+const TEMPLATE_STATUSES = ['DRAFT', 'ACTIVE', 'INACTIVE'];
+const getTemplateStatus = (t: TemplateRow) => t.status;
+
 type Header = {
   name: string;
   description: string;
@@ -82,7 +86,6 @@ export default function GoalTemplatesPage() {
   const [search, setSearch] = useState('');
   const [filterDept, setFilterDept] = useState('');
   const [filterDesig, setFilterDesig] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
 
   const [mode, setMode] = useState<Mode>('list');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -90,6 +93,10 @@ export default function GoalTemplatesPage() {
   const [lines, setLines] = useState<BuilderKra[]>([]);
   const [saving, setSaving] = useState(false);
   const [deactivateId, setDeactivateId] = useState<number | null>(null);
+
+  // Server-filtered by `status`, so no per-status counts; the hook just carries the selected tab.
+  const tabs = useStatusTabs(templates, getTemplateStatus, { statuses: TEMPLATE_STATUSES, includeUnknown: false, hideCounts: true });
+  const filterStatus = tabs.value.toUpperCase();
 
   const fetchTemplates = useCallback(async () => {
     setLoading(true);
@@ -262,6 +269,8 @@ export default function GoalTemplatesPage() {
         <Alert tone="warning">Define active KRAs and KPIs before building a template.</Alert>
       )}
 
+      {!building && <StatusFilterTabs tabs={tabs} />}
+
       {building ? (
         <SectionCard title={mode === 'create' ? 'New template' : mode === 'view' ? `View ${header.name}` : `Edit ${header.name}`}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -345,7 +354,7 @@ export default function GoalTemplatesPage() {
           searchValue={search}
           searchPlaceholder="Search code or name"
           onSearchChange={setSearch}
-          emptyMessage="No templates yet. Add one to reuse a KRA/KPI set across employees."
+          emptyMessage={tabs.value ? `No ${tabs.value} templates` : 'No templates yet. Add one to reuse a KRA/KPI set across employees.'}
           filters={
             <>
               <div className="w-44">
@@ -362,18 +371,6 @@ export default function GoalTemplatesPage() {
                   options={designations.map((d) => ({ value: d.id, label: d.name }))}
                   onChange={(v) => setFilterDesig(String(v))}
                   placeholder="All designations"
-                />
-              </div>
-              <div className="w-36">
-                <SearchableSelect
-                  value={filterStatus}
-                  options={[
-                    { value: 'DRAFT', label: 'Draft' },
-                    { value: 'ACTIVE', label: 'Active' },
-                    { value: 'INACTIVE', label: 'Inactive' },
-                  ]}
-                  onChange={(v) => setFilterStatus(String(v))}
-                  placeholder="All statuses"
                 />
               </div>
             </>

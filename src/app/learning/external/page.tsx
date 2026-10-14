@@ -6,11 +6,12 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ExtTraining {
   id: number;
@@ -77,6 +78,13 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   UNPAID: 'danger',
 };
 
+// Tabs follow the §21 workflow. SUBMITTED and UNDER_REVIEW are both "waiting on a
+// reviewer", so they share one In Review tab.
+const EXT_STATUSES = ['PLANNED', 'IN_REVIEW', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'RETURNED', 'REJECTED', 'CANCELLED'];
+const EXT_LABELS = { in_review: 'In Review' };
+const EXT_TONES = { planned: 'default', in_review: 'warning', in_progress: 'warning', returned: 'warning', cancelled: 'neutral' } as const;
+const getExtStatus = (r: ExtTraining) => (r.status === 'SUBMITTED' || r.status === 'UNDER_REVIEW' ? 'IN_REVIEW' : r.status);
+
 // §21 workflow actions offered per status.
 const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVariant }[]> = {
   PLANNED: [{ action: 'SUBMIT', label: 'Submit', variant: 'primary' }],
@@ -117,6 +125,8 @@ export default function ExternalTrainingsPage() {
   // instead of window.prompt.
   const [actionConfirm, setActionConfirm] = useState<{ id: number; action: string; label: string } | null>(null);
   const [actionReason, setActionReason] = useState('');
+
+  const tabs = useStatusTabs(rows, getExtStatus, { statuses: EXT_STATUSES, labels: EXT_LABELS, tones: EXT_TONES });
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -308,14 +318,15 @@ export default function ExternalTrainingsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={tabs.filtered}
         loading={loading}
         onEdit={(r) => { setEditing(r); setModalOpen(true); }}
         onDelete={(r) => setDeleteId(r.id)}
-        emptyMessage="No external trainings yet."
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} external trainings.` : 'No external trainings yet.'}
       />
 
       <FormModal

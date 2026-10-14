@@ -7,11 +7,12 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Idp {
   id: number;
@@ -44,19 +45,24 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   CANCELLED: 'neutral',
 };
 
+const IDP_STATUSES = ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
+const IDP_TONES = { active: 'default', cancelled: 'neutral' } as const;
+const getIdpStatus = (r: Idp) => r.status;
+
 export default function IdpPage() {
   const [rows, setRows] = useState<Idp[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Idp | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [refresh, setRefresh] = useState(0);
 
+  const tabs = useStatusTabs(rows, getIdpStatus, { statuses: IDP_STATUSES, tones: IDP_TONES, initial: 'ACTIVE' });
+
   useEffect(() => {
     let mounted = true;
-    fetch(`/api/idp${statusFilter ? `?status=${statusFilter}` : ''}`)
+    fetch('/api/idp')
       .then(async (r) => {
         if (!r.ok) throw new Error('Failed');
         return r.json();
@@ -65,7 +71,7 @@ export default function IdpPage() {
       .catch((e) => { if (mounted) setError(e.message); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
-  }, [statusFilter, refresh]);
+  }, [refresh]);
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
     const res = await fetch(editing ? `/api/idp/${editing.id}` : '/api/idp', {
@@ -155,24 +161,15 @@ export default function IdpPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={tabs.filtered}
         loading={loading}
         onEdit={(r) => { setEditing(r); setModalOpen(true); }}
         onDelete={(r) => setDeleteId(r.id)}
-        emptyMessage="No development plans yet."
-        filters={
-          <div className="w-44">
-            <SearchableSelect
-              value={statusFilter}
-              options={Object.keys(STATUS_TONE).map((s) => ({ value: s, label: s.replace('_', ' ') }))}
-              onChange={(v) => setStatusFilter(String(v))}
-              placeholder="All Statuses"
-            />
-          </div>
-        }
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} development plans.` : 'No development plans yet.'}
       />
 
       <FormModal

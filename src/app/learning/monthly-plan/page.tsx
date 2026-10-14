@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface PlanLine {
   id: number;
@@ -49,6 +50,12 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   POSTPONED: 'warning',
 };
 
+// Monthly-plan lifecycle. The list is server-paged: pills carry no counts and
+// the selected status goes to the API as `status`.
+const PLAN_STATUSES = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'POSTPONED', 'CANCELLED'];
+const PLAN_TONES = { draft: 'neutral', cancelled: 'neutral', in_progress: 'warning', under_review: 'warning', postponed: 'warning', scheduled: 'default' } as const;
+const getPlanStatus = (p: MonthlyPlan) => p.status;
+
 // Actions offered per status (mirrors API TRANSITIONS).
 const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVariant }[]> = {
   DRAFT: [{ action: 'SUBMIT', label: 'Submit', variant: 'primary' }],
@@ -92,7 +99,8 @@ export default function MonthlyPlanPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear()));
-  const [status, setStatus] = useState('');
+  const tabs = useStatusTabs<MonthlyPlan>([], getPlanStatus, { statuses: PLAN_STATUSES, tones: PLAN_TONES, initial: 'DRAFT', hideCounts: true });
+  const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
@@ -285,6 +293,7 @@ export default function MonthlyPlanPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusPillTabs items={tabs.items} value={tabs.value} onChange={(v) => { tabs.setValue(v); setPage(1); }} className="mb-3" />
       <DataTable
         variant="card"
         columns={columns}
@@ -292,7 +301,7 @@ export default function MonthlyPlanPage() {
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
-        emptyMessage="No monthly plans yet."
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} monthly plans.` : 'No monthly plans yet.'}
         filters={
           <>
             <input
@@ -302,14 +311,6 @@ export default function MonthlyPlanPage() {
               placeholder="Year"
               className="form-control w-28"
             />
-            <div className="w-44">
-              <SearchableSelect
-                value={status}
-                options={Object.keys(STATUS_TONE).map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
-                onChange={(v) => { setStatus(String(v)); setPage(1); }}
-                placeholder="All statuses"
-              />
-            </div>
           </>
         }
       />

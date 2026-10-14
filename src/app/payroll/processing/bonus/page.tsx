@@ -8,8 +8,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Button, Checkbox, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Alert, Button, Checkbox, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface BonusRow {
   id: number;
@@ -59,15 +60,9 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   PROCESSED: 'success',
 };
 
-const STATUS_OPTIONS = [
-  { value: 'PENDING', label: 'Pending' },
-  { value: 'NOT_ELIGIBLE', label: 'Not Eligible' },
-  { value: 'CALCULATED', label: 'Calculated' },
-  { value: 'APPROVED', label: 'Approved' },
-  { value: 'REJECTED', label: 'Rejected' },
-  { value: 'HOLD', label: 'Hold' },
-  { value: 'PROCESSED', label: 'Processed' },
-];
+// Lifecycle order. PENDING is never written by the API, so it only gets a tab if a row ever carries it.
+const BONUS_STATUSES = ['CALCULATED', 'APPROVED', 'HOLD', 'REJECTED', 'NOT_ELIGIBLE', 'PROCESSED'];
+const getBonusStatus = (r: BonusRow) => r.status;
 
 const now = new Date();
 const defaultAcYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
@@ -298,7 +293,6 @@ function ApplyModal({
 export default function BonusPage() {
   const toast = useToast();
   const [acYear, setAcYear] = useState(defaultAcYear);
-  const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
   const [records, setRecords] = useState<BonusRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -309,6 +303,14 @@ export default function BonusPage() {
   const [applyRow, setApplyRow] = useState<BonusRow | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [percentTargetIds, setPercentTargetIds] = useState<number[] | null>(null);
+
+  // One fetch per AC year; the status pills filter locally (a year's bonus rows are one per employee).
+  const searched = useMemo(() => {
+    if (!search) return records;
+    const q = search.toLowerCase();
+    return records.filter((r) => (r.employee.oldEmployeeCode ?? '').toLowerCase().includes(q) || `${r.employee.firstName} ${r.employee.lastName}`.toLowerCase().includes(q));
+  }, [records, search]);
+  const tabs = useStatusTabs(searched, getBonusStatus, { statuses: BONUS_STATUSES });
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -321,7 +323,6 @@ export default function BonusPage() {
     setError(null);
     try {
       const params = new URLSearchParams({ acYear: String(acYear) });
-      if (statusFilter) params.set('status', statusFilter);
       const res = await fetch(`/api/bonus/records?${params}`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? 'Failed to fetch');
@@ -335,7 +336,7 @@ export default function BonusPage() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [acYear, statusFilter, toast]);
+  }, [acYear, toast]);
 
   useEffect(() => {
     fetchData();
@@ -373,12 +374,6 @@ export default function BonusPage() {
     }
   };
 
-  const filtered = records.filter((r) => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (r.employee.oldEmployeeCode ?? '').toLowerCase().includes(q) || `${r.employee.firstName} ${r.employee.lastName}`.toLowerCase().includes(q);
-  });
-
   const editPercent = async (ids: number[], bonusPercent: number) => {
     const results = await Promise.all(
       ids.map((id) =>
@@ -398,7 +393,7 @@ export default function BonusPage() {
     await fetchData();
   };
 
-  const selectableIds = filtered.filter((r) => r.status === 'CALCULATED').map((r) => r.id);
+  const selectableIds = tabs.filtered.filter((r) => r.status === 'CALCULATED').map((r) => r.id);
   const allSelectableChecked = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
 
   const columns: Column<BonusRow>[] = [
@@ -499,14 +494,6 @@ export default function BonusPage() {
               className="w-24 rounded-lg border px-3 py-2 text-sm"
               style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
             />
-            <div className="w-44">
-              <SearchableSelect
-                value={statusFilter}
-                options={STATUS_OPTIONS}
-                onChange={(v) => setStatusFilter(String(v))}
-                placeholder="All Statuses"
-              />
-            </div>
             <input
               type="text"
               value={search}
@@ -543,7 +530,16 @@ export default function BonusPage() {
       {error ? (
         <Alert tone="danger">{error}</Alert>
       ) : (
-        <DataTable variant="card" columns={columns} data={filtered} loading={loading} emptyMessage="No bonus records — click Calculate." />
+        <div>
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={tabs.filtered}
+            loading={loading}
+            emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} bonus records.` : 'No bonus records — click Calculate.'}
+          />
+        </div>
       )}
 
       <ConfirmDialog

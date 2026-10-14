@@ -14,9 +14,10 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   KPIGrid, KPICard, DataTable, Spinner, useToast,
-  PageHeader, SectionCard, StatusBadge, statusTone, periodStatusTone, EmptyState,
+  PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, periodStatusTone, EmptyState,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -82,6 +83,13 @@ const RUN_STATUS_LABEL: Record<string, string> = {
   LOCKED: 'Locked',
 };
 
+// Tab sets: runs follow the payroll workflow; held employees are keyed by their attendance period state.
+const RUN_STATUSES = Object.keys(RUN_STATUS_LABEL);
+const ATTENDANCE_STATUSES = ['OPEN', 'FINALIZED', 'FROZEN', 'READY_FOR_PAYROLL'];
+const ATTENDANCE_TONES = { open: 'warning', finalized: 'default', frozen: 'success', ready_for_payroll: 'success' } as const;
+const getRunStatus = (r: RunSummary) => r.status;
+const getAttendanceStatus = (e: HoldEmployee) => e.attendanceStatus;
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function fmt(value: string | number): string {
@@ -102,6 +110,9 @@ export default function PendingSalaryPage() {
   const [holdEmployees, setHoldEmployees] = useState<HoldEmployee[]>([]);
   const [loading, setLoading]             = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  const holdTabs = useStatusTabs(holdEmployees, getAttendanceStatus, { statuses: ATTENDANCE_STATUSES, tones: ATTENDANCE_TONES });
+  const runTabs = useStatusTabs(runs, getRunStatus, { statuses: RUN_STATUSES });
 
   // Load all runs for the selected year
   const fetchRuns = useCallback(async () => {
@@ -483,7 +494,17 @@ export default function PendingSalaryPage() {
                 />
               </SectionCard>
             ) : (
-              <DataTable variant="card" columns={columns} data={holdEmployees} loading={false} emptyMessage="No employees on hold." rowKey={(r) => r.lineId} />
+              <>
+                <StatusFilterTabs tabs={holdTabs} className="" />
+                <DataTable
+                  variant="card"
+                  columns={columns}
+                  data={holdTabs.filtered}
+                  loading={false}
+                  emptyMessage={holdTabs.value ? `No on-hold employees with ${holdTabs.value.replace(/_/g, ' ')} attendance.` : 'No employees on hold.'}
+                  rowKey={(r) => r.lineId}
+                />
+              </>
             )}
           </div>
 
@@ -493,12 +514,13 @@ export default function PendingSalaryPage() {
               <h2 className="text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
                 All Runs — {year}
               </h2>
+              <StatusFilterTabs tabs={runTabs} className="" />
               <DataTable
                 variant="card"
                 columns={runColumns}
-                data={runs}
+                data={runTabs.filtered}
                 loading={false}
-                emptyMessage="No payroll runs."
+                emptyMessage={runTabs.value ? `No ${runTabs.value} payroll runs.` : 'No payroll runs.'}
               />
             </div>
           )}

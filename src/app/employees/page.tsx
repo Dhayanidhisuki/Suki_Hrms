@@ -20,9 +20,11 @@ import {
   SearchableSelect,
   SectionCard,
   StatusBadge,
+  StatusPillTabs,
   useToast,
   type BadgeTone,
   type Column,
+  type StatusPillItem,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { useModuleStats } from '@/hooks/useModuleStats';
@@ -70,11 +72,13 @@ interface Option {
 
 const PAGE_SIZE = 15;
 
-const STATUS_OPTIONS = [
-  { label: 'Active', value: 'active' },
-  { label: 'On Leave', value: 'on-leave' },
-  { label: 'Terminated', value: 'terminated' },
-  { label: 'Resigned', value: 'resigned' },
+// Server-paged list — the status is filtered by the API, so the pills carry no counts.
+const STATUS_PILLS: StatusPillItem[] = [
+  { label: 'All', value: '' },
+  { label: 'Active', value: 'active', tone: 'success' },
+  { label: 'On Leave', value: 'on-leave', tone: 'warning' },
+  { label: 'Terminated', value: 'terminated', tone: 'danger' },
+  { label: 'Resigned', value: 'resigned', tone: 'danger' },
 ];
 
 const STATUS_TONE: Record<string, BadgeTone> = {
@@ -302,6 +306,15 @@ function EmployeeListPageInner() {
       </KPIGrid>
 
       <SectionCard title="Employees" count={loading ? undefined : pagination.total} flush>
+        <div className="px-4 pt-3">
+          <StatusPillTabs
+            items={STATUS_PILLS}
+            value={status}
+            onChange={(v) => updateParams({ status: v || null, page: 1 })}
+            className="mb-0"
+            idPrefix="employee-status"
+          />
+        </div>
         <DataTable
           variant="card"
           columns={columns}
@@ -345,14 +358,6 @@ function EmployeeListPageInner() {
                   options={typeOptions}
                   placeholder="Type"
                   onChange={(v) => updateParams({ employeeTypeId: v || null, page: 1 })}
-                />
-              </div>
-              <div className="min-w-[140px]">
-                <SearchableSelect
-                  value={status}
-                  options={STATUS_OPTIONS}
-                  placeholder="Status"
-                  onChange={(v) => updateParams({ status: v || null, page: 1 })}
                 />
               </div>
             </>

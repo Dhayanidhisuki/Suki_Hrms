@@ -15,7 +15,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { Alert, ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface PermissionRow {
   id: number;
@@ -216,6 +217,10 @@ const HIST_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const HIST_TONES = { pending_hr: 'default' } as const;
+const getPermissionStatus = (r: PermissionRow) => r.status;
+
 /**
  * What this approver has already decided. A request leaves both pending
  * queues the moment it is actioned, so without this the approver has no
@@ -223,6 +228,7 @@ const HIST_LABEL: Record<string, string> = {
  */
 function PermissionHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = usePermissionQueue('actioned', null);
+  const tabs = useStatusTabs(records, getPermissionStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   if (!visible) return null;
 
   const columns: Column<PermissionRow>[] = [
@@ -245,7 +251,10 @@ function PermissionHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} highlightKey={highlightKey} emptyMessage="You have not actioned any permission requests yet." />
+      <div className="px-4 pt-3">
+        <StatusFilterTabs tabs={tabs} />
+      </div>
+      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} highlightKey={highlightKey} emptyMessage={tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} permission requests.` : 'You have not actioned any permission requests yet.'} />
     </SectionCard>
   );
 }

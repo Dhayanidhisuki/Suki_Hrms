@@ -10,8 +10,9 @@
 
 import { useState, useRef, useMemo } from 'react';
 import Link from 'next/link';
-import { PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Stepper, KPICard, KPIGrid, EmptyState, ConfirmDialog, useToast } from '@/components/ui';
+import { PageHeader, Alert, StatusBadge, SectionCard, StatusFilterTabs, Button, Stepper, KPICard, KPIGrid, EmptyState, ConfirmDialog, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Icon from '@/components/layout/NavIcons';
 
 interface UploadResult {
@@ -23,7 +24,11 @@ interface UploadResult {
   message?: string;
 }
 
-type ResultFilter = 'errors' | 'all';
+// Row outcomes from the API; the page opens on the failures.
+const RESULT_STATUSES = ['error', 'ok'];
+const RESULT_LABELS = { error: 'Errors', ok: 'Applied' };
+const RESULT_TONES = { error: 'danger', ok: 'success' } as const;
+const getResultStatus = (r: UploadResult) => r.status;
 
 const UploadIcon = () => <Icon name="upload" size={28} strokeWidth={1.75} />;
 const FileIcon = () => <Icon name="document" size={18} strokeWidth={2} />;
@@ -36,9 +41,12 @@ export default function BulkShiftUploadPage() {
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<{ created: number; errors: number; total: number; results: UploadResult[] } | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [resultFilter, setResultFilter] = useState<ResultFilter>('errors');
   const [confirmUploadOpen, setConfirmUploadOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const resultRows = useMemo(() => result?.results ?? [], [result]);
+  const resultTabs = useStatusTabs(resultRows, getResultStatus, { statuses: RESULT_STATUSES, labels: RESULT_LABELS, tones: RESULT_TONES, initial: 'error' });
+  const setResultFilter = resultTabs.setValue;
 
   const step = result ? 'results' : file ? 'upload' : 'template';
   const completed = result ? ['template', 'upload'] : file ? ['template'] : [];
@@ -64,7 +72,7 @@ export default function BulkShiftUploadPage() {
         return;
       }
       setResult(json);
-      setResultFilter(json.errors > 0 ? 'errors' : 'all');
+      setResultFilter(json.errors > 0 ? 'error' : '');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Upload failed');
     } finally {
@@ -95,10 +103,7 @@ export default function BulkShiftUploadPage() {
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const visibleResults = useMemo(() => {
-    if (!result) return [];
-    return resultFilter === 'errors' ? result.results.filter((r) => r.status === 'error') : result.results;
-  }, [result, resultFilter]);
+  const visibleResults = resultTabs.filtered;
 
   const successRate = result && result.total > 0 ? Math.round((result.created / result.total) * 100) : 0;
 
@@ -221,17 +226,12 @@ export default function BulkShiftUploadPage() {
             title="Row results"
             count={visibleResults.length}
             flush
-            actions={
-              <Tabs<ResultFilter>
-                variant="segmented"
-                tabs={[{ key: 'errors', label: 'Errors', count: result.errors }, { key: 'all', label: 'All rows', count: result.total }]}
-                active={resultFilter}
-                onChange={setResultFilter}
-              />
-            }
           >
+            <div className="px-4 pt-3">
+              <StatusFilterTabs tabs={resultTabs} />
+            </div>
             {visibleResults.length === 0 ? (
-              <EmptyState title="No rows to show" description={resultFilter === 'errors' ? 'No rows failed — switch to "All rows" to review every row.' : undefined} compact />
+              <EmptyState title="No rows to show" description={resultTabs.value === 'error' ? 'No rows failed — switch to "All" to review every row.' : undefined} compact />
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-xs">

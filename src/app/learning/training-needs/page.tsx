@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface TrainingNeed {
   id: number;
@@ -41,6 +42,11 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   REJECTED: 'danger',
   RETURNED: 'warning',
 };
+
+// TNA lifecycle. The list is server-paged, so the pills carry no counts and
+// the selected status goes to the API as `status`.
+const NEED_STATUSES = ['DRAFT', 'SUBMITTED', 'PENDING', 'RETURNED', 'APPROVED', 'REJECTED', 'PLANNED', 'RESOLVED'];
+const getNeedStatus = (n: TrainingNeed) => n.status;
 
 const fields: FieldDef[] = [
   { name: 'employeeId', label: 'Employee ID', type: 'number', required: true, placeholder: 'e.g. 101' },
@@ -103,7 +109,8 @@ export default function TrainingNeedsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const tabs = useStatusTabs<TrainingNeed>([], getNeedStatus, { statuses: NEED_STATUSES, hideCounts: true });
+  const statusFilter = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
@@ -259,6 +266,7 @@ export default function TrainingNeedsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusPillTabs items={tabs.items} value={tabs.value} onChange={(v) => { tabs.setValue(v); setPage(1); }} className="mb-3" />
       <DataTable
         variant="card"
         columns={columns}
@@ -271,24 +279,7 @@ export default function TrainingNeedsPage() {
         searchValue={search}
         searchPlaceholder="Search reason..."
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
-        emptyMessage="No training needs yet."
-        filters={
-          <div className="w-44">
-            <SearchableSelect
-              value={statusFilter}
-              options={[
-                { value: 'DRAFT', label: 'Draft' },
-                { value: 'SUBMITTED', label: 'Submitted' },
-                { value: 'APPROVED', label: 'Approved' },
-                { value: 'REJECTED', label: 'Rejected' },
-                { value: 'PLANNED', label: 'Planned' },
-                { value: 'RESOLVED', label: 'Resolved' },
-              ]}
-              onChange={(v) => { setStatusFilter(String(v)); setPage(1); }}
-              placeholder="All Status"
-            />
-          </div>
-        }
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} training needs.` : 'No training needs yet.'}
       />
 
       <FormModal

@@ -7,8 +7,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Icon from '@/components/layout/NavIcons';
 
 interface DocType {
@@ -48,6 +49,23 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   Revoked: 'neutral',
 };
 
+// Verification lifecycle order; only the ones the employee actually has get a tab.
+const DOC_STATUSES = ['Uploaded', 'UnderVerification', 'Verified', 'Rejected', 'ReuploadRequired', 'Expired', 'Superseded', 'Withdrawn', 'Revoked'];
+const DOC_STATUS_LABELS: Record<string, string> = { UnderVerification: 'Under Verification', ReuploadRequired: 'Reupload Required' };
+// Pill tones are looked up by the lower-cased status.
+const DOC_PILL_TONES = {
+  uploaded: 'warning',
+  underverification: 'default',
+  verified: 'success',
+  rejected: 'danger',
+  reuploadrequired: 'danger',
+  expired: 'danger',
+  superseded: 'neutral',
+  withdrawn: 'neutral',
+  revoked: 'neutral',
+} as const;
+const getDocStatus = (d: { verificationStatus: string }) => d.verificationStatus;
+
 // EMPLOYEE_ID is the current employee — resolved server-side; the client
 // only needs it to shape the list/upload query, never to assert identity.
 const OWNER_ENTITY_TYPE = 'EMPLOYEE';
@@ -69,6 +87,8 @@ export default function EssDocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const presentStatuses = useMemo(() => DOC_STATUSES.filter((st) => docs.some((d) => d.verificationStatus === st)), [docs]);
+  const tabs = useStatusTabs(docs, getDocStatus, { statuses: presentStatuses, labels: DOC_STATUS_LABELS, tones: DOC_PILL_TONES });
 
   // The platform document API takes ownerEntityId explicitly (HR also uses
   // it to act on other employees' documents), so the client needs its own
@@ -110,6 +130,7 @@ export default function EssDocumentsPage() {
     void fetchAll();
   }, [fetchAll]);
 
+  const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
   const selectedTypeDef = types.find((t) => t.code === selectedType);
 
   const handleUpload = async () => {
@@ -245,11 +266,13 @@ export default function EssDocumentsPage() {
           <Spinner />
         </div>
       ) : (
+        <div>
+        <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
           columns={columns}
-          data={docs}
-          emptyMessage="No documents uploaded yet."
+          data={tabs.filtered}
+          emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} documents.` : 'No documents uploaded yet.'}
           renderRowActions={(d) => (
             <>
               <a
@@ -267,6 +290,7 @@ export default function EssDocumentsPage() {
             </>
           )}
         />
+        </div>
       )}
 
       <ConfirmDialog

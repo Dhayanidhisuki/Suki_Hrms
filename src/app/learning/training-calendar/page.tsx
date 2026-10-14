@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, Tabs, toneColors } from '@/components/ui';
+import { Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface TrainingSchedule {
   id: number;
@@ -44,6 +45,11 @@ interface ApiResponse {
 }
 
 const statuses = ['PENDING', 'SCHEDULED', 'COMPLETED', 'CANCELLED'];
+// List-view status pills (server-paged, so no counts; `status` goes to the API).
+// Wider than the form's `statuses`: sessions can also be IN_PROGRESS.
+const SCHEDULE_STATUSES = ['PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+const SCHEDULE_PILL_TONES = { cancelled: 'neutral' } as const;
+const getScheduleStatus = (r: TrainingSchedule) => r.status;
 const methods = ['CLASSROOM', 'ONLINE', 'OJT', 'SEMINAR', 'WORKSHOP'];
 
 // Schedule-status → badge tone, shared by the Status column and every calendar view's colour coding.
@@ -66,7 +72,8 @@ export default function TrainingCalendarPage() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
-  const [status, setStatus] = useState('');
+  const tabs = useStatusTabs<TrainingSchedule>([], getScheduleStatus, { statuses: SCHEDULE_STATUSES, tones: SCHEDULE_PILL_TONES, hideCounts: true });
+  const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
@@ -330,7 +337,6 @@ export default function TrainingCalendarPage() {
         const anchorMonth = view === 'week' ? weekAnchor.slice(0, 7) : view === 'day' ? dayAnchor.slice(0, 7) : month;
         if (anchorMonth) params.set('month', anchorMonth);
       }
-      if (status) params.set('status', status);
       const res = await fetch(`/api/training-schedules?${params}`);
       if (res.ok && mounted) {
         const j: ApiResponse = await res.json();
@@ -339,7 +345,7 @@ export default function TrainingCalendarPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [view, month, status, refresh, weekAnchor, dayAnchor, yearAnchor]);
+  }, [view, month, refresh, weekAnchor, dayAnchor, yearAnchor]);
 
   const handleSave = async (values: Record<string, string | number | boolean>) => {
     const payload = {
@@ -510,14 +516,6 @@ export default function TrainingCalendarPage() {
             className="form-control"
           />
         </div>
-        <div className="w-44">
-          <SearchableSelect
-            value={status}
-            options={statuses.map((s) => ({ label: s, value: s }))}
-            onChange={(v) => { setStatus(String(v)); setPage(1); }}
-            placeholder="All statuses"
-          />
-        </div>
         <Button variant="secondary" size="sm" onClick={() => setAvailOpen(true)}>
           Availability
         </Button>
@@ -538,16 +536,20 @@ export default function TrainingCalendarPage() {
       </div>
 
       {view === 'list' && (
-        <DataTable
-          variant="card"
-          columns={columns}
-          data={records}
-          pagination={pagination}
-          loading={loading}
-          onPageChange={setPage}
-          onEdit={(row) => { setEditing(row); setModalOpen(true); }}
-          onDelete={handleDelete}
-        />
+        <>
+          <StatusPillTabs items={tabs.items} value={tabs.value} onChange={(v) => { tabs.setValue(v); setPage(1); }} className="mb-3" />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={records}
+            pagination={pagination}
+            loading={loading}
+            onPageChange={setPage}
+            onEdit={(row) => { setEditing(row); setModalOpen(true); }}
+            onDelete={handleDelete}
+            emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} sessions.` : 'No sessions found.'}
+          />
+        </>
       )}
 
       {view === 'grid' && <MonthGrid records={gridRecords} month={month} statusColor={statusColor} onView={openChecklist} onAttend={openAttendance} />}

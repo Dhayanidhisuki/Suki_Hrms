@@ -9,8 +9,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { KPIGrid, KPICard, DataTable, Spinner, PageHeader, StatusBadge, statusTone, useToast } from '@/components/ui';
+import { KPIGrid, KPICard, DataTable, Spinner, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast } from '@/components/ui';
 import type { Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface PayrollRunRow {
   id: number;
@@ -22,12 +23,15 @@ interface PayrollRunRow {
 }
 
 const STATUS_ORDER = ['DRAFT', 'CALCULATED', 'VALIDATED', 'SUBMITTED', 'APPROVED', 'LOCKED', 'POSTED'];
+const getRunStatus = (r: PayrollRunRow) => r.status;
 const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 export default function PayrollProcessingStatusPage() {
   const toast = useToast();
   const [runs, setRuns] = useState<PayrollRunRow[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const tabs = useStatusTabs(runs, getRunStatus, { statuses: STATUS_ORDER });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -90,7 +94,8 @@ export default function PayrollProcessingStatusPage() {
               />
             ))}
           </KPIGrid>
-          <DataTable variant="card" columns={columns} data={runs} loading={loading} emptyMessage="No payroll runs found." />
+          <StatusFilterTabs tabs={tabs} className="" />
+          <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} payroll runs found.` : 'No payroll runs found.'} />
         </>
       )}
     </div>

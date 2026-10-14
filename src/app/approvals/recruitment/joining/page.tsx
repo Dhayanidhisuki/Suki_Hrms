@@ -9,7 +9,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { ApprovalActions, DataTable, FormModal, PageHeader, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { ApprovalActions, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface JoiningRow {
   id: number;
@@ -23,10 +24,17 @@ interface JoiningRow {
 
 const actionFields: FieldDef[] = [{ name: 'remarks', label: 'Remarks', type: 'textarea', required: true }];
 
+// CandidateJoining.approvalStatus. Hold leaves it Pending (only joiningStatus + remarks change).
+const APPROVAL_STATUSES = ['Pending', 'Approved', 'Rejected'];
+const getApprovalStatus = (r: JoiningRow) => r.approvalStatus;
+// Approve / Reject / Hold only on joinings still awaiting a decision.
+const isAwaitingDecision = (r: JoiningRow) => ['Joining Pending', 'Joining Approval'].includes(r.joiningStatus) || r.approvalStatus === 'Pending';
+
 export default function EmployeeJoiningApprovalPage() {
   const [records, setRecords] = useState<JoiningRow[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getApprovalStatus, { statuses: APPROVAL_STATUSES, initial: 'Pending' });
   const [actionRow, setActionRow] = useState<{ row: JoiningRow; action: 'Approved' | 'Rejected' | 'Hold' } | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -35,7 +43,7 @@ export default function EmployeeJoiningApprovalPage() {
       const res = await fetch('/api/recruitment/candidate-joinings');
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
       const json: { data: JoiningRow[] } = await res.json();
-      setRecords(json.data.filter((r) => ['Joining Pending', 'Joining Approval'].includes(r.joiningStatus) || r.approvalStatus === 'Pending'));
+      setRecords(json.data);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -67,7 +75,8 @@ export default function EmployeeJoiningApprovalPage() {
     { key: 'department', label: 'Department', render: (r) => r.candidate.department?.name ?? '—' },
     { key: 'designation', label: 'Designation', render: (r) => r.candidate.designation?.name ?? '—' },
     { key: 'joiningDate', label: 'Joining Date', render: (r) => (r.joiningDate ? new Date(r.joiningDate).toLocaleDateString() : '—') },
-    { key: 'joiningStatus', label: 'Status', render: (r) => <StatusBadge tone="warning">{r.joiningStatus}</StatusBadge> },
+    { key: 'joiningStatus', label: 'Joining Stage', render: (r) => <StatusBadge tone="neutral">{r.joiningStatus}</StatusBadge> },
+    { key: 'approvalStatus', label: 'Approval', render: (r) => <StatusBadge tone={statusTone(r.approvalStatus)} dot>{r.approvalStatus}</StatusBadge> },
   ];
 
   return (
@@ -78,13 +87,15 @@ export default function EmployeeJoiningApprovalPage() {
         description="Joining records awaiting approval before employee creation (BRD §8)."
       />
 
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
+
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No joinings pending approval."
-        renderRowActions={(row) => (
+        emptyMessage={tabs.value ? `No ${tabs.value} joinings.` : 'No joinings found.'}
+        renderRowActions={(row) => isAwaitingDecision(row) && (
           <div className="inline-flex items-center gap-2">
             <ApprovalActions
               onApprove={() => setActionRow({ row, action: 'Approved' })}

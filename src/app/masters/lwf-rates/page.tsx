@@ -46,6 +46,8 @@ const columns: Column<LwfRateRow>[] = [
   { key: 'frequency', label: 'Frequency' },
 ];
 
+const FILTER_COLUMNS = [{ key: 'state', label: 'States' }];
+
 export default function LwfRatesPage() {
   return (
     <SlabPage<LwfRateRow>
@@ -55,6 +57,7 @@ export default function LwfRatesPage() {
       fields={fields}
       columns={columns}
       itemLabel="LWF Rate"
+      filterColumns={FILTER_COLUMNS}
     />
   );
 }

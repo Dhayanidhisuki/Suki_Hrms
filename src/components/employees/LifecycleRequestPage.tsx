@@ -19,7 +19,7 @@ import {
   SectionCard,
   Spinner,
   StatusBadge,
-  StatusPillTabs,
+  StatusFilterTabs,
   statusTone,
   useToast,
   type BadgeTone,
@@ -28,6 +28,7 @@ import {
 } from '@/components/ui';
 import { fetchAllMaster, fetchEmployeeRefs, toOptions, toReportingManagerOptions, type EmployeeRef, type OptionList } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 export type LifecycleType = 'transfer' | 'promotion' | 'designation-change';
 
@@ -89,6 +90,11 @@ function wfTone(s: string): BadgeTone {
   return statusTone(s2.replace(/_approval$/, ''));
 }
 
+// Workflow engine statuses (WF_STATUS in lib/platform/workflow/types) in lifecycle order.
+const WF_STATUSES = ['Draft', 'Submitted', 'Validation Failed', 'Pending Approval', 'Returned', 'Approved', 'Rejected', 'Cancelled', 'Reopened'];
+const WF_TONES = { Reopened: 'warning', Returned: 'warning', 'Validation Failed': 'danger', Draft: 'neutral', Submitted: 'default' } as const;
+const getRequestStatus = (r: { currentStatus: string }) => r.currentStatus;
+
 export default function LifecycleRequestPage({ type, title }: { type: LifecycleType; title: string }) {
   const cfg = TYPE_CONFIG[type];
   const toast = useToast();
@@ -98,7 +104,7 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
   const [rows, setRows] = useState<LifecycleRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('All');
+  const tabs = useStatusTabs(rows, getRequestStatus, { statuses: WF_STATUSES, tones: WF_TONES });
 
   const empName = useCallback(
     (id: number | null) => {
@@ -223,11 +229,6 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
     void load();
   }
 
-  const filtered = useMemo(
-    () => (statusFilter === 'All' ? rows : rows.filter((r) => r.currentStatus === statusFilter)),
-    [rows, statusFilter]
-  );
-
   const columns: Column<LifecycleRequest>[] = useMemo(() => [
     { key: 'requestNo', label: 'Request No', render: (r) => <span className="font-mono text-xs">{r.requestNo}</span> },
     { key: 'employee', label: 'Employee', render: (r) => empName(r.subjectEmpId ?? null) },
@@ -239,12 +240,6 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
     { key: 'submittedAt', label: 'Submitted', render: (r) => (r.submittedAt ? formatDate(r.submittedAt) : '—') },
     { key: 'createdAt', label: 'Raised', render: (r) => formatDate(r.createdAt) },
   ], [empName]);
-
-  const statusTabs = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const r of rows) counts.set(r.currentStatus, (counts.get(r.currentStatus) ?? 0) + 1);
-    return [{ value: 'All', label: 'All', count: rows.length }, ...[...counts.entries()].map(([s, n]) => ({ value: s, label: s, count: n }))];
-  }, [rows]);
 
   return (
     <div className="space-y-6">
@@ -262,15 +257,11 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            {statusTabs.length > 1 && (
-              <div className="mb-3">
-                <StatusPillTabs items={statusTabs} value={statusFilter} onChange={setStatusFilter} />
-              </div>
-            )}
+            <StatusFilterTabs tabs={tabs} />
             <DataTable
               columns={columns}
-              data={filtered}
-              emptyMessage={`No ${title.toLowerCase()} requests yet.`}
+              data={tabs.filtered}
+              emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase()} ${title.toLowerCase()} requests.` : `No ${title.toLowerCase()} requests yet.`}
              
             />
           </>

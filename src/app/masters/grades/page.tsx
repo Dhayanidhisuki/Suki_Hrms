@@ -19,6 +19,8 @@ function gradeKpis(rows: SimpleMaster[]): MasterKpi[] {
   ];
 }
 
+const FILTER_COLUMNS = [{ key: 'designation', label: 'Designations' }];
+
 export default function GradesPage() {
   const [designationOptions, setDesignationOptions] = useState<FieldOption[]>([]);
 
@@ -49,6 +51,7 @@ export default function GradesPage() {
         autoCode
         nameLabel="Grade Name"
         kpis={gradeKpis}
+        filterColumns={FILTER_COLUMNS}
         extraFields={[{ name: 'designationId', label: 'Designation', type: 'select', required: true, options: designationOptions }]}
         extraColumns={[
           {
