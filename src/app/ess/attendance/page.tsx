@@ -34,7 +34,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Button, DataTable, KPICard, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, CalendarDays, Table2 } from 'lucide-react';
@@ -123,6 +124,20 @@ function mgrMeta(status: string | undefined): { label: string; color: string; bg
 
 const FALLBACK_META = { label: '', color: 'var(--text-subtle)', bg: 'var(--bg-subtle)', fg: 'var(--text-muted)' };
 
+// Day-status tabs: lifecycle-ish order, and only statuses the month actually
+// has (a month rarely has all ten, so zero-count tabs would just be noise).
+const DAY_STATUSES = ['Present', 'Absent', 'HalfDay', 'Leave', 'WeeklyOff', 'Holiday', 'LOP', 'OnDuty', 'MissingPunch', 'Permission', 'Late'];
+const DAY_STATUS_LABELS: Record<string, string> = {
+  HalfDay: 'Half Day',
+  WeeklyOff: 'Weekly Off',
+  OnDuty: 'On Duty',
+  MissingPunch: 'Missing Punch',
+};
+// Pill tones are looked up by the lower-cased status; same colours as the row badges.
+const DAY_PILL_TONES = { onduty: 'success', lop: 'danger', missingpunch: 'danger', permission: 'warning', late: 'warning' } as const;
+const getDayStatus = (d: { status: string }) => d.status;
+const presentDayStatuses = (rows: { status: string }[]) => DAY_STATUSES.filter((st) => rows.some((r) => r.status === st));
+
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_OPTIONS = MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }));
@@ -181,6 +196,9 @@ function ManagerAttendanceView() {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'timeline' | 'timecard'>('timeline');
   const toast = useToast();
+  const dayStatuses = useMemo(() => presentDayStatuses(days), [days]);
+  const tabs = useStatusTabs(days, getDayStatus, { statuses: dayStatuses, labels: DAY_STATUS_LABELS, tones: DAY_PILL_TONES });
+  const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -528,13 +546,18 @@ function ManagerAttendanceView() {
             </div>
           </div>
         ) : (
-          <div className="max-h-[520px] overflow-y-auto p-2">
-            <DataTable
-              columns={timecardColumns}
-              data={days}
-              emptyMessage="No attendance records for this month."
-            />
-          </div>
+          <>
+            <div className="px-2 pt-2">
+              <StatusFilterTabs tabs={tabs} />
+            </div>
+            <div className="max-h-[520px] overflow-y-auto p-2">
+              <DataTable
+                columns={timecardColumns}
+                data={tabs.filtered}
+                emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} days this month.` : 'No attendance records for this month.'}
+              />
+            </div>
+          </>
         )}
       </SectionCard>
     </div>
@@ -673,6 +696,11 @@ function EmployeeAttendanceView() {
 
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  // Filters on the stored day status (the calendar's WFH / pending-leave
+  // overlays are display-only and not statuses of their own).
+  const dayStatuses = useMemo(() => presentDayStatuses(days), [days]);
+  const tabs = useStatusTabs(days, getDayStatus, { statuses: dayStatuses, labels: DAY_STATUS_LABELS, tones: DAY_PILL_TONES });
+  const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
 
   const fetchMonthly = useCallback(async () => {
     const [curRes, wfhRes, leaveRes, permRes] = await Promise.all([
@@ -1097,10 +1125,11 @@ function EmployeeAttendanceView() {
              option: same status resolution (resolveDayMeta) the calendar
              cells use, so the two views can never disagree. */
           <div className="mt-4">
+            <StatusFilterTabs tabs={tabs} />
             <DataTable
               columns={monthColumns}
-              data={days}
-              emptyMessage="No attendance records for this month."
+              data={tabs.filtered}
+              emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} days this month.` : 'No attendance records for this month.'}
             />
           </div>
         ) : (

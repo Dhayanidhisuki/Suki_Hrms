@@ -48,6 +48,8 @@ const OPEN_TABS = [
   { value: 'QUEUED_FOR_PAYROLL', label: 'Queued' },
   { value: 'PAID', label: 'Paid' },
   { value: 'REJECTED', label: 'Rejected' },
+  { value: 'CANCELLED', label: 'Cancelled' },
+  { value: 'LAPSED_ON_EXIT', label: 'Lapsed on Exit' },
   { value: 'all', label: 'All' },
 ];
 

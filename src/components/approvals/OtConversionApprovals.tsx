@@ -7,11 +7,13 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Button, DataTable, FormModal, SectionCard, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, DataTable, FormModal, SectionCard, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Row {
   id: number;
+  status: string;
   workedDate: string;
   direction: 'COMPOFF_TO_OT' | 'OT_TO_COMPOFF';
   reason: string | null;
@@ -19,6 +21,9 @@ interface Row {
 }
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' });
+
+const CONVERSION_STATUSES = ['pending', 'approved', 'rejected'];
+const getConversionStatus = (r: Row) => r.status;
 
 const REJECT_FIELDS: FieldDef[] = [{ name: 'reason', label: 'Reason (shown to the employee)', type: 'textarea', maxLength: 500 }];
 
@@ -30,19 +35,30 @@ export default function OtConversionApprovals() {
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
+  // The list is fetched one status at a time (the API's `status` filter), so
+  // only the open tab knows its count — the other pills show no number.
+  const tabs = useStatusTabs(rows, getConversionStatus, { statuses: CONVERSION_STATUSES, hideAll: true, initial: 'pending' });
+  const status = tabs.value;
+  const items = tabs.items.map((i) => (i.value === status ? i : { ...i, count: undefined }));
+
+  // A slow response for a tab the user already left must not overwrite the current one.
+  const seqRef = useRef(0);
+
   const load = useCallback(async () => {
+    const seq = ++seqRef.current;
+    setLoading(true);
     try {
-      const res = await fetch('/api/workforce/ot-conversion-request?scope=all&status=pending');
+      const res = await fetch(`/api/workforce/ot-conversion-request?scope=all&status=${encodeURIComponent(status)}`);
       if (!res.ok) {
         setAllowed(false);
         return;
       }
       const json: { data: Row[] } = await res.json();
-      setRows(json.data ?? []);
+      if (seq === seqRef.current) setRows(json.data ?? []);
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) setLoading(false);
     }
-  }, []);
+  }, [status]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -88,12 +104,12 @@ export default function OtConversionApprovals() {
     {
       key: 'actions',
       label: '',
-      render: (r) => (
+      render: (r) => r.status === 'pending' ? (
         <div className="flex gap-2">
           <Button size="sm" variant="primary" loading={busyId === r.id} onClick={() => approve(r.id)}>Approve</Button>
           <Button size="sm" variant="secondary" disabled={busyId === r.id} onClick={() => setRejectId(r.id)}>Reject</Button>
         </div>
-      ),
+      ) : null,
     },
   ];
 
@@ -103,7 +119,8 @@ export default function OtConversionApprovals() {
       description="Employees asking to settle a weekly-off or holiday work day as OT or as comp-off. Not possible once payroll for that month is approved."
       count={rows.length}
     >
-      <DataTable variant="card" columns={columns} data={rows} rowKey={(r) => r.id} loading={loading} emptyMessage="No pending conversion requests." />
+      <StatusFilterTabs tabs={{ ...tabs, items }} />
+      <DataTable variant="card" columns={columns} data={tabs.filtered} rowKey={(r) => r.id} loading={loading} emptyMessage={`No ${status} conversion requests.`} />
       <FormModal
         title="Reject conversion request"
         fields={REJECT_FIELDS}

@@ -9,7 +9,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Button, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ArrearRow {
   id: number;
@@ -48,6 +49,10 @@ const MONTH_NAMES = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug',
 function monthLabel(year: number, month: number) {
   return `${MONTH_NAMES[month]} ${year}`;
 }
+
+// Arrear lifecycle: CALCULATED (generated/recalculated) -> APPLIED (pushed into a payroll run).
+const ARREAR_STATUSES = ['CALCULATED', 'APPLIED'];
+const getArrearStatus = (r: ArrearRow) => r.status;
 
 function ApplyModal({
   isOpen,
@@ -167,6 +172,8 @@ export default function SalaryArrearPage() {
   const [detailId, setDetailId] = useState<number | null>(null);
   const [applyRow, setApplyRow] = useState<ArrearRow | null>(null);
 
+  const tabs = useStatusTabs(records, getArrearStatus, { statuses: ARREAR_STATUSES });
+
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
   // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
@@ -260,7 +267,16 @@ export default function SalaryArrearPage() {
       {error ? (
         <Alert tone="danger">{error}</Alert>
       ) : (
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No arrears — approve a retroactive salary revision to generate one." />
+        <>
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={tabs.filtered}
+            loading={loading}
+            emptyMessage={tabs.value ? `No ${tabs.value} arrears.` : 'No arrears — approve a retroactive salary revision to generate one.'}
+          />
+        </>
       )}
 
       <MonthDetailModal arrearId={detailId} onClose={() => setDetailId(null)} />

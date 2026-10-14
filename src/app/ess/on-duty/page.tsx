@@ -8,7 +8,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Button, DataTable, FormModal, PageHeader, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { Button, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OnDutyRow {
   id: number;
@@ -65,6 +66,9 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+const ONDUTY_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const getOnDutyStatus = (r: { status: string }) => r.status;
+
 function OnDutyPageInner() {
   const searchParams = useSearchParams();
   const openId = Number(searchParams.get('open')) || undefined;
@@ -73,6 +77,7 @@ function OnDutyPageInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const [formDurationType, setFormDurationType] = useState('full_day');
   const toast = useToast();
+  const tabs = useStatusTabs(records, getOnDutyStatus, { statuses: ONDUTY_STATUSES, labels: STATUS_LABEL });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -186,7 +191,17 @@ function OnDutyPageInner() {
         }
       />
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No On-Duty applications yet." highlightKey={openId} />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} On-Duty applications.` : 'No On-Duty applications yet.'}
+          highlightKey={openId}
+        />
+      </div>
 
       <FormModal
         title="Apply for On-Duty"

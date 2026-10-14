@@ -5,7 +5,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface TemplateOption { id: number; templateName: string; }
@@ -24,6 +25,11 @@ interface OfferRow {
   createdAt: string;
 }
 
+// OfferLetter.status — 'Pending Offer' is set by final selection before the letter is generated.
+const OFFER_STATUSES = ['Draft', 'Pending Offer', 'Generated', 'Sent', 'Accepted', 'Rejected', 'Expired', 'Closed'];
+const OFFER_TONES = { Draft: 'neutral', 'Pending Offer': 'warning', Generated: 'default', Sent: 'warning', Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral' } as const;
+const getOfferStatus = (o: OfferRow) => o.status;
+
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
 const labelClass = 'block text-sm font-medium mb-1';
@@ -31,6 +37,7 @@ const labelClass = 'block text-sm font-medium mb-1';
 export default function OfferLetterTab() {
   const toast = useToast();
   const [offers, setOffers] = useState<OfferRow[]>([]);
+  const tabs = useStatusTabs(offers, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES });
   const [loading, setLoading] = useState(true);
   const [candidates, setCandidates] = useState<CandidateOption[]>([]);
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
@@ -139,10 +146,13 @@ export default function OfferLetterTab() {
         <button onClick={() => setFormOpen(true)} className="rounded-lg px-4 py-2 text-sm font-medium text-white" style={{ backgroundColor: 'var(--primary)' }}>+ Generate Offer</button>
       </div>
 
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
+
       <DataTable
         columns={columns}
-        data={offers}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value} offer letters.` : undefined}
         renderRowActions={(row) => (
           <div className="flex gap-1">
             {row.status === 'Generated' && (

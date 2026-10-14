@@ -6,7 +6,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, PageHeader, SectionCard, StatusBadge, leaveStatusTone, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { DataTable, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, SearchableSelect, useToast, type Column } from '@/components/ui';
 
 const num = (v: string) => Number(v);
 
@@ -37,6 +38,11 @@ interface ApplicationRow {
 
 const now = new Date();
 
+// Two-stage chain, then the outcome; cancelled is a withdrawal, not a denial.
+const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const LEAVE_TONES = { cancelled: 'neutral' } as const;
+const getApplicationStatus = (a: ApplicationRow) => a.status;
+
 export default function LeaveHistoryPage() {
   const toast = useToast();
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -45,6 +51,7 @@ export default function LeaveHistoryPage() {
   const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [applications, setApplications] = useState<ApplicationRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const tabs = useStatusTabs(applications, getApplicationStatus, { statuses: LEAVE_STATUSES, tones: LEAVE_TONES });
 
   useEffect(() => {
     fetch('/api/employees?limit=200')
@@ -129,7 +136,10 @@ export default function LeaveHistoryPage() {
       </SectionCard>
 
       <SectionCard title="Applications" count={loading ? undefined : applications.length} flush>
-        <DataTable variant="card" columns={applicationColumns} data={applications} loading={loading} zebra emptyMessage="No leave applications for this year." />
+        <div className="px-4 pt-3">
+          <StatusFilterTabs tabs={tabs} />
+        </div>
+        <DataTable variant="card" columns={applicationColumns} data={tabs.filtered} loading={loading} zebra emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} leave applications for this year.` : 'No leave applications for this year.'} />
       </SectionCard>
     </div>
   );

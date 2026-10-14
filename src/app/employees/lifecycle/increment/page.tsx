@@ -11,7 +11,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
-import { Button, DataTable, InlineSelect, PageHeader, StatusBadge, statusTone, useToast, type Column, type InlineSelectOption } from '@/components/ui';
+import { Button, DataTable, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatDateNumeric } from '@/lib/format-date';
 
 interface RevisionRow {
@@ -27,11 +28,7 @@ interface RevisionRow {
 }
 
 const STATUS_OPTIONS = ['DRAFT', 'SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
-
-const STATUS_FILTER_OPTIONS: readonly InlineSelectOption[] = [
-  { value: '', label: 'All statuses' },
-  ...STATUS_OPTIONS.map((s) => ({ value: s, label: s.replace(/_/g, ' ') })),
-];
+const getRevisionStatus = (r: RevisionRow) => r.status;
 
 const money = (v: string | null) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 }));
 
@@ -40,15 +37,13 @@ export default function IncrementPage() {
   const router = useRouter();
   const [rows, setRows] = useState<RevisionRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const tabs = useStatusTabs(rows, getRevisionStatus, { statuses: STATUS_OPTIONS });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (status) params.set('status', status);
-      const res = await fetch(`/api/payroll/revisions?${params}`);
+      const res = await fetch('/api/payroll/revisions');
       if (!res.ok) throw new Error('Failed to fetch salary revisions');
       setRows((await res.json()).data ?? []);
     } catch (err) {
@@ -56,7 +51,7 @@ export default function IncrementPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, toast]);
+  }, [toast]);
 
   // Same fetch-in-effect shape every list screen in this app uses.
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -64,12 +59,12 @@ export default function IncrementPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) => {
+    if (!q) return tabs.filtered;
+    return tabs.filtered.filter((r) => {
       const hay = `${r.employee.oldEmployeeCode ?? ''} ${r.employee.firstName} ${r.employee.lastName}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, search]);
+  }, [tabs.filtered, search]);
 
   const columns: Column<RevisionRow>[] = [
     {
@@ -122,6 +117,8 @@ export default function IncrementPage() {
         }
       />
 
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
+
       <DataTable
         variant="card"
         columns={columns}
@@ -130,10 +127,7 @@ export default function IncrementPage() {
         searchValue={search}
         searchPlaceholder="Search by employee code or name..."
         onSearchChange={setSearch}
-        filters={
-          <InlineSelect size="md" value={status} options={STATUS_FILTER_OPTIONS} onChange={setStatus} muted={!status} ariaLabel="Status" />
-        }
-        emptyMessage="No salary increment requests found."
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} salary increment requests.` : 'No salary increment requests found.'}
       />
     </div>
   );

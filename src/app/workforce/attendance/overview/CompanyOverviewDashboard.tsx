@@ -54,8 +54,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ReportStackedBarChart, StatusBadge, TablePager, toneColors, tooltipStyle, useAccent, type BadgeTone } from '@/components/ui';
+import { ReportStackedBarChart, StatusBadge, StatusFilterTabs, TablePager, toneColors, tooltipStyle, useAccent, type BadgeTone } from '@/components/ui';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface MonthPoint {
   year: number;
@@ -264,6 +265,10 @@ function RateTooltip({ active, payload }: { active?: boolean; payload?: Array<{ 
 
 type RowStatus = 'Excellent' | 'Normal' | 'Attention' | 'High OT';
 const ROW_STATUS_TONE: Record<RowStatus, BadgeTone> = { Excellent: 'success', Normal: 'neutral', Attention: 'danger', 'High OT': 'success' };
+const ROW_STATUSES: RowStatus[] = ['Attention', 'High OT', 'Normal', 'Excellent'];
+// Pill tones follow the row badge (keys are lower-cased by the hook).
+const ROW_STATUS_PILL_TONES = { attention: 'danger', 'high ot': 'success', normal: 'neutral', excellent: 'success' } as const;
+const getRowStatus = (r: { status: RowStatus }) => r.status;
 
 /** Pastel avatar colour hashed off the name, like the reference's varied initial chips. */
 const AVATAR_TONES: BadgeTone[] = ['neutral', 'info', 'accent', 'success', 'warning'];
@@ -455,20 +460,27 @@ export default function CompanyOverviewDashboard({
 
   const departments = useMemo(() => Array.from(new Set(table.map((r) => r.department).filter((d) => d !== '—'))).sort(), [table]);
 
-  const filtered = useMemo(() => {
+  const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const base = table.filter(
+    return table.filter(
       (r) =>
         (!dept || r.department === dept) &&
         (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q) || (r.designation ?? '').toLowerCase().includes(q))
     );
+  }, [table, query, dept]);
+
+  // Status pills count what the search/department filters leave, so they always add up to the table below.
+  const tabs = useStatusTabs(searched, getRowStatus, { statuses: ROW_STATUSES, tones: ROW_STATUS_PILL_TONES, includeUnknown: false });
+
+  const filtered = useMemo(() => {
+    const base = tabs.filtered;
     const dir = sort.dir === 'asc' ? 1 : -1;
     return [...base].sort((a, b) => {
       const va = a[sort.key];
       const vb = b[sort.key];
       return typeof va === 'number' && typeof vb === 'number' ? (va - vb) * dir : String(va).localeCompare(String(vb)) * dir;
     });
-  }, [table, query, dept, sort]);
+  }, [tabs.filtered, sort]);
 
   // Filter changes reset to page 1 in their onChange handlers; the clamp
   // covers the other shrink case (month switch cutting the dataset).
@@ -810,6 +822,10 @@ export default function CompanyOverviewDashboard({
           </div>
         </div>
 
+        <div className="border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="" />
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
@@ -830,7 +846,7 @@ export default function CompanyOverviewDashboard({
               {paged.length === 0 && (
                 <tr>
                   <td colSpan={10} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                    {grid == null ? 'Loading…' : 'No employees match the current filters.'}
+                    {grid == null ? 'Loading…' : tabs.value ? `No ${tabs.value} employees match the current filters.` : 'No employees match the current filters.'}
                   </td>
                 </tr>
               )}

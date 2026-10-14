@@ -6,8 +6,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { KPIGrid, KPICard } from '@/components/ui';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { KPIGrid, KPICard, StatusFilterTabs } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Link from 'next/link';
 
 interface DashboardData {
@@ -46,9 +47,18 @@ const statusColors: Record<string, string> = {
   'Not Marked': '#9ca3af',
 };
 
+// Today's attendance status per team member; anything else the API returns still gets its own tab.
+const TEAM_STATUSES = ['Present', 'Absent', 'LOP', 'Leave', 'MissingPunch', 'Not Marked'];
+const TEAM_LABELS = { missingpunch: 'Missing Punch', onduty: 'On Duty', halfday: 'Half Day', weeklyoff: 'Weekly Off' };
+const TEAM_TONES = { lop: 'danger', leave: 'default', missingpunch: 'warning', 'not marked': 'neutral', onduty: 'success' } as const;
+const getTeamStatus = (e: DashboardData['teamList'][number]) => e.statusToday;
+
 export default function ManagerDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const teamList = useMemo(() => data?.teamList ?? [], [data]);
+  const teamTabs = useStatusTabs(teamList, getTeamStatus, { statuses: TEAM_STATUSES, labels: TEAM_LABELS, tones: TEAM_TONES });
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -119,6 +129,8 @@ export default function ManagerDashboardPage() {
       {data.teamList.length === 0 ? (
         <div style={{ color: '#888', padding: 16 }}>No team members found.</div>
       ) : (
+        <>
+        <StatusFilterTabs tabs={teamTabs} />
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #ddd', textAlign: 'left' }}>
@@ -128,7 +140,12 @@ export default function ManagerDashboardPage() {
             </tr>
           </thead>
           <tbody>
-            {data.teamList.map((emp) => (
+            {teamTabs.filtered.length === 0 && (
+              <tr>
+                <td colSpan={3} style={{ padding: 16, color: '#888' }}>No team members with status {teamTabs.items.find((i) => i.value === teamTabs.value)?.label ?? teamTabs.value} today.</td>
+              </tr>
+            )}
+            {teamTabs.filtered.map((emp) => (
               <tr key={emp.id} style={{ borderBottom: '1px solid #eee' }}>
                 <td style={{ padding: '8px 12px' }}>{emp.employeeCode}</td>
                 <td style={{ padding: '8px 12px' }}>
@@ -148,6 +165,7 @@ export default function ManagerDashboardPage() {
             ))}
           </tbody>
         </table>
+        </>
       )}
     </div>
   );

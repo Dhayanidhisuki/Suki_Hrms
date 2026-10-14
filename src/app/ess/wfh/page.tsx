@@ -8,7 +8,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Button, DataTable, FormModal, PageHeader, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { Button, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface WfhRow {
   id: number;
@@ -35,6 +36,9 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+const WFH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const getWfhStatus = (r: { status: string }) => r.status;
+
 function WfhPageInner() {
   const searchParams = useSearchParams();
   const openId = Number(searchParams.get('open')) || undefined;
@@ -42,6 +46,7 @@ function WfhPageInner() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getWfhStatus, { statuses: WFH_STATUSES, labels: STATUS_LABEL });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -121,7 +126,17 @@ function WfhPageInner() {
         }
       />
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No WFH applications yet." highlightKey={openId} />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} WFH applications.` : 'No WFH applications yet.'}
+          highlightKey={openId}
+        />
+      </div>
 
       <FormModal
         title="Apply for Work From Home"

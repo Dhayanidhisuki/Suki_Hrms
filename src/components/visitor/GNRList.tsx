@@ -2,7 +2,8 @@
 
 import { Pencil, Trash2 } from 'lucide-react';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast, RowAction } from '@/components/ui';
+import { useToast, RowAction, StatusFilterTabs } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -76,18 +77,10 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
   );
 }
 
-const GNR_STATUS_OPTIONS = [
-  { label: 'Draft', value: 'DRAFT' },
-  { label: 'GNR Created', value: 'GNR_CREATED' },
-  { label: 'Awaiting Authorization', value: 'AWAITING_AUTHORIZATION' },
-  { label: 'Authorized', value: 'AUTHORIZED' },
-  { label: 'Inward Recorded', value: 'INWARD_RECORDED' },
-  { label: 'Acknowledged', value: 'ACKNOWLEDGED' },
-  { label: 'Outward Recorded', value: 'OUTWARD_RECORDED' },
-  { label: 'Completed', value: 'COMPLETED' },
-  { label: 'Cancelled', value: 'CANCELLED' },
-  { label: 'Rejected', value: 'REJECTED' },
-];
+// GNR lifecycle: created -> (outward only) authorized -> inward / outward recorded -> acknowledged.
+const GNR_STATUSES = ['DRAFT', 'GNR_CREATED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED', 'INWARD_RECORDED', 'OUTWARD_RECORDED', 'ACKNOWLEDGED', 'COMPLETED', 'REJECTED', 'CANCELLED'];
+const GNR_TAB_TONES = { gnr_created: 'warning', awaiting_authorization: 'warning', authorized: 'default', inward_recorded: 'default', outward_recorded: 'default', acknowledged: 'success', completed: 'success' } as const;
+const getGnrStatus = (g: GNR) => g.status;
 
 export default function GNRList({ title, subtitle, defaultMovementType = '', defaultStatus = '', primaryAction = 'none', readOnly = false, showAdd = true, showExport = false, headerAction, showChart = false }: GNRListProps) {
   const toast = useToast();
@@ -96,7 +89,11 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
   const [search, setSearch] = useState('');
   const [movementType, setMovementType] = useState(defaultMovementType);
-  const [statusFilter, setStatusFilter] = useState(defaultStatus);
+
+  // Server-paged, so no per-status counts; the selected tab is sent to the API as `status`.
+  const tabs = useStatusTabs(gnrs, getGnrStatus, { statuses: GNR_STATUSES, tones: GNR_TAB_TONES, initial: defaultStatus, includeUnknown: false, hideCounts: true });
+  const statusFilter = tabs.value.toUpperCase();
+  const pillTabs = { ...tabs, setValue: (v: string) => { tabs.setValue(v); setPagination((p) => ({ ...p, page: 1 })); } };
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -304,6 +301,8 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
         </ReportChartCard>
       )}
 
+      <StatusFilterTabs tabs={pillTabs} className="" />
+
       <DataTable
         variant="card"
         columns={columns}
@@ -316,7 +315,6 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
         filters={
           <>
             <FilterSelect label="Movement" value={movementType} options={MOVEMENT_TYPES} onChange={withReset(setMovementType)} />
-            <FilterSelect label="Status" value={statusFilter} options={GNR_STATUS_OPTIONS} onChange={withReset(setStatusFilter)} />
             <input type="date" value={dateFrom} onChange={(e) => withReset(setDateFrom)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="From date" />
             <input type="date" value={dateTo} onChange={(e) => withReset(setDateTo)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="To date" />
           </>
@@ -365,7 +363,7 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
             )}
           </span>
         )}
-        emptyMessage="No GNR records found."
+        emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} GNR records found.` : 'No GNR records found.'}
       />
 
       <GNRFormModal

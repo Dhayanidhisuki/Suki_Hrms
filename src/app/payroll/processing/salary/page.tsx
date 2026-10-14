@@ -17,7 +17,8 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { DataTable, PageHeader, StatusBadge, SectionCard, Button, Checkbox, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, StatusBadge, SectionCard, Button, Checkbox, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 
 interface LineComponent {
@@ -95,6 +96,12 @@ const fmt = (v: string | number | null | undefined) => inr.format(Number(v ?? 0)
 const monthName = (m: number) => new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' });
 
 // ── Inline editable money cell ──────────────────────────────────────
+// PayrollLine.status: OK (calculated, not yet processed — shown as "Pending"), HOLD, PROCESSED.
+const LINE_STATUSES = ['OK', 'HOLD', 'PROCESSED'];
+const LINE_LABELS = { ok: 'Pending', hold: 'On Hold', processed: 'Processed' };
+const LINE_TONES = { ok: 'default', processed: 'success' } as const;
+const getLineStatus = (l: PayrollLine) => l.status;
+
 function EditableCell({
   line,
   field,
@@ -398,11 +405,13 @@ export default function PayrollSalaryPage() {
     };
   }, [lines]);
 
-  const filteredLines = useMemo(() => {
+  const searchedLines = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return lines;
     return lines.filter((l) => `${l.employee.oldEmployeeCode ?? ''} ${l.employee.firstName} ${l.employee.lastName}`.toLowerCase().includes(q));
   }, [lines, search]);
+  const tabs = useStatusTabs(searchedLines, getLineStatus, { statuses: LINE_STATUSES, labels: LINE_LABELS, tones: LINE_TONES });
+  const filteredLines = tabs.filtered;
 
   const stepperSteps = useMemo(() => {
     if (!run) return [];
@@ -520,7 +529,7 @@ export default function PayrollSalaryPage() {
       render: (r) => {
         if (r.status === 'HOLD') return <StatusBadge tone="danger" dot title={r.holdReason ?? undefined}>HOLD</StatusBadge>;
         if (r.status === 'PROCESSED') return <StatusBadge tone="success" dot>PROCESSED</StatusBadge>;
-        return <StatusBadge tone="info" dot>OK</StatusBadge>;
+        return <StatusBadge tone="info" dot>Pending</StatusBadge>;
       },
     },
     {
@@ -763,6 +772,11 @@ export default function PayrollSalaryPage() {
           </div>
         </SectionCard>
       ) : (
+        <div>
+        {lines.length > 0 && (
+          // Bulk actions run on the selection, so switching tabs drops it rather than leaving hidden rows selected.
+          <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setSelectedIds(new Set()); } }} />
+        )}
         <DataTable
           variant="card"
           columns={columns}
@@ -784,8 +798,9 @@ export default function PayrollSalaryPage() {
               </span>
             ) : undefined
           }
-          emptyMessage="No employees calculated yet — click Calculate."
+          emptyMessage={tabs.value ? `No ${LINE_LABELS[tabs.value as keyof typeof LINE_LABELS] ?? tabs.value} employees.` : 'No employees calculated yet — click Calculate.'}
         />
+        </div>
       )}
 
       {/* Salary detail dialog */}

@@ -6,7 +6,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 
 interface Rule {
@@ -25,6 +26,10 @@ const MOVEMENT_OPTIONS: FieldOption[] = [
   { label: 'Service/Repair', value: 'SERVICE_REPAIR' },
 ];
 
+const RULE_STATUSES = ['active', 'inactive'];
+const getRuleStatus = (r: Rule) => (r.isActive ? 'active' : 'inactive');
+const RULE_TONES = { active: 'success', inactive: 'neutral' } as const;
+
 export default function GNRRoutingPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Rule[]>([]);
@@ -34,6 +39,8 @@ export default function GNRRoutingPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [employeeOptions, setEmployeeOptions] = useState<FieldOption[]>([]);
+
+  const tabs = useStatusTabs(records, getRuleStatus, { statuses: RULE_STATUSES, tones: RULE_TONES });
 
   useEffect(() => {
     fetchEmployeeRefs().then((list) => setEmployeeOptions(toReportingManagerOptions(list))).catch(() => {});
@@ -121,12 +128,14 @@ export default function GNRRoutingPage() {
         </button>
       </div>
 
+      <StatusFilterTabs tabs={tabs} className="" />
+
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No routing rules — inward notifications go only to the GNR creator/contact."
+        emptyMessage={tabs.value ? `No ${tabs.value} routing rules` : "No routing rules — inward notifications go only to the GNR creator/contact."}
         renderRowActions={(row) => (
           <span className="inline-flex items-center gap-1">
             <button

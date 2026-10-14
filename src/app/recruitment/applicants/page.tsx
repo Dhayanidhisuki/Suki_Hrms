@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Eye, Download, Upload, X } from 'lucide-react';
-import { Button, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { Button, DataTable, FormModal, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 type Applicant = {
   id: number;
@@ -160,9 +161,14 @@ const STAGE_TONE: Record<string, BadgeTone> = {
   REJECTED: 'danger',
 };
 
+const getApplicantStage = (a: Applicant) => a.status;
+
 export default function ApplicantsPage() {
   const [rows, setRows] = useState<Applicant[]>([]);
-  const [status, setStatus] = useState('');
+  // Server-filtered (the list API caps at 200 rows, so filtering locally would hide older stages' rows) — pills carry no counts.
+  const tabs = useStatusTabs(rows, getApplicantStage, { statuses: PIPELINE, includeUnknown: false, hideCounts: true });
+  // The hook lower-cases its value; the API wants the stage as stored.
+  const status = PIPELINE.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   // Held locally — the create POST is JSON (no multipart body), so the
@@ -223,6 +229,7 @@ export default function ApplicantsPage() {
           </Button>
         }
       />
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
       <DataTable
         variant="card"
         columns={columns}
@@ -230,17 +237,7 @@ export default function ApplicantsPage() {
         searchValue={search}
         searchPlaceholder="Search name, mobile, app no"
         onSearchChange={setSearch}
-        filters={
-          <div className="w-52">
-            <SearchableSelect
-              value={status}
-              options={PIPELINE.map((s) => ({ label: s, value: s }))}
-              onChange={(v) => setStatus(String(v))}
-              placeholder="All stages"
-            />
-          </div>
-        }
-        emptyMessage="No applicants yet."
+        emptyMessage={status ? `No applicants in ${tabs.items.find((i) => i.value === tabs.value)?.label} stage.` : 'No applicants yet.'}
       />
       <FormModal
         isOpen={open}

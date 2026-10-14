@@ -8,7 +8,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { DataTable, ConfirmDialog, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { DataTable, ConfirmDialog, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface OfferRow {
   id: number;
@@ -23,11 +24,17 @@ interface OfferRow {
   remarks: string | null;
 }
 
+// Offers that reach HR's attention; Draft / Generated / Pending Offer are still internal.
+const OFFER_STATUSES = ['Sent', 'Accepted', 'Rejected', 'Expired', 'Closed'];
+const OFFER_TONES = { Sent: 'warning', Accepted: 'success', Rejected: 'danger', Expired: 'neutral', Closed: 'neutral' } as const;
+const getOfferStatus = (r: OfferRow) => r.status;
+
 export default function OfferApprovalPage() {
   const [records, setRecords] = useState<OfferRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES, includeUnknown: false, initial: 'Sent' });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -35,8 +42,8 @@ export default function OfferApprovalPage() {
       const res = await fetch('/api/recruitment/offer-letters');
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
       const json: { data: OfferRow[] } = await res.json();
-      // Show offers that need HR attention: Sent (awaiting candidate) and Accepted (needs confirmation)
-      setRecords(json.data.filter((r) => ['Sent', 'Accepted', 'Rejected', 'Expired'].includes(r.status)));
+      // Offers that reach HR: Sent (awaiting candidate), Accepted (needs confirmation), and the outcomes
+      setRecords(json.data.filter((r) => OFFER_STATUSES.includes(r.status)));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -80,12 +87,14 @@ export default function OfferApprovalPage() {
         description="Offers awaiting candidate response and accepted offers pending HR confirmation (BRD §5.15)."
       />
 
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
+
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
-        emptyMessage="No offers pending review."
+        emptyMessage={tabs.value ? `No ${tabs.value} offers.` : 'No offers pending review.'}
         renderRowActions={(row) => (
           <>
             {row.status === 'Accepted' && (

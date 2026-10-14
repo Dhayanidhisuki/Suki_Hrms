@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Certificate {
   id: number;
@@ -20,6 +21,12 @@ interface Employee { id: number; firstName: string; lastName: string | null; emp
 interface Program { id: number; name: string }
 interface Schedule { id: number; title: string | null; scheduledDate: string | null; trainingProgram?: { name: string } | null }
 
+// Derived from daysToExpiry, the same ≤ 30-day window the Expiry column and KPI use.
+const CERT_STATUSES = ['VALID', 'EXPIRING_SOON', 'EXPIRED', 'NO_EXPIRY'];
+const CERT_TONES = { valid: 'success', expiring_soon: 'warning', expired: 'danger', no_expiry: 'neutral' } as const;
+const getCertStatus = (r: Certificate) =>
+  r.daysToExpiry == null ? 'NO_EXPIRY' : r.daysToExpiry < 0 ? 'EXPIRED' : r.daysToExpiry <= 30 ? 'EXPIRING_SOON' : 'VALID';
+
 export default function CertificatesPage() {
   const [records, setRecords] = useState<Certificate[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -32,6 +39,8 @@ export default function CertificatesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getCertStatus, { statuses: CERT_STATUSES, tones: CERT_TONES });
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -158,11 +167,13 @@ export default function CertificatesPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} certificates.` : 'No certificates found.'}
         onEdit={(r) => {
           setEditingId(r.id);
           setInitialValues({

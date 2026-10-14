@@ -28,6 +28,8 @@ const columns: Column<StatePtConfigRow>[] = [
   { key: 'slabCode', label: 'Slab Code' },
 ];
 
+const FILTER_COLUMNS = [{ key: 'state', label: 'States' }];
+
 export default function StatePtConfigsPage() {
   return (
     <SlabPage<StatePtConfigRow>
@@ -37,6 +39,7 @@ export default function StatePtConfigsPage() {
       fields={fields}
       columns={columns}
       itemLabel="State PT Config"
+      filterColumns={FILTER_COLUMNS}
     />
   );
 }

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatDate } from '@/lib/format-date';
 import {
   BUSINESS_CATEGORY_LABELS,
@@ -15,16 +16,14 @@ import DocumentPreviewDrawer from './DocumentPreviewDrawer';
 import DocumentVersionHistory from './DocumentVersionHistory';
 import { STATUS_LABEL, STATUS_TONE, type PlatformDocument } from './types';
 
-const STATUS_FILTERS = [
-  { value: '', label: 'All statuses' },
-  { value: 'Uploaded', label: 'Pending verification' },
-  { value: 'UnderVerification', label: 'Under verification' },
-  { value: 'Verified', label: 'Verified' },
-  { value: 'ReuploadRequired', label: 'Resubmission required' },
-  { value: 'Expired', label: 'Expired' },
-  { value: 'soon', label: 'Expiring within 30 days' },
-  { value: 'Superseded', label: 'Previous versions' },
-];
+// 'soon' isn't a status: it's the derived "expiring within 30 days" view (sent as expiry=soon).
+// Labels match the Status badges in the table; 'Superseded' keeps the old filter's "Previous versions" view.
+const DOC_STATUSES = ['Uploaded', 'UnderVerification', 'Verified', 'ReuploadRequired', 'Rejected', 'soon', 'Expired', 'Revoked', 'Withdrawn', 'Superseded'];
+const DOC_TAB_LABELS: Record<string, string> = { ...STATUS_LABEL, soon: 'Expiring within 30 days', Superseded: 'Previous versions' };
+const DOC_TAB_TONES = { uploaded: 'warning', underverification: 'warning', soon: 'warning', reuploadrequired: 'danger', rejected: 'danger', expired: 'danger', revoked: 'danger', withdrawn: 'neutral', superseded: 'neutral', verified: 'success' } as const;
+/** Tab value (lower-cased by the hook) -> the value the API expects. */
+const DOC_SERVER_VALUE = Object.fromEntries(DOC_STATUSES.map((s) => [s.toLowerCase(), s]));
+const getDocStatus = (d: PlatformDocument) => d.verificationStatus;
 
 interface SearchResponse {
   data: PlatformDocument[];
@@ -39,7 +38,6 @@ export default function DocumentRepositoryPage({
 }) {
   const [q, setQ] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +47,11 @@ export default function DocumentRepositoryPage({
   const [historyOf, setHistoryOf] = useState<PlatformDocument | null>(null);
 
   const category = lockedCategory ?? null;
+
+  // Server-paged and server-filtered: the tab is sent to the API, the hook only carries the selection.
+  const docs = useMemo(() => result?.data ?? [], [result]);
+  const tabs = useStatusTabs(docs, getDocStatus, { statuses: DOC_STATUSES, labels: DOC_TAB_LABELS, tones: DOC_TAB_TONES, includeUnknown: false, hideCounts: true });
+  const status = DOC_SERVER_VALUE[tabs.value] ?? '';
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -130,6 +133,16 @@ export default function DocumentRepositoryPage({
 
   const title = category ? BUSINESS_CATEGORY_LABELS[category] : 'Document repository';
   const counts = result?.counts ?? { total: 0, pending: 0, verified: 0, expired: 0, reupload: 0 };
+  // The API only counts All / Verified / Expired / Resubmission required cleanly (its "pending" lumps
+  // Uploaded + Under verification together), so only those tabs get a badge.
+  const tabCounts: Record<string, number> | null = result
+    ? { '': counts.total, verified: counts.verified, expired: counts.expired, reuploadrequired: counts.reupload }
+    : null;
+  const pillTabs = {
+    ...tabs,
+    items: tabs.items.map((i) => ({ ...i, count: tabCounts?.[i.value] })),
+    setValue: (v: string) => { tabs.setValue(v); setPage(1); },
+  };
 
   return (
     <div className="space-y-4">
@@ -186,6 +199,8 @@ export default function DocumentRepositoryPage({
 
       {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
 
+      <StatusFilterTabs tabs={pillTabs} className="" />
+
       <DataTable
         variant="card"
         columns={columns}
@@ -198,22 +213,7 @@ export default function DocumentRepositoryPage({
         onSearchChange={(value) => {
           setSearchInput(value);
         }}
-        filters={
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-          >
-            {STATUS_FILTERS.map((s) => (
-              <option key={s.value || 'all'} value={s.value}>{s.label}</option>
-            ))}
-          </select>
-        }
-        emptyMessage="No documents match these filters."
+        emptyMessage={tabs.value ? `No ${(DOC_TAB_LABELS[status] ?? status).toLowerCase()} documents match these filters.` : 'No documents match these filters.'}
         renderRowActions={(row) => (
           <button type="button" className="text-xs font-medium" style={{ color: 'var(--primary)' }} onClick={() => setPreview(row)}>
             Open

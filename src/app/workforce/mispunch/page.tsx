@@ -7,7 +7,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, Tabs, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Tabs, Button, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface FilteredEmployee {
   id: number;
@@ -51,6 +52,11 @@ const fields: FieldDef[] = [
   { name: 'reason', label: 'Reason', type: 'textarea', required: true, placeholder: 'Why is this correction needed?' },
 ];
 
+// Own requests walk the two-stage chain; cancelled is a withdrawal, not a denial.
+const MISPUNCH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const MISPUNCH_TONES = { cancelled: 'neutral' } as const;
+const getMispunchStatus = (r: MispunchRequest) => r.status;
+
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 function MispunchInner() {
@@ -69,6 +75,9 @@ function MispunchInner() {
   const [filteredEmployee, setFilteredEmployee] = useState<FilteredEmployee | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
+  const tabs = useStatusTabs(records, getMispunchStatus, { statuses: MISPUNCH_STATUSES, tones: MISPUNCH_TONES });
+  // The manager / HR scopes are single-stage queues, so status pills only apply to My Requests.
+  const showStatusTabs = scope === 'mine';
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -170,9 +179,14 @@ function MispunchInner() {
       )}
 
       <SectionCard title="Requests" count={loading ? undefined : records.length} flush>
+        {showStatusTabs && (
+          <div className="px-4 pt-3">
+            <StatusFilterTabs tabs={tabs} />
+          </div>
+        )}
         <DataTable
           variant="card"
-          data={records}
+          data={showStatusTabs ? tabs.filtered : records}
           loading={loading}
           zebra
           columns={scope === 'mine' ? columns : [
@@ -181,7 +195,7 @@ function MispunchInner() {
             ...columns.slice(0, -1),
             statusColumn,
           ]}
-          emptyMessage="No mispunch requests"
+          emptyMessage={showStatusTabs && tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} mispunch requests` : 'No mispunch requests'}
           renderRowActions={(row) => (
             <div className="flex gap-2">
               {((row.status === 'pending_manager' && scope === 'manager') || (row.status === 'pending_hr' && scope === 'hr')) && (

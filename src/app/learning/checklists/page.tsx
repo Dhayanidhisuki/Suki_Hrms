@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface ChecklistItem {
   id: number;
@@ -38,6 +39,12 @@ function linesToItems(text: string) {
   }));
 }
 
+// Active / Inactive on `isActive`, filtered client-side with counts (replaces
+// DataTable's built-in native select).
+const ACTIVE_STATUSES = ['ACTIVE', 'INACTIVE'];
+const ACTIVE_TONES = { inactive: 'neutral' } as const;
+const getChecklistStatus = (r: Checklist) => (r.isActive ? 'ACTIVE' : 'INACTIVE');
+
 export default function ChecklistsPage() {
   const [records, setRecords] = useState<Checklist[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +54,8 @@ export default function ChecklistsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getChecklistStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
 
   useEffect(() => {
     let mounted = true;
@@ -135,13 +144,14 @@ export default function ChecklistsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         clientPaging
-        statusFilterKey="isActive"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value} checklists.` : 'No checklists found.'}
         onEdit={(r) => {
           setEditingId(r.id);
           setInitialValues({ name: r.name, checklistType: r.checklistType, itemsText: itemsToLines(r.items) });

@@ -7,7 +7,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 
@@ -51,6 +52,11 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   written_off: 'neutral',
 };
 
+// Loan lifecycle: requested -> approved -> disbursed (active) -> closed, or rejected / written off.
+const LOAN_STATUSES = ['pending', 'approved', 'rejected', 'active', 'closed', 'written_off'];
+const LOAN_PILL_TONES = { active: 'default', closed: 'neutral', written_off: 'neutral' } as const;
+const getLoanStatus = (l: { status: string }) => l.status;
+
 function money(v: string | number) {
   return Number(v).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 }
@@ -62,6 +68,7 @@ export default function EssLoansPage() {
   const [submitting, setSubmitting] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const toast = useToast();
+  const tabs = useStatusTabs(loans, getLoanStatus, { statuses: LOAN_STATUSES, tones: LOAN_PILL_TONES });
 
   const [form, setForm] = useState({ loanTypeId: '', principal: '', tenureMonths: '', remarks: '' });
 
@@ -245,6 +252,9 @@ export default function EssLoansPage() {
           </SectionCard>
 
           <SectionCard title="My Applications &amp; Loans" count={loans.length} flush>
+            <div className="px-4 pt-3">
+              <StatusFilterTabs tabs={tabs} />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -260,10 +270,10 @@ export default function EssLoansPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {loans.length === 0 && (
-                    <tr><td colSpan={8} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No loan applications yet.</td></tr>
+                  {tabs.filtered.length === 0 && (
+                    <tr><td colSpan={8} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>{tabs.value ? `No ${tabs.value.replace('_', ' ')} loans.` : 'No loan applications yet.'}</td></tr>
                   )}
-                  {loans.map((l, idx) => {
+                  {tabs.filtered.map((l, idx) => {
                     const expanded = expandedId === l.id;
                     return (
                       <Fragment key={l.id}>

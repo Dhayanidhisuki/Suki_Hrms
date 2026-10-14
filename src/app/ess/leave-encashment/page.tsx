@@ -10,7 +10,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface EncashRow {
   id: number;
@@ -62,6 +63,11 @@ const STATUS_LABEL: Record<string, string> = {
   DRAFT: 'Draft',
 };
 
+// Request lifecycle; DRAFT is never shown to the employee, so it gets no tab.
+const ENCASH_STATUSES = ['SUBMITTED', 'APPROVED', 'QUEUED_FOR_PAYROLL', 'PAID', 'REJECTED', 'CANCELLED', 'LAPSED_ON_EXIT'];
+const ENCASH_PILL_TONES = { queued_for_payroll: 'default', cancelled: 'neutral', lapsed_on_exit: 'neutral' } as const;
+const getEncashStatus = (r: { status: string }) => r.status;
+
 const money = (v: number | null) =>
   v === null ? '—' : v.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 
@@ -71,6 +77,7 @@ export default function EssLeaveEncashmentPage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getEncashStatus, { statuses: ENCASH_STATUSES, labels: STATUS_LABEL, tones: ENCASH_PILL_TONES, includeUnknown: false });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -154,7 +161,16 @@ export default function EssLeaveEncashmentPage() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No encashment requests yet." />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value.toUpperCase()] ?? tabs.value).toLowerCase()} encashment requests.` : 'No encashment requests yet.'}
+        />
+      </div>
 
       {eligibility && (
         <EncashModal

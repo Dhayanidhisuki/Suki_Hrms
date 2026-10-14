@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useState, useEffect, useMemo } from 'react';
+import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import TimeSelect from '@/components/ui/TimeSelect';
 import { addMinutes, defaultVisitTimes, localDateIso, localHHMM } from '@/lib/localTime';
 
@@ -25,11 +26,32 @@ interface VisitorPass {
 }
 
 const STATUS_TONE: Record<string, BadgeTone> = {
+  DRAFT: 'neutral',
   PENDING_APPROVAL: 'warning',
+  RETURNED: 'warning',
   APPROVED: 'success',
-  REJECTED: 'danger',
+  CHECKED_IN: 'info',
+  CHECKED_OUT: 'neutral',
   COMPLETED: 'neutral',
+  REJECTED: 'danger',
+  CANCELLED: 'neutral',
+  EXPIRED: 'neutral',
 };
+
+// Pass lifecycle order. Tabs are listed only when the employee has a pass in
+// that state (see presentStatuses), so the row stays short.
+const PASS_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED'];
+// Pill tones are looked up by the lower-cased status.
+const PASS_PILL_TONES = {
+  draft: 'neutral',
+  returned: 'warning',
+  checked_in: 'default',
+  checked_out: 'neutral',
+  completed: 'neutral',
+  cancelled: 'neutral',
+  expired: 'neutral',
+} as const;
+const getPassStatus = (p: { status: string }) => p.status;
 
 function formatStatus(status: string) {
   return status.replace(/_/g, ' ').charAt(0).toUpperCase() + status.slice(1).toLowerCase().replace(/_/g, ' ');
@@ -38,6 +60,8 @@ function formatStatus(status: string) {
 export default function VisitorPassRequestPage() {
   const toast = useToast();
   const [passes, setPasses] = useState<VisitorPass[]>([]);
+  const presentStatuses = useMemo(() => PASS_STATUSES.filter((st) => passes.some((p) => p.status === st)), [passes]);
+  const tabs = useStatusTabs(passes, getPassStatus, { statuses: presentStatuses, tones: PASS_PILL_TONES });
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const todayIso = localDateIso();
@@ -453,12 +477,15 @@ export default function VisitorPassRequestPage() {
           <Spinner />
         </div>
       ) : (
-        <DataTable
-          variant="card"
-          columns={columns}
-          data={passes}
-          emptyMessage="No visitor pass requests yet. Request one to allow visitors access."
-        />
+        <div>
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={tabs.filtered}
+            emptyMessage={tabs.value ? `No ${formatStatus(tabs.value).toLowerCase()} visitor pass requests.` : 'No visitor pass requests yet. Request one to allow visitors access.'}
+          />
+        </div>
       )}
     </div>
   );

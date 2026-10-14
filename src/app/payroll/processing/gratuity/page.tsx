@@ -9,7 +9,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface GratuityRow {
   id: number;
@@ -52,14 +53,8 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   PAID: 'success',
 };
 
-const STATUS_OPTIONS = [
-  { value: 'NOT_ELIGIBLE', label: 'Not Eligible' },
-  { value: 'CALCULATED', label: 'Calculated' },
-  { value: 'APPROVED', label: 'Approved' },
-  { value: 'REJECTED', label: 'Rejected' },
-  { value: 'HOLD', label: 'Hold' },
-  { value: 'PAID', label: 'Paid' },
-];
+const GRATUITY_STATUSES = ['CALCULATED', 'APPROVED', 'HOLD', 'PAID', 'REJECTED', 'NOT_ELIGIBLE'];
+const getGratuityStatus = (r: GratuityRow) => r.status;
 
 function ReasonModal({
   isOpen,
@@ -219,7 +214,6 @@ function MarkPaidModal({
 
 export default function GratuityPage() {
   const toast = useToast();
-  const [statusFilter, setStatusFilter] = useState('');
   const [records, setRecords] = useState<GratuityRow[]>([]);
   const [separations, setSeparations] = useState<SeparationOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -230,6 +224,9 @@ export default function GratuityPage() {
   const [reasonModal, setReasonModal] = useState<{ row: GratuityRow; action: 'reject' | 'hold' } | null>(null);
   const [payRow, setPayRow] = useState<GratuityRow | null>(null);
 
+  // One fetch; the status pills filter locally (gratuity rows are one per separated employee).
+  const tabs = useStatusTabs(records, getGratuityStatus, { statuses: GRATUITY_STATUSES });
+
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
   // requests on mount. Same fetchSeqRef pattern as Daily Attendance.
@@ -239,10 +236,8 @@ export default function GratuityPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (statusFilter) params.set('status', statusFilter);
       const [recRes, sepRes] = await Promise.all([
-        fetch(`/api/gratuity/records?${params}`),
+        fetch('/api/gratuity/records'),
         fetch('/api/employees/separations'),
       ]);
       const recJson = await recRes.json().catch(() => null);
@@ -260,7 +255,7 @@ export default function GratuityPage() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [statusFilter, toast]);
+  }, [toast]);
 
   useEffect(() => {
     fetchData();
@@ -368,16 +363,6 @@ export default function GratuityPage() {
         eyebrow="Payroll"
         title="Gratuity"
         description="Calculate gratuity for separated employees, approve, then mark the settlement paid."
-        actions={
-          <div className="w-44">
-            <SearchableSelect
-              value={statusFilter}
-              options={STATUS_OPTIONS}
-              onChange={(v) => setStatusFilter(String(v))}
-              placeholder="All Statuses"
-            />
-          </div>
-        }
       />
 
       <SectionCard title="Calculate Gratuity">
@@ -408,7 +393,16 @@ export default function GratuityPage() {
       {error ? (
         <Alert tone="danger">{error}</Alert>
       ) : (
-        <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No gratuity records yet." />
+        <div>
+          <StatusFilterTabs tabs={tabs} />
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={tabs.filtered}
+            loading={loading}
+            emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} gratuity records.` : 'No gratuity records yet.'}
+          />
+        </div>
       )}
 
       <ConfirmDialog

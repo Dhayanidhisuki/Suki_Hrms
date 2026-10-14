@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Button, DataTable, PageHeader, StatusBadge, useToast, Alert, SearchableSelect,
+  Button, DataTable, PageHeader, StatusBadge, StatusFilterTabs, useToast, Alert, SearchableSelect,
   CameraCapture,
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { MapPin, LogIn, LogOut, Clock } from 'lucide-react';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Site {
   id: number;
@@ -38,6 +39,11 @@ const STATUS_LABEL: Record<string, string> = {
   CHECKED_OUT: 'Checked Out',
 };
 
+const VISIT_STATUSES = ['CHECKED_IN', 'CHECKED_OUT'];
+// Pill tones are looked up by the lower-cased status; match the row badges.
+const VISIT_PILL_TONES = { checked_in: 'success', checked_out: 'neutral' } as const;
+const getVisitStatus = (r: { status: string }) => r.status;
+
 function captureGPS(): Promise<{ latitude: number; longitude: number } | null> {
   return new Promise((resolve) => {
     if (!('geolocation' in navigator)) { resolve(null); return; }
@@ -66,6 +72,7 @@ export default function VisitLogPage() {
   const [records, setRecords] = useState<VisitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [sites, setSites] = useState<Site[]>([]);
+  const tabs = useStatusTabs(records, getVisitStatus, { statuses: VISIT_STATUSES, labels: STATUS_LABEL, tones: VISIT_PILL_TONES });
 
   // Check-In state
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -288,13 +295,16 @@ export default function VisitLogPage() {
         }
       />
 
-      <DataTable
-        columns={columns}
-        data={records}
-        loading={loading}
-        rowKey={(r) => r.id}
-        emptyMessage="No site visits recorded yet."
-      />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          rowKey={(r) => r.id}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value.toUpperCase()] ?? tabs.value).toLowerCase()} site visits.` : 'No site visits recorded yet.'}
+        />
+      </div>
 
       {/* ── Check-In Modal ── */}
       {checkInOpen && (

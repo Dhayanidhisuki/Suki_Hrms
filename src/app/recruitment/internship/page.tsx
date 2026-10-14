@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface InternshipRow {
   id: number;
@@ -58,11 +59,15 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 
 const STATUS_OPTIONS = ['Applied', 'Accepted', 'Active', 'Completed', 'Terminated', 'Converted', 'Closed'];
 
+const INTERNSHIP_TONES = { Applied: 'default', Accepted: 'default', Active: 'success', Completed: 'success', Terminated: 'danger', Converted: 'warning', Closed: 'neutral' } as const;
+const getInternshipStatus = (r: InternshipRow) => r.status;
+
 const labelClass = 'mb-1 block text-xs font-medium';
 
 export default function InternshipPage() {
   const toast = useToast();
   const [records, setRecords] = useState<InternshipRow[]>([]);
+  const tabs = useStatusTabs(records, getInternshipStatus, { statuses: STATUS_OPTIONS, tones: INTERNSHIP_TONES });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -148,10 +153,11 @@ export default function InternshipPage() {
           </Button>
         }
       />
+      <StatusFilterTabs tabs={tabs} className="mb-0" />
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
         searchValue={search}
         onSearchChange={(v) => setSearch(v)}
@@ -166,7 +172,7 @@ export default function InternshipPage() {
             Status
           </button>
         )}
-        emptyMessage="No internships yet."
+        emptyMessage={tabs.value ? `No ${tabs.value} internships.` : 'No internships yet.'}
       />
       {modalOpen && (
         <CreateInternshipModal

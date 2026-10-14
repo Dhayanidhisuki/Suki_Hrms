@@ -6,7 +6,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, StatusPillTabs, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
 interface OrgOption { id: number; name: string; code: string; }
@@ -45,6 +46,12 @@ interface ApiResponse {
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
+const PROCESS_STATUSES = ['active', 'inactive'];
+const PROCESS_TONES = { active: 'success', inactive: 'neutral' } as const;
+const getProcessStatus = (r: ProcessRow) => (r.isActive ? 'active' : 'inactive');
+// Server-paged list: the API filters (?status=), so the hook only supplies the tab state and must not filter the page itself.
+const NO_SERVER_COUNTS: Record<string, number> = {};
+
 export default function InterviewProcessPage() {
   const toast = useToast();
   const [records, setRecords] = useState<ProcessRow[]>([]);
@@ -60,6 +67,14 @@ export default function InterviewProcessPage() {
   const [editing, setEditing] = useState<ProcessRow | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const tabs = useStatusTabs(records, getProcessStatus, {
+    statuses: PROCESS_STATUSES,
+    tones: PROCESS_TONES,
+    includeUnknown: false,
+    hideCounts: true,
+    serverCounts: NO_SERVER_COUNTS,
+  });
+  const status = tabs.value;
 
   useEffect(() => {
     Promise.all([
@@ -78,7 +93,7 @@ export default function InterviewProcessPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
       const res = await fetch(`/api/masters/interview-processes?${params}`);
       const json: ApiResponse = await res.json();
       setRecords(json.data ?? []);
@@ -88,7 +103,7 @@ export default function InterviewProcessPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, search, status, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -208,6 +223,15 @@ export default function InterviewProcessPage() {
         data={records}
         pagination={pagination}
         loading={loading}
+        filtersLead
+        filters={
+          <StatusPillTabs
+            items={tabs.items}
+            value={tabs.value}
+            onChange={(v) => { tabs.setValue(v); setPage(1); }}
+            idPrefix="interview-process-status"
+          />
+        }
         searchValue={search}
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
         onPageChange={setPage}

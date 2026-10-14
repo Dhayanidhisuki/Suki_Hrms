@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface InterviewerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
 
@@ -25,14 +26,19 @@ interface ScheduleRow {
 }
 
 const STATUS_FILTERS = ['Pending', 'Scheduled', 'Completed', 'Cancelled'];
+const STATUS_TONES = { Pending: 'warning', Scheduled: 'default', Completed: 'success', Cancelled: 'danger' } as const;
+const getScheduleStatus = (r: ScheduleRow) => r.status;
 
 export default function MyInterviewsTab() {
   const router = useRouter();
   const toast = useToast();
   const [interviewers, setInterviewers] = useState<InterviewerOption[]>([]);
   const [selectedInterviewer, setSelectedInterviewer] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
   const [records, setRecords] = useState<ScheduleRow[]>([]);
+  // Server-paged + server-filtered (`status` param), so the pills carry no counts.
+  const tabs = useStatusTabs(records, getScheduleStatus, { statuses: STATUS_FILTERS, tones: STATUS_TONES, includeUnknown: false, hideCounts: true });
+  // The hook lower-cases its value; the API matches the stored casing.
+  const statusFilter = STATUS_FILTERS.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
@@ -91,16 +97,11 @@ export default function MyInterviewsTab() {
         <div className="min-w-[240px]">
           <SearchableSelect value={selectedInterviewer} options={interviewerOptions} onChange={(v) => { setSelectedInterviewer(String(v)); setPage(1); }} placeholder="Select interviewer (you)..." />
         </div>
-        <select
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-          value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-        >
-          <option value="">All statuses</option>
-          {STATUS_FILTERS.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
       </div>
+
+      {selectedInterviewer && (
+        <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="mb-0" />
+      )}
 
       {!selectedInterviewer ? (
         <div className="card p-8 text-center">
@@ -113,6 +114,7 @@ export default function MyInterviewsTab() {
           pagination={pagination}
           loading={loading}
           onPageChange={setPage}
+          emptyMessage={statusFilter ? `No ${statusFilter} interviews.` : undefined}
           renderRowActions={(row) => (
             row.status === 'Scheduled' ? (
               <button

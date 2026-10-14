@@ -10,7 +10,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface LeaveRow {
   id: number;
@@ -224,6 +225,10 @@ const HIST_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
+const HIST_STATUSES = ['pending_hr', 'approved', 'rejected', 'cancelled'];
+const HIST_TONES = { pending_hr: 'default', cancelled: 'neutral' } as const;
+const getLeaveStatus = (r: LeaveRow) => r.status;
+
 /**
  * What this approver has already decided. A request leaves both pending
  * queues the moment it is actioned, so without this the approver has no
@@ -231,6 +236,7 @@ const HIST_LABEL: Record<string, string> = {
  */
 function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useLeaveQueue('actioned');
+  const tabs = useStatusTabs(records, getLeaveStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
   if (!visible) return null;
 
   const columns: Column<LeaveRow>[] = [
@@ -253,7 +259,10 @@ function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="You have not actioned any leave requests yet." highlightKey={highlightKey} />
+      <div className="px-4 pt-3">
+        <StatusFilterTabs tabs={tabs} />
+      </div>
+      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} leave requests.` : 'You have not actioned any leave requests yet.'} highlightKey={highlightKey} />
     </SectionCard>
   );
 }

@@ -49,6 +49,8 @@ const columns: Column<IncomeTaxSlabRow>[] = [
   { key: 'ratePercent', label: 'Rate %', render: (row) => `${row.ratePercent}%` },
 ];
 
+const FILTER_COLUMNS = [{ key: 'regime', label: 'Regimes' }];
+
 export default function IncomeTaxSlabsPage() {
-  return <SlabPage title="Income Tax Slabs" apiPath="/api/masters/income-tax-slabs" mastersGroup="statutory" fields={fields} columns={columns} itemLabel="Income Tax Slab" />;
+  return <SlabPage title="Income Tax Slabs" apiPath="/api/masters/income-tax-slabs" mastersGroup="statutory" fields={fields} columns={columns} itemLabel="Income Tax Slab" filterColumns={FILTER_COLUMNS} />;
 }

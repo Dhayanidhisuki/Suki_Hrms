@@ -6,7 +6,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Declaration {
   id: number;
@@ -42,6 +43,9 @@ const columns: Column<Declaration>[] = [
   { key: 'proofs', label: 'Proofs', render: (r) => r.proofs.length },
 ];
 
+const DECLARATION_STATUSES = ['pending_hr', 'approved', 'rejected'];
+const getDeclarationStatus = (d: Declaration) => d.status;
+
 export default function TdsDeclarationsPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Declaration[]>([]);
@@ -49,6 +53,8 @@ export default function TdsDeclarationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  const tabs = useStatusTabs(records, getDeclarationStatus, { statuses: DECLARATION_STATUSES, initial: 'pending_hr' });
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -114,12 +120,14 @@ export default function TdsDeclarationsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <div>
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
-        data={records}
+        data={tabs.filtered}
         columns={columns}
         loading={loading}
-        emptyMessage="No declarations submitted"
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} declarations` : 'No declarations submitted'}
         renderRowActions={(row) => (
           <div className="flex items-center gap-2">
             {row.status === 'pending_hr' && (
@@ -140,6 +148,7 @@ export default function TdsDeclarationsPage() {
           </div>
         )}
       />
+      </div>
 
       <OverlayModal
         open={rejectId !== null}

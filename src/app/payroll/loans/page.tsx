@@ -6,7 +6,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { DataTable, FormModal, PageHeader, Button, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface EmployeeOption {
   id: number;
@@ -69,8 +70,13 @@ const columns: Column<Loan>[] = [
   { key: 'tenureMonths', label: 'Tenure' },
   { key: 'outstandingBalance', label: 'Outstanding', sortable: true },
   { key: 'installmentsPaid', label: 'Paid' },
-  { key: 'status', label: 'Status', sortable: true },
+  { key: 'status', label: 'Status', sortable: true, render: (r) => <StatusBadge tone={r.status === 'active' ? 'info' : statusTone(r.status)}>{r.status.replace('_', ' ')}</StatusBadge> },
 ];
+
+// Loan lifecycle: requested -> approved -> disbursed (active) -> closed, or rejected / written off.
+const LOAN_STATUSES = ['pending', 'approved', 'rejected', 'active', 'closed', 'written_off'];
+const LOAN_TONES = { active: 'default', closed: 'neutral', written_off: 'neutral' } as const;
+const getLoanStatus = (l: Loan) => l.status;
 
 export default function LoansPage() {
   const toast = useToast();
@@ -82,6 +88,8 @@ export default function LoansPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [loanTypes, setLoanTypes] = useState<LoanTypeOption[]>([]);
+
+  const tabs = useStatusTabs(records, getLoanStatus, { statuses: LOAN_STATUSES, tones: LOAN_TONES, labels: { active: 'Active (Disbursed)' } });
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -241,11 +249,13 @@ export default function LoansPage() {
           {error}
         </div>
       ) : (
+        <>
+        <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
-          data={records}
+          data={tabs.filtered}
           columns={columns}
-          emptyMessage="No loans found"
+          emptyMessage={tabs.value ? `No ${tabs.value.replace('_', ' ')} loans` : 'No loans found'}
           renderRowActions={(row) => (
             <div className="flex gap-2">
               {row.status === 'pending' && (
@@ -270,6 +280,7 @@ export default function LoansPage() {
             </div>
           )}
         />
+        </>
       )}
 
       <FormModal

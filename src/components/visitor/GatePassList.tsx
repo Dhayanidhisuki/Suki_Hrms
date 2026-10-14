@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast } from '@/components/ui';
+import { useToast, StatusFilterTabs } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FormModal from '@/components/ui/FormModal';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
-import { formatStatus, statusTone, STATUS_OPTIONS } from '@/lib/visitor-form-fields';
+import { formatStatus, statusTone } from '@/lib/visitor-form-fields';
 import GatePassFormModal from './GatePassFormModal';
 import VisitorRequestModal from './VisitorRequestModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -71,6 +72,11 @@ interface GatePassListProps {
 
 const PAGE_SIZE = 15;
 
+// Pass lifecycle. COMPLETED / EXPIRED exist in the schema but nothing writes them, so they get no tab.
+const PASS_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'REJECTED', 'CANCELLED'];
+const PASS_TAB_TONES = { pending_approval: 'warning', approved: 'default', checked_in: 'success', checked_out: 'neutral', returned: 'warning' } as const;
+const getPassStatus = (p: Pass) => p.status;
+
 const Icon = {
   Plus: () => (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
@@ -122,12 +128,16 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState(defaultStatus);
   const [passType, setPassType] = useState('');
   const [personToMeetId, setPersonToMeetId] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [employees, setEmployees] = useState<{ label: string; value: string }[]>([]);
+
+  // Server-paged, so no per-status counts; the selected tab is sent to the API as `status`.
+  const tabs = useStatusTabs(passes, getPassStatus, { statuses: PASS_STATUSES, tones: PASS_TAB_TONES, initial: defaultStatus, includeUnknown: false, hideCounts: true });
+  const statusFilter = tabs.value.toUpperCase();
+  const pillTabs = { ...tabs, setValue: (v: string) => { tabs.setValue(v); setPagination((p) => ({ ...p, page: 1 })); } };
 
   const [gateOptions, setGateOptions] = useState<{ label: string; value: number }[]>([]);
   // New passes start with the company's default QR validity (QR & Gate Rules).
@@ -430,6 +440,8 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
         </div>
       )}
 
+      <StatusFilterTabs tabs={pillTabs} className="" />
+
       <DataTable
         variant="card"
         columns={columns}
@@ -441,7 +453,6 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
         onSearchChange={withReset(setSearch)}
         filters={
           <>
-            <FilterSelect label="Status" value={statusFilter} options={STATUS_OPTIONS} onChange={withReset(setStatusFilter)} />
             <FilterSelect label="Type" value={passType} options={[{ label: 'GATE PASS', value: 'GATE_PASS' }, { label: 'WORK PERMIT', value: 'WORK_PERMIT' }]} onChange={withReset(setPassType)} />
             <FilterSelect label="Person To Meet" value={personToMeetId} options={employees} onChange={withReset(setPersonToMeetId)} />
             <input
@@ -533,7 +544,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
             )}
           </span>
         )}
-        emptyMessage="No gate passes found."
+        emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} gate passes found.` : 'No gate passes found.'}
       />
 
       <GatePassFormModal

@@ -11,7 +11,8 @@
 
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, leaveStatusTone, useToast, type Column } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, leaveStatusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
   id: number;
@@ -48,6 +49,10 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Withdrawn',
 };
 
+const MISPUNCH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
+const MISPUNCH_PILL_TONES = { cancelled: 'neutral' } as const;
+const getMispunchStatus = (r: { status: string }) => r.status;
+
 function formatWallClockTime(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -81,6 +86,7 @@ function MisPunchRequestsPageInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const [withdrawId, setWithdrawId] = useState<number | null>(null);
   const toast = useToast();
+  const tabs = useStatusTabs(records, getMispunchStatus, { statuses: MISPUNCH_STATUSES, labels: STATUS_LABEL, tones: MISPUNCH_PILL_TONES });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -197,7 +203,17 @@ function MisPunchRequestsPageInner() {
         </KPIGrid>
       )}
 
-      <DataTable variant="card" columns={columns} data={records} loading={loading} emptyMessage="No mis-punch requests yet." highlightKey={openId} />
+      <div>
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable
+          variant="card"
+          columns={columns}
+          data={tabs.filtered}
+          loading={loading}
+          emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} mis-punch requests.` : 'No mis-punch requests yet.'}
+          highlightKey={openId}
+        />
+      </div>
 
       <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} />
 

@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Ojt {
   id: number;
@@ -41,6 +42,10 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   CANCELLED: 'neutral',
 };
 
+const OJT_STATUSES = ['IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+const OJT_TONES = { in_progress: 'default', cancelled: 'neutral' } as const;
+const getOjtStatus = (r: Ojt) => r.status;
+
 export default function OjtPage() {
   const [records, setRecords] = useState<Ojt[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -56,6 +61,8 @@ export default function OjtPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const tabs = useStatusTabs(records, getOjtStatus, { statuses: OJT_STATUSES, tones: OJT_TONES, initial: 'IN_PROGRESS' });
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number | null) => { if (id == null) return '—'; const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -178,11 +185,13 @@ export default function OjtPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
+      <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={tabs.filtered}
         loading={loading}
+        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} OJT assignments.` : 'No OJT assignments yet.'}
         onEdit={(r) => {
           setEditingId(r.id);
           setInitialValues({

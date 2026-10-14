@@ -9,10 +9,11 @@
  * mails the party breakup for deductions.
  */
 
-import { useCallback, useEffect, useState } from 'react';
-import { Button, CardSkeleton, Drawer, EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, CardSkeleton, Drawer, EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone } from '@/components/ui';
 import { CalendarDays, Clock, DoorOpen, Download, RefreshCw, Search, Send, Ticket, Users, UtensilsCrossed } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { localDateIso } from '@/lib/localTime';
 import { fetchCurrentUser } from '@/lib/currentUser';
 
@@ -52,6 +53,10 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   PENDING_APPROVAL: 'warning', APPROVED: 'info', CHECKED_IN: 'success', CHECKED_OUT: 'neutral',
   COMPLETED: 'neutral', REJECTED: 'danger', CANCELLED: 'danger', RETURNED: 'warning', EXPIRED: 'danger',
 };
+// Pass statuses seen on the overview; anything else that turns up (COMPLETED, EXPIRED) still gets its own tab.
+const ROW_STATUSES = ['PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'REJECTED', 'CANCELLED'];
+const ROW_TAB_TONES = { pending_approval: 'warning', returned: 'warning', approved: 'default', checked_in: 'success', checked_out: 'neutral' } as const;
+const getRowStatus = (r: Row) => r.status;
 const fmtStatus = (st: string) => st.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 const fmtDay = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
@@ -95,6 +100,9 @@ export default function VisitorOverviewPage() {
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [selected, setSelected] = useState<Row | null>(null);
+  const allRows = useMemo(() => ov?.rows ?? [], [ov]);
+  const tabs = useStatusTabs(allRows, getRowStatus, { statuses: ROW_STATUSES, tones: ROW_TAB_TONES });
+  const pillTabs = { ...tabs, setValue: (v: string) => { tabs.setValue(v); setShown(PAGE); } };
   // Directory upkeep and the Finance mail are admin jobs — gate staff only
   // read the numbers. Same company-admin test the options API enforces.
   const [canManage, setCanManage] = useState(false);
@@ -441,11 +449,14 @@ export default function VisitorOverviewPage() {
               </div>
             }
           >
+            {ov && ov.rows.length > 0 && (
+              <div className="px-4 pb-1 pt-3"><StatusFilterTabs tabs={pillTabs} className="" /></div>
+            )}
             {(() => {
               const needle = query.trim().toLowerCase();
-              const rows = (ov?.rows ?? []).filter((r) => !needle || [r.visitorName, r.mobileNo, r.gatePassNo, r.host, r.partyName, r.purpose, r.gateName].some((x) => (x ?? '').toLowerCase().includes(needle)));
+              const rows = tabs.filtered.filter((r) => !needle || [r.visitorName, r.mobileNo, r.gatePassNo, r.host, r.partyName, r.purpose, r.gateName].some((x) => (x ?? '').toLowerCase().includes(needle)));
               if (!ov || rows.length === 0) {
-                return <EmptyState compact title="No visitors" description={needle ? 'Nothing matches your search.' : 'No passes in this period for the selected gate.'} icon={<Users className="h-5 w-5" />} />;
+                return <EmptyState compact title="No visitors" description={needle || tabs.value ? 'Nothing matches your search or status filter.' : 'No passes in this period for the selected gate.'} icon={<Users className="h-5 w-5" />} />;
               }
               return (
                 <>

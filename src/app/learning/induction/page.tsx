@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface Program {
   id: number;
@@ -36,6 +37,11 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   CANCELLED: 'neutral',
 };
 
+// Assignment lifecycle (the Assignments table; programs have no status).
+const ASSIGNMENT_STATUSES = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+const ASSIGNMENT_TONES = { in_progress: 'default', cancelled: 'neutral' } as const;
+const getAssignmentStatus = (a: Assignment) => a.status;
+
 export default function InductionPage() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -45,6 +51,8 @@ export default function InductionPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+
+  const tabs = useStatusTabs(assignments, getAssignmentStatus, { statuses: ASSIGNMENT_STATUSES, tones: ASSIGNMENT_TONES });
 
   const [progModal, setProgModal] = useState(false);
   const [editProgId, setEditProgId] = useState<number | null>(null);
@@ -202,7 +210,9 @@ export default function InductionPage() {
 
       <section>
         <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Assignments</h2>
-        <DataTable variant="card" columns={assignColumns} data={assignments} loading={loading} />
+        <StatusFilterTabs tabs={tabs} />
+        <DataTable variant="card" columns={assignColumns} data={tabs.filtered} loading={loading}
+          emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} assignments.` : 'No assignments yet.'} />
       </section>
 
       <FormModal title={editProgId ? 'Edit Program' : 'Add Induction Program'} fields={progFields} initialValues={progValues}
