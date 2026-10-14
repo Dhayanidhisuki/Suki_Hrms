@@ -16,6 +16,12 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { loadOtPlanLite, otPayMinutes, type OtPlanLite } from '@/lib/otPayable';
+
+/** Adds otPayableMinutes (OT Pay) to each day; the approval queue works on that, not on raw OT. */
+function withOtPay<T extends { otMinutesCalculated: number; shiftMaster?: { endTime: string } | null }>(rows: T[], plan: OtPlanLite | null) {
+  return rows.map((r) => ({ ...r, otPayableMinutes: otPayMinutes(r.otMinutesCalculated, plan, r.shiftMaster?.endTime) }));
+}
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -28,7 +34,9 @@ export async function GET(request: NextRequest) {
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'manager';
   const include = {
     employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
+    shiftMaster: { select: { endTime: true } },
   };
+  const plan = await loadOtPlanLite();
 
   if (scopeParam === 'manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
@@ -40,7 +48,8 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { date: 'asc' },
     });
-    return NextResponse.json({ data });
+    // Only days with OT Pay > 0 are approvable — raw OT under the plan's threshold pays nothing.
+    return NextResponse.json({ data: withOtPay(data, plan).filter((r) => r.otPayableMinutes > 0) });
   }
 
   if (scopeParam === 'hr') {
@@ -51,7 +60,7 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { date: 'asc' },
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: withOtPay(data, plan).filter((r) => r.otPayableMinutes > 0) });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:
@@ -67,7 +76,7 @@ export async function GET(request: NextRequest) {
       orderBy: [{ otHrActionAt: 'desc' }, { otManagerActionAt: 'desc' }],
       take: 50,
     });
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: withOtPay(data, plan) });
   }
 
   return NextResponse.json({ error: 'scope must be one of: manager, hr, actioned' }, { status: 400 });
