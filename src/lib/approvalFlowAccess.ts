@@ -179,5 +179,5 @@ export async function flowOnHoldResponse(companyId: number, code: string): Promi
   const row = await prisma.approvalFlowSetting.findUnique({ where: { companyId_module: { companyId, module: code } }, select: { status: true } });
   if (row?.status !== 'HOLD') return null;
   const label = APPROVAL_FLOWS.find((f) => f.code === code)?.label ?? code;
-  return NextResponse.json({ error: `${label} requests are on hold — new requests can't be raised right now.` }, { status: 403 });
+  return NextResponse.json({ error: `${label} is blocked — new requests can't be raised right now.` }, { status: 403 });
 }
