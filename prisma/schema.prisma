@@ -2393,6 +2393,8 @@ model DailyAttendance {
   // MispunchCorrection, but tracked directly on the day instead of a
   // separate request table since OT isn't employee-initiated.
   otApprovalStatus    String? @db.NVarChar(20)
+  // Masters > Approval Chain stage this OT is at (null = built-in Manager -> HR flow).
+  otApprovalStage     Int?
   // OT | COMP_OFF — set at HR approval time. Only meaningful for work on a
   // Sunday/weekly-off (BRD: "Either based on approval"); weekday OT is
   // always settled as OT. COMP_OFF credits the employee's Compensatory Off
@@ -2886,6 +2888,8 @@ model LeaveApplication {
 
   // pending_manager | pending_hr | approved | rejected | cancelled
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage this leave is at (null = built-in Manager -> HR flow).
+  approvalStage          Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)

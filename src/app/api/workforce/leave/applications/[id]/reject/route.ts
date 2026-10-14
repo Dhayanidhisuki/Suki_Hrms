@@ -19,6 +19,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { leaveRejectSchema } from '@/lib/validations/workforce';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 
 export async function POST(
   request: NextRequest,
@@ -45,14 +46,22 @@ export async function POST(
     );
   }
 
+  // Masters > Approval Chain: whoever holds the current stage may reject.
+  const chainReject = await decideChainReject(scope.companyId, 'LEAVE', { currentStage: application.approvalStage, status: application.status }, { request, userId, subjectEmployeeId: application.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
+  if (chainReject.kind === 'forbidden') return NextResponse.json({ error: chainReject.message }, { status: 403 });
+  const byChain = chainReject.kind === 'allowed';
+  const chainManagerStage = chainReject.kind === 'allowed' && chainReject.managerStage;
+
   // ── Stage 1: Manager rejection ──────────────────────────────────────────
-  if (application.status === 'pending_manager') {
-    const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId))) {
-      return NextResponse.json(
-        { error: "Forbidden — only the employee's Reporting Manager can reject this stage" },
-        { status: 403 }
-      );
+  if (byChain ? chainManagerStage : application.status === 'pending_manager') {
+    if (!byChain) {
+      const ownEmployeeId = await resolveOwnEmployeeId(userId);
+      if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId))) {
+        return NextResponse.json(
+          { error: "Forbidden — only the employee's Reporting Manager can reject this stage" },
+          { status: 403 }
+        );
+      }
     }
     const updated = await prisma.leaveApplication.update({
       where: { id: applicationId },
@@ -77,9 +86,11 @@ export async function POST(
   }
 
   // ── Stage 2: HR rejection ───────────────────────────────────────────────
-  if (application.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.leave.approve');
-    if (permErr) return permErr;
+  if (byChain ? !chainManagerStage : application.status === 'pending_hr') {
+    if (!byChain) {
+      const permErr = await checkSpecificPermission(request, 'workforce.leave.approve');
+      if (permErr) return permErr;
+    }
 
     const updated = await prisma.leaveApplication.update({
       where: { id: applicationId },

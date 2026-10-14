@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
@@ -58,6 +59,29 @@ export async function POST(request: NextRequest) {
       if (await checkMonthNotFrozen(record.employeeId, record.date)) {
         results.push({ id: record.id, status: 'skipped', message: 'Month is locked' });
         skipped++;
+        continue;
+      }
+      // Masters > Approval Chain first; legacy Manager → HR below.
+      const rej = await decideChainReject((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'OT', { currentStage: record.otApprovalStage, status: record.otApprovalStatus }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+      if (rej.kind === 'forbidden') {
+        results.push({ id: record.id, status: 'skipped', message: rej.message });
+        skipped++;
+        continue;
+      }
+      if (rej.kind === 'allowed') {
+        await prisma.dailyAttendance.update({
+          where: { id: record.id },
+          data: {
+            otApprovalStatus: 'rejected',
+            otRejectionReason: rejectionReason,
+            ...(rej.managerStage
+              ? { otManagerActionByUserId: userId, otManagerActionAt: new Date() }
+              : { otHrActionByUserId: userId, otHrActionAt: new Date() }),
+          },
+        });
+        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        results.push({ id: record.id, status: 'ok' });
+        rejected++;
         continue;
       }
       if (record.otApprovalStatus === 'pending_manager') {
