@@ -2,7 +2,8 @@
  * Approval Chain Configuration — one list of every approval flow in the app.
  * For each flow the admin sets Approver 1, Approver 2, … (any number): the
  * Reporting Manager, HR, or a role — and, optionally, one person holding that
- * role. A flow left blank keeps its built-in behaviour (the "Today" column).
+ * role. A flow left blank keeps its built-in approvers, shown greyed in the
+ * Approver columns; Edit / Add + start from them.
  * Stored in ApprovalChainConfig (module = flow code, one row per approver).
  */
 
@@ -90,9 +91,18 @@ export default function ApprovalChainConfigPage() {
     return role ? `${role} · anyone` : 'Role';
   };
 
-  const openEdit = (flow: ApprovalFlowDef) => {
+  /** A built-in approver name → an editor row ('Reporting Manager', 'HR', or a role name). */
+  const draftFromDefault = (name: string): Draft => {
+    if (name === 'Reporting Manager') return { who: 'RM', person: '' };
+    const role = roles.find((r) => r.name.toLowerCase() === name.toLowerCase());
+    return role ? { who: `ROLE:${role.id}`, person: '' } : { who: 'HR', person: '' };
+  };
+
+  /** Open the editor on the flow's approvers — its built-in ones when none are set. `addOne` appends a new approver. */
+  const openEdit = (flow: ApprovalFlowDef, addOne = false) => {
     const current = byFlow.get(flow.code) ?? [];
-    setDrafts(current.length ? current.map(toDraft) : [{ who: 'RM', person: '' }]);
+    const base = current.length ? current.map(toDraft) : flow.defaults.map(draftFromDefault);
+    setDrafts(addOne ? [...base, { who: 'HR', person: '' }] : base);
     setEditing(flow);
   };
 
@@ -121,7 +131,7 @@ export default function ApprovalChainConfigPage() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error ?? 'Save failed');
-      toast.success(list.length ? `${editing.label}: ${list.length} approver${list.length === 1 ? '' : 's'} saved` : `${editing.label}: back to built-in approvals`);
+      toast.success(list.length ? `${editing.label}: ${list.length} approver${list.length === 1 ? '' : 's'} saved` : `${editing.label}: back to built-in approvers`);
       setEditing(null);
       await fetchData();
     } catch (err) {
@@ -135,6 +145,7 @@ export default function ApprovalChainConfigPage() {
   const visibleFlows = (group: string) =>
     APPROVAL_FLOWS.filter((f) => f.group === group && (!q || f.label.toLowerCase().includes(q) || f.group.toLowerCase().includes(q)));
   const configuredCount = APPROVAL_FLOWS.filter((f) => (byFlow.get(f.code) ?? []).length > 0).length;
+  const approverCols = Math.max(2, ...APPROVAL_FLOWS.map((f) => (byFlow.get(f.code) ?? []).length || f.defaults.length));
 
   const cell = 'px-3 py-2.5 text-sm align-middle';
   const head = 'px-3 py-2.5 text-left text-xs font-semibold';
@@ -158,7 +169,7 @@ export default function ApprovalChainConfigPage() {
       />
 
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-        {configuredCount} of {APPROVAL_FLOWS.length} flows have approvers set. <StatusBadge tone="success">Live</StatusBadge> flows already follow this page; for the others the setting is saved and takes effect as each flow is connected.
+        {configuredCount} of {APPROVAL_FLOWS.length} flows have approvers set; <span className="italic">greyed</span> approvers are the built-in ones a flow uses until you set it. <StatusBadge tone="success">Live</StatusBadge> flows already follow this page; for the others the setting is saved and takes effect as each flow is connected.
       </p>
 
       {loading ? (
@@ -174,10 +185,10 @@ export default function ApprovalChainConfigPage() {
                   <thead>
                     <tr className="border-b" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-subtle)' }}>
                       <th className={head}>Approval flow</th>
-                      <th className={head}>Today (when blank)</th>
-                      <th className={head}>Approver 1</th>
-                      <th className={head}>Approver 2</th>
-                      <th className={head}>More</th>
+                      {Array.from({ length: approverCols }, (_, i) => (
+                        <th key={i} className={head}>Approver {i + 1}</th>
+                      ))}
+                      <th className={head}>Add</th>
                       <th className={`${head} text-right`}>Action</th>
                     </tr>
                   </thead>
@@ -191,19 +202,29 @@ export default function ApprovalChainConfigPage() {
                             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{f.label}</span>
                             {f.wired && <span className="ml-2"><StatusBadge tone="success">Live</StatusBadge></span>}
                           </td>
-                          <td className={`${cell} text-xs`} style={{ color: 'var(--text-muted)' }}>{f.current}</td>
-                          <td className={cell}>{chain[0] ? describe(chain[0]) : blank}</td>
-                          <td className={cell}>{chain[1] ? describe(chain[1]) : blank}</td>
+                          {Array.from({ length: approverCols }, (_, i) =>
+                            chain.length ? (
+                              <td key={i} className={cell}>{chain[i] ? describe(chain[i]) : blank}</td>
+                            ) : (
+                              <td key={i} className={`${cell} italic`} style={{ color: 'var(--text-muted)' }} title="Built-in approver — not set on this page yet">
+                                {f.defaults[i] ?? '—'}
+                              </td>
+                            )
+                          )}
                           <td className={cell}>
-                            {chain.length > 2 ? (
-                              <span title={chain.slice(2).map((r, i) => `Approver ${i + 3}: ${describe(r)}`).join('\n')} style={{ color: 'var(--primary)' }}>
-                                +{chain.length - 2} more
-                              </span>
-                            ) : blank}
+                            <button
+                              type="button"
+                              onClick={() => openEdit(f, true)}
+                              className="rounded-md border px-2.5 py-1 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
+                              style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
+                              title={`Add Approver ${(chain.length || f.defaults.length) + 1}`}
+                            >
+                              Add +
+                            </button>
                           </td>
                           <td className={`${cell} text-right`}>
                             <Button size="xs" variant="secondary" onClick={() => openEdit(f)}>
-                              {chain.length ? 'Edit' : 'Set approvers'}
+                              Edit
                             </Button>
                           </td>
                         </tr>
@@ -227,7 +248,7 @@ export default function ApprovalChainConfigPage() {
             <div>
               <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{editing.label} — approvers</h2>
               <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Approvals go in order: Approver 1, then Approver 2, and so on. Pick a role and leave the person empty to let anyone in that role approve. Today (blank): {editing.current}.
+                Approvals go in order: Approver 1, then Approver 2, and so on. Pick a role and leave the person empty to let anyone in that role approve. Built-in: {editing.defaults.join(' → ')}.
               </p>
             </div>
 
@@ -286,7 +307,7 @@ export default function ApprovalChainConfigPage() {
               })}
               {drafts.length === 0 && (
                 <p className="rounded-lg border border-dashed p-3 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
-                  No approvers — this flow will keep its built-in behaviour ({editing.current}).
+                  No approvers — this flow will keep its built-in approvers ({editing.defaults.join(' → ')}).
                 </p>
               )}
               <Button size="sm" variant="secondary" onClick={() => setDrafts((prev) => [...prev, { who: 'HR', person: '' }])} disabled={drafts.length >= 10}>
