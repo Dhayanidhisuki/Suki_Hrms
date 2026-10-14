@@ -32,6 +32,8 @@ export interface CurrentUser {
   /** Security gate login only: the gate this login works at. */
   gateId?: number | null;
   gateName?: string | null;
+  /** Admin > Roles: is the ESS Services menu switched on for this login's role? */
+  essServicesEnabled?: boolean;
   /** Module catalog keys disabled for this company by the superadmin. */
   disabledModules?: string[];
   /** Top-level permission modules the role holds (masters, payroll, ...). */

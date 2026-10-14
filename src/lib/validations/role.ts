@@ -10,6 +10,8 @@ export const roleSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional().nullable(),
   isActive: z.boolean().default(true),
+  // Admin > Roles: show the ESS Services menu for logins on this role.
+  essServicesEnabled: z.boolean().default(true),
 });
 
 export const rolePermissionsSchema = z.object({

@@ -23,6 +23,8 @@ interface CurrentUser {
   hasHrAccess: boolean;
   roleCode: string | null;
   hasEmployeeAccess: boolean;
+  /** Admin > Roles switch for the ESS Services menu. */
+  essServicesEnabled: boolean;
   isManager: boolean;
   name?: string | null;
   roleName?: string | null;
@@ -124,6 +126,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             hasHrAccess: !!data.hasHrAccess,
             roleCode: data.roleCode,
             hasEmployeeAccess: data.hasEmployeeAccess,
+            essServicesEnabled: data.essServicesEnabled !== false,
             isManager: !!data.isManager,
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
@@ -221,7 +224,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     }
 
     if (me?.hasEmployeeAccess && !me?.hasHrAccess) {
-      const employeeNav = navigation.filter(isEmployeeModule);
+      const employeeNav = navigation.filter(
+        (mod) => isEmployeeModule(mod) && (mod.label !== "Services" || me.essServicesEnabled),
+      );
       // A plain employee who manages someone still has approval queues to
       // work — the manager stage is gated on the org chart, not on RBAC.
       if (me.isManager && !disabled.has("approval-center")) {
@@ -255,7 +260,15 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         if (isEmployeeModule(mod)) return false;
         return true;
       })
-      .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager));
+      .map((mod) => dropManagerOnlyItems(mod, !!me?.isManager))
+      // HR-side roles (admin, HR admin, HR viewer, team lead …) get the ESS
+      // Services menu too when they have an employee record and the role switch
+      // in Admin > Roles is on.
+      .concat(
+        me?.hasEmployeeAccess && me.essServicesEnabled
+          ? navigation.filter((mod) => mod.label === "Services" && !moduleOff(mod))
+          : [],
+      );
   }, [me]);
 
   const canSeeLeaf = (item: NavLeaf) =>

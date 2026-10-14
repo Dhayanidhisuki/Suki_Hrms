@@ -941,6 +941,8 @@ model Role {
   name        String    @db.NVarChar(100)
   description String?   @db.NVarChar(500)
   isActive    Boolean   @default(true)
+  // Admin > Roles switch: does this role's menu include the ESS Services module?
+  essServicesEnabled Boolean @default(true)
   deletedAt   DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

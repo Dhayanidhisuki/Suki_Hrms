@@ -17,6 +17,7 @@ interface Role {
   name: string;
   description: string | null;
   isActive: boolean;
+  essServicesEnabled: boolean;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -32,6 +33,7 @@ const fields: FieldDef[] = [
   { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. hr-admin' },
   { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. HR Admin' },
   { name: 'description', label: 'Description', type: 'textarea', placeholder: 'Optional description' },
+  { name: 'essServicesEnabled', label: 'ESS Services menu (leave, permission, OD, WFH …)', type: 'checkbox', defaultValue: true },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
 ];
 
@@ -74,7 +76,7 @@ export default function RolesPage() {
 
   const handleAdd = () => {
     setEditingId(null);
-    setInitialValues({ isActive: true });
+    setInitialValues({ isActive: true, essServicesEnabled: true });
     setModalOpen(true);
   };
 
@@ -85,6 +87,7 @@ export default function RolesPage() {
       name: row.name,
       description: row.description ?? '',
       isActive: row.isActive,
+      essServicesEnabled: row.essServicesEnabled,
     });
     setModalOpen(true);
   };
