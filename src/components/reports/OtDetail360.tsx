@@ -120,6 +120,51 @@ const dateLabel = (iso: string) =>
 
 const TH = 'px-3 py-2.5 text-xs font-semibold';
 
+/** One employee's OT days: start, end, OT Raw, OT Pay, coloured status, note. Shared by the OT 360 view and the HR per-employee table. */
+export function OtDayTable({ person, days }: { person: OtPerson; days: OtDay[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b text-left" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
+            <th className={TH}>Date</th>
+            <th className={TH}>OT Start</th>
+            <th className={TH}>OT End</th>
+            <th className={`${TH} text-right`}>OT Raw (min)</th>
+            <th className={`${TH} text-right`}>OT Pay (min)</th>
+            <th className={TH}>Status</th>
+            <th className={TH}>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map((d) => {
+            const k = keyOf(d);
+            const pay = payOf(d);
+            return (
+              <tr key={d.id} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                <td className="px-3 py-2.5">
+                  <span className="tabular-nums">{dateLabel(d.date)}</span>{' '}
+                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</span>
+                </td>
+                <td className="px-3 py-2.5 tabular-nums">{clock(d.otStart)}</td>
+                <td className="px-3 py-2.5 tabular-nums">{clock(d.outTime)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.otMinutesCalculated}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums" title={k === 'HOLD' ? 'Expected — not yet approved' : undefined} style={k === 'HOLD' ? { color: 'var(--text-muted)' } : undefined}>
+                  {pay === null ? '—' : pay}
+                </td>
+                <td className="px-3 py-2.5 font-semibold" style={{ color: COLOR[k] }}>{statusText(d, person.overtimeAllowed)}</td>
+                <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {k === 'DECLINED' ? d.rejectionReason ?? 'No reason recorded' : d.dayType === 'holiday' ? 'Holiday' : d.dayType === 'weeklyOff' ? 'Weekly off' : ''}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPerson[]; viewer: OtViewer; periodLabel: string }) {
   const own = rows.find((r) => r.id === viewer.ownEmployeeId) ?? null;
   const multi = rows.length > 1;
@@ -212,45 +257,7 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
                   : 'Not eligible for OT — overtime is not calculated for this employee.'}
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
-                      <th className={TH}>Date</th>
-                      <th className={TH}>OT Start</th>
-                      <th className={TH}>OT End</th>
-                      <th className={`${TH} text-right`}>OT Raw (min)</th>
-                      <th className={`${TH} text-right`}>OT Pay (min)</th>
-                      <th className={TH}>Status</th>
-                      <th className={TH}>Note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {days.map((d) => {
-                      const k = keyOf(d);
-                      const pay = payOf(d);
-                      return (
-                        <tr key={d.id} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
-                          <td className="px-3 py-2.5">
-                            <span className="tabular-nums">{dateLabel(d.date)}</span>{' '}
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</span>
-                          </td>
-                          <td className="px-3 py-2.5 tabular-nums">{clock(d.otStart)}</td>
-                          <td className="px-3 py-2.5 tabular-nums">{clock(d.outTime)}</td>
-                          <td className="px-3 py-2.5 text-right tabular-nums">{d.otMinutesCalculated}</td>
-                          <td className="px-3 py-2.5 text-right tabular-nums" title={k === 'HOLD' ? 'Expected — not yet approved' : undefined} style={k === 'HOLD' ? { color: 'var(--text-muted)' } : undefined}>
-                            {pay === null ? '—' : pay}
-                          </td>
-                          <td className="px-3 py-2.5 font-semibold" style={{ color: COLOR[k] }}>{statusText(d, selected.overtimeAllowed)}</td>
-                          <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                            {k === 'DECLINED' ? d.rejectionReason ?? 'No reason recorded' : d.dayType === 'holiday' ? 'Holiday' : d.dayType === 'weeklyOff' ? 'Weekly off' : ''}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <OtDayTable person={selected} days={days} />
             )}
           </SectionCard>
         </>

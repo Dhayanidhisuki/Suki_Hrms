@@ -15,7 +15,7 @@ import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
-import OtDetail360, { type OtPerson, type OtViewer } from '@/components/reports/OtDetail360';
+import OtDetail360, { OtDayTable, type OtDay, type OtPerson, type OtViewer } from '@/components/reports/OtDetail360';
 
 interface DailyOtRow {
   id: number;
@@ -134,6 +134,19 @@ export default function AttendanceOtReportPage() {
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
+  // Per-employee table filters: approval status, and whether to list employees who are not OT-eligible.
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [showIneligible, setShowIneligible] = useState(false);
+  const matchesStatus = (d: { payableStatus: string }) => statusFilter === 'ALL' || d.payableStatus === statusFilter;
+  const tableRows = useMemo(
+    () =>
+      (data?.rows ?? []).filter((r) => {
+        if (!showIneligible && !r.overtimeAllowed && r.totalOtDays === 0) return false;
+        return statusFilter === 'ALL' || r.dailyBreakdown.some(matchesStatus);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, showIneligible, statusFilter]
+  );
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -167,6 +180,7 @@ export default function AttendanceOtReportPage() {
     if (!data) return;
     setExpandedRows(new Set(data.rows.filter((r) => r.totalOtDays > 0).map((r) => r.id)));
   };
+  // (expandAll lists every employee with OT days; the table shows only the filtered ones)
 
   const collapseAll = () => setExpandedRows(new Set());
 
@@ -183,7 +197,7 @@ export default function AttendanceOtReportPage() {
       { name: 'Comp-Off', value: data.totals.compOffDays },
       { name: 'Pending', value: data.totals.pendingDays },
       { name: 'Rejected', value: data.totals.rejectedDays },
-      { name: 'No Workflow', value: data.totals.noWorkflowDays },
+      { name: 'Not queued', value: data.totals.noWorkflowDays },
     ];
   }, [data]);
   const topOtChartData = useMemo(
@@ -245,17 +259,17 @@ export default function AttendanceOtReportPage() {
         <div className="flex justify-center p-8"><Spinner /></div>
       ) : data ? (
         <div className="space-y-4">
-          {/* OT 360 — the same view employees and team leads get, here across every employee. */}
-          <SectionCard
-            title={isHr ? 'OT 360 view' : 'Overtime'}
-            description={isHr ? 'Pick an employee (or My OT) to see every OT day: start, end, OT Raw, OT Pay and whether it is approved, on hold or declined.' : undefined}
-          >
-            <OtDetail360
-              rows={data.rows as unknown as OtPerson[]}
-              viewer={data.viewer ?? { scope: 'all', ownEmployeeId: null }}
-              periodLabel={`${MONTH_OPTIONS.find((m) => m.value === month)?.label ?? ''} ${year}`}
-            />
-          </SectionCard>
+          {/* Employees and team leads: the OT 360 view is the whole page. HR / admin get the
+              same day-by-day detail by expanding an employee in the table below. */}
+          {!isHr && (
+            <SectionCard title="Overtime">
+              <OtDetail360
+                rows={data.rows as unknown as OtPerson[]}
+                viewer={data.viewer ?? { scope: 'all', ownEmployeeId: null }}
+                periodLabel={`${MONTH_OPTIONS.find((m) => m.value === month)?.label ?? ''} ${year}`}
+              />
+            </SectionCard>
+          )}
 
           {isHr && (
             <>
@@ -280,11 +294,11 @@ export default function AttendanceOtReportPage() {
             <KPICard label="Employees with OT" value={data.totals.employeesWithOt} tone="info" />
             <KPICard label="Payable OT Hours (Source)" value={data.totals.totalPayableOtHours.toFixed(2)} tone="accent" />
             <KPICard label="OT Amount (Payroll)" value={money(data.totals.otAmountComputed)} tone="success" />
-            <KPICard label="Approved Cash Days" value={data.totals.approvedCashDays} tone="success" />
+            <KPICard label="Approved Days" value={data.totals.approvedCashDays} tone="success" />
             <KPICard label="Comp-Off Days" value={data.totals.compOffDays} tone="accent" />
-            <KPICard label="Pending Approval Days" value={data.totals.pendingDays} tone="warning" />
-            <KPICard label="Rejected OT Days" value={data.totals.rejectedDays} tone="danger" />
-            <KPICard label="No Workflow Days" value={data.totals.noWorkflowDays} tone="info" />
+            <KPICard label="Hold Days" value={data.totals.pendingDays} tone="warning" />
+            <KPICard label="Declined OT Days" value={data.totals.rejectedDays} tone="danger" />
+            <KPICard label="Not Queued Days" value={data.totals.noWorkflowDays} tone="info" />
           </KPIGrid>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -299,9 +313,27 @@ export default function AttendanceOtReportPage() {
           {/* Summary Table */}
           <SectionCard
             title="Per-Employee OT"
-            count={data.rows.length}
+            description="Click an employee to open their OT 360: every OT day with start, end, OT Raw, OT Pay and status."
+            count={tableRows.length}
             actions={
               <>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filter by approval status"
+                  className="form-control h-8 w-40 text-xs"
+                >
+                  <option value="ALL">All statuses</option>
+                  <option value="payable_cash">Approved</option>
+                  <option value="pending">Hold</option>
+                  <option value="rejected">Declined</option>
+                  <option value="comp_off">Comp-off</option>
+                  <option value="not_queued">Not queued</option>
+                </select>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <input type="checkbox" checked={showIneligible} onChange={(e) => setShowIneligible(e.target.checked)} />
+                  Show non-OT employees
+                </label>
                 <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
                 <Button size="xs" variant="secondary" onClick={collapseAll}>Collapse All</Button>
               </>
@@ -320,9 +352,9 @@ export default function AttendanceOtReportPage() {
                     <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Hrs<br />(Summary)</th>
                     <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Payable OT Hrs<br />(Per-Day)</th>
                     <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Days</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Cash</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved</th>
                     <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Comp-Off</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
+                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Hold</th>
                     <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Amount<br />(Payroll)</th>
                     <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Incentive<br />(Payroll)</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Slab</th>
@@ -330,9 +362,9 @@ export default function AttendanceOtReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 ? (
-                    <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No employees found for this period.</td></tr>
-                  ) : data.rows.map((r, idx) => (
+                  {tableRows.length === 0 ? (
+                    <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No OT-eligible employees with overtime match this period{statusFilter !== 'ALL' ? ' and status' : ''}.</td></tr>
+                  ) : tableRows.map((r, idx) => (
                     <Fragment key={r.id}>
                       <tr
                         className="transition-colors cursor-pointer"
@@ -387,50 +419,7 @@ export default function AttendanceOtReportPage() {
                         <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                           <td colSpan={15} className="px-6 py-3">
                             <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-                              <table className="min-w-full text-xs">
-                                <thead>
-                                  <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Date</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Day</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Shift</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Status</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>In</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Out</th>
-                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>OT Calc Min</th>
-                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>OT Appr Min</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Approval</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Settlement</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Day Type</th>
-                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Factor</th>
-                                    <th className="px-2 py-2 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Payable Min</th>
-                                    <th className="px-2 py-2 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Payable Status</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {r.dailyBreakdown.map((d, i) => (
-                                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                                      <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.date}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.shiftCode}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.status}</td>
-                                      <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.inTime}</td>
-                                      <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.outTime}</td>
-                                      <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.otMinutesCalculated}</td>
-                                      <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.otMinutesApproved ?? '—'}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otApprovalStatus}</td>
-                                      <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otSettlementType}</td>
-                                      <td className="px-2 py-2"><span style={{ color: dayTypeColor[d.dayType] ?? 'var(--text-primary)' }}>{d.dayType}</span></td>
-                                      <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.factorApplied.toFixed(2)}x</td>
-                                      <td className="px-2 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.payableOtMinutes}</td>
-                                      <td className="px-2 py-2">
-                                        <StatusBadge tone={payableStatusTone[d.payableStatus] ?? 'neutral'}>
-                                          {d.payableStatus}
-                                        </StatusBadge>
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+                              <OtDayTable person={r as unknown as OtPerson} days={(r.dailyBreakdown as unknown as OtDay[]).filter((d) => statusFilter === 'ALL' || d.payableStatus === statusFilter)} />
                             </div>
                           </td>
                         </tr>
