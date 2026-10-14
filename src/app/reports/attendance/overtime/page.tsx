@@ -15,6 +15,8 @@ import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
+import OtDetail360, { type OtPerson, type OtViewer } from '@/components/reports/OtDetail360';
+
 interface DailyOtRow {
   id: number;
   date: string;
@@ -76,6 +78,7 @@ interface OtRow {
 }
 
 interface ReportData {
+  viewer?: OtViewer;
   run: { id: number; status: string } | null;
   otPlan: {
     code: string;
@@ -230,6 +233,18 @@ export default function AttendanceOtReportPage() {
         <div className="flex justify-center p-8"><Spinner /></div>
       ) : data ? (
         <div className="space-y-4">
+          {/* OT 360 — the same view employees and team leads get, here across every employee. */}
+          <SectionCard
+            title="OT 360 view"
+            description="Pick an employee (or My OT) to see every OT day: start, end, OT Raw, OT Pay and whether it is approved, on hold or declined."
+          >
+            <OtDetail360
+              rows={data.rows as unknown as OtPerson[]}
+              viewer={data.viewer ?? { scope: 'all', ownEmployeeId: null }}
+              periodLabel={`${MONTH_OPTIONS.find((m) => m.value === month)?.label ?? ''} ${year}`}
+            />
+          </SectionCard>
+
           {/* OT Plan Config */}
           {data.otPlan && (
             <SectionCard title="OT Plan Config Used">

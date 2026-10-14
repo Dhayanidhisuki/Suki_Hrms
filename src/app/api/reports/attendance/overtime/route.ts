@@ -21,12 +21,33 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { otPayMinutes } from '@/lib/otPayable';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
 export async function GET(request: NextRequest) {
-  const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
-  if (permErr) return permErr;
+  // OT 360: HR / admin (workforce.attendance.view) see every employee; anyone else
+  // sees only their own OT and, when they manage people, their direct reports'.
+  const isHr = (await checkSpecificPermission(request, 'workforce.attendance.view')) === null;
+  const userId = Number(request.headers.get('x-user-id'));
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
+  }
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const ownEmployeeId = await resolveOwnEmployeeId(userId);
+  let allowedIds: number[] | null = null; // null = everyone (HR)
+  let viewerScope: 'all' | 'team' | 'self' = 'all';
+  if (!isHr) {
+    if (!ownEmployeeId) {
+      return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+    }
+    const reports = await prisma.employee.findMany({
+      where: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null, isActive: true },
+      select: { id: true },
+    });
+    allowedIds = [ownEmployeeId, ...reports.map((r) => r.id)];
+    viewerScope = reports.length > 0 ? 'team' : 'self';
+  }
+  const viewer = { scope: viewerScope, ownEmployeeId, canSeeAmounts: isHr };
 
   const { searchParams } = new URL(request.url);
   const year = parseInt(searchParams.get('year') ?? '0');
@@ -54,7 +75,7 @@ export async function GET(request: NextRequest) {
 
   // ── Fetch employees ──
   const employees = await prisma.employee.findMany({
-    where: { companyId: scope.companyId, deletedAt: null, isActive: true },
+    where: { companyId: scope.companyId, deletedAt: null, isActive: true, ...(allowedIds ? { id: { in: allowedIds } } : {}) },
     select: {
       id: true,
       employeeCode: true,
@@ -219,6 +240,9 @@ export async function GET(request: NextRequest) {
         payableStatus,
         edited,
         approvedByRole,
+        otPayComputed: computedPay,
+        otStart: d.shiftMaster?.endTime ?? null,
+        rejectionReason: d.otApprovalStatus === 'rejected' ? d.otRejectionReason ?? null : null,
         isHolidayWorked: d.isHolidayWorked,
         isWeeklyOffWorked: d.isWeeklyOffWorked,
       };
@@ -297,6 +321,29 @@ export async function GET(request: NextRequest) {
     }
   );
 
+  // Not HR: the same per-day OT detail, without pay amounts, slab or plan config, and no CSV.
+  if (!isHr) {
+    if (format === 'csv') {
+      return NextResponse.json({ error: 'Export is available to HR only' }, { status: 403 });
+    }
+    return NextResponse.json({
+      run: null,
+      otPlan: null,
+      rows: rows.map((r) => ({
+        ...r,
+        otAmountComputed: 0,
+        otIncentiveAmountComputed: 0,
+        lineStatus: '—',
+        matchedSlabCode: null,
+        matchedSlabType: null,
+        matchedSlabFlatBonus: null,
+        matchedSlabMultiplier: null,
+      })),
+      totals: { ...totals, otAmountComputed: 0, otIncentiveAmountComputed: 0 },
+      viewer,
+    });
+  }
+
   // ── CSV export ──
   if (format === 'csv') {
     if (detail) {
@@ -370,6 +417,7 @@ export async function GET(request: NextRequest) {
       } : null,
       rows: flatDaily,
       totals,
+      viewer,
     });
   }
 
@@ -385,5 +433,6 @@ export async function GET(request: NextRequest) {
     } : null,
     rows,
     totals,
+    viewer,
   });
 }
