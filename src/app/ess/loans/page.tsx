@@ -12,6 +12,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
+import ApplyLoanOnBehalfModal, { fetchOnBehalfOptions, type OnBehalfOptions } from '@/components/loans/ApplyLoanOnBehalfModal';
 
 interface LoanType {
   id: number;
@@ -74,6 +75,12 @@ export default function EssLoansPage() {
   const [submitting, setSubmitting] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const toast = useToast();
+  // "Apply for team member": who this login may apply for (hidden when nobody).
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [onBehalf, setOnBehalf] = useState<OnBehalfOptions | null>(null);
+  useEffect(() => {
+    void fetchOnBehalfOptions().then(setOnBehalf);
+  }, []);
   const tabs = useStatusTabs(loans, getLoanStatus, { statuses: LOAN_STATUSES, tones: LOAN_PILL_TONES });
   const f = useTableFilters(tabs.filtered, LOAN_FILTER_DEFS);
 
@@ -164,6 +171,12 @@ export default function EssLoansPage() {
         description="Apply for a loan or advance, then track its status, outstanding balance and repayment schedule."
         actions={
           <>
+            {/* Team leads (their team) and HR / admin (anyone) can apply for someone else. */}
+            {onBehalf?.employees.length ? (
+              <Button variant="secondary" size="sm" onClick={() => setApplyOpen(true)}>
+                Apply for team member
+              </Button>
+            ) : null}
             <Button
               variant="primary"
               size="sm"
@@ -197,6 +210,8 @@ export default function EssLoansPage() {
           </>
         }
       />
+
+      <ApplyLoanOnBehalfModal open={applyOpen} onClose={() => setApplyOpen(false)} onCreated={() => undefined} options={onBehalf} />
 
       {loading ? (
         <div className="flex justify-center py-10">
