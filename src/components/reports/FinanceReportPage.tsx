@@ -10,6 +10,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 export type FinanceReportType = 'cost-centre' | 'general-ledger' | 'salary-overhead' | 'salary-to-bank' | 'unpaid-salary-ot';
 
@@ -136,6 +138,48 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
     if (runId) void load(runId);
   }, [runId, load]);
 
+  // Dropdown slicing of the loaded run. Cost-centre / department-wise reports are
+  // already one row per group, so they get none. The employee-level reports use
+  // the employee directory (rows carry only a code) for the org dimensions.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => {
+    const org = (r: Row) => directory.byCode.get((r as BankRow).employeeCode ?? '');
+    const hasDirectory = directory.byCode.size > 0;
+    const orgDefs: FilterDef<Row>[] = hasDirectory
+      ? [
+          { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+          { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+          { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+        ]
+      : [];
+    if (type === 'general-ledger') {
+      return [{ key: 'side', label: 'Sides', get: (r) => (r as GlRow).side, format: (v) => (v === 'earning' ? 'Earning' : v === 'deduction' ? 'Deduction' : 'Employer Contribution') }];
+    }
+    if (type === 'salary-to-bank') {
+      return [
+        { key: 'bank', label: 'Banks', get: (r) => (r as BankRow).bankName },
+        ...orgDefs,
+        {
+          key: 'bankDetails',
+          label: 'Bank Details',
+          options: [
+            { value: 'missing', label: 'Missing bank details', test: (r) => !!(r as BankRow).missingBank },
+            { value: 'complete', label: 'Complete', test: (r) => !(r as BankRow).missingBank },
+          ],
+        },
+      ];
+    }
+    if (type === 'unpaid-salary-ot') {
+      return [
+        { key: 'department', label: 'Departments', get: (r) => (r as UnpaidRow).department },
+        ...orgDefs.filter((d) => d.key !== 'department'),
+        { key: 'holdReason', label: 'Hold Reasons', get: (r) => (r as UnpaidRow).holdReason },
+      ];
+    }
+    return [];
+  }, [type, directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+
   const bankColumns = useMemo<Column<BankRow>[]>(() => [
     { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
@@ -218,7 +262,8 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
           <>
             <DataTable
               columns={(type === 'general-ledger' ? glColumns : type === 'salary-to-bank' ? bankColumns : type === 'unpaid-salary-ot' ? unpaidColumns : groupColumns) as Column<Row>[]}
-              data={rows}
+              data={tableFilters.filtered}
+              filters={filterDefs.length > 0 ? tableFilters.controls : undefined}
               emptyMessage="No payroll lines in this run."
             />
             {type === 'general-ledger' && summary && (

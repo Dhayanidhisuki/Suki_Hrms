@@ -5,9 +5,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { DataTable, FormModal, PageHeader, Button, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface EmployeeOption {
   id: number;
@@ -51,6 +54,7 @@ interface Loan {
   outstandingBalance: string;
   installmentsPaid: number;
   disbursementDate: string;
+  employeeId?: number;
   employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
   loanType: { code: string; name: string };
   employeeCode?: string;
@@ -77,6 +81,8 @@ const columns: Column<Loan>[] = [
 const LOAN_STATUSES = ['pending', 'approved', 'rejected', 'active', 'closed', 'written_off'];
 const LOAN_TONES = { active: 'default', closed: 'neutral', written_off: 'neutral' } as const;
 const getLoanStatus = (l: Loan) => l.status;
+// fetchData flattens loanType to its code string.
+const LOAN_TYPE_DEF: FilterDef<Loan> = { key: 'loanType', label: 'Loan Types', get: (l) => String(l.loanType) };
 
 export default function LoansPage() {
   const toast = useToast();
@@ -90,6 +96,9 @@ export default function LoansPage() {
   const [loanTypes, setLoanTypes] = useState<LoanTypeOption[]>([]);
 
   const tabs = useStatusTabs(records, getLoanStatus, { statuses: LOAN_STATUSES, tones: LOAN_TONES, labels: { active: 'Active (Disbursed)' } });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(() => [LOAN_TYPE_DEF, ...orgFilterDefs<Loan>(dir, (l) => (l.employeeId ? dir.byId.get(l.employeeId) : undefined))], [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -253,8 +262,9 @@ export default function LoansPage() {
         <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
-          data={tabs.filtered}
+          data={f.filtered}
           columns={columns}
+          filters={f.controls}
           emptyMessage={tabs.value ? `No ${tabs.value.replace('_', ' ')} loans` : 'No loans found'}
           renderRowActions={(row) => (
             <div className="flex gap-2">

@@ -8,6 +8,8 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
@@ -143,7 +145,7 @@ export default function PerformanceIncentivePage() {
   });
   const [rows, setRows] = useState<IncentiveRow[]>([]);
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [rawSelectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -268,7 +270,30 @@ export default function PerformanceIncentivePage() {
 
   // The grid lists only saved records; employees without a record for the
   // period feed the Add modal's picker.
-  const records = useMemo(() => filteredRows.filter((r) => r.recordId !== null), [filteredRows]);
+  const savedRecords = useMemo(() => filteredRows.filter((r) => r.recordId !== null), [filteredRows]);
+
+  // Grid dropdowns beyond the Department / period / status controls already on the page: Designation and
+  // Reporting Manager come from the row, Employee Type from the employee directory. The full list is loaded
+  // (limit 1000), so this is client-side. Selection, bulk actions and the Excel export follow the visible rows.
+  const directory = useEmployeeDirectory();
+  const recordFilterDefs = useMemo<FilterDef<IncentiveRow>[]>(
+    () => [
+      { key: 'designation', label: 'Designations', get: (r) => r.designation?.name },
+      ...(directory.byId.size > 0
+        ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<IncentiveRow>[])
+        : []),
+      { key: 'manager', label: 'Reporting Managers', get: (r) => (r.reportingManager ? `${r.reportingManager.firstName} ${r.reportingManager.lastName}`.trim() : '') },
+    ],
+    [directory],
+  );
+  const recordFilters = useTableFilters(savedRecords, recordFilterDefs);
+  const records = recordFilters.filtered;
+
+  // Selected ids that are still in the visible grid — a filter change must never leave hidden rows selected for a bulk action.
+  const selectedIds = useMemo(() => {
+    const visible = new Set(records.map((r) => r.employeeId));
+    return new Set([...rawSelectedIds].filter((id) => visible.has(id)));
+  }, [rawSelectedIds, records]);
 
   const canEditRow = (row: IncentiveRow): boolean => {
     if (!access) return false;
@@ -561,9 +586,7 @@ export default function PerformanceIncentivePage() {
   };
 
   const toggleSelectAll = () => {
-    setSelectedIds((prev) =>
-      prev.size === selectableRows.length ? new Set() : new Set(selectableRows.map((r) => r.employeeId))
-    );
+    setSelectedIds(selectedIds.size === selectableRows.length ? new Set() : new Set(selectableRows.map((r) => r.employeeId)));
   };
 
   const bulkAction = async (path: 'hold' | 'send-approval') => {
@@ -837,6 +860,7 @@ export default function PerformanceIncentivePage() {
                   placeholder="All Statuses"
                 />
               </div>
+              {recordFilters.controls}
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"

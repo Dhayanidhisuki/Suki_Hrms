@@ -14,6 +14,7 @@ import { FormModal, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, 
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface DayRecord {
   id: number;
@@ -32,6 +33,11 @@ interface DayRecord {
   source: string | null;
   inSource: string | null;
   outSource: string | null;
+  // The monthly API returns whole DailyAttendance rows; these are read for the Exceptions / Shift filters.
+  lomMinutes?: number;
+  otPayableMinutes?: number;
+  metricsManual?: boolean;
+  shiftMasterId?: number | null;
 }
 
 type PeriodStatus = 'OPEN' | 'FINALIZED' | 'FROZEN' | 'READY_FOR_PAYROLL';
@@ -63,6 +69,13 @@ interface GridResponse {
   month: number;
   /** Declared holiday dates in the month, YYYY-MM-DD. */
   holidays?: string[];
+}
+
+interface MonthRow {
+  emp: EmployeeMonth;
+  byDay: Map<number, DayRecord>;
+  t: Totals;
+  flag: string | null;
 }
 
 interface MasterOption {
@@ -197,6 +210,20 @@ interface Totals {
   noRecord: number;
 }
 
+/** Month-level exception flags: the employee has at least one such day in the month. */
+const hasDay = (r: MonthRow, test: (d: DayRecord) => boolean) => r.emp.days.some(test);
+const EXCEPTION_DEFS: FilterDef<MonthRow> = {
+  key: 'exceptions',
+  label: 'Exceptions',
+  options: [
+    { value: 'late', label: 'Has late arrivals', test: (r) => hasDay(r, (d) => d.lateMinutes > 0) },
+    { value: 'early', label: 'Has early outs', test: (r) => hasDay(r, (d) => d.earlyOutMinutes > 0) },
+    { value: 'lom', label: 'Has LOM', test: (r) => hasDay(r, (d) => (d.lomMinutes ?? 0) > 0) },
+    { value: 'ot', label: 'Has overtime', test: (r) => hasDay(r, (d) => otMinutes(d) > 0 || (d.otPayableMinutes ?? 0) > 0) },
+    { value: 'manual', label: 'Has manual override', test: (r) => hasDay(r, (d) => !!d.metricsManual) },
+  ],
+};
+
 export default function MonthlyAttendancePage() {
   const toast = useToast();
 
@@ -219,6 +246,7 @@ export default function MonthlyAttendancePage() {
   const [departments, setDepartments] = useState<MasterOption[]>([]);
   const [designations, setDesignations] = useState<MasterOption[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<MasterOption[]>([]);
+  const [shiftNames, setShiftNames] = useState<Map<number, string>>(new Map());
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
@@ -280,6 +308,10 @@ export default function MonthlyAttendancePage() {
     load('/api/masters/departments?limit=500', setDepartments);
     load('/api/masters/designations?limit=500', setDesignations);
     load('/api/masters/employee-types?limit=500', setEmployeeTypes);
+    fetch('/api/masters/shift-masters?limit=100')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((json: { data?: { id: number; name: string }[] }) => setShiftNames(new Map((json.data ?? []).map((x) => [x.id, x.name]))))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -299,7 +331,7 @@ export default function MonthlyAttendancePage() {
   };
 
   // ── Per-employee derived rows ──────────────────────────────────────────
-  const rows = useMemo(() => {
+  const rows = useMemo<MonthRow[]>(() => {
     return data.map((emp) => {
       const byDay = new Map<number, DayRecord>();
       for (const d of emp.days) byDay.set(Number(d.date.slice(8, 10)), d);
@@ -330,7 +362,7 @@ export default function MonthlyAttendancePage() {
     });
   }, [data, numDays, elapsedDays, isSunday, isCurrentMonth, today?.d, monthAbbr, holidays, year, month]);
 
-  const filteredRows = useMemo(() => {
+  const baseFilteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return rows.filter(({ emp, t, flag }) => {
       if (term && !emp.employeeCode.toLowerCase().includes(term) && !emp.name.toLowerCase().includes(term) && !(emp.oldEmployeeCode ?? '').toLowerCase().includes(term)) return false;
@@ -347,8 +379,31 @@ export default function MonthlyAttendancePage() {
     });
   }, [rows, search, departmentFilter, designationFilter, typeFilter, issueFilter, verifiedFilter]);
 
-  const filtering = !!(search.trim() || departmentFilter || designationFilter || typeFilter || issueFilter || verifiedFilter);
+  // Exceptions + Shift: the dimensions the page's own selects don't cover. An employee
+  // matches Shift if any day of the month ran on that shift.
+  const extraFilterDefs = useMemo<FilterDef<MonthRow>[]>(
+    () => [
+      EXCEPTION_DEFS,
+      ...(shiftNames.size
+        ? [
+            {
+              key: 'shift',
+              label: 'Shifts',
+              options: [...shiftNames.entries()]
+                .sort((x, y) => x[1].localeCompare(y[1]))
+                .map(([id, name]) => ({ value: String(id), label: name, test: (r: MonthRow) => hasDay(r, (d) => d.shiftMasterId === id) })),
+            },
+          ]
+        : []),
+    ],
+    [shiftNames],
+  );
+  const extraFilters = useTableFilters(baseFilteredRows, extraFilterDefs);
+  const filteredRows = extraFilters.filtered;
+
+  const filtering = !!(search.trim() || departmentFilter || designationFilter || typeFilter || issueFilter || verifiedFilter) || extraFilters.activeCount > 0;
   const clearFilters = () => {
+    extraFilters.reset();
     setSearch('');
     setDepartmentFilter('');
     setDesignationFilter('');
@@ -722,6 +777,7 @@ export default function MonthlyAttendancePage() {
             ]}
           />
         </div>
+        {extraFilters.controls}
         <span className="ml-auto text-[13px]" style={{ color: 'var(--text-secondary)' }}>
           {filtering ? (
             <>

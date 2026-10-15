@@ -12,9 +12,13 @@ import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, type BadgeTone,
 } from '@/components/ui';
-import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
+import { ReportLollipopChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface TxnRow {
   id: number;
@@ -141,6 +145,30 @@ export default function CompOffReportPage() {
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
+  // Department comes from the row; designation / employee type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<CompOffRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    ...(directory.byCode.size > 0
+      ? ([
+          { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employeeCode)?.designation },
+          { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType },
+        ] as FilterDef<CompOffRow>[])
+      : []),
+    {
+      key: 'activity',
+      label: 'Comp-Off Activity',
+      options: [
+        { value: 'balance', label: 'Has balance', test: (r) => r.currentBalance > 0 },
+        { value: 'pending', label: 'Pending requests', test: (r) => r.pendingRequests > 0 },
+        { value: 'ot', label: 'OT settled as comp-off', test: (r) => r.otCompOffCount > 0 },
+        { value: 'expired', label: 'Expired this month', test: (r) => r.expiredThisMonth > 0 },
+      ],
+    },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
       const next = new Set(prev);
@@ -168,7 +196,7 @@ export default function CompOffReportPage() {
   // transaction log the detail export uses, built from the loaded rows.
   const handleExportExcel = () => {
     if (!data) return;
-    const summary = data.rows.map((r, i) => ({
+    const summary = shownRows.map((r, i) => ({
       'Sl No': i + 1,
       'Emp Code': r.employeeCode,
       'Employee Name': r.employeeName,
@@ -189,7 +217,7 @@ export default function CompOffReportPage() {
       'OT Comp-Off Days': r.otCompOffCount,
       'OT Comp-Off Minutes': r.otCompOffMinutes,
     }));
-    const txns = data.rows.flatMap((r) =>
+    const txns = shownRows.flatMap((r) =>
       r.txnBreakdown.map((t) => ({
         'Emp Code': r.employeeCode,
         'Employee Name': r.employeeName,
@@ -299,17 +327,17 @@ export default function CompOffReportPage() {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <ReportChartCard title="Balance Movement (This Month)">
-              <ReportBarChart data={movementChartData} xKey="name" yKey="value" seriesName="Days" />
+              <ReportLollipopChart data={movementChartData} xKey="name" yKey="value" seriesName="Days" />
             </ReportChartCard>
             <ReportChartCard title="Top 10 Current Balances">
-              <ReportBarChart data={topBalanceChartData} horizontal xKey="name" yKey="balance" seriesName="Balance" />
+              <ReportRankedList data={topBalanceChartData} labelKey="name" valueKey="balance" unit="day" />
             </ReportChartCard>
           </div>
 
           {/* Summary Table */}
           <SectionCard
             title="Per-Employee Comp-Off"
-            count={data.rows.length}
+            count={shownRows.length}
             actions={
               <>
                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{data.totals.pendingRequests} pending requests</span>
@@ -319,6 +347,9 @@ export default function CompOffReportPage() {
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {tableFilters.controls}
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -338,9 +369,9 @@ export default function CompOffReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 ? (
-                    <tr><td colSpan={12} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No comp-off activity for this period.</td></tr>
-                  ) : data.rows.map((r, idx) => (
+                  {shownRows.length === 0 ? (
+                    <tr><td colSpan={12} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.rows.length === 0 ? 'No comp-off activity for this period.' : 'No employees match the selected filters.'}</td></tr>
+                  ) : shownRows.map((r, idx) => (
                     <Fragment key={r.id}>
                       <tr
                         className="transition-colors cursor-pointer"

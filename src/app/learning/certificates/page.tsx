@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 
 interface Certificate {
   id: number;
@@ -41,6 +44,16 @@ export default function CertificatesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(records, getCertStatus, { statuses: CERT_STATUSES, tones: CERT_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Certificate>[]>(
+    () => [
+      { key: 'month', label: 'Issue Months', get: (r) => monthKey(r.issueDate), format: formatMonthKey, sort: 'desc' },
+      { key: 'program', label: 'Programs', get: (r) => programs.find((p) => p.id === r.trainingProgramId)?.name, width: 'w-52' },
+      ...employeeOrgFilters<Certificate>(dir, (r) => dir.byId.get(r.employeeId)),
+    ],
+    [dir, programs],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -171,8 +184,9 @@ export default function CertificatesPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} certificates.` : 'No certificates found.'}
         onEdit={(r) => {
           setEditingId(r.id);

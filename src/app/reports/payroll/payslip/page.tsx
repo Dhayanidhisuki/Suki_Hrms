@@ -8,10 +8,12 @@
 
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -80,11 +82,31 @@ export default function PayslipReportPage() {
     downloadUrl(`/api/reports/payroll/payslip?${qs.toString()}`);
   };
 
-  const displayRows = rows.filter((r) => {
+  const searchedRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return r.employeeCode.toLowerCase().includes(q) || r.employeeName.toLowerCase().includes(q);
-  });
+    if (!q) return rows;
+    return rows.filter((r) => r.employeeCode.toLowerCase().includes(q) || r.employeeName.toLowerCase().includes(q));
+  }, [rows, search]);
+
+  // Department / designation come from the row; employee type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<PayslipSummaryRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<PayslipSummaryRow>[])
+      : []),
+    {
+      key: 'payslip',
+      label: 'Payslip Status',
+      options: [
+        { value: 'processed', label: 'Processed', test: (r) => r.hasPayslip },
+        { value: 'none', label: 'No Payroll', test: (r) => !r.hasPayslip },
+      ],
+    },
+  ], [directory]);
+  const tableFilters = useTableFilters(searchedRows, filterDefs);
+  const displayRows = tableFilters.filtered;
 
   return (
     <div className="space-y-4">
@@ -125,6 +147,9 @@ export default function PayslipReportPage() {
       </SectionCard>
 
       <SectionCard title="Employees" count={displayRows.length} flush>
+        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          {tableFilters.controls}
+        </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>

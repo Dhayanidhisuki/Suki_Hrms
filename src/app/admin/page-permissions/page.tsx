@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { StatusBadge, DataTable, PageHeader, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Permission {
   id: number;
@@ -27,6 +28,10 @@ interface PageGroup {
   page: string;
   codes: { code: string; action: string; description: string | null }[];
 }
+
+const GROUP_FILTERS: FilterDef<PageGroup>[] = [
+  { key: 'module', label: 'Modules', get: (g) => g.module },
+];
 
 export default function PagePermissionsPage() {
   const toast = useToast();
@@ -61,6 +66,8 @@ export default function PagePermissionsPage() {
     }
     return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
   }, [records]);
+
+  const f = useTableFilters(groups, GROUP_FILTERS);
 
   const columns: Column<PageGroup>[] = useMemo(() => [
     { key: 'module', label: 'Module', render: (g) => <StatusBadge tone="info">{g.module}</StatusBadge>, sortable: true },
@@ -99,7 +106,7 @@ export default function PagePermissionsPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={groups} emptyMessage="No permissions registered." />
+          <DataTable columns={columns} data={f.filtered} filters={f.controls} emptyMessage="No permissions registered." />
         )}
       </SectionCard>
     </div>

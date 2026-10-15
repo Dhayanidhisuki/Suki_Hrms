@@ -6,6 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, StatusBadge, Spinner, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface VisitorPass {
@@ -30,6 +31,12 @@ const STATUS_TONE: Record<string, BadgeTone> = {
   COMPLETED: 'neutral',
 };
 
+// Rows are visitors (not employees), so org dimensions don't apply — slice by what the pass carries.
+const APPROVAL_FILTER_DEFS: FilterDef<VisitorPass>[] = [
+  { key: 'type', label: 'Visitor Types', get: (p) => p.visitorTypeValue },
+  { key: 'month', label: 'Months', get: (p) => monthKey(p.visitDate), format: formatMonthKey, sort: 'desc' },
+];
+
 export default function VisitorApprovalPage() {
   const toast = useToast();
   const [passes, setPasses] = useState<VisitorPass[]>([]);
@@ -38,6 +45,7 @@ export default function VisitorApprovalPage() {
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [approvePass, setApprovePass] = useState<VisitorPass | null>(null);
+  const f = useTableFilters(passes, APPROVAL_FILTER_DEFS);
 
   const fetchPasses = useCallback(async () => {
     setLoading(true);
@@ -152,32 +160,35 @@ export default function VisitorApprovalPage() {
           <Spinner />
         </div>
       ) : (
-        <DataTable
-          variant="card"
-          columns={columns}
-          data={passes}
-          emptyMessage="No pending visitor pass approvals."
-          renderRowActions={(pass) => (
-            <>
-              <Button
-                size="xs"
-                variant="success"
-                onClick={() => setApprovePass(pass)}
-                disabled={approving}
-              >
-                Approve
-              </Button>
-              <Button
-                size="xs"
-                variant="danger"
-                onClick={() => setRejectPass(pass)}
-                disabled={rejecting}
-              >
-                Reject
-              </Button>
-            </>
-          )}
-        />
+        <div>
+          <div className="mb-3 flex flex-wrap items-center gap-2">{f.controls}</div>
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={f.filtered}
+            emptyMessage="No pending visitor pass approvals."
+            renderRowActions={(pass) => (
+              <>
+                <Button
+                  size="xs"
+                  variant="success"
+                  onClick={() => setApprovePass(pass)}
+                  disabled={approving}
+                >
+                  Approve
+                </Button>
+                <Button
+                  size="xs"
+                  variant="danger"
+                  onClick={() => setRejectPass(pass)}
+                  disabled={rejecting}
+                >
+                  Reject
+                </Button>
+              </>
+            )}
+          />
+        </div>
       )}
 
       <ConfirmDialog

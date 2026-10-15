@@ -15,7 +15,10 @@ import {
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
-import { ReportChartCard, ReportDonutChart, ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportShareBar } from '@/components/ui/ReportRanked';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -100,9 +103,33 @@ export default function FullAndFinalRegisterPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void fetchData(); }, [fetchData]);
 
+  // Department / designation / exit type come from the row; employee type from
+  // the employee directory. The date range and status above still refetch.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byCode.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType }] as FilterDef<Row>[])
+      : []),
+    { key: 'exitType', label: 'Exit Types', get: (r) => r.exitType, format: titleCase },
+  ], [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+  const shownRows = tableFilters.filtered;
+  // Footer totals follow the dropdowns; unfiltered they are the API's own totals.
+  const shownTotals = useMemo<Totals>(
+    () => tableFilters.activeCount === 0
+      ? totals
+      : shownRows.reduce(
+          (t, r) => ({ count: t.count + 1, totalPayable: t.totalPayable + r.totalPayable, totalRecovery: t.totalRecovery + r.totalRecovery, netPayable: t.netPayable + r.netPayable }),
+          { count: 0, totalPayable: 0, totalRecovery: 0, netPayable: 0 },
+        ),
+    [tableFilters.activeCount, totals, shownRows],
+  );
+
   const exportExcel = () => {
-    if (rows.length === 0) return;
-    const sheet = rows.map((r) => ({
+    if (shownRows.length === 0) return;
+    const sheet = shownRows.map((r) => ({
       'Settlement ID': r.settlementId,
       'Employee Code': r.employeeCode,
       'Employee Name': r.employeeName,
@@ -219,12 +246,12 @@ export default function FullAndFinalRegisterPage() {
             <ReportDonutChart data={compositionChartData} centerLabel={money(totals.totalPayable)} centerSubtext="total payable" />
           </ReportChartCard>
           <ReportChartCard title="Settlements by Status">
-            <ReportBarChart data={byStatusChartData} horizontal xKey="name" yKey="count" seriesName="Settlements" />
+            <ReportShareBar data={byStatusChartData} labelKey="name" valueKey="count" />
           </ReportChartCard>
         </div>
       )}
 
-      <SectionCard title="Settlements" count={loading ? undefined : totals.count} flush>
+      <SectionCard title="Settlements" count={loading ? undefined : shownTotals.count} flush>
         {loading ? (
           <div className="flex justify-center p-8"><Spinner /></div>
         ) : (
@@ -232,23 +259,24 @@ export default function FullAndFinalRegisterPage() {
             <DataTable
               variant="card"
               columns={columns}
-              data={rows}
+              data={shownRows}
+              filters={tableFilters.controls}
               loading={loading}
               emptyMessage="No settlements match these filters."
             />
-            {rows.length > 0 && (
+            {shownRows.length > 0 && (
               <div
                 className="flex flex-wrap justify-end gap-6 border-t px-4 py-3 text-sm"
                 style={{ borderColor: 'var(--border-main)' }}
               >
                 <span style={{ color: 'var(--text-muted)' }}>
-                  Payable <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(totals.totalPayable)}</span>
+                  Payable <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(shownTotals.totalPayable)}</span>
                 </span>
                 <span style={{ color: 'var(--text-muted)' }}>
-                  Recovery <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(totals.totalRecovery)}</span>
+                  Recovery <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(shownTotals.totalRecovery)}</span>
                 </span>
                 <span style={{ color: 'var(--text-muted)' }}>
-                  Net <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(totals.netPayable)}</span>
+                  Net <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(shownTotals.netPayable)}</span>
                 </span>
               </div>
             )}

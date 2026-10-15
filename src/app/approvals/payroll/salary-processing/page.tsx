@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, ConfirmDialog, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface PayrollRun {
   id: number;
@@ -39,6 +40,12 @@ const getRunTab = (r: PayrollRun) => (PENDING_APPROVAL.includes(r.status) ? 'pen
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// Runs are per pay period, not per employee — so Year and Month of the period are the useful slices.
+const RUN_FILTERS: FilterDef<PayrollRun>[] = [
+  { key: 'year', label: 'Years', get: (r) => r.year, sort: 'desc', width: 'w-32' },
+  { key: 'month', label: 'Months', get: (r) => String(r.month).padStart(2, '0'), format: (v) => monthNames[Number(v) - 1] ?? v, width: 'w-36' },
+];
+
 export default function SalaryProcessingApprovalPage() {
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +54,7 @@ export default function SalaryProcessingApprovalPage() {
   const [approving, setApproving] = useState(false);
 
   const tabs = useStatusTabs(runs, getRunTab, { statuses: RUN_TABS, labels: RUN_TAB_LABELS, tones: RUN_TAB_TONES, initial: 'pending_approval', includeUnknown: false });
+  const f = useTableFilters(tabs.filtered, RUN_FILTERS);
 
   const fetchRuns = useCallback(async () => {
     setLoading(true);
@@ -122,13 +130,16 @@ export default function SalaryProcessingApprovalPage() {
       />
 
       <div>
-      <StatusFilterTabs tabs={tabs} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
+      </div>
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${RUN_TAB_LABELS[tabs.value as keyof typeof RUN_TAB_LABELS] ?? tabs.value} payroll runs.` : 'No payroll runs.'}
+        emptyMessage={f.activeCount > 0 ? 'No payroll runs match the filters.' : tabs.value ? `No ${RUN_TAB_LABELS[tabs.value as keyof typeof RUN_TAB_LABELS] ?? tabs.value} payroll runs.` : 'No payroll runs.'}
         renderRowActions={(row) => PENDING_APPROVAL.includes(row.status) ? (
           <button
             onClick={() => setApproveId(row.id)}

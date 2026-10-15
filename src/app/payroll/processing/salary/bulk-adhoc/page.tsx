@@ -12,12 +12,15 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import { Alert, Button, ConfirmDialog, DataTable, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 
@@ -60,6 +63,7 @@ const UPLOAD_ROW_TONE: Record<UploadRow['status'], BadgeTone> = {
 const UPLOAD_STATUSES = ['ready', 'applying', 'applied', 'failed'];
 const UPLOAD_TONES = { ready: 'default', applying: 'warning', applied: 'success', failed: 'danger' } as const;
 const getUploadStatus = (r: UploadRow) => r.status;
+const COMPONENT_DEF: FilterDef<UploadRow> = { key: 'component', label: 'Components', get: (r) => r.componentCode };
 
 function BulkAdhocContent() {
   const runId = useSearchParams().get('runId');
@@ -203,6 +207,13 @@ function BulkAdhocContent() {
   ];
 
   const tabs = useStatusTabs(rows, getUploadStatus, { statuses: UPLOAD_STATUSES, tones: UPLOAD_TONES });
+  // Upload rows carry the employee code (old code), so org dimensions resolve through the directory by code.
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...orgFilterDefs<UploadRow>(dir, (r) => dir.byCode.get(r.employeeCode), ['department', 'designation']), COMPONENT_DEF],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   if (!runId) return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Open this page from Salary Processing (needs a runId).</p>;
   if (error) {
@@ -261,7 +272,7 @@ function BulkAdhocContent() {
           }
         >
           <StatusFilterTabs tabs={tabs} />
-          <DataTable columns={columns} data={tabs.filtered} emptyMessage={tabs.value ? `No ${tabs.value} rows.` : 'No rows.'} />
+          <DataTable columns={columns} data={f.filtered} filters={f.controls} emptyMessage={tabs.value ? `No ${tabs.value} rows.` : 'No rows.'} />
         </SectionCard>
       )}
 

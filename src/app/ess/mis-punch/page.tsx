@@ -12,6 +12,7 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Alert, Button, Checkbox, ConfirmDialog, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, leaveStatusTone, useToast, type Column } from '@/components/ui';
 
 interface MispunchRow {
@@ -51,6 +52,9 @@ const STATUS_LABEL: Record<string, string> = {
 
 const MISPUNCH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
 const MISPUNCH_PILL_TONES = { cancelled: 'neutral' } as const;
+const MISPUNCH_FILTER_DEFS: FilterDef<MispunchRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+];
 const getMispunchStatus = (r: { status: string }) => r.status;
 
 function formatWallClockTime(iso: string | null): string {
@@ -87,6 +91,7 @@ function MisPunchRequestsPageInner() {
   const [withdrawId, setWithdrawId] = useState<number | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(records, getMispunchStatus, { statuses: MISPUNCH_STATUSES, labels: STATUS_LABEL, tones: MISPUNCH_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, MISPUNCH_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -204,11 +209,14 @@ function MisPunchRequestsPageInner() {
       )}
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} mis-punch requests.` : 'No mis-punch requests yet.'}
           highlightKey={openId}

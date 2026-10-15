@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import {
   Alert,
   Button,
@@ -18,6 +18,9 @@ import {
 } from '@/components/ui';
 import { payableStatuses, FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import FnFOverview from '@/components/fnf/FnFOverview';
 import { formatInr } from '@/lib/fnf/presentation';
 
@@ -105,6 +108,15 @@ const FNF_BUCKET_LABELS = { in_progress: 'In Progress', awaiting_approval: 'Awai
 const FNF_BUCKET_TONES = { in_progress: 'default', awaiting_approval: 'warning', approved: 'success', paid: 'success', rejected: 'danger' } as const;
 // An unmapped status falls through as its own tab rather than disappearing.
 const getFnfBucket = (r: FnFSettlement) => FNF_BUCKET_BY_STATUS[r.status] ?? r.status;
+// Department / Designation come on the row's job info; Employee Type is added from the directory.
+const FNF_ROW_FILTERS: FilterDef<FnFSettlement>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.employee.jobInfos?.[0]?.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.employee.jobInfos?.[0]?.designation?.name },
+];
+const FNF_EXTRA_FILTERS: FilterDef<FnFSettlement>[] = [
+  { key: 'exitType', label: 'Exit Types', get: (r) => r.exitInterview?.exitType, format: (v) => v.replace(/_/g, ' ') },
+  { key: 'lwdMonth', label: 'LWD Months', get: (r) => monthKey(r.lastWorkingDay), format: formatMonthKey, sort: 'desc' },
+];
 
 export default function FnFPage() {
   const [records, setRecords] = useState<FnFSettlement[]>([]);
@@ -123,6 +135,12 @@ export default function FnFPage() {
   const [approvalStages, setApprovalStages] = useState<string>('HR_FINANCE');
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const tabs = useStatusTabs(records, getFnfBucket, { statuses: FNF_BUCKETS, labels: FNF_BUCKET_LABELS, tones: FNF_BUCKET_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...FNF_ROW_FILTERS, ...orgFilterDefs<FnFSettlement>(dir, (r) => dir.byId.get(r.employeeId), ['employeeType']), ...FNF_EXTRA_FILTERS],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
   const [actionModal, setActionModal] = useState<{ title: string; label: string; fieldType: 'text' | 'textarea'; required: boolean; submitLabel: string; run: (value: string) => Promise<void> } | null>(null);
 
   // Discards a stale response rather than letting it clobber a later one —
@@ -309,7 +327,8 @@ export default function FnFPage() {
       <div>
       <StatusFilterTabs tabs={tabs} />
       <DataTable
-        data={tabs.filtered}
+        data={f.filtered}
+        filters={f.controls}
         columns={columns}
         loading={loading}
         emptyMessage={tabs.value ? `No ${(FNF_BUCKET_LABELS as Record<string, string>)[tabs.value] ?? tabs.value.replace(/_/g, ' ')} settlements.` : 'No F&F settlements yet. Record a separation on Exit Form, then create a draft here.'}

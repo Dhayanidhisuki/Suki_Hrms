@@ -15,6 +15,8 @@ import {
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Separation {
   id: number;
@@ -50,6 +52,23 @@ export default function ExitInterviewPage() {
   const toast = useToast();
   const [rows, setRows] = useState<Separation[]>([]);
   const tabs = useStatusTabs(rows, getClearanceStatus, { statuses: CLEARANCE_STATUSES, tones: CLEARANCE_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Separation>[]>(() => {
+    const org = (r: Separation) => dir.byId.get(r.employee.id);
+    const defs: FilterDef<Separation>[] = [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.exitDate), format: formatMonthKey, sort: 'desc' },
+      { key: 'exitType', label: 'Exit Types', get: (r) => r.exitType, format: (v) => EXIT_TYPES.find((o) => o.value === v)?.label ?? v },
+    ];
+    if (dir.byId.size > 0) {
+      defs.push(
+        { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+        { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+        { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+      );
+    }
+    return defs;
+  }, [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
   const [employees, setEmployees] = useState<EmployeeRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -143,9 +162,10 @@ export default function ExitInterviewPage() {
         ) : (
           <>
             <StatusFilterTabs tabs={tabs} />
+            <div className="mb-3 flex flex-wrap items-center gap-2">{f.controls}</div>
             <DataTable
               columns={columns}
-              data={tabs.filtered}
+              data={f.filtered}
               emptyMessage={tabs.value ? `No separations with ${tabs.value} clearance.` : 'No separations recorded yet.'}
             />
           </>

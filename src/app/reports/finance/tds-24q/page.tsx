@@ -10,6 +10,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Row {
   id: number;
@@ -53,6 +55,20 @@ export default function Tds24qPage() {
   useEffect(() => {
     void load(fy);
   }, [fy, load]);
+
+  // Rows carry only the employee code, so org dimensions come from the directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => {
+    if (directory.byCode.size === 0) return [];
+    const org = (r: Row) => directory.byCode.get(r.employeeCode);
+    return [
+      { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+      { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+      { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+      { key: 'unit', label: 'Units', get: (r) => org(r)?.unit },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<Row>[]>(() => [
     { key: 'employeeCode', label: 'Emp. Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
@@ -100,7 +116,7 @@ export default function Tds24qPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No payroll lines with TDS in this financial year." />
+          <DataTable columns={columns} data={tableFilters.filtered} filters={filterDefs.length > 0 ? tableFilters.controls : undefined} emptyMessage="No payroll lines with TDS in this financial year." />
         )}
       </SectionCard>
     </div>

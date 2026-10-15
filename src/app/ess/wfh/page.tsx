@@ -9,6 +9,7 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Button, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface WfhRow {
@@ -37,6 +38,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const WFH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const WFH_FILTER_DEFS: FilterDef<WfhRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
+];
 const getWfhStatus = (r: { status: string }) => r.status;
 
 function WfhPageInner() {
@@ -47,6 +51,7 @@ function WfhPageInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
   const tabs = useStatusTabs(records, getWfhStatus, { statuses: WFH_STATUSES, labels: STATUS_LABEL });
+  const f = useTableFilters(tabs.filtered, WFH_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -127,11 +132,14 @@ function WfhPageInner() {
       />
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} WFH applications.` : 'No WFH applications yet.'}
           highlightKey={openId}

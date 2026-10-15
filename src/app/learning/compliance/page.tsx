@@ -5,13 +5,15 @@
  * MANDATORY nominations: compliant / overdue / pending / not started.
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Row {
   id: number;
@@ -47,6 +49,21 @@ export default function CompliancePage() {
   const [error, setError] = useState<string | null>(null);
 
   const tabs = useStatusTabs(rows, getCompliance, { statuses: COMPLIANCE_STATUSES, tones: COMPLIANCE_TONES });
+  const dir = useEmployeeDirectory();
+  // Department / designation come on the row; employee type only via the directory.
+  const filterDefs = useMemo<FilterDef<Row>[]>(
+    () => [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.scheduledDate), format: formatMonthKey, sort: 'desc' },
+      { key: 'department', label: 'Departments', get: (r) => r.departmentName, width: 'w-48' },
+      { key: 'designation', label: 'Designations', get: (r) => r.designationName, width: 'w-48' },
+      ...(dir.byCode.size > 0
+        ? [{ key: 'employeeType', label: 'Employee Types', get: (r: Row) => dir.byCode.get(r.employeeCode)?.employeeType ?? '', width: 'w-48' } as FilterDef<Row>]
+        : []),
+      { key: 'program', label: 'Trainings', get: (r) => r.program, width: 'w-52' },
+    ],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   useEffect(() => {
     let mounted = true;
@@ -145,8 +162,9 @@ export default function CompliancePage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} mandatory training assignments.` : 'No mandatory training assignments.'}
       />
     </div>

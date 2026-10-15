@@ -7,7 +7,8 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
-import { ReportChartCard, ReportStackedBarChart, ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -183,7 +184,7 @@ export default function PayrollSummaryReportPage() {
               />
             </ReportChartCard>
             <ReportChartCard title="Cost Composition">
-              <ReportBarChart data={costCompositionData} horizontal xKey="name" yKey="count" seriesName="Amount" />
+              <ReportRankedList data={costCompositionData} labelKey="name" valueKey="count" />
             </ReportChartCard>
           </div>
           <SectionCard title="Totals (paid / OK lines)" flush>

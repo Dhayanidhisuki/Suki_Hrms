@@ -13,6 +13,8 @@ import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { Button, DataTable, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { formatDateNumeric } from '@/lib/format-date';
 
 interface RevisionRow {
@@ -30,6 +32,9 @@ interface RevisionRow {
 const STATUS_OPTIONS = ['DRAFT', 'SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
 const getRevisionStatus = (r: RevisionRow) => r.status;
 
+// Employee org placement comes from the directory (see component); Month is the effective date.
+const titleCase = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
 const money = (v: string | null) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 }));
 
 export default function IncrementPage() {
@@ -39,6 +44,23 @@ export default function IncrementPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const tabs = useStatusTabs(rows, getRevisionStatus, { statuses: STATUS_OPTIONS });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<RevisionRow>[]>(() => {
+    const org = (r: RevisionRow) => dir.byId.get(r.employee.id);
+    const defs: FilterDef<RevisionRow>[] = [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.effectiveFrom), format: formatMonthKey, sort: 'desc' },
+      { key: 'revisionType', label: 'Revision Types', get: (r) => r.revisionType, format: titleCase },
+    ];
+    if (dir.byId.size > 0) {
+      defs.push(
+        { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+        { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+        { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+      );
+    }
+    return defs;
+  }, [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -59,12 +81,12 @@ export default function IncrementPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return tabs.filtered;
-    return tabs.filtered.filter((r) => {
+    if (!q) return f.filtered;
+    return f.filtered.filter((r) => {
       const hay = `${r.employee.oldEmployeeCode ?? ''} ${r.employee.firstName} ${r.employee.lastName}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [tabs.filtered, search]);
+  }, [f.filtered, search]);
 
   const columns: Column<RevisionRow>[] = [
     {
@@ -118,6 +140,7 @@ export default function IncrementPage() {
       />
 
       <StatusFilterTabs tabs={tabs} className="mb-0" />
+      <div className="flex flex-wrap items-center gap-2">{f.controls}</div>
 
       <DataTable
         variant="card"

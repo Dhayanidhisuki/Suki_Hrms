@@ -29,6 +29,8 @@ import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilte
 import FilePicker from '@/components/ui/FilePicker';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Icon from '@/components/layout/NavIcons';
 
 /** Distinguishes the automated 8-hourly job from a person clicking "Sync Now" — same icon language as the rest of the page, no new visual system. */
@@ -245,12 +247,39 @@ const MATCH_STATUSES = ['matched', 'unmatched'];
 const MATCH_TONES = { matched: 'success', unmatched: 'danger' } as const;
 const getMatchStatus = (r: ImportRow) => (r.matchedEmployee ? 'matched' : 'unmatched');
 
+/** True when a raw "HH.MM" punch carries no real time (null or 0 means no punch that day). */
+const noPunch = (raw: string | null) => !(Number(raw) > 0);
+
 export default function BiometricAttendancePage() {
   const toast = useToast();
   const [date, setDate] = useState(todayIso());
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const tabs = useStatusTabs(rows, getMatchStatus, { statuses: MATCH_STATUSES, tones: MATCH_TONES });
+
+  // Import rows carry only the matched employee's id, so org dimensions come from the directory
+  // (unmatched rows have no placement and fall out of any Department/Designation/Type pick).
+  const directory = useEmployeeDirectory();
+  const hasDirectory = directory.byId.size > 0;
+  const filterDefs = useMemo<FilterDef<ImportRow>[]>(
+    () => [
+      ...(hasDirectory
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.department : '') },
+            { key: 'designation', label: 'Designations', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.designation : '') },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.employeeType : '') },
+          ] as FilterDef<ImportRow>[])
+        : []),
+      { key: 'source', label: 'Sources', get: (r) => r.fromWhere },
+      {
+        key: 'exceptions',
+        label: 'Exceptions',
+        options: [{ value: 'missing', label: 'Missing Punch', test: (r) => noPunch(r.inTimeRaw) !== noPunch(r.outTimeRaw) }],
+      },
+    ],
+    [directory, hasDirectory],
+  );
+  const dropdowns = useTableFilters(tabs.filtered, filterDefs);
   const [monthStatus, setMonthStatus] = useState<'OPEN' | 'FINALIZED' | 'FROZEN'>('OPEN');
   const [reopenModalOpen, setReopenModalOpen] = useState(false);
 
@@ -835,12 +864,17 @@ export default function BiometricAttendancePage() {
         description="Overview of the latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
         actions={<StatusBadge tone="success">{rows.length} records found</StatusBadge>}
       >
-        {!loading && (rows.length > 0 || tabs.value) && <StatusFilterTabs tabs={tabs} />}
+        {!loading && (rows.length > 0 || tabs.value) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <StatusFilterTabs tabs={tabs} />
+            <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
+          </div>
+        )}
         <DataTable
           columns={sNoColumns}
-          data={tabs.filtered.map((r, i) => ({ ...r, sNo: i + 1 }))}
+          data={dropdowns.filtered.map((r, i) => ({ ...r, sNo: i + 1 }))}
           loading={loading}
-          emptyMessage={tabs.value ? `No ${tabs.value} records for this date.` : 'No attendance data available for this date. Sync the device or upload a file.'}
+          emptyMessage={dropdowns.activeCount > 0 ? 'No records match these filters.' : tabs.value ? `No ${tabs.value} records for this date.` : 'No attendance data available for this date. Sync the device or upload a file.'}
         />
       </SectionCard>
 

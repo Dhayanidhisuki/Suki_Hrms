@@ -12,6 +12,7 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface ExtTraining {
   id: number;
@@ -107,6 +108,12 @@ const ACTIONS: Record<string, { action: string; label: string; variant: ButtonVa
   IN_PROGRESS: [{ action: 'COMPLETE', label: 'Complete', variant: 'success' }],
 };
 
+const EXT_FILTERS: FilterDef<ExtTraining>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.startDate), format: formatMonthKey, sort: 'desc' },
+  { key: 'provider', label: 'Providers', get: (r) => r.providerName, width: 'w-48' },
+  { key: 'payment', label: 'Payments', get: (r) => r.paymentStatus, width: 'w-40' },
+];
+
 export default function ExternalTrainingsPage() {
 
   const [rows, setRows] = useState<ExtTraining[]>([]);
@@ -127,6 +134,7 @@ export default function ExternalTrainingsPage() {
   const [actionReason, setActionReason] = useState('');
 
   const tabs = useStatusTabs(rows, getExtStatus, { statuses: EXT_STATUSES, labels: EXT_LABELS, tones: EXT_TONES });
+  const f = useTableFilters(tabs.filtered, EXT_FILTERS);
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -322,8 +330,9 @@ export default function ExternalTrainingsPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         onEdit={(r) => { setEditing(r); setModalOpen(true); }}
         onDelete={(r) => setDeleteId(r.id)}
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} external trainings.` : 'No external trainings yet.'}

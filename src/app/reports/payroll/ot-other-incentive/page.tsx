@@ -31,6 +31,8 @@ import {
 } from '@/components/ui';
 import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -365,15 +367,30 @@ export default function OtOtherIncentiveReportPage() {
     [data]
   );
 
+  // Extra register dropdowns (Department and the search box above are the
+  // page's own). Designation / category / bank come from the row; employee type
+  // from the employee directory. Register view only — the department summary is
+  // already aggregated.
+  const directory = useEmployeeDirectory();
+  const extraDefs = useMemo<FilterDef<RegisterRow>[]>(() => [
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<RegisterRow>[])
+      : []),
+    { key: 'category', label: 'Categories', get: (r) => r.category },
+    { key: 'bank', label: 'Banks', get: (r) => r.bankName },
+  ], [directory]);
+  const extraFilters = useTableFilters(data?.rows ?? [], extraDefs, { enabled: view === 'register' });
+
   // Filtering is client-side over the month's rows, and re-numbers Sl No so
   // the filtered view (and its export) reads as its own register.
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (data?.rows ?? [])
+    return extraFilters.filtered
       .filter((r) => (department === '' || (r.department ?? '—') === department))
       .filter((r) => q === '' || r.employeeCode.toLowerCase().includes(q) || r.employeeName.toLowerCase().includes(q))
       .map((r, i) => ({ ...r, slNo: i + 1 }));
-  }, [data, department, search]);
+  }, [extraFilters.filtered, department, search]);
 
   const filteredTotals = useMemo(() => {
     const t: Totals = {
@@ -400,7 +417,7 @@ export default function OtOtherIncentiveReportPage() {
   }, [data, department]);
 
   const monthLabel = MONTH_OPTIONS[month - 1]?.label.toUpperCase() ?? '';
-  const isFiltered = department !== '' || search.trim() !== '';
+  const isFiltered = department !== '' || search.trim() !== '' || (view === 'register' && extraFilters.activeCount > 0);
 
   /** Money/hours columns in REGISTER_COLUMNS order, for number formatting. */
   const registerNumericCols = REGISTER_COLUMNS
@@ -505,6 +522,7 @@ export default function OtOtherIncentiveReportPage() {
   const clearFilters = () => {
     setDepartment('');
     setSearch('');
+    extraFilters.reset();
   };
 
   /**
@@ -524,6 +542,7 @@ export default function OtOtherIncentiveReportPage() {
               {' '}{[
                 department ? `department "${department}"` : null,
                 search.trim() ? `search "${search.trim()}"` : null,
+                extraFilters.activeCount > 0 ? 'the dropdown filters' : null,
               ].filter(Boolean).join(' and ')} excluded {totalCount === 1 ? 'it' : 'them'}.
             </p>
             <Button
@@ -636,6 +655,11 @@ export default function OtOtherIncentiveReportPage() {
                 </Field>
               )}
             </>
+          )}
+          {view === 'register' && (
+            <div className="col-span-full flex flex-wrap items-center gap-2">
+              {extraFilters.controls}
+            </div>
           )}
         </div>
       </SectionCard>

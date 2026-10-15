@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 // §9: Training Method master — delivery/mode classification.
 interface Method { id: number; code: string | null; name: string; delivery: string | null; mode: string | null; description: string | null; isActive: boolean; }
@@ -22,6 +23,11 @@ const ACTIVE_STATUSES = ['ACTIVE', 'INACTIVE'];
 const ACTIVE_TONES = { inactive: 'neutral' } as const;
 const getMethodStatus = (r: Method) => (r.isActive ? 'ACTIVE' : 'INACTIVE');
 
+const METHOD_FILTERS: FilterDef<Method>[] = [
+  { key: 'delivery', label: 'Deliveries', get: (r) => r.delivery },
+  { key: 'mode', label: 'Modes', get: (r) => r.mode },
+];
+
 export default function MethodsPage() {
   const [records, setRecords] = useState<Method[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +39,7 @@ export default function MethodsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(records, getMethodStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
+  const f = useTableFilters(tabs.filtered, METHOD_FILTERS);
 
   useEffect(() => {
     let mounted = true;
@@ -97,7 +104,7 @@ export default function MethodsPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <StatusFilterTabs tabs={tabs} />
-      <DataTable variant="card" clientPaging columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} methods.` : 'No methods found.'} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={f.filtered} loading={loading} filters={f.controls} emptyMessage={tabs.value ? `No ${tabs.value} methods.` : 'No methods found.'} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ code: row.code ?? '', name: row.name, delivery: row.delivery ?? '', mode: row.mode ?? '', description: row.description ?? '' });
         setModalOpen(true);

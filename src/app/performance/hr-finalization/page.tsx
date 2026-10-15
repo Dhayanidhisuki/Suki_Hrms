@@ -10,6 +10,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, DataTable, EmptyState, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, type Column } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 
 interface GoalKpi {
   id: number;
@@ -45,6 +48,16 @@ export default function HrFinalizationPage() {
   const [opening, setOpening] = useState<GoalSet | null>(null);
   const [overrideScaleId, setOverrideScaleId] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<GoalSet>[]>(
+    () => [
+      { key: 'cycle', label: 'Cycles', get: (r) => r.cycle.code, sort: 'desc', width: 'w-40' },
+      ...employeeOrgFilters<GoalSet>(dir, (r) => (r.employee ? dir.byId.get(r.employee.id) : undefined)),
+    ],
+    [dir],
+  );
+  const f = useTableFilters(rows, filterDefs);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -161,7 +174,7 @@ export default function HrFinalizationPage() {
       ) : rows.length === 0 ? (
         <EmptyState title="Nothing awaiting finalisation" description="Assessments land here once the self, manager and (if configured) reviewer stages are all submitted." />
       ) : (
-        <DataTable variant="card" columns={columns} data={rows} onRowClick={open} emptyMessage="Nothing awaiting finalisation." />
+        <DataTable variant="card" columns={columns} data={f.filtered} filters={f.controls} onRowClick={open} emptyMessage="Nothing awaiting finalisation." />
       )}
     </div>
   );

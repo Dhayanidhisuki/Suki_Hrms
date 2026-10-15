@@ -9,6 +9,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { KPIGrid, KPICard, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Link from 'next/link';
 
 interface DashboardData {
@@ -53,12 +55,30 @@ const TEAM_LABELS = { missingpunch: 'Missing Punch', onduty: 'On Duty', halfday:
 const TEAM_TONES = { lop: 'danger', leave: 'default', missingpunch: 'warning', 'not marked': 'neutral', onduty: 'success' } as const;
 const getTeamStatus = (e: DashboardData['teamList'][number]) => e.statusToday;
 
+type TeamMember = DashboardData['teamList'][number];
+
 export default function ManagerDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
   const teamList = useMemo(() => data?.teamList ?? [], [data]);
   const teamTabs = useStatusTabs(teamList, getTeamStatus, { statuses: TEAM_STATUSES, labels: TEAM_LABELS, tones: TEAM_TONES });
+
+  // Team rows carry only an id: org placement comes from the employee directory, so these dropdowns appear only
+  // for a manager who is allowed to list employees. They cover the team rows loaded (see "showing N of M").
+  const directory = useEmployeeDirectory();
+  const teamFilterDefs = useMemo<FilterDef<TeamMember>[]>(
+    () =>
+      directory.byId.size > 0
+        ? [
+            { key: 'department', label: 'Departments', get: (e) => directory.byId.get(e.id)?.department },
+            { key: 'designation', label: 'Designations', get: (e) => directory.byId.get(e.id)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (e) => directory.byId.get(e.id)?.employeeType },
+          ]
+        : [],
+    [directory],
+  );
+  const teamFilters = useTableFilters(teamTabs.filtered, teamFilterDefs);
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -130,7 +150,10 @@ export default function ManagerDashboardPage() {
         <div style={{ color: '#888', padding: 16 }}>No team members found.</div>
       ) : (
         <>
-        <StatusFilterTabs tabs={teamTabs} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <StatusFilterTabs tabs={teamTabs} />
+          {teamFilters.controls}
+        </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #ddd', textAlign: 'left' }}>
@@ -140,12 +163,12 @@ export default function ManagerDashboardPage() {
             </tr>
           </thead>
           <tbody>
-            {teamTabs.filtered.length === 0 && (
+            {teamFilters.filtered.length === 0 && (
               <tr>
-                <td colSpan={3} style={{ padding: 16, color: '#888' }}>No team members with status {teamTabs.items.find((i) => i.value === teamTabs.value)?.label ?? teamTabs.value} today.</td>
+                <td colSpan={3} style={{ padding: 16, color: '#888' }}>{teamFilters.activeCount > 0 ? 'No team members match these filters.' : <>No team members with status {teamTabs.items.find((i) => i.value === teamTabs.value)?.label ?? teamTabs.value} today.</>}</td>
               </tr>
             )}
-            {teamTabs.filtered.map((emp) => (
+            {teamFilters.filtered.map((emp) => (
               <tr key={emp.id} style={{ borderBottom: '1px solid #eee' }}>
                 <td style={{ padding: '8px 12px' }}>{emp.employeeCode}</td>
                 <td style={{ padding: '8px 12px' }}>

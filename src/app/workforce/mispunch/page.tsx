@@ -5,9 +5,11 @@
 
 'use client';
 
-import { Suspense, useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Tabs, Button, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface FilteredEmployee {
@@ -57,6 +59,9 @@ const MISPUNCH_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejecte
 const MISPUNCH_TONES = { cancelled: 'neutral' } as const;
 const getMispunchStatus = (r: MispunchRequest) => r.status;
 
+// In/Out are mapped to 'HH:MM' or '—' when the request leaves that punch alone.
+const corrects = (r: MispunchRequest, which: 'in' | 'out') => (which === 'in' ? r.requestedInTime : r.requestedOutTime) !== '—';
+
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 function MispunchInner() {
@@ -78,6 +83,33 @@ function MispunchInner() {
   const tabs = useStatusTabs(records, getMispunchStatus, { statuses: MISPUNCH_STATUSES, tones: MISPUNCH_TONES });
   // The manager / HR scopes are single-stage queues, so status pills only apply to My Requests.
   const showStatusTabs = scope === 'mine';
+
+  // Month + Correcting come from the row. The manager / HR queues list other people, so Department / Designation /
+  // Employee Type (via the directory, by employee code) are offered there; 'My Requests' is all one person.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<MispunchRequest>[]>(
+    () => [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+      ...(scope !== 'mine' && directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.employeeType },
+          ] as FilterDef<MispunchRequest>[])
+        : []),
+      {
+        key: 'correcting',
+        label: 'Corrections',
+        options: [
+          { value: 'in', label: 'In time only', test: (r) => corrects(r, 'in') && !corrects(r, 'out') },
+          { value: 'out', label: 'Out time only', test: (r) => corrects(r, 'out') && !corrects(r, 'in') },
+          { value: 'both', label: 'Both punches', test: (r) => corrects(r, 'in') && corrects(r, 'out') },
+        ],
+      },
+    ],
+    [scope, directory],
+  );
+  const dropdowns = useTableFilters(showStatusTabs ? tabs.filtered : records, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -179,14 +211,13 @@ function MispunchInner() {
       )}
 
       <SectionCard title="Requests" count={loading ? undefined : records.length} flush>
-        {showStatusTabs && (
-          <div className="px-4 pt-3">
-            <StatusFilterTabs tabs={tabs} />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">
+          {showStatusTabs && <StatusFilterTabs tabs={tabs} />}
+          <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
+        </div>
         <DataTable
           variant="card"
-          data={showStatusTabs ? tabs.filtered : records}
+          data={dropdowns.filtered}
           loading={loading}
           zebra
           columns={scope === 'mine' ? columns : [
@@ -195,7 +226,7 @@ function MispunchInner() {
             ...columns.slice(0, -1),
             statusColumn,
           ]}
-          emptyMessage={showStatusTabs && tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} mispunch requests` : 'No mispunch requests'}
+          emptyMessage={dropdowns.activeCount > 0 ? 'No mispunch requests match these filters' : showStatusTabs && tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} mispunch requests` : 'No mispunch requests'}
           renderRowActions={(row) => (
             <div className="flex gap-2">
               {((row.status === 'pending_manager' && scope === 'manager') || (row.status === 'pending_hr' && scope === 'hr')) && (

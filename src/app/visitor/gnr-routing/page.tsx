@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 
 interface Rule {
@@ -30,6 +31,10 @@ const RULE_STATUSES = ['active', 'inactive'];
 const getRuleStatus = (r: Rule) => (r.isActive ? 'active' : 'inactive');
 const RULE_TONES = { active: 'success', inactive: 'neutral' } as const;
 
+const RULE_FILTERS: FilterDef<Rule>[] = [
+  { key: 'movement', label: 'Movements', get: (r) => r.movementType, format: (v) => MOVEMENT_OPTIONS.find((o) => o.value === v)?.label ?? v, width: 'w-48' },
+];
+
 export default function GNRRoutingPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Rule[]>([]);
@@ -41,6 +46,7 @@ export default function GNRRoutingPage() {
   const [employeeOptions, setEmployeeOptions] = useState<FieldOption[]>([]);
 
   const tabs = useStatusTabs(records, getRuleStatus, { statuses: RULE_STATUSES, tones: RULE_TONES });
+  const f = useTableFilters(tabs.filtered, RULE_FILTERS);
 
   useEffect(() => {
     fetchEmployeeRefs().then((list) => setEmployeeOptions(toReportingManagerOptions(list))).catch(() => {});
@@ -133,7 +139,8 @@ export default function GNRRoutingPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
+        filters={f.controls}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} routing rules` : "No routing rules — inward notifications go only to the GNR creator/contact."}
         renderRowActions={(row) => (

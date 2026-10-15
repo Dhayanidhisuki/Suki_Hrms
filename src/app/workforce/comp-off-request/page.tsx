@@ -13,6 +13,8 @@ import { useSearchParams } from 'next/navigation';
 import Icon from '@/components/layout/NavIcons';
 import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, OverlayModal, useToast, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface CompOffRequest {
   id: number;
@@ -160,7 +162,26 @@ function CompOffRequestInner() {
     rejected: requests.filter((r) => r.status === 'rejected').length,
   }), [requests]);
 
-  const visible = useMemo(() => (filter === 'all' ? requests : requests.filter((r) => r.status === filter)), [requests, filter]);
+  const statusVisible = useMemo(() => (filter === 'all' ? requests : requests.filter((r) => r.status === filter)), [requests, filter]);
+
+  // Month of the worked date from the row; in the HR view (everyone's requests) Department / Designation /
+  // Employee Type come from the employee directory. KPI tiles above keep counting every request.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<CompOffRequest>[]>(
+    () => [
+      { key: 'month', label: 'Worked Months', get: (r) => monthKey(r.workedDate), format: formatMonthKey, sort: 'desc' },
+      ...(isHr && directory.byId.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byId.get(r.employeeId)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byId.get(r.employeeId)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+          ] as FilterDef<CompOffRequest>[])
+        : []),
+    ],
+    [isHr, directory],
+  );
+  const dropdowns = useTableFilters(statusVisible, filterDefs);
+  const visible = dropdowns.filtered;
 
   return (
     <div className="space-y-4">
@@ -198,13 +219,16 @@ function CompOffRequestInner() {
         }
         flush
       >
+        {!loading && requests.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>{dropdowns.controls}</div>
+        )}
         {loading ? (
           <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
         ) : visible.length === 0 ? (
           <EmptyState
-            title={filter === 'all' ? 'No comp-off requests yet' : `No ${filter} requests`}
-            description={filter === 'all' ? 'Work on a configured weekly off or declared holiday, get the OT approved, then claim comp-off here.' : undefined}
-            action={filter === 'all' ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>+ Request Comp-off</Button> : undefined}
+            title={dropdowns.activeCount > 0 ? 'No requests match these filters' : filter === 'all' ? 'No comp-off requests yet' : `No ${filter} requests`}
+            description={filter === 'all' && dropdowns.activeCount === 0 ? 'Work on a configured weekly off or declared holiday, get the OT approved, then claim comp-off here.' : undefined}
+            action={filter === 'all' && dropdowns.activeCount === 0 ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>+ Request Comp-off</Button> : undefined}
           />
         ) : (
           <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>

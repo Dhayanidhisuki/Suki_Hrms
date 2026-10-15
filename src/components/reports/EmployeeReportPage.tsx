@@ -10,6 +10,8 @@ import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, statu
 import { formatDate } from '@/lib/format-date';
 import { exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 export type EmployeeReportType = 'summary' | 'kyc' | 'birthday';
 
@@ -29,6 +31,8 @@ const TITLES: Record<EmployeeReportType, { title: string; description: string }>
 };
 
 type Row = Record<string, unknown> & { id: number };
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export default function EmployeeReportPage({ type }: { type: EmployeeReportType }) {
   const cfg = TITLES[type];
@@ -55,6 +59,49 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
     // pass — react-hooks/set-state-in-effect.
     queueMicrotask(() => void load());
   }, [load]);
+
+  // Summary rows carry their own org placement; birthday carries only the
+  // department and KYC none, so those fall back to the employee directory
+  // (looked up by employee code).
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => {
+    const org = (r: Row) => directory.byCode.get(String(r.employeeCode ?? ''));
+    const hasDirectory = directory.byCode.size > 0;
+    if (type === 'summary') {
+      return [
+        { key: 'department', label: 'Departments', get: (r) => r.department as string },
+        { key: 'designation', label: 'Designations', get: (r) => r.designation as string },
+        { key: 'employeeType', label: 'Employee Types', get: (r) => r.employeeType as string },
+        { key: 'unit', label: 'Units', get: (r) => r.unit as string },
+        { key: 'status', label: 'Statuses', get: (r) => r.status as string },
+      ];
+    }
+    if (type === 'birthday') {
+      return [
+        { key: 'birthMonth', label: 'Birth Months', get: (r) => String(r.dateOfBirth ?? '').slice(5, 7), format: (m) => MONTH_NAMES[Number(m) - 1] ?? m },
+        { key: 'department', label: 'Departments', get: (r) => r.department as string },
+        ...(hasDirectory
+          ? ([
+              { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+              { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+            ] as FilterDef<Row>[])
+          : []),
+      ];
+    }
+    return [
+      ...(hasDirectory
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<Row>[])
+        : []),
+      { key: 'employeeStatus', label: 'Statuses', get: (r) => r.employeeStatus as string },
+      { key: 'verificationStatus', label: 'Verification', get: (r) => r.verificationStatus as string },
+    ];
+  }, [type, directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+  const shownRows = tableFilters.filtered;
 
   const columns = useMemo<Column<Row>[]>(() => {
     const name: Column<Row>[] = [
@@ -114,7 +161,7 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
               exportCsv(
                 `employee_${type}`,
                 columns.map((c) => String(c.label)),
-                rows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))))
+                shownRows.map((r) => columns.map((c) => (r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key]))))
               )
             }
           >
@@ -124,7 +171,7 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No employee data for this report." />
+          <DataTable columns={columns} data={shownRows} filters={tableFilters.controls} emptyMessage="No employee data for this report." />
         )}
       </SectionCard>
       {type === 'summary' && (

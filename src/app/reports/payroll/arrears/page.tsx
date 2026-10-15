@@ -13,6 +13,8 @@ import { formatDate } from '@/lib/format-date';
 import { exportCsv, downloadUrl } from '@/lib/downloadUrl';
 import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ArrearRow {
   id: number;
@@ -60,10 +62,29 @@ export default function ArrearsReportPage() {
     [rows, statusFilter]
   );
 
-  const totals = useMemo(() => filtered.reduce(
+  // Dropdowns compose with the status pills; org dimensions come from the
+  // employee directory (rows carry only the employee id).
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<ArrearRow>[]>(() => {
+    const org = (r: ArrearRow) => directory.byId.get(r.employee.id);
+    return [
+      ...(directory.byId.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<ArrearRow>[])
+        : []),
+      { key: 'source', label: 'Sources', get: (r) => r.salaryRevisionRequest?.revisionType },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(filtered, filterDefs);
+  const shown = tableFilters.filtered;
+
+  const totals = useMemo(() => shown.reduce(
     (t, r) => ({ gross: t.gross + r.grossArrearTotal, pf: t.pf + r.pfArrearTotal, esi: t.esi + r.esiArrearTotal, net: t.net + r.netArrearTotal }),
     { gross: 0, pf: 0, esi: 0, net: 0 }
-  ), [filtered]);
+  ), [shown]);
 
   const tabs = useMemo(() => {
     const counts = new Map<string, number>();
@@ -99,7 +120,7 @@ export default function ArrearsReportPage() {
             <Button variant="secondary" size="sm" onClick={() => downloadUrl('/api/payroll/arrears?format=csv')} leftIcon={<Icon name="export" size={14} />}>
               Arrear Sheet (KUN)
             </Button>
-            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', 'Code', 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], filtered.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
+            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', 'Code', 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
               Export CSV
             </Button>
           </div>
@@ -113,8 +134,8 @@ export default function ArrearsReportPage() {
                 <StatusPillTabs items={tabs} value={statusFilter} onChange={setStatusFilter} />
               </div>
             )}
-            <DataTable columns={columns} data={filtered} emptyMessage="No arrears calculated yet — they appear here once a salary revision covers past months." />
-            {filtered.length > 0 && (
+            <DataTable columns={columns} data={shown} filters={tableFilters.controls} emptyMessage="No arrears calculated yet — they appear here once a salary revision covers past months." />
+            {shown.length > 0 && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>Gross: {inr(totals.gross)}</span>
                 <span>PF: {inr(totals.pf)}</span>

@@ -14,6 +14,9 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface WfhRow {
@@ -27,6 +30,13 @@ interface WfhRow {
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+// Department / Designation / Employee Type come from the employee directory;
+// Month comes from the request itself.
+const wfhOrg = (dir: EmployeeDirectory, r: WfhRow) => dir.byCode.get(r.employee.employeeCode);
+const WFH_FILTERS: FilterDef<WfhRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
+];
 
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
@@ -73,6 +83,7 @@ function WfhQueueSection({ title, scope, description, highlightKey }: { title: s
   // confirmation. Keep it in place showing its new status; it leaves the
   // queue on the next load, and "My Approval History" holds it after that.
   const [actioned, setActioned] = useState<Record<number, string>>({});
+  const f = useApprovalFilters(records, wfhOrg, WFH_FILTERS);
 
   if (!visible) return null;
 
@@ -111,12 +122,13 @@ function WfhQueueSection({ title, scope, description, highlightKey }: { title: s
       count={loading ? undefined : records.length}
       flush
     >
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
       <DataTable
         variant="card"
         columns={[...columns, outcomeColumn]}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="Nothing pending here."
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         highlightKey={highlightKey}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
@@ -185,6 +197,7 @@ const getWfhStatus = (r: WfhRow) => r.status;
 function WfhHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useWfhQueue('actioned');
   const tabs = useStatusTabs(records, getWfhStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
+  const f = useApprovalFilters(tabs.filtered, wfhOrg, WFH_FILTERS);
   if (!visible) return null;
 
   const columns: Column<WfhRow>[] = [
@@ -206,10 +219,11 @@ function WfhHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <div className="px-4 pt-3">
-        <StatusFilterTabs tabs={tabs} />
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
+      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
     </SectionCard>
   );
 }

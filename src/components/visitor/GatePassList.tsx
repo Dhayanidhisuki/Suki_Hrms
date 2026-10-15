@@ -130,6 +130,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [search, setSearch] = useState('');
   const [passType, setPassType] = useState('');
   const [personToMeetId, setPersonToMeetId] = useState('');
+  const [gateFilter, setGateFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [employees, setEmployees] = useState<{ label: string; value: string }[]>([]);
@@ -178,10 +179,11 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     if (statusFilter) p.set('status', statusFilter);
     if (passType) p.set('passType', passType);
     if (personToMeetId) p.set('personToMeetId', personToMeetId);
+    if (gateFilter) p.set('gateId', gateFilter);
     if (dateFrom) p.set('dateFrom', dateFrom);
     if (dateTo) p.set('dateTo', dateTo);
     return p;
-  }, [pagination.page, search, statusFilter, passType, personToMeetId, dateFrom, dateTo]);
+  }, [pagination.page, search, statusFilter, passType, personToMeetId, gateFilter, dateFrom, dateTo]);
 
   const fetchPasses = useCallback(async () => {
     setLoading(true);
@@ -209,10 +211,11 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
     if (statusFilter) p.set('status', statusFilter);
     if (passType) p.set('passType', passType);
     if (personToMeetId) p.set('personToMeetId', personToMeetId);
+    if (gateFilter) p.set('gateId', gateFilter);
     if (dateFrom) p.set('dateFrom', dateFrom);
     if (dateTo) p.set('dateTo', dateTo);
     return p;
-  }, [search, statusFilter, passType, personToMeetId, dateFrom, dateTo]);
+  }, [search, statusFilter, passType, personToMeetId, gateFilter, dateFrom, dateTo]);
 
   useEffect(() => {
     if (!showChart) return;
@@ -455,6 +458,9 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
           <>
             <FilterSelect label="Type" value={passType} options={[{ label: 'GATE PASS', value: 'GATE_PASS' }, { label: 'WORK PERMIT', value: 'WORK_PERMIT' }]} onChange={withReset(setPassType)} />
             <FilterSelect label="Person To Meet" value={personToMeetId} options={employees} onChange={withReset(setPersonToMeetId)} />
+            {gateOptions.length > 1 && (
+              <FilterSelect label="Gate" value={gateFilter} options={gateOptions.map((g) => ({ label: g.label, value: String(g.value) }))} onChange={withReset(setGateFilter)} />
+            )}
             <input
               type="date"
               value={dateFrom}

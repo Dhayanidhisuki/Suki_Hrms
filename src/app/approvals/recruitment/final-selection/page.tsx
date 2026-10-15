@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface SelectionRow {
   id: number;
@@ -21,6 +22,14 @@ interface SelectionRow {
   createdAt: string;
 }
 
+// Candidates are not employees yet, so Department / Designation come straight from the row.
+const SELECTION_FILTERS: FilterDef<SelectionRow>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.candidate.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.candidate.designation?.name },
+  { key: 'employmentType', label: 'Employment Types', get: (r) => r.employmentType },
+  { key: 'month', label: 'Joining Months', get: (r) => monthKey(r.joiningDate), format: formatMonthKey, sort: 'desc' },
+];
+
 const rejectFields: FieldDef[] = [{ name: 'remarks', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 export default function FinalSelectionApprovalPage() {
@@ -29,6 +38,7 @@ export default function FinalSelectionApprovalPage() {
   const toast = useToast();
   const [approveRow, setApproveRow] = useState<SelectionRow | null>(null);
   const [rejectRow, setRejectRow] = useState<SelectionRow | null>(null);
+  const f = useTableFilters(records, SELECTION_FILTERS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -83,12 +93,14 @@ export default function FinalSelectionApprovalPage() {
         description="Salary proposals awaiting approval before offer letter generation (BRD §5.14)."
       />
 
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}
+
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="No final selection proposals pending."
+        emptyMessage={f.activeCount > 0 ? 'No proposals match the filters.' : 'No final selection proposals pending.'}
         renderRowActions={(row) => (
           <ApprovalActions onApprove={() => setApproveRow(row)} onReject={() => setRejectRow(row)} />
         )}

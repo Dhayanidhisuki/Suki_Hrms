@@ -90,9 +90,13 @@ const COUNTS_POLL_MS = 60_000;
 
 /**
  * Permission modules that unlock each HR module in the rail (ANY of). Modules
- * not listed here (Dashboard, Performance, Learning, Approval Center) are
- * open to every HR-side login. Mirrors HR_ONLY_PAGE_RULES in proxy.ts, which
- * is what actually enforces it — hiding here is only the UX half.
+ * not listed here (Dashboard, Performance, Learning, Approval Center, Visitor,
+ * Document Management) are open to every HR-side login — Visitor and Document
+ * Management have no page rule in proxy.ts (their APIs check per handler), so
+ * hiding them here only made them vanish for roles seeded without the
+ * `visitor`/`platform` permission modules. Mirrors HR_ONLY_PAGE_RULES in
+ * proxy.ts, which is what actually enforces the rest — hiding here is only the
+ * UX half.
  */
 const MODULE_PERMISSIONS: Record<string, string[]> = {
   Masters: ["masters"],
@@ -102,8 +106,6 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   Payroll: ["payroll"],
   Reports: ["payroll", "workforce", "employee"],
   Compliance: ["payroll"],
-  "Document Management": ["platform"],
-  Visitor: ["visitor"],
 };
 
 export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarProps) {
@@ -286,15 +288,11 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         // Visitor → Visitor Pass instead, so the duplicate module is only
         // for plain employees.
         if (mod.label === "Visitors") return !(me?.hasAdminAccess || me?.hasHrAccess);
-        // An HR user with no employee record has no self-service data to show,
-        // so those modules stay hidden for them and only for them. One WITH an
-        // employee record keeps its own ESS (Services, Profile, My Dashboard)
-        // in the rail — they still apply for leave and read their payslip.
-        if (isEmployeeModule(mod)) {
-          // Services also follows the per-role switch in Admin > Roles.
-          if (mod.label === "Services" && !me?.essServicesEnabled) return false;
-          return me ? me.hasEmployeeAccess : false;
-        }
+        // Every HR-side login keeps its ESS modules (My Dashboard, Services,
+        // Profile) in the rail. Deliberately NOT gated on an employee record:
+        // admins often have none, and the menu must not depend on that link.
+        // Services still follows the per-role switch in Admin > Roles.
+        if (mod.label === "Services" && !me?.essServicesEnabled) return false;
         return true;
       })
       .map((mod) => trimServices(dropManagerOnlyItems(mod, !!me?.isManager)));

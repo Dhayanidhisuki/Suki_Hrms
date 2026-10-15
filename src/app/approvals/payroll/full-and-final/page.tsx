@@ -6,6 +6,9 @@ import { Alert, ApprovalActions, ConfirmDialog, DataTable, FormModal, PageHeader
 import { FNF_STATUS_TONE } from '@/lib/fnf/workflow';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatInr } from '@/lib/fnf/presentation';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 type Row = {
   id: number;
@@ -22,6 +25,13 @@ type QueueRow = Row & { queue: Queue };
 const QUEUES: Queue[] = ['manager', 'hr', 'finance'];
 const QUEUE_LABELS = { manager: 'Manager', hr: 'HR', finance: 'Finance' };
 const getQueue = (r: QueueRow) => r.queue;
+
+// Department / Designation / Employee Type come from the employee directory;
+// Month is the employee's last working day.
+const fnfOrg = (dir: EmployeeDirectory, r: QueueRow) => dir.byCode.get(r.employee.employeeCode);
+const FNF_FILTERS: FilterDef<QueueRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.lastWorkingDay), format: formatMonthKey, sort: 'desc' },
+];
 
 function useQueue(queue: string) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -65,6 +75,7 @@ function FnFApprovalInner() {
     [manager.rows, hr.rows, finance.rows],
   );
   const tabs = useStatusTabs(queueRows, getQueue, { statuses: QUEUES, labels: QUEUE_LABELS, tones: { manager: 'warning', hr: 'warning', finance: 'warning' } });
+  const f = useApprovalFilters(tabs.filtered, fnfOrg, FNF_FILTERS);
   const [banner, setBanner] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const [rejectRow, setRejectRow] = useState<Row | null>(null);
@@ -129,12 +140,15 @@ function FnFApprovalInner() {
       {banner && <Alert tone="danger">{banner}</Alert>}
       {[manager.error, hr.error, finance.error].filter(Boolean).map((e, i) => <Alert key={i} tone="danger">{e}</Alert>)}
       <SectionCard title={`Pending approval (${queueRows.length})`}>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
-          data={tabs.filtered}
+          data={f.filtered}
           columns={columns}
           loading={manager.loading || hr.loading || finance.loading}
-          emptyMessage={tabs.value === 'manager' ? 'No F&F waiting on reporting manager.' : tabs.value === 'hr' ? 'No F&F submitted to HR.' : tabs.value === 'finance' ? 'No F&F waiting on finance verify.' : 'No F&F waiting on approval.'}
+          emptyMessage={f.activeCount > 0 ? 'No settlements match the filters.' : tabs.value === 'manager' ? 'No F&F waiting on reporting manager.' : tabs.value === 'hr' ? 'No F&F submitted to HR.' : tabs.value === 'finance' ? 'No F&F waiting on finance verify.' : 'No F&F waiting on approval.'}
           renderRowActions={actions}
           highlightKey={openId}
         />

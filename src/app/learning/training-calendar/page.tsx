@@ -74,6 +74,10 @@ export default function TrainingCalendarPage() {
   });
   const tabs = useStatusTabs<TrainingSchedule>([], getScheduleStatus, { statuses: SCHEDULE_STATUSES, tones: SCHEDULE_PILL_TONES, hideCounts: true });
   const status = tabs.value.toUpperCase();
+  const [programFilter, setProgramFilter] = useState('');
+  const [trainerFilter, setTrainerFilter] = useState('');
+  const [venueFilter, setVenueFilter] = useState('');
+  const [methodFilter, setMethodFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);
@@ -307,6 +311,10 @@ export default function TrainingCalendarPage() {
         const params = new URLSearchParams({ page: String(page), limit: '20' });
         if (month) params.set('month', month);
         if (status) params.set('status', status);
+        if (programFilter) params.set('programId', programFilter);
+        if (trainerFilter) params.set('trainerId', trainerFilter);
+        if (venueFilter) params.set('venueId', venueFilter);
+        if (methodFilter) params.set('method', methodFilter);
         const res = await fetch(`/api/training-schedules?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
@@ -323,7 +331,7 @@ export default function TrainingCalendarPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, month, status, refresh]);
+  }, [page, month, status, programFilter, trainerFilter, venueFilter, methodFilter, refresh]);
 
   // Non-list views need a wider unpaginated fetch for their range.
   useEffect(() => {
@@ -548,6 +556,22 @@ export default function TrainingCalendarPage() {
             onEdit={(row) => { setEditing(row); setModalOpen(true); }}
             onDelete={handleDelete}
             emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} sessions.` : 'No sessions found.'}
+            filters={
+              <>
+                <div className="w-52">
+                  <SearchableSelect value={programFilter} options={[{ value: '', label: 'All Programs' }, ...programs.map((p) => ({ value: String(p.id), label: p.name }))]} onChange={(v) => { setProgramFilter(String(v)); setPage(1); }} placeholder="All Programs" />
+                </div>
+                <div className="w-44">
+                  <SearchableSelect value={trainerFilter} options={[{ value: '', label: 'All Trainers' }, ...trainers.map((t) => ({ value: String(t.id), label: t.name }))]} onChange={(v) => { setTrainerFilter(String(v)); setPage(1); }} placeholder="All Trainers" />
+                </div>
+                <div className="w-44">
+                  <SearchableSelect value={venueFilter} options={[{ value: '', label: 'All Venues' }, ...venues.map((x) => ({ value: String(x.id), label: x.name }))]} onChange={(v) => { setVenueFilter(String(v)); setPage(1); }} placeholder="All Venues" />
+                </div>
+                <div className="w-40">
+                  <SearchableSelect value={methodFilter} options={[{ value: '', label: 'All Methods' }, ...methodOptions.map((m) => ({ value: m, label: m }))]} onChange={(v) => { setMethodFilter(String(v)); setPage(1); }} placeholder="All Methods" />
+                </div>
+              </>
+            }
           />
         </>
       )}

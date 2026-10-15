@@ -9,6 +9,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone } from '@/components/ui';
 
 interface Holiday {
@@ -106,6 +107,16 @@ export default function EssHolidayCalendarPage() {
     return [...fromHolidays, ...fromYearly].sort((a, b) => a.date.localeCompare(b.date));
   }, [holidays, yearlyLeave]);
 
+  // The table lists the whole selected year, so month and holiday type narrow it.
+  const holidayFilterDefs = useMemo<FilterDef<DeclaredRow>[]>(
+    () => [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey },
+      { key: 'type', label: 'Types', get: (r) => r.typeLabel },
+    ],
+    [],
+  );
+  const f = useTableFilters(declaredRows, holidayFilterDefs);
+
   const today = new Date().toISOString().slice(0, 10);
   const upcomingCount = declaredRows.filter((r) => r.date.slice(0, 10) >= today).length;
 
@@ -175,6 +186,9 @@ export default function EssHolidayCalendarPage() {
           </KPIGrid>
 
           <SectionCard title="Declared Holidays" count={declaredRows.length} flush>
+            {declaredRows.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>{f.controls}</div>
+            )}
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-xs uppercase" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
@@ -188,7 +202,10 @@ export default function EssHolidayCalendarPage() {
                 {declaredRows.length === 0 && (
                   <tr><td colSpan={4} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No holidays declared for {year}.</td></tr>
                 )}
-                {declaredRows.map((r, i) => (
+                {declaredRows.length > 0 && f.filtered.length === 0 && (
+                  <tr><td colSpan={4} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>No holidays match these filters.</td></tr>
+                )}
+                {f.filtered.map((r, i) => (
                   <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                     <td className="px-4 py-2 font-medium">{fullDate(r.date)}</td>
                     <td className="px-4 py-2" style={{ color: 'var(--text-muted)' }}>{weekday(r.date)}</td>

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Trainer {
   id: number;
@@ -24,6 +25,11 @@ const fields: FieldDef[] = [
   { name: 'contractDetails', label: 'Contract Details', type: 'textarea' },
 ];
 
+const TRAINER_FILTERS: FilterDef<Trainer>[] = [
+  { key: 'type', label: 'Types', get: (r) => (r.isExternal ? 'External' : 'Internal') },
+  { key: 'vendor', label: 'Vendors', get: (r) => r.vendor, width: 'w-48' },
+];
+
 export default function TrainersPage() {
   const [records, setRecords] = useState<Trainer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +39,8 @@ export default function TrainersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const f = useTableFilters(records, TRAINER_FILTERS);
 
   useEffect(() => {
     let mounted = true;
@@ -124,7 +132,7 @@ export default function TrainersPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable variant="card" clientPaging columns={columns} data={records} loading={loading} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
+      <DataTable variant="card" clientPaging columns={columns} data={f.filtered} loading={loading} filters={f.controls} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
 
       <FormModal
         title={editingId ? 'Edit Trainer' : 'Add Trainer'}

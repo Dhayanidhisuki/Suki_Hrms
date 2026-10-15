@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Mentor { id: number; name: string; role: string | null; expertise: string | null; email: string | null; phone: string | null; startDate: string | null; endDate: string | null; }
 
@@ -25,6 +26,10 @@ const MENTOR_STATUSES = ['ACTIVE', 'ENDED'];
 const MENTOR_TONES = { ended: 'neutral' } as const;
 const getMentorStatus = (r: Mentor) => (!r.endDate || new Date(r.endDate) >= new Date() ? 'ACTIVE' : 'ENDED');
 
+const MENTOR_FILTERS: FilterDef<Mentor>[] = [
+  { key: 'role', label: 'Roles', get: (r) => r.role },
+];
+
 export default function MentorsPage() {
   const [records, setRecords] = useState<Mentor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,6 +41,7 @@ export default function MentorsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(records, getMentorStatus, { statuses: MENTOR_STATUSES, tones: MENTOR_TONES });
+  const f = useTableFilters(tabs.filtered, MENTOR_FILTERS);
 
   useEffect(() => {
     let mounted = true;
@@ -99,7 +105,7 @@ export default function MentorsPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <StatusFilterTabs tabs={tabs} />
-      <DataTable variant="card" clientPaging columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} mentors.` : 'No mentors found.'} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={f.filtered} loading={loading} filters={f.controls} emptyMessage={tabs.value ? `No ${tabs.value} mentors.` : 'No mentors found.'} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, role: row.role ?? '', expertise: row.expertise ?? '', email: row.email ?? '', phone: row.phone ?? '', startDate: row.startDate ? row.startDate.slice(0, 10) : '', endDate: row.endDate ? row.endDate.slice(0, 10) : '' });
         setModalOpen(true);

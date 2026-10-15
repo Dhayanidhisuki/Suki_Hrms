@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, PageHeader, useToast, type Column } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Permission {
   id: number;
@@ -19,6 +20,12 @@ interface Permission {
   description: string | null;
   isActive: boolean;
 }
+
+const PERMISSION_FILTERS: FilterDef<Permission>[] = [
+  { key: 'module', label: 'Modules', get: (r) => r.module },
+  { key: 'submodule', label: 'Submodules', get: (r) => r.submodule, width: 'w-48' },
+  { key: 'action', label: 'Actions', get: (r) => r.action },
+];
 
 export default function PermissionsPage() {
   const toast = useToast();
@@ -53,6 +60,8 @@ export default function PermissionsPage() {
       )
     : records;
 
+  const f = useTableFilters(filtered, PERMISSION_FILTERS);
+
   const columns: Column<Permission>[] = [
     { key: 'module', label: 'Module', sortable: true, className: 'font-medium' },
     { key: 'submodule', label: 'Submodule', render: (row) => row.submodule ?? '—' },
@@ -73,7 +82,8 @@ export default function PermissionsPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={filtered}
+        data={f.filtered}
+        filters={f.controls}
         loading={loading}
         searchValue={search}
         searchPlaceholder="Search permissions..."

@@ -10,6 +10,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface FyRow {
   id: number;
@@ -66,6 +68,20 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
     void load(fy);
   }, [fy, load]);
 
+  // Rows carry only the employee code, so org dimensions come from the directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<FyRow>[]>(() => {
+    if (directory.byCode.size === 0) return [];
+    const org = (r: FyRow) => directory.byCode.get(r.code);
+    return [
+      { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+      { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+      { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+      { key: 'unit', label: 'Units', get: (r) => org(r)?.unit },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+
   const columns = useMemo<Column<FyRow>[]>(() => {
     const base: Column<FyRow>[] = [
       { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.code}</span> },
@@ -113,7 +129,7 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No payroll lines in this financial year." />
+          <DataTable columns={columns} data={tableFilters.filtered} filters={filterDefs.length > 0 ? tableFilters.controls : undefined} emptyMessage="No payroll lines in this financial year." />
         )}
       </SectionCard>
     </div>

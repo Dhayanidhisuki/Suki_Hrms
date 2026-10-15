@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { DataTable, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import LeaveTypeKpiCard, { leaveCardColor } from '@/components/ess/LeaveTypeKpiCard';
 
 interface DayRow {
@@ -75,6 +76,20 @@ const DAY_PILL_TONES = { onduty: 'success', lop: 'danger', missingpunch: 'danger
 const getDayStatus = (d: DayRow) => d.status;
 const EMPTY_DAYS: DayRow[] = [];
 
+// The page already has a month/year picker and shows one employee, so only shift and day exceptions are added.
+const DAY_FILTER_DEFS: FilterDef<DayRow>[] = [
+  { key: 'shift', label: 'Shifts', get: (d) => d.shiftMaster?.name },
+  {
+    key: 'exceptions',
+    label: 'Exceptions',
+    options: [
+      { value: 'late', label: 'Late', test: (d) => d.lateMinutes > 0 },
+      { value: 'earlyOut', label: 'Early Out', test: (d) => d.earlyOutMinutes > 0 },
+      { value: 'missingPunch', label: 'Missing Punch', test: (d) => d.status === 'MissingPunch' || (!!d.inTime !== !!d.outTime) },
+    ],
+  },
+];
+
 export default function TeamMemberAttendancePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -87,6 +102,7 @@ export default function TeamMemberAttendancePage() {
   const days = data?.days ?? EMPTY_DAYS;
   const dayStatuses = useMemo(() => DAY_STATUSES.filter((st) => days.some((d) => d.status === st)), [days]);
   const tabs = useStatusTabs(days, getDayStatus, { statuses: dayStatuses, labels: DAY_STATUS_LABELS, tones: DAY_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, DAY_FILTER_DEFS);
   const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
 
   useEffect(() => {
@@ -183,10 +199,13 @@ export default function TeamMemberAttendancePage() {
       )}
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           rowKey={(d) => d.id}
           emptyMessage={error ?? (tabs.value ? `No ${tabLabel.toLowerCase()} days this month.` : 'No attendance recorded for this month.')}

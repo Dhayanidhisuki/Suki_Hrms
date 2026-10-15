@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { PayslipView, fmt, type PayrollLineDetail } from '@/components/payroll/PayslipView';
 import { Button, DataTable, PageHeader, StatusBadge, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface PayslipListRow {
   id: number;
@@ -26,6 +27,11 @@ interface PayslipListRow {
 function monthLabel(year: number, month: number) {
   return `${new Date(2000, month - 1, 1).toLocaleString('default', { month: 'long' })} ${year}`;
 }
+
+const PAYSLIP_FILTER_DEFS: FilterDef<PayslipListRow>[] = [
+  { key: 'year', label: 'Years', get: (r) => r.payrollRun.year, sort: 'desc', width: 'w-36' },
+  { key: 'month', label: 'Months', get: (r) => `${r.payrollRun.year}-${String(r.payrollRun.month).padStart(2, '0')}`, format: formatMonthKey, sort: 'desc' },
+];
 
 export default function EssPayslipPage() {
   const [list, setList] = useState<PayslipListRow[]>([]);
@@ -78,6 +84,8 @@ export default function EssPayslipPage() {
     if (selectedId) void fetchLine(selectedId);
   }, [selectedId, fetchLine]);
 
+  const f = useTableFilters(list, PAYSLIP_FILTER_DEFS);
+
   if (selectedId && line) {
     return (
       <div className="space-y-4">
@@ -128,10 +136,12 @@ export default function EssPayslipPage() {
         description="View and download your published payslips."
       />
 
+      <div className="flex flex-wrap items-center gap-2">{f.controls}</div>
+
       <DataTable
         variant="card"
         columns={columns}
-        data={list}
+        data={f.filtered}
         loading={loadingList || loadingLine}
         emptyMessage="No payroll has been run for you yet."
         renderRowActions={(row) =>

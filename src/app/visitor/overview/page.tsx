@@ -12,8 +12,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, CardSkeleton, Drawer, EmptyState, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone } from '@/components/ui';
 import { CalendarDays, Clock, DoorOpen, Download, RefreshCw, Search, Send, Ticket, Users, UtensilsCrossed } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { ReportAreaChart } from '@/components/ui/ReportCharts';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { localDateIso } from '@/lib/localTime';
 import { fetchCurrentUser } from '@/lib/currentUser';
 
@@ -103,6 +106,20 @@ export default function VisitorOverviewPage() {
   const allRows = useMemo(() => ov?.rows ?? [], [ov]);
   const tabs = useStatusTabs(allRows, getRowStatus, { statuses: ROW_STATUSES, tones: ROW_TAB_TONES });
   const pillTabs = { ...tabs, setValue: (v: string) => { tabs.setValue(v); setShown(PAGE); } };
+  // Period and gate refetch from the server; these slice the loaded rows. Host department comes from the
+  // employee directory (the row only has the host's name/code), so it's absent for logins that can't list employees.
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(
+    () => [
+      { key: 'visitorType', label: 'Visitor Types', get: (r) => r.visitorType, format: titleCase, width: 'w-48' },
+      { key: 'purpose', label: 'Purposes', get: (r) => r.purpose, format: titleCase, width: 'w-48' },
+      ...(dir.byCode.size > 0
+        ? [{ key: 'hostDept', label: 'Host Departments', get: (r: Row) => (r.hostCode ? dir.byCode.get(r.hostCode)?.department : '') ?? '', width: 'w-52' } as FilterDef<Row>]
+        : []),
+    ],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
   // Directory upkeep and the Finance mail are admin jobs — gate staff only
   // read the numbers. Same company-admin test the options API enforces.
   const [canManage, setCanManage] = useState(false);
@@ -379,19 +396,7 @@ export default function VisitorOverviewPage() {
                   <EmptyState compact title="No check-ins yet" description="Bars fill in as visitors are checked in at the gate." icon={<Clock className="h-5 w-5" />} />
                 ) : (
                   <div className="h-64">
-                    <ResponsiveContainer>
-                      <BarChart data={hourData} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
-                        <CartesianGrid vertical={false} stroke="var(--border-main)" strokeDasharray="3 3" />
-                        <XAxis dataKey="hour" tick={{ fontSize: 10, fill: 'var(--text-muted)' }} tickLine={false} axisLine={false} interval={1} />
-                        <YAxis tick={{ fontSize: 10, fill: 'var(--text-muted)' }} tickLine={false} axisLine={false} allowDecimals={false} />
-                        <Tooltip cursor={{ fill: 'var(--bg-subtle)' }} contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v) => [v, 'Check-ins']} />
-                        <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={28}>
-                          {hourData.map((d) => (
-                            <Cell key={d.hour} fill="var(--primary)" fillOpacity={d.hour === peak.hour ? 1 : 0.45} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <ReportAreaChart data={hourData} xKey="hour" yKey="value" seriesName="Check-ins" />
                   </div>
                 )}
               </SectionCard>
@@ -450,13 +455,13 @@ export default function VisitorOverviewPage() {
             }
           >
             {ov && ov.rows.length > 0 && (
-              <div className="px-4 pb-1 pt-3"><StatusFilterTabs tabs={pillTabs} className="" /></div>
+              <div className="flex flex-wrap items-center gap-2 px-4 pb-1 pt-3"><StatusFilterTabs tabs={pillTabs} className="" />{f.controls}</div>
             )}
             {(() => {
               const needle = query.trim().toLowerCase();
-              const rows = tabs.filtered.filter((r) => !needle || [r.visitorName, r.mobileNo, r.gatePassNo, r.host, r.partyName, r.purpose, r.gateName].some((x) => (x ?? '').toLowerCase().includes(needle)));
+              const rows = f.filtered.filter((r) => !needle || [r.visitorName, r.mobileNo, r.gatePassNo, r.host, r.partyName, r.purpose, r.gateName].some((x) => (x ?? '').toLowerCase().includes(needle)));
               if (!ov || rows.length === 0) {
-                return <EmptyState compact title="No visitors" description={needle || tabs.value ? 'Nothing matches your search or status filter.' : 'No passes in this period for the selected gate.'} icon={<Users className="h-5 w-5" />} />;
+                return <EmptyState compact title="No visitors" description={needle || tabs.value || f.activeCount > 0 ? 'Nothing matches your search or filters.' : 'No passes in this period for the selected gate.'} icon={<Users className="h-5 w-5" />} />;
               }
               return (
                 <>

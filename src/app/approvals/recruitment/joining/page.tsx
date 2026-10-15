@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ApprovalActions, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface JoiningRow {
   id: number;
@@ -27,6 +28,13 @@ const actionFields: FieldDef[] = [{ name: 'remarks', label: 'Remarks', type: 'te
 // CandidateJoining.approvalStatus. Hold leaves it Pending (only joiningStatus + remarks change).
 const APPROVAL_STATUSES = ['Pending', 'Approved', 'Rejected'];
 const getApprovalStatus = (r: JoiningRow) => r.approvalStatus;
+// Candidates are not employees yet, so Department / Designation come straight from the row.
+const JOINING_FILTERS: FilterDef<JoiningRow>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.candidate.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.candidate.designation?.name },
+  { key: 'stage', label: 'Joining Stages', get: (r) => r.joiningStatus },
+  { key: 'month', label: 'Joining Months', get: (r) => monthKey(r.joiningDate), format: formatMonthKey, sort: 'desc' },
+];
 // Approve / Reject / Hold only on joinings still awaiting a decision.
 const isAwaitingDecision = (r: JoiningRow) => ['Joining Pending', 'Joining Approval'].includes(r.joiningStatus) || r.approvalStatus === 'Pending';
 
@@ -35,6 +43,7 @@ export default function EmployeeJoiningApprovalPage() {
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   const tabs = useStatusTabs(records, getApprovalStatus, { statuses: APPROVAL_STATUSES, initial: 'Pending' });
+  const f = useTableFilters(tabs.filtered, JOINING_FILTERS);
   const [actionRow, setActionRow] = useState<{ row: JoiningRow; action: 'Approved' | 'Rejected' | 'Hold' } | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -87,14 +96,17 @@ export default function EmployeeJoiningApprovalPage() {
         description="Joining records awaiting approval before employee creation (BRD §8)."
       />
 
-      <StatusFilterTabs tabs={tabs} className="mb-0" />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={tabs} className="mb-0" />
+        {f.controls}
+      </div>
 
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${tabs.value} joinings.` : 'No joinings found.'}
+        emptyMessage={f.activeCount > 0 ? 'No joinings match the filters.' : tabs.value ? `No ${tabs.value} joinings.` : 'No joinings found.'}
         renderRowActions={(row) => isAwaitingDecision(row) && (
           <div className="inline-flex items-center gap-2">
             <ApprovalActions

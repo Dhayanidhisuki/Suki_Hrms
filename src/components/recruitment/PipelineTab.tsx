@@ -49,7 +49,13 @@ export default function PipelineTab() {
   const [designations, setDesignations] = useState<OrgOption[]>([]);
   const [statuses, setStatuses] = useState<StatusOption[]>([]);
 
+  const [postings, setPostings] = useState<{ id: number; title: string }[]>([]);
+  const [channels, setChannels] = useState<{ id: number; channelName: string }[]>([]);
+
   const [filterDept, setFilterDept] = useState('');
+  const [filterDesig, setFilterDesig] = useState('');
+  const [filterPosting, setFilterPosting] = useState('');
+  const [filterSource, setFilterSource] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
 
   useEffect(() => {
@@ -57,10 +63,14 @@ export default function PipelineTab() {
       fetch('/api/org-options?table=Department').then((r) => r.json()),
       fetch('/api/org-options?table=Designation').then((r) => r.json()),
       fetch('/api/masters/recruitment-status?limit=100').then((r) => r.json()),
-    ]).then(([depts, desigs, stats]) => {
+      fetch('/api/recruitment/job-postings?limit=100').then((r) => r.json()),
+      fetch('/api/masters/sourcing-channels?limit=100').then((r) => r.json()),
+    ]).then(([depts, desigs, stats, posts, chans]) => {
       setDepartments(Array.isArray(depts) ? depts : []);
       setDesignations(Array.isArray(desigs) ? desigs : []);
       setStatuses(stats?.data ?? []);
+      setPostings(posts?.data ?? []);
+      setChannels(chans?.data ?? []);
     });
   }, []);
 
@@ -70,6 +80,9 @@ export default function PipelineTab() {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
       if (search) params.set('search', search);
       if (filterDept) params.set('departmentId', filterDept);
+      if (filterDesig) params.set('designationId', filterDesig);
+      if (filterPosting) params.set('jobPostingId', filterPosting);
+      if (filterSource) params.set('sourceChannelId', filterSource);
       if (filterStatus) params.set('statusId', filterStatus);
       const res = await fetch(`/api/recruitment/candidates?${params}`);
       const json: ApiResponse = await res.json();
@@ -80,11 +93,14 @@ export default function PipelineTab() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, filterDept, filterStatus, toast]);
+  }, [page, search, filterDept, filterDesig, filterPosting, filterSource, filterStatus, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const deptOptions = useMemo(() => departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })), [departments]);
+  const desigOptions = useMemo(() => designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })), [designations]);
+  const postingOptions = useMemo(() => postings.map((p) => ({ label: p.title, value: p.id })), [postings]);
+  const sourceOptions = useMemo(() => channels.map((c) => ({ label: c.channelName, value: c.id })), [channels]);
   const statusOptions = useMemo(() => statuses.map((s) => ({ label: s.statusName, value: s.id })), [statuses]);
 
   const columns: Column<CandidateRow>[] = [
@@ -142,16 +158,40 @@ export default function PipelineTab() {
             </div>
             <div className="min-w-[180px]">
               <SearchableSelect
+                value={filterDesig}
+                options={desigOptions}
+                onChange={(v) => { setFilterDesig(String(v)); setPage(1); }}
+                placeholder="Designation"
+              />
+            </div>
+            <div className="min-w-[180px]">
+              <SearchableSelect
+                value={filterPosting}
+                options={postingOptions}
+                onChange={(v) => { setFilterPosting(String(v)); setPage(1); }}
+                placeholder="Job Posting"
+              />
+            </div>
+            <div className="min-w-[160px]">
+              <SearchableSelect
+                value={filterSource}
+                options={sourceOptions}
+                onChange={(v) => { setFilterSource(String(v)); setPage(1); }}
+                placeholder="Source"
+              />
+            </div>
+            <div className="min-w-[180px]">
+              <SearchableSelect
                 value={filterStatus}
                 options={statusOptions}
                 onChange={(v) => { setFilterStatus(String(v)); setPage(1); }}
                 placeholder="Status"
               />
             </div>
-            {(filterDept || filterStatus) && (
+            {(filterDept || filterDesig || filterPosting || filterSource || filterStatus) && (
               <button
                 type="button"
-                onClick={() => { setFilterDept(''); setFilterStatus(''); setPage(1); }}
+                onClick={() => { setFilterDept(''); setFilterDesig(''); setFilterPosting(''); setFilterSource(''); setFilterStatus(''); setPage(1); }}
                 className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
                 style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
               >

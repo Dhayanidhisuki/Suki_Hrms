@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Group {
   id: number;
@@ -46,6 +47,12 @@ const QUESTION_TYPES = [
 
 interface Opt { id: number; name: string }
 
+// The group select refetches from the API; these slice the questions already loaded.
+const QUESTION_FILTERS: FilterDef<Question>[] = [
+  { key: 'type', label: 'Types', get: (q) => q.questionType, format: (v) => QUESTION_TYPES.find((t) => t.value === v)?.label ?? v },
+  { key: 'category', label: 'Categories', get: (q) => q.category },
+];
+
 const baseGroupFields: FieldDef[] = [
   { name: 'name', label: 'Group Name', type: 'text', required: true },
   { name: 'description', label: 'Description', type: 'textarea' },
@@ -73,6 +80,7 @@ export default function QuestionBankPage() {
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [groupFilter, setGroupFilter] = useState<number | ''>('');
+  const qf = useTableFilters(questions, QUESTION_FILTERS);
 
   const [groupModal, setGroupModal] = useState(false);
   const [editGroupId, setEditGroupId] = useState<number | null>(null);
@@ -264,7 +272,7 @@ export default function QuestionBankPage() {
 
       <SectionCard
         title="Questions"
-        count={loading ? undefined : questions.length}
+        count={loading ? undefined : qf.filtered.length}
         flush
         actions={
           <div className="w-56">
@@ -280,8 +288,9 @@ export default function QuestionBankPage() {
         <DataTable
           variant="card"
           columns={qColumns}
-          data={questions}
+          data={qf.filtered}
           loading={loading}
+          filters={qf.controls}
           onEdit={(r) => {
             setEditQId(r.id);
             setQValues({

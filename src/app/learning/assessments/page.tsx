@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, OverlayModal, PageHeader, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 
@@ -71,6 +72,14 @@ export default function AssessmentsPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [selectedQuestions, setSelectedQuestions] = useState<number[]>([]);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const filterDefs = useMemo<FilterDef<Assessment>[]>(
+    () => [
+      { key: 'type', label: 'Types', get: (r) => r.assessmentType, format: (v) => TYPE_OPTIONS.find((o) => o.value === v)?.label ?? v, width: 'w-44' },
+      { key: 'program', label: 'Programs', get: (r) => programs.find((p) => p.id === r.trainingProgramId)?.name, width: 'w-52' },
+    ],
+    [programs],
+  );
+  const f = useTableFilters(records, filterDefs);
   const [pendingGrading, setPendingGrading] = useState<Attempt[]>([]);
   const [grading, setGrading] = useState<Attempt | null>(null);
   const [gradeScores, setGradeScores] = useState<Record<number, string>>({});
@@ -242,12 +251,13 @@ export default function AssessmentsPage() {
         </section>
       )}
 
-      <SectionCard title="Assessments" count={loading ? undefined : records.length} flush>
+      <SectionCard title="Assessments" count={loading ? undefined : f.filtered.length} flush>
         <DataTable
           variant="card"
           columns={columns}
-          data={records}
+          data={f.filtered}
           loading={loading}
+          filters={f.controls}
           onEdit={(r) => {
             setEditingId(r.id);
             setInitialValues({

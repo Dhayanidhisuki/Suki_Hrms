@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import TimeSelect from '@/components/ui/TimeSelect';
 import { addMinutes, defaultVisitTimes, localDateIso, localHHMM } from '@/lib/localTime';
 
@@ -51,6 +52,11 @@ const PASS_PILL_TONES = {
   cancelled: 'neutral',
   expired: 'neutral',
 } as const;
+const PASS_FILTER_DEFS: FilterDef<VisitorPass>[] = [
+  { key: 'type', label: 'Visitor Types', get: (p) => p.visitorTypeValue },
+  { key: 'gate', label: 'Gates', get: (p) => p.gateName },
+  { key: 'month', label: 'Months', get: (p) => monthKey(p.visitDate), format: formatMonthKey, sort: 'desc' },
+];
 const getPassStatus = (p: { status: string }) => p.status;
 
 function formatStatus(status: string) {
@@ -62,6 +68,7 @@ export default function VisitorPassRequestPage() {
   const [passes, setPasses] = useState<VisitorPass[]>([]);
   const presentStatuses = useMemo(() => PASS_STATUSES.filter((st) => passes.some((p) => p.status === st)), [passes]);
   const tabs = useStatusTabs(passes, getPassStatus, { statuses: presentStatuses, tones: PASS_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, PASS_FILTER_DEFS);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const todayIso = localDateIso();
@@ -478,11 +485,14 @@ export default function VisitorPassRequestPage() {
         </div>
       ) : (
         <div>
-          <StatusFilterTabs tabs={tabs} />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <StatusFilterTabs tabs={tabs} className="" />
+            {f.controls}
+          </div>
           <DataTable
             variant="card"
             columns={columns}
-            data={tabs.filtered}
+            data={f.filtered}
             emptyMessage={tabs.value ? `No ${formatStatus(tabs.value).toLowerCase()} visitor pass requests.` : 'No visitor pass requests yet. Request one to allow visitors access.'}
           />
         </div>

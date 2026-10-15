@@ -11,6 +11,8 @@ import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, Statu
 import { formatDate } from '@/lib/format-date';
 import { exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface RevisionRow {
   id: number;
@@ -62,6 +64,26 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
     [rows, statusFilter]
   );
 
+  // Dropdowns compose with the status pills; org dimensions come from the
+  // employee directory (rows carry only the employee id).
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<RevisionRow>[]>(() => {
+    const org = (r: RevisionRow) => directory.byId.get(r.employee.id);
+    return [
+      ...(directory.byId.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<RevisionRow>[])
+        : []),
+      { key: 'revisionType', label: 'Revision Types', get: (r) => r.revisionType, format: (v) => TYPE_LABELS[v] ?? v },
+      { key: 'effective', label: 'Effective Months', get: (r) => monthKey(r.effectiveFrom), format: formatMonthKey, sort: 'desc' },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(filtered, filterDefs);
+  const shown = tableFilters.filtered;
+
   const tabs = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of rows) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
@@ -90,7 +112,7 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
       <PageHeader eyebrow={eyebrow} title={title} description={description} />
 
       <SectionCard title={title} actions={
-          <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', ['Employee', 'Code', 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'], filtered.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]))}>
+          <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', ['Employee', 'Code', 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]))}>
             Export CSV
           </Button>
         }>
@@ -103,7 +125,7 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
                 <StatusPillTabs items={tabs} value={statusFilter} onChange={setStatusFilter} />
               </div>
             )}
-            <DataTable columns={columns} data={filtered} emptyMessage="No salary revision requests yet." />
+            <DataTable columns={columns} data={shown} filters={tableFilters.controls} emptyMessage="No salary revision requests yet." />
           </>
         )}
       </SectionCard>

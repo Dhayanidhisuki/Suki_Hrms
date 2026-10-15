@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, StatusPillTabs, useToast, type Column, type Pagination } from '@/components/ui';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface AuditRow {
   id: number; entity: string; entityId: number; action: string;
@@ -27,6 +28,29 @@ interface LifecycleRow {
 interface DupDcRow { id: number; gnrNo: string; dcNo: string; movementType: string; status: string; counterpartyName: string | null; createdAt: string }
 
 type Tab = 'audit' | 'scans' | 'denied' | 'gate' | 'users' | 'lifecycle' | 'dupdc';
+
+// Dropdowns only on the two tabs whose rows are all loaded at once. Actions and
+// QR scans are server-paged (50 per page), so a client dropdown would cover one
+// page only — those keep their server-side entity / result tabs.
+const LIFECYCLE_DEFS: FilterDef<LifecycleRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.createdAt), format: formatMonthKey, sort: 'desc' },
+  { key: 'outcome', label: 'Outcomes', get: (r) => r.status, format: (v) => v.replace(/_/g, ' ') },
+  {
+    key: 'visit',
+    label: 'Visit Types',
+    options: [
+      { value: 'walkin', label: 'Walk-in', test: (r) => r.isWalkIn },
+      { value: 'preapproved', label: 'Pre-approved', test: (r) => !r.isWalkIn },
+    ],
+  },
+  { key: 'host', label: 'Hosts', get: (r) => r.host },
+];
+
+const DUP_DC_DEFS: FilterDef<DupDcRow>[] = [
+  { key: 'movement', label: 'Movements', get: (r) => r.movementType },
+  { key: 'status', label: 'Statuses', get: (r) => r.status },
+  { key: 'counterparty', label: 'Counterparties', get: (r) => r.counterpartyName },
+];
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN') : '—');
 
@@ -77,6 +101,9 @@ export default function GateAuditPage() {
   // Same fetch-in-effect shape every list screen in this app uses.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const lifecycleFilters = useTableFilters(lifecycle, LIFECYCLE_DEFS);
+  const dupDcFilters = useTableFilters(dupDc, DUP_DC_DEFS);
 
   const auditColumns: Column<AuditRow>[] = [
     { key: 'createdAt', label: 'When', render: (r) => fmt(r.createdAt) },
@@ -203,10 +230,10 @@ export default function GateAuditPage() {
         <DataTable<UserRow> variant="card" columns={userColumns} data={users} loading={loading} rowKey={(r) => r.userId} emptyMessage="No gate activity in range." />
       )}
       {tab === 'lifecycle' && (
-        <DataTable<LifecycleRow> variant="card" columns={lifecycleColumns} data={lifecycle} loading={loading} emptyMessage="No requests in range." />
+        <DataTable<LifecycleRow> variant="card" columns={lifecycleColumns} data={lifecycleFilters.filtered} filters={lifecycleFilters.controls} loading={loading} emptyMessage="No requests in range." />
       )}
       {tab === 'dupdc' && (
-        <DataTable<DupDcRow> variant="card" columns={dupDcColumns} data={dupDc} loading={loading} emptyMessage="No duplicate DC numbers — the integrity check is clean." />
+        <DataTable<DupDcRow> variant="card" columns={dupDcColumns} data={dupDcFilters.filtered} filters={dupDcFilters.controls} loading={loading} emptyMessage="No duplicate DC numbers — the integrity check is clean." />
       )}
     </div>
   );

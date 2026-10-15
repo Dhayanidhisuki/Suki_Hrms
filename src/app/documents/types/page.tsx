@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { DOCUMENT_CATEGORIES, DOCUMENT_CLASSES, OWNER_ENTITY_TYPES } from '@/lib/platform/document/rules';
 import {
   BUSINESS_CATEGORY_LABELS,
@@ -33,6 +34,12 @@ const TYPE_STATUSES = ['active', 'inactive'];
 const TYPE_TONES = { active: 'success', inactive: 'neutral' } as const;
 const getTypeStatus = (r: DocType) => (r.isActive ? 'active' : 'inactive');
 
+const TYPE_FILTERS: FilterDef<DocType>[] = [
+  { key: 'bucket', label: 'Buckets', get: (r) => r.businessCategory, format: (v) => BUSINESS_CATEGORY_LABELS[v as keyof typeof BUSINESS_CATEGORY_LABELS] ?? v, width: 'w-52' },
+  { key: 'uploadMode', label: 'Uploaders', get: (r) => r.uploadMode, format: (v) => (v === 'HR_ONLY' ? 'HR only' : 'Employee + HR verify'), width: 'w-48' },
+  { key: 'owner', label: 'Owners', get: (r) => r.appliesToEntity },
+];
+
 const emptyForm = {
   code: '',
   name: '',
@@ -59,6 +66,7 @@ export default function DocumentTypesPage() {
   const [saving, setSaving] = useState(false);
 
   const tabs = useStatusTabs(rows, getTypeStatus, { statuses: TYPE_STATUSES, tones: TYPE_TONES });
+  const f = useTableFilters(tabs.filtered, TYPE_FILTERS);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -178,7 +186,8 @@ export default function DocumentTypesPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
+        filters={f.controls}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} document types.` : 'No document types. Seed types or add one.'}
         onEdit={openEdit}

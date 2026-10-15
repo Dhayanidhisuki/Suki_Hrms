@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { DataTable, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, SearchableSelect, useToast, type Column } from '@/components/ui';
 
 const num = (v: string) => Number(v);
@@ -43,6 +44,13 @@ const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected',
 const LEAVE_TONES = { cancelled: 'neutral' } as const;
 const getApplicationStatus = (a: ApplicationRow) => a.status;
 
+// One employee's year of applications: slice by leave type and by month (no month picker on this page).
+// Department / designation would be a single value here, so they are not offered.
+const APPLICATION_FILTERS: FilterDef<ApplicationRow>[] = [
+  { key: 'leaveType', label: 'Leave Types', get: (a) => a.leaveMaster.name },
+  { key: 'month', label: 'Months', get: (a) => monthKey(a.fromDate), format: formatMonthKey, sort: 'desc' },
+];
+
 export default function LeaveHistoryPage() {
   const toast = useToast();
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -52,6 +60,7 @@ export default function LeaveHistoryPage() {
   const [applications, setApplications] = useState<ApplicationRow[]>([]);
   const [loading, setLoading] = useState(false);
   const tabs = useStatusTabs(applications, getApplicationStatus, { statuses: LEAVE_STATUSES, tones: LEAVE_TONES });
+  const filters = useTableFilters(tabs.filtered, APPLICATION_FILTERS);
 
   useEffect(() => {
     fetch('/api/employees?limit=200')
@@ -136,10 +145,11 @@ export default function LeaveHistoryPage() {
       </SectionCard>
 
       <SectionCard title="Applications" count={loading ? undefined : applications.length} flush>
-        <div className="px-4 pt-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">
           <StatusFilterTabs tabs={tabs} />
+          <div className="flex flex-wrap items-center gap-2">{filters.controls}</div>
         </div>
-        <DataTable variant="card" columns={applicationColumns} data={tabs.filtered} loading={loading} zebra emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} leave applications for this year.` : 'No leave applications for this year.'} />
+        <DataTable variant="card" columns={applicationColumns} data={filters.filtered} loading={loading} zebra emptyMessage={filters.activeCount > 0 ? 'No leave applications match these filters.' : tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} leave applications for this year.` : 'No leave applications for this year.'} />
       </SectionCard>
     </div>
   );

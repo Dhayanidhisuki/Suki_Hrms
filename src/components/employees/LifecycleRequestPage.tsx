@@ -29,6 +29,8 @@ import {
 import { fetchAllMaster, fetchEmployeeRefs, toOptions, toReportingManagerOptions, type EmployeeRef, type OptionList } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 export type LifecycleType = 'transfer' | 'promotion' | 'designation-change';
 
@@ -94,6 +96,9 @@ function wfTone(s: string): BadgeTone {
 const WF_STATUSES = ['Draft', 'Submitted', 'Validation Failed', 'Pending Approval', 'Returned', 'Approved', 'Rejected', 'Cancelled', 'Reopened'];
 const WF_TONES = { Reopened: 'warning', Returned: 'warning', 'Validation Failed': 'danger', Draft: 'neutral', Submitted: 'default' } as const;
 const getRequestStatus = (r: { currentStatus: string }) => r.currentStatus;
+// Month of the change: its effective date, else when the request was raised.
+const requestMonth = (r: LifecycleRequest) =>
+  monthKey(String((r.payload as Record<string, unknown> | null)?.effectiveFrom ?? '')) || monthKey(r.createdAt);
 
 export default function LifecycleRequestPage({ type, title }: { type: LifecycleType; title: string }) {
   const cfg = TYPE_CONFIG[type];
@@ -105,6 +110,22 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const tabs = useStatusTabs(rows, getRequestStatus, { statuses: WF_STATUSES, tones: WF_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<LifecycleRequest>[]>(() => {
+    const org = (r: LifecycleRequest) => (r.subjectEmpId != null ? dir.byId.get(r.subjectEmpId) : undefined);
+    const defs: FilterDef<LifecycleRequest>[] = [
+      { key: 'month', label: 'Months', get: requestMonth, format: formatMonthKey, sort: 'desc' },
+    ];
+    if (dir.byId.size > 0) {
+      defs.push(
+        { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+        { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+        { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+      );
+    }
+    return defs;
+  }, [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const empName = useCallback(
     (id: number | null) => {
@@ -258,9 +279,10 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
         ) : (
           <>
             <StatusFilterTabs tabs={tabs} />
+            <div className="mb-3 flex flex-wrap items-center gap-2">{f.controls}</div>
             <DataTable
               columns={columns}
-              data={tabs.filtered}
+              data={f.filtered}
               emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase()} ${title.toLowerCase()} requests.` : `No ${title.toLowerCase()} requests yet.`}
              
             />

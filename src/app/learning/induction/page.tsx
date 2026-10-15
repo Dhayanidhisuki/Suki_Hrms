@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 
 interface Program {
   id: number;
@@ -53,6 +56,15 @@ export default function InductionPage() {
   const [refresh, setRefresh] = useState(0);
 
   const tabs = useStatusTabs(assignments, getAssignmentStatus, { statuses: ASSIGNMENT_STATUSES, tones: ASSIGNMENT_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Assignment>[]>(
+    () => [
+      { key: 'program', label: 'Programs', get: (a) => a.program?.name, width: 'w-48' },
+      ...employeeOrgFilters<Assignment>(dir, (a) => dir.byId.get(a.employeeId)),
+    ],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const [progModal, setProgModal] = useState(false);
   const [editProgId, setEditProgId] = useState<number | null>(null);
@@ -211,7 +223,7 @@ export default function InductionPage() {
       <section>
         <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Assignments</h2>
         <StatusFilterTabs tabs={tabs} />
-        <DataTable variant="card" columns={assignColumns} data={tabs.filtered} loading={loading}
+        <DataTable variant="card" columns={assignColumns} data={f.filtered} loading={loading} filters={f.controls}
           emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} assignments.` : 'No assignments yet.'} />
       </section>
 

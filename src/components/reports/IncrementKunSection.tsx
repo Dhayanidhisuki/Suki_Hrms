@@ -12,6 +12,8 @@ import { Button, SearchableSelect, SectionCard, useToast } from '@/components/ui
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface IncrementRow {
   employeeId: number;
@@ -61,6 +63,17 @@ export default function IncrementKunSection() {
     return opts;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Department / designation come from the row; employee type from the directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<IncrementRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<IncrementRow>[])
+      : []),
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+
   const load = async (from: string, to: string) => {
     setLoading(true);
     try {
@@ -103,6 +116,11 @@ export default function IncrementKunSection() {
       {!loading && !data && <div className="px-4 py-6 text-sm" style={{ color: 'var(--text-muted)' }}>Pick a period and load.</div>}
       {data && data.rows.length === 0 && <div className="px-4 py-6 text-sm" style={{ color: 'var(--text-muted)' }}>No revisions effective in {data.period}.</div>}
       {data && data.rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+          {tableFilters.controls}
+        </div>
+      )}
+      {data && data.rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-xs" style={{ minWidth: 1100 }}>
             <thead>
@@ -120,7 +138,7 @@ export default function IncrementKunSection() {
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r, i) => (
+              {tableFilters.filtered.map((r, i) => (
                 <tr key={`${r.employeeId}-${i}`} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                   <td className={`${td} font-mono`}>{r.employeeCode}</td>
                   <td className={td}>{r.employeeName}</td>

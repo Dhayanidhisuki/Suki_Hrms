@@ -31,6 +31,8 @@ import {
   Spinner,
   useToast,
 } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface RegisterRow {
   employeeId: number;
@@ -232,16 +234,46 @@ export default function SalaryRegisterPage() {
     void Promise.resolve().then(() => load(year, month, search));
   }, [year, month, search, load]);
 
+  // Dropdowns slice the loaded register; the period / search above still refetch.
+  // Department / designation / category / structure come from the row; employee
+  // type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<RegisterRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<RegisterRow>[])
+      : []),
+    { key: 'category', label: 'Categories', get: (r) => r.category },
+    { key: 'salStructure', label: 'Structures', get: (r) => r.salStructure },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+  // Totals row follows the dropdowns; unfiltered it is the API's own totals.
+  const shownTotals = useMemo<Totals | null>(() => {
+    if (!data) return null;
+    if (tableFilters.activeCount === 0) return data.totals;
+    const sum = (k: keyof Totals) => shownRows.reduce((t, r) => t + (k === 'headcount' ? 1 : (r[k as keyof RegisterRow] as number)), 0);
+    return {
+      fixedGross: sum('fixedGross'),
+      actualGross: sum('actualGross'),
+      totalEarning: sum('totalEarning'),
+      totalDeduction: sum('totalDeduction'),
+      netAmount: sum('netAmount'),
+      headcount: shownRows.length,
+    };
+  }, [data, tableFilters.activeCount, shownRows]);
+
   /** Full-column export spec — always the complete KUN layout, never the UI subset. */
   function exportSpec() {
-    if (!data) return null;
+    if (!data || !shownTotals) return null;
     const titleRows = [
       ['KUN AEROSPACE PRIVATE LIMITED'],
       ['NO.22&23, AMBATTUR INDUSTRIAL ESTATE, CHENNAI - 600 058'],
       ['SALARY REGISTER'],
       [],
     ];
-    const rows: Cell[][] = data.rows.map((r) =>
+    const rows: Cell[][] = shownRows.map((r) =>
       REGISTER_COLUMNS.map((c) => {
         const v = r[c.key];
         if (v === null || v === undefined) return '';
@@ -249,7 +281,7 @@ export default function SalaryRegisterPage() {
         return String(v);
       })
     );
-    const totalRow: Cell[] = REGISTER_COLUMNS.map((c) => (c.total ? Number(data.totals[c.total].toFixed(2)) : ''));
+    const totalRow: Cell[] = REGISTER_COLUMNS.map((c) => (c.total ? Number(shownTotals[c.total].toFixed(2)) : ''));
     totalRow[0] = 'TOTAL';
     return { titleRows, rows, totalRow };
   }
@@ -347,6 +379,10 @@ export default function SalaryRegisterPage() {
         ) : !data.rows.length ? (
           <Alert tone="info">No employees in this run{search ? ' match the search' : ''}.</Alert>
         ) : (
+          <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {tableFilters.controls}
+          </div>
           <div className="overflow-x-auto rounded-md" style={{ border: '1px solid var(--border-main)' }}>
             <table className="min-w-full text-xs">
               <thead>
@@ -363,7 +399,7 @@ export default function SalaryRegisterPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r) => (
+                {shownRows.map((r) => (
                   <tr key={r.employeeId} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
                     {VISIBLE_COLUMNS.map((c) => {
                       const v = r[c.key];
@@ -396,13 +432,14 @@ export default function SalaryRegisterPage() {
                       className="whitespace-nowrap px-2 py-2"
                       style={{ ...stickyStyle(String(c.key), false), ...(c.numeric ? { textAlign: 'right' } : {}) }}
                     >
-                      {c.total ? money(data.totals[c.total]) : c.key === 'slNo' ? 'TOTAL' : ''}
+                      {c.total && shownTotals ? money(shownTotals[c.total]) : c.key === 'slNo' ? 'TOTAL' : ''}
                     </td>
                   ))}
                 </tr>
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </SectionCard>
     </div>

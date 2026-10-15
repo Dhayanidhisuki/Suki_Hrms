@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatDate } from '@/lib/format-date';
 import {
@@ -46,12 +46,24 @@ export default function DocumentRepositoryPage({
   const [preview, setPreview] = useState<PlatformDocument | null>(null);
   const [historyOf, setHistoryOf] = useState<PlatformDocument | null>(null);
 
+  // Document type is accepted by the search API (category is already the nav chips above the table).
+  const [typePick, setTypePick] = useState('');
+  const [typeOptions, setTypeOptions] = useState<{ code: string; name: string }[]>([]);
+
   const category = lockedCategory ?? null;
 
   // Server-paged and server-filtered: the tab is sent to the API, the hook only carries the selection.
   const docs = useMemo(() => result?.data ?? [], [result]);
   const tabs = useStatusTabs(docs, getDocStatus, { statuses: DOC_STATUSES, labels: DOC_TAB_LABELS, tones: DOC_TAB_TONES, includeUnknown: false, hideCounts: true });
   const status = DOC_SERVER_VALUE[tabs.value] ?? '';
+
+  useEffect(() => {
+    const qs = category ? `?businessCategory=${category}` : '';
+    fetch(`/api/platform/document/types${qs}`)
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j: { data?: { code: string; name: string }[] }) => setTypeOptions((j.data ?? []).map((t) => ({ code: t.code, name: t.name }))))
+      .catch(() => setTypeOptions([]));
+  }, [category]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -69,6 +81,7 @@ export default function DocumentRepositoryPage({
     params.set('limit', '15');
     if (q.trim()) params.set('q', q.trim());
     if (category) params.set('businessCategory', category);
+    if (typePick) params.set('documentTypeCode', typePick);
     if (status === 'Superseded') {
       params.set('verificationStatus', 'Superseded');
       params.set('includeSuperseded', '1');
@@ -88,7 +101,7 @@ export default function DocumentRepositoryPage({
     } finally {
       setLoading(false);
     }
-  }, [page, q, category, status]);
+  }, [page, q, category, typePick, status]);
 
   useEffect(() => {
     void load();
@@ -210,6 +223,18 @@ export default function DocumentRepositoryPage({
         onPageChange={setPage}
         searchValue={searchInput}
         searchPlaceholder="Search emp ID or name"
+        filters={
+          <>
+            <div className="w-52">
+              <SearchableSelect
+                value={typePick}
+                options={[{ value: '', label: 'All Document Types' }, ...typeOptions.map((t) => ({ value: t.code, label: t.name }))]}
+                onChange={(v) => { setTypePick(String(v)); setPage(1); }}
+                placeholder="All Document Types"
+              />
+            </div>
+          </>
+        }
         onSearchChange={(value) => {
           setSearchInput(value);
         }}

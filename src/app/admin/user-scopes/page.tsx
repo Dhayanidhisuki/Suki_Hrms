@@ -7,6 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { Button, DataTable, ConfirmDialog, MultiSelect, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 
 // BUSINESS_UNIT and LOCATION exist in the data-scope model but have no
@@ -42,12 +43,18 @@ interface ScopeRow {
 }
 interface CodeOption { code: string; label: string }
 
+const SCOPE_FILTERS: FilterDef<ScopeRow>[] = [
+  { key: 'role', label: 'Roles', get: (r) => r.user?.role?.name },
+  { key: 'scopeType', label: 'Scope Types', get: (r) => r.scopeType, format: (v) => v.replace('_', ' ') },
+];
+
 export default function UserScopesPage() {
   const toast = useToast();
   const [rows, setRows] = useState<ScopeRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const f = useTableFilters(rows, SCOPE_FILTERS);
 
   const [userId, setUserId] = useState<string>('');
   const [scopeType, setScopeType] = useState<ScopeType>('DEPARTMENT');
@@ -274,8 +281,9 @@ export default function UserScopesPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         emptyMessage="No scope assignments yet — every user sees only their own record."
         renderRowActions={(r) => (
           <Button

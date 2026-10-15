@@ -8,6 +8,7 @@ import {
 } from '@/components/ui';
 import { MapPin, LogIn, LogOut, Clock } from 'lucide-react';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Site {
   id: number;
@@ -42,6 +43,10 @@ const STATUS_LABEL: Record<string, string> = {
 const VISIT_STATUSES = ['CHECKED_IN', 'CHECKED_OUT'];
 // Pill tones are looked up by the lower-cased status; match the row badges.
 const VISIT_PILL_TONES = { checked_in: 'success', checked_out: 'neutral' } as const;
+const VISIT_FILTER_DEFS: FilterDef<VisitRow>[] = [
+  { key: 'site', label: 'Sites', get: (r) => r.site.name },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.checkInTime), format: formatMonthKey, sort: 'desc' },
+];
 const getVisitStatus = (r: { status: string }) => r.status;
 
 function captureGPS(): Promise<{ latitude: number; longitude: number } | null> {
@@ -73,6 +78,7 @@ export default function VisitLogPage() {
   const [loading, setLoading] = useState(true);
   const [sites, setSites] = useState<Site[]>([]);
   const tabs = useStatusTabs(records, getVisitStatus, { statuses: VISIT_STATUSES, labels: STATUS_LABEL, tones: VISIT_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, VISIT_FILTER_DEFS);
 
   // Check-In state
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -296,10 +302,13 @@ export default function VisitLogPage() {
       />
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           rowKey={(r) => r.id}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value.toUpperCase()] ?? tabs.value).toLowerCase()} site visits.` : 'No site visits recorded yet.'}

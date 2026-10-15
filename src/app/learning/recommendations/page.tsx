@@ -6,12 +6,15 @@
  * program.competencyId / program.skillId), ranked by gap size.
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 
 interface Rec {
   id: number;
@@ -33,6 +36,15 @@ export default function RecommendationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [employeeId, setEmployeeId] = useState('');
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Rec>[]>(
+    () => [
+      { key: 'source', label: 'Sources', get: (r) => (r.source ?? r.itemType).replace(/_/g, ' ') },
+      ...employeeOrgFilters<Rec>(dir, (r) => dir.byId.get(r.employeeId)),
+    ],
+    [dir],
+  );
+  const f = useTableFilters(rows, filterDefs);
 
   useEffect(() => {
     let mounted = true;
@@ -128,7 +140,7 @@ export default function RecommendationsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <DataTable variant="card" clientPaging columns={columns} data={rows} loading={loading} emptyMessage="No open gaps — everyone is at required level." />
+      <DataTable variant="card" clientPaging columns={columns} data={f.filtered} loading={loading} filters={f.controls} emptyMessage="No open gaps — everyone is at required level." />
     </div>
   );
 }

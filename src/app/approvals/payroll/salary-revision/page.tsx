@@ -11,10 +11,16 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 interface SalaryRevision {
   id: number;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  // The list API returns id / oldEmployeeCode / revisionType / effectiveFrom; the filters read those.
+  employee: { id?: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
+  revisionType?: string;
+  effectiveFrom?: string;
   currentGross: string;
   incrementAmount: string;
   incrementPercent: string;
@@ -31,6 +37,18 @@ const REVISION_TAB_TONES = { pending: 'warning', hold: 'warning', approved: 'suc
 const getRevisionTab = (r: SalaryRevision) => (PENDING_STATUSES.includes(r.status) ? 'pending' : r.status);
 const canDecide = (r: SalaryRevision) => PENDING_STATUSES.includes(r.status);
 
+// Department / Designation / Employee Type come from the employee directory;
+// Revision Type and Month (of the effective date) come from the row.
+const revisionOrg = (dir: EmployeeDirectory, r: SalaryRevision) => {
+  if (r.employee.id) return dir.byId.get(r.employee.id);
+  const code = r.employee.oldEmployeeCode ?? r.employee.employeeCode;
+  return code ? dir.byCode.get(code) : undefined;
+};
+const REVISION_FILTERS: FilterDef<SalaryRevision>[] = [
+  { key: 'revisionType', label: 'Revision Types', get: (r) => r.revisionType, format: (v) => v.replace(/_/g, ' ').toLowerCase().replace(/^\w|\s\w/g, (c) => c.toUpperCase()) },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.effectiveFrom ?? r.effectiveDate), format: formatMonthKey, sort: 'desc' },
+];
+
 const rejectFields: FieldDef[] = [{ name: 'reason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 export default function SalaryRevisionApprovalPage() {
@@ -43,6 +61,7 @@ export default function SalaryRevisionApprovalPage() {
   const [rejecting, setRejecting] = useState(false);
 
   const tabs = useStatusTabs(revisions, getRevisionTab, { statuses: REVISION_TABS, tones: REVISION_TAB_TONES, initial: 'pending', includeUnknown: false });
+  const f = useApprovalFilters(tabs.filtered, revisionOrg, REVISION_FILTERS);
 
   const fetchRevisions = useCallback(async () => {
     setLoading(true);
@@ -144,13 +163,16 @@ export default function SalaryRevisionApprovalPage() {
       />
 
       <div>
-      <StatusFilterTabs tabs={tabs} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
+      </div>
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${tabs.value} salary revision requests.` : 'No salary revision requests.'}
+        emptyMessage={f.activeCount > 0 ? 'No salary revision requests match the filters.' : tabs.value ? `No ${tabs.value} salary revision requests.` : 'No salary revision requests.'}
         renderRowActions={(row) => canDecide(row) ? (
           <ApprovalActions
             onApprove={() => setApproveId(row.id)}

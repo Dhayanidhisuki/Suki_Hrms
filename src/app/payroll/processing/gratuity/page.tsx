@@ -8,9 +8,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Button, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface GratuityRow {
   id: number;
@@ -55,6 +58,16 @@ const STATUS_TONES: Record<string, BadgeTone> = {
 
 const GRATUITY_STATUSES = ['CALCULATED', 'APPROVED', 'HOLD', 'PAID', 'REJECTED', 'NOT_ELIGIBLE'];
 const getGratuityStatus = (r: GratuityRow) => r.status;
+const ELIGIBILITY_LABELS: Record<string, string> = { ELIGIBLE: 'Eligible', NOT_ELIGIBLE_SERVICE: 'Not eligible (service)' };
+// Department / Designation come on the row; Employee Type is added from the directory.
+const GRATUITY_ROW_FILTERS: FilterDef<GratuityRow>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.employee.jobInfos[0]?.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.employee.jobInfos[0]?.designation?.name },
+];
+const GRATUITY_EXTRA_FILTERS: FilterDef<GratuityRow>[] = [
+  { key: 'eligibility', label: 'Eligibility', width: 'w-52', get: (r) => r.eligibilityStatus, format: (v) => ELIGIBILITY_LABELS[v] ?? v },
+  { key: 'separationMonth', label: 'Separation Months', width: 'w-52', get: (r) => monthKey(r.separationDate), format: formatMonthKey, sort: 'desc' },
+];
 
 function ReasonModal({
   isOpen,
@@ -226,6 +239,12 @@ export default function GratuityPage() {
 
   // One fetch; the status pills filter locally (gratuity rows are one per separated employee).
   const tabs = useStatusTabs(records, getGratuityStatus, { statuses: GRATUITY_STATUSES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...GRATUITY_ROW_FILTERS, ...orgFilterDefs<GratuityRow>(dir, (r) => dir.byId.get(r.employeeId), ['employeeType']), ...GRATUITY_EXTRA_FILTERS],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -398,7 +417,8 @@ export default function GratuityPage() {
           <DataTable
             variant="card"
             columns={columns}
-            data={tabs.filtered}
+            data={f.filtered}
+            filters={f.controls}
             loading={loading}
             emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} gratuity records.` : 'No gratuity records yet.'}
           />

@@ -14,9 +14,11 @@ import {
   Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, useToast,
 } from '@/components/ui';
-import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface SourceSalaryComponent {
   code: string;
@@ -144,6 +146,21 @@ export default function PayrollDetailReportPage() {
     void fetchData();
   }, [fetchData]);
 
+  // Department / designation / wage type / status come from the row; employee
+  // type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<PayrollRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<PayrollRow>[])
+      : []),
+    { key: 'wageType', label: 'Wage Types', get: (r) => r.wageType },
+    { key: 'lineStatus', label: 'Statuses', get: (r) => r.lineStatus },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
       const next = new Set(prev);
@@ -155,7 +172,7 @@ export default function PayrollDetailReportPage() {
 
   const expandAll = () => {
     if (!data) return;
-    setExpandedRows(new Set(data.rows.map((r) => r.id)));
+    setExpandedRows(new Set(shownRows.map((r) => r.id)));
   };
 
   const collapseAll = () => {
@@ -171,11 +188,14 @@ export default function PayrollDetailReportPage() {
   const costChartData = useMemo(() => {
     if (!data) return [];
     const t = data.totals;
-    return [{
-      label: 'This Period',
-      Net: t.netSalary ?? 0,
-      Deductions: (t.pfEmployee ?? 0) + (t.esiEmployee ?? 0) + (t.professionalTax ?? 0) + (t.tds ?? 0) + (t.otherDeductionsTotal ?? 0),
-    }];
+    return [
+      { name: 'Net Salary', value: t.netSalary ?? 0, color: '#10b981' },
+      {
+        name: 'Deductions',
+        value: (t.pfEmployee ?? 0) + (t.esiEmployee ?? 0) + (t.professionalTax ?? 0) + (t.tds ?? 0) + (t.otherDeductionsTotal ?? 0),
+        color: '#f43f5e',
+      },
+    ];
   }, [data]);
 
   return (
@@ -223,14 +243,11 @@ export default function PayrollDetailReportPage() {
             <KPICard label="HOLD" value={data.headcount.hold} tone="danger" />
           </KPIGrid>
 
-          <ReportChartCard title="Net vs Deductions" subtitle="Company totals, OK lines only" height={200}>
-            <ReportStackedBarChart
+          <ReportChartCard title="Net vs Deductions" subtitle="Company totals, OK lines only" height={260}>
+            <ReportDonutChart
               data={costChartData}
-              xKey="label"
-              series={[
-                { key: 'Net', name: 'Net Salary', color: '#10b981' },
-                { key: 'Deductions', name: 'Deductions', color: '#f43f5e' },
-              ]}
+              centerLabel={money(costChartData.reduce((s, d) => s + d.value, 0))}
+              centerSubtext="net + deductions"
             />
           </ReportChartCard>
 
@@ -255,7 +272,7 @@ export default function PayrollDetailReportPage() {
           {/* Summary Table */}
           <SectionCard
             title="Per-Employee Payroll"
-            count={data.rows.length}
+            count={shownRows.length}
             actions={
               <>
                 <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
@@ -264,6 +281,9 @@ export default function PayrollDetailReportPage() {
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {tableFilters.controls}
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -288,14 +308,14 @@ export default function PayrollDetailReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 ? (
+                  {shownRows.length === 0 ? (
                     <tr>
                       <td colSpan={17} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                        No payroll lines for this period.
+                        {data.rows.length === 0 ? 'No payroll lines for this period.' : 'No employees match the selected filters.'}
                       </td>
                     </tr>
                   ) : (
-                    data.rows.map((r, idx) => (
+                    shownRows.map((r, idx) => (
                       <Fragment key={r.id}>
                         <tr
                           className="transition-colors cursor-pointer"

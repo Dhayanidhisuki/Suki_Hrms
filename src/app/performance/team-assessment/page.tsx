@@ -12,6 +12,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, DataTable, EmptyState, FormModal, PageHeader, SectionCard, Spinner, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
 
@@ -64,6 +67,15 @@ export default function TeamAssessmentPage() {
   const [returning, setReturning] = useState<GoalSet | null>(null);
 
   const tabs = useStatusTabs(rows, getGoalSetStatus, { statuses: TEAM_STATUSES, labels: TEAM_TAB_LABELS, tones: TEAM_TAB_TONES, includeUnknown: false });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<GoalSet>[]>(
+    () => [
+      { key: 'cycle', label: 'Cycles', get: (r) => r.cycle.code, sort: 'desc', width: 'w-40' },
+      ...employeeOrgFilters<GoalSet>(dir, (r) => dir.byId.get(r.employeeId), ['department', 'designation']),
+    ],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -236,7 +248,8 @@ export default function TeamAssessmentPage() {
           <DataTable
             variant="card"
             columns={columns}
-            data={tabs.filtered}
+            data={f.filtered}
+            filters={f.controls}
             onRowClick={open}
             emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} assessments` : 'Nothing awaiting your action.'}
           />

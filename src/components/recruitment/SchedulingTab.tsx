@@ -46,6 +46,8 @@ export default function SchedulingTab() {
   // The hook lower-cases its value; the API matches the stored casing.
   const statusFilter = SCHEDULE_STATUSES.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(true);
+  // Server-side Interviewer filter (the list API accepts `interviewerId`; Level / Month it does not).
+  const [interviewerFilter, setInterviewerFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
@@ -67,6 +69,7 @@ export default function SchedulingTab() {
     try {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
       if (statusFilter) params.set('status', statusFilter);
+      if (interviewerFilter) params.set('interviewerId', interviewerFilter);
       const res = await fetch(`/api/recruitment/interview-schedules?${params}`);
       const json = await res.json();
       setSchedules(json.data ?? []);
@@ -76,7 +79,7 @@ export default function SchedulingTab() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, toast]);
+  }, [page, statusFilter, interviewerFilter, toast]);
 
   useEffect(() => {
     fetchSchedules();
@@ -170,6 +173,16 @@ export default function SchedulingTab() {
       </div>
 
       <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="mb-0" />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-60">
+          <SearchableSelect
+            value={interviewerFilter}
+            options={[{ value: '', label: 'All Interviewers' }, ...interviewerOptions.map((o) => ({ ...o, value: String(o.value) }))]}
+            onChange={(v) => { setInterviewerFilter(String(v)); setPage(1); }}
+            placeholder="All Interviewers"
+          />
+        </div>
+      </div>
 
       <DataTable
         columns={columns}

@@ -6,10 +6,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, StatusBadge, StatusFilterTabs, PageHeader, SectionCard, KPICard, KPIGrid, SearchableSelect, useToast, periodStatusTone, type Column } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 /** Days short of `totalWorkingDays` before a Payable shortfall counts as a genuine exception rather than routine LOP. */
 const PAYABLE_SHORTFALL_THRESHOLD = 3;
@@ -86,6 +88,19 @@ const PERIOD_STATUSES = ['OPEN', 'FINALIZED', 'FROZEN', 'READY_FOR_PAYROLL'];
 const PERIOD_TONES = { open: 'warning', finalized: 'default', frozen: 'success', ready_for_payroll: 'success' } as const;
 const getPeriodStatus = (r: TimeOfficeRow) => r.summaryStatus;
 
+const EXCEPTION_DEF: FilterDef<TimeOfficeRow> = {
+  key: 'exceptions',
+  label: 'Exceptions',
+  options: [
+    { value: 'late', label: 'Late', test: (r) => r.lateMinutes > 0 },
+    { value: 'early', label: 'Early Out', test: (r) => r.earlyOutMinutes > 0 },
+    { value: 'lom', label: 'LOM', test: (r) => r.lomMinutes > 0 },
+    { value: 'ot', label: 'OT', test: (r) => r.otHours > 0 || r.otPayableHours > 0 },
+    { value: 'perm-excess', label: 'Permission excess', test: (r) => r.permissionExcessHours > 0 },
+    { value: 'ot-cap', label: 'Over weekly OT cap', test: (r) => r.exceedsWeeklyCap },
+  ],
+};
+
 export default function TimeOfficeFinalPage() {
   const toast = useToast();
   const [rows, setRows] = useState<TimeOfficeRow[]>([]);
@@ -93,6 +108,24 @@ export default function TimeOfficeFinalPage() {
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [month, setMonth] = useState(new Date().getUTCMonth() + 1);
   const tabs = useStatusTabs(rows, getPeriodStatus, { statuses: PERIOD_STATUSES, tones: PERIOD_TONES });
+
+  // Rows carry only an employee id, so Department / Designation / Employee Type come from the directory.
+  const directory = useEmployeeDirectory();
+  const hasDirectory = directory.byId.size > 0;
+  const filterDefs = useMemo<FilterDef<TimeOfficeRow>[]>(
+    () => [
+      ...(hasDirectory
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byId.get(r.employeeId)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byId.get(r.employeeId)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+          ] as FilterDef<TimeOfficeRow>[])
+        : []),
+      EXCEPTION_DEF,
+    ],
+    [directory, hasDirectory],
+  );
+  const dropdowns = useTableFilters(tabs.filtered, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -154,16 +187,23 @@ export default function TimeOfficeFinalPage() {
       <SectionCard title="Employees" count={loading ? undefined : rows.length} flush>
         {/* Period status filter — replaces repeating the status word down every row */}
         {!loading && (rows.length > 0 || tabs.value) && (
-          <div className="px-4 pt-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">
             <StatusFilterTabs tabs={tabs} />
+            <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
           </div>
         )}
         <DataTable
           variant="card"
-          data={tabs.filtered}
+          data={dropdowns.filtered}
           loading={loading}
           columns={columns}
-          emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} summaries for this period` : 'No attendance data for this period'}
+          emptyMessage={
+            dropdowns.activeCount > 0
+              ? 'No summaries match these filters'
+              : tabs.value
+                ? `No ${tabs.value.replace(/_/g, ' ')} summaries for this period`
+                : 'No attendance data for this period'
+          }
           zebra
         />
       </SectionCard>

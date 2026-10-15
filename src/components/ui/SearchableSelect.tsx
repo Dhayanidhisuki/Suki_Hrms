@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { FieldOption } from './Field';
 
 interface SearchableSelectProps {
@@ -47,7 +48,12 @@ export default function SearchableSelect({
   // (or get clipped by) whatever sits after the card.
   const [dropUp, setDropUp] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Where the trigger sits in the viewport. The panel is portalled to <body>
+  // and positioned from this, so a card/table with overflow-hidden (or a
+  // sticky header stacked above it) can't clip or cover the options.
+  const [anchor, setAnchor] = useState<{ left: number; top: number; bottom: number; width: number } | null>(null);
 
   const PANEL_MAX_HEIGHT = 280; // search box (~48px) + list (max-h-56 = 224px), roughly
 
@@ -59,22 +65,46 @@ export default function SearchableSelect({
   // not the deactivated record's name.
   const hasUnresolvedValue = value !== undefined && value !== '' && !selected;
 
+  // A caller's own "All …" option (value '') is the same thing as the built-in
+  // clear row at the top of the list — show it once, under the caller's label,
+  // rather than listing it twice.
+  const emptyOption = options.find((opt) => String(opt.value) === '');
+  const clearLabel = emptyOption?.label ?? placeholder;
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+    const real = options.filter((opt) => String(opt.value) !== '');
+    if (!q) return real;
+    return real.filter((opt) => opt.label.toLowerCase().includes(q));
   }, [options, query]);
 
   useEffect(() => {
     if (!open) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const t = e.target as Node;
+      if (containerRef.current && !containerRef.current.contains(t) && !panelRef.current?.contains(t)) {
         setOpen(false);
         setQuery('');
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [open]);
+
+  // Keep the portalled panel glued to its trigger while the page or any
+  // scroll container moves, or the window resizes.
+  useEffect(() => {
+    if (!open) return;
+    const reposition = () => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width });
+    };
+    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
+    return () => {
+      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('resize', reposition);
+    };
   }, [open]);
 
   // Focus the panel's own search box whenever it opens — not applicable in
@@ -88,9 +118,10 @@ export default function SearchableSelect({
 
   const openPanel = (trigger: HTMLElement) => {
     setHighlightIndex(0);
-    const rect = trigger.getBoundingClientRect();
+    const rect = (containerRef.current ?? trigger).getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
     setDropUp(spaceBelow < PANEL_MAX_HEIGHT && rect.top > spaceBelow);
+    setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width });
     setOpen(true);
   };
 
@@ -193,10 +224,17 @@ export default function SearchableSelect({
         </button>
       )}
 
-      {open && !disabled && (
+      {open && !disabled && anchor && typeof document !== 'undefined' && createPortal(
         <div
-          className={`absolute left-0 z-20 w-max min-w-full max-w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border shadow-xl ${dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}`}
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
+          ref={panelRef}
+          className="fixed z-[100] w-max max-w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border shadow-xl"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--border-main)',
+            minWidth: anchor.width,
+            left: Math.max(8, Math.min(anchor.left, window.innerWidth - 360)),
+            ...(dropUp ? { bottom: window.innerHeight - anchor.top + 4 } : { top: anchor.bottom + 4 }),
+          }}
           onKeyDown={handleKeyDown}
         >
           {!typeToSearch && (
@@ -218,7 +256,7 @@ export default function SearchableSelect({
           <ul role="listbox" className="max-h-56 overflow-auto py-1">
             <li>
               <button type="button" onClick={clear} className="w-full px-3 py-1.5 text-left text-sm transition hover:opacity-80" style={{ color: 'var(--text-muted)' }}>
-                {placeholder}
+                {clearLabel}
               </button>
             </li>
             {filtered.length === 0 ? (
@@ -248,7 +286,8 @@ export default function SearchableSelect({
               })
             )}
           </ul>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

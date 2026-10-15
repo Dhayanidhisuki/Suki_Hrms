@@ -9,11 +9,14 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, DataTable, EmptyState, ModuleKpiRow, PageHeader, SectionCard, Spinner, StatusBadge, Button,
   type Column, type BadgeTone, type ModuleKpiItem,
 } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 
 interface CycleSummary {
   id: number; code: string; name: string; cycleType: string;
@@ -81,6 +84,16 @@ export default function PerformanceCycleOverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
+
+  const dir = useEmployeeDirectory();
+  const needsActionDefs = useMemo<FilterDef<NeedsActionRow>[]>(
+    () => [
+      { key: 'status', label: 'Statuses', get: (r) => r.status, format: (v) => NEEDS_ACTION_LABEL[v as NeedsActionRow['status']] ?? v, width: 'w-44' },
+      ...employeeOrgFilters<NeedsActionRow>(dir, (r) => dir.byId.get(r.employeeId), ['department', 'designation']),
+    ],
+    [dir],
+  );
+  const needsActionFilters = useTableFilters(data?.needsAction ?? [], needsActionDefs);
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
@@ -209,13 +222,14 @@ export default function PerformanceCycleOverviewPage() {
           <SectionCard
             title="Needs Action"
             description={`Returned goal sets and pending approvals older than ${data.staleThresholdDays} days`}
-            count={data.needsAction.length}
+            count={needsActionFilters.filtered.length}
           >
             {activeCount === 1 ? (
               <DataTable
                 variant="card"
                 columns={needsActionColumns}
-                data={data.needsAction}
+                data={needsActionFilters.filtered}
+                filters={needsActionFilters.controls}
                 emptyMessage="Nothing needs action right now."
                 renderRowActions={(row) => {
                   if (row.status === 'RETURNED') {

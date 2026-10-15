@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Layers, ListChecks } from 'lucide-react';
 import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, EmptyState, OverlayModal, useToast } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface BenefitEmployee {
   id: number;
@@ -52,6 +54,14 @@ interface PetrolEntry {
 
 const PETROL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
 const getPetrolStatus = (e: PetrolEntry) => e.status;
+
+const CALC_MODE_LABEL: Record<BenefitSummary['calcMode'], string> = { MONTHLY: 'Monthly amount', PER_UNIT: 'Per unit', PETROL_KM: 'Petrol (KM-based)' };
+
+// Benefit component cards: slice by the employee type the benefit applies to and how it is calculated.
+const BENEFIT_FILTERS: FilterDef<BenefitSummary>[] = [
+  { key: 'employeeType', label: 'Employee Types', get: (b) => b.employeeType },
+  { key: 'calcMode', label: 'Calculations', get: (b) => b.calcMode, format: (v) => CALC_MODE_LABEL[v as BenefitSummary['calcMode']] ?? v },
+];
 
 export default function BenefitsOverviewPage() {
   const toast = useToast();
@@ -117,11 +127,35 @@ export default function BenefitsOverviewPage() {
     fetchPetrol();
   }, [fetchData, fetchPetrol]);
 
-  const filteredBenefits = (data?.benefits ?? []).filter((b) => {
-    if (!search) return true;
-    const term = search.toLowerCase();
-    return b.name.toLowerCase().includes(term) || b.code.toLowerCase().includes(term) || b.employeeType.toLowerCase().includes(term);
-  });
+  const searchedBenefits = useMemo(
+    () =>
+      (data?.benefits ?? []).filter((b) => {
+        if (!search) return true;
+        const term = search.toLowerCase();
+        return b.name.toLowerCase().includes(term) || b.code.toLowerCase().includes(term) || b.employeeType.toLowerCase().includes(term);
+      }),
+    [data, search],
+  );
+  const benefitFilters = useTableFilters(searchedBenefits, BENEFIT_FILTERS);
+  const filteredBenefits = benefitFilters.filtered;
+
+  // Petrol claims carry an employee id (org dims via the directory), a vehicle type and a travel date.
+  const directory = useEmployeeDirectory();
+  const petrolFilterDefs = useMemo<FilterDef<PetrolEntry>[]>(
+    () => [
+      ...(directory.byId.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (e) => directory.byId.get(e.employeeId)?.department },
+            { key: 'designation', label: 'Designations', get: (e) => directory.byId.get(e.employeeId)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (e) => directory.byId.get(e.employeeId)?.employeeType },
+          ] as FilterDef<PetrolEntry>[])
+        : []),
+      { key: 'vehicle', label: 'Vehicles', get: (e) => (e.vehicleType === 'CAR' ? 'Car' : e.vehicleType === 'BIKE' ? 'Bike' : '') },
+      { key: 'month', label: 'Months', get: (e) => monthKey(e.travelDate), format: formatMonthKey, sort: 'desc' },
+    ],
+    [directory],
+  );
+  const petrolFilters = useTableFilters(petrolTabs.filtered, petrolFilterDefs);
 
   return (
     <div className="space-y-4">
@@ -143,20 +177,23 @@ export default function BenefitsOverviewPage() {
         title="Benefit Components"
         count={loading ? undefined : filteredBenefits.length}
         actions={
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search benefit name, code, or employee type…"
-            className="w-full max-w-md rounded-lg border px-3 py-2 text-sm"
-            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {benefitFilters.controls}
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search benefit name, code, or employee type…"
+              className="w-full max-w-md rounded-lg border px-3 py-2 text-sm"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
+            />
+          </div>
         }
       >
         {loading ? (
           <div className="py-8 text-center" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
         ) : filteredBenefits.length === 0 ? (
-          <EmptyState title="No benefit components found" description={search ? 'Try a different search term.' : undefined} />
+          <EmptyState title="No benefit components found" description={search || benefitFilters.activeCount > 0 ? 'Try a different search term or clear the filters.' : undefined} />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredBenefits.map((b) => (
@@ -195,7 +232,10 @@ export default function BenefitsOverviewPage() {
           title="Petrol Expense Claims"
           count={petrolEntries.filter((e) => e.status === 'PENDING').length}
         >
-          <StatusFilterTabs tabs={petrolTabs} />
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <StatusFilterTabs tabs={petrolTabs} />
+            <div className="flex flex-wrap items-center gap-2">{petrolFilters.controls}</div>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -206,7 +246,7 @@ export default function BenefitsOverviewPage() {
                 </tr>
               </thead>
               <tbody>
-                {petrolTabs.filtered.map((e) => (
+                {petrolFilters.filtered.map((e) => (
                     <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)' }}>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                         {e.employeeName}
@@ -258,8 +298,8 @@ export default function BenefitsOverviewPage() {
                   ))}
               </tbody>
             </table>
-            {petrolTabs.filtered.length === 0 && (
-              <div className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>{petrolTabs.value ? `No ${petrolTabs.value} claims.` : 'No claims.'}</div>
+            {petrolFilters.filtered.length === 0 && (
+              <div className="py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>{petrolFilters.activeCount > 0 ? 'No claims match these filters.' : petrolTabs.value ? `No ${petrolTabs.value} claims.` : 'No claims.'}</div>
             )}
           </div>
         </SectionCard>

@@ -8,10 +8,12 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface DailyRow {
   id: number;
@@ -132,6 +134,32 @@ export default function AttendanceStatementReportPage() {
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
+  // Department / designation come from the row; employee type from the employee
+  // directory. Each employee row is a month, so the Exceptions flags mean
+  // "had at least one such day in the month".
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<EmpRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byCode.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType }] as FilterDef<EmpRow>[])
+      : []),
+    { key: 'status', label: 'Statuses', get: (r) => r.summary?.status },
+    {
+      key: 'exceptions',
+      label: 'Exceptions',
+      options: [
+        { value: 'late', label: 'Late', test: (r) => (r.summary?.lateMinutesTotal ?? 0) > 0 || r.dailyBreakdown.some((d) => d.lateMinutes > 0) },
+        { value: 'early', label: 'Early Out', test: (r) => (r.summary?.earlyOutMinutesTotal ?? 0) > 0 || r.dailyBreakdown.some((d) => d.earlyOutMinutes > 0) },
+        { value: 'lom', label: 'LOM', test: (r) => r.dailyBreakdown.some((d) => d.lomApprovalStatus !== '—' && d.lomApprovalStatus !== 'not_applicable') },
+        { value: 'ot', label: 'OT', test: (r) => (r.summary?.otMinutesTotal ?? 0) > 0 || r.dailyBreakdown.some((d) => d.otMinutesCalculated > 0) },
+        { value: 'missing', label: 'Missing Punch', test: (r) => r.missingPunchDays > 0 },
+      ],
+    },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
       const next = new Set(prev);
@@ -143,7 +171,7 @@ export default function AttendanceStatementReportPage() {
 
   const expandAll = () => {
     if (!data) return;
-    setExpandedRows(new Set(data.rows.map((r) => r.id)));
+    setExpandedRows(new Set(shownRows.map((r) => r.id)));
   };
 
   const collapseAll = () => setExpandedRows(new Set());
@@ -178,7 +206,7 @@ export default function AttendanceStatementReportPage() {
       {loading ? <div className="flex justify-center p-8"><Spinner /></div> : data ? (
         <SectionCard
           title="Statement"
-          count={data.employees}
+          count={shownRows.length}
           flush
           actions={
             <>
@@ -187,6 +215,9 @@ export default function AttendanceStatementReportPage() {
             </>
           }
         >
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+            {tableFilters.controls}
+          </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -208,9 +239,9 @@ export default function AttendanceStatementReportPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.rows.length === 0 ? (
-                  <tr><td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No attendance records for this period.</td></tr>
-                ) : data.rows.map((r) => (
+                {shownRows.length === 0 ? (
+                  <tr><td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.rows.length === 0 ? 'No attendance records for this period.' : 'No employees match the selected filters.'}</td></tr>
+                ) : shownRows.map((r) => (
                   <Fragment key={r.id}>
                     <tr className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]" style={{ borderTop: '1px solid var(--border-main)' }} onClick={() => toggleRow(r.id)}>
                       <td className="px-3 py-3 text-center"><Icon name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'} size={14} style={{ color: 'var(--primary)' }} /></td>

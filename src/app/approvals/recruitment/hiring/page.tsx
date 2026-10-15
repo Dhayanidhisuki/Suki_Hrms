@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface JobPostingRow {
   id: number;
@@ -24,6 +25,14 @@ interface JobPostingRow {
   createdAt: string;
 }
 
+// Department / Designation are on the row; Month is the posting's closing date.
+const POSTING_FILTERS: FilterDef<JobPostingRow>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.designation?.name },
+  { key: 'employmentType', label: 'Employment Types', get: (r) => r.employmentType },
+  { key: 'month', label: 'Closing Months', get: (r) => monthKey(r.closingDate), format: formatMonthKey, sort: 'desc' },
+];
+
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
 
 export default function HiringApprovalPage() {
@@ -32,11 +41,12 @@ export default function HiringApprovalPage() {
   const toast = useToast();
   const [approveRow, setApproveRow] = useState<JobPostingRow | null>(null);
   const [rejectRow, setRejectRow] = useState<JobPostingRow | null>(null);
+  const f = useTableFilters(records, POSTING_FILTERS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/recruitment/job-postings?status=Pending');
+      const res = await fetch('/api/recruitment/job-postings?status=Pending&limit=100');
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
       const json: { data: JobPostingRow[] } = await res.json();
       setRecords(json.data);
@@ -86,12 +96,14 @@ export default function HiringApprovalPage() {
         description="Job postings awaiting approval before being published (BRD §16.3.3)."
       />
 
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}
+
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="No job postings pending approval."
+        emptyMessage={f.activeCount > 0 ? 'No job postings match the filters.' : 'No job postings pending approval.'}
         renderRowActions={(row) => (
           <ApprovalActions onApprove={() => setApproveRow(row)} onReject={() => setRejectRow(row)} />
         )}

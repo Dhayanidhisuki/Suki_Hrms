@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import { Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 
@@ -55,6 +56,11 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 // Loan lifecycle: requested -> approved -> disbursed (active) -> closed, or rejected / written off.
 const LOAN_STATUSES = ['pending', 'approved', 'rejected', 'active', 'closed', 'written_off'];
 const LOAN_PILL_TONES = { active: 'default', closed: 'neutral', written_off: 'neutral' } as const;
+const LOAN_FILTER_DEFS: FilterDef<Loan>[] = [
+  { key: 'loanType', label: 'Loan Types', get: (l) => l.loanType.name },
+  // Month the loan was applied for.
+  { key: 'month', label: 'Months', get: (l) => monthKey(l.createdAt), format: formatMonthKey, sort: 'desc' },
+];
 const getLoanStatus = (l: { status: string }) => l.status;
 
 function money(v: string | number) {
@@ -69,6 +75,7 @@ export default function EssLoansPage() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(loans, getLoanStatus, { statuses: LOAN_STATUSES, tones: LOAN_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, LOAN_FILTER_DEFS);
 
   const [form, setForm] = useState({ loanTypeId: '', principal: '', tenureMonths: '', remarks: '' });
 
@@ -252,8 +259,9 @@ export default function EssLoansPage() {
           </SectionCard>
 
           <SectionCard title="My Applications &amp; Loans" count={loans.length} flush>
-            <div className="px-4 pt-3">
-              <StatusFilterTabs tabs={tabs} />
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
+              <StatusFilterTabs tabs={tabs} className="" />
+              {f.controls}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -270,10 +278,10 @@ export default function EssLoansPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {tabs.filtered.length === 0 && (
+                  {f.filtered.length === 0 && (
                     <tr><td colSpan={8} className="px-4 py-6 text-center" style={{ color: 'var(--text-muted)' }}>{tabs.value ? `No ${tabs.value.replace('_', ' ')} loans.` : 'No loan applications yet.'}</td></tr>
                   )}
-                  {tabs.filtered.map((l, idx) => {
+                  {f.filtered.map((l, idx) => {
                     const expanded = expandedId === l.id;
                     return (
                       <Fragment key={l.id}>

@@ -7,6 +7,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
 
 interface MyBenefit {
@@ -40,6 +41,13 @@ interface PetrolState {
   benefit: { code: string; name: string; bikeRatePerKm: number | null; carRatePerKm: number | null } | null;
   entries: PetrolEntry[];
 }
+
+const NO_ENTRIES: PetrolEntry[] = [];
+const PETROL_FILTER_DEFS: FilterDef<PetrolEntry>[] = [
+  { key: 'month', label: 'Months', get: (e) => monthKey(e.travelDate), format: formatMonthKey, sort: 'desc' },
+  { key: 'vehicle', label: 'Vehicles', get: (e) => e.vehicleType, format: (v) => (v === 'CAR' ? 'Car' : v === 'BIKE' ? 'Bike' : v) },
+  { key: 'status', label: 'Statuses', get: (e) => e.status, format: (v) => v.charAt(0) + v.slice(1).toLowerCase() },
+];
 
 const money = (v: number) =>
   v.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -85,6 +93,8 @@ export default function EssBenefitsPage() {
     fetchBenefits();
     fetchPetrol();
   }, [toast]);
+
+  const petrolFilters = useTableFilters(petrol?.entries ?? NO_ENTRIES, PETROL_FILTER_DEFS);
 
   const rateForVehicle = petrol?.benefit
     ? vehicleType === 'CAR'
@@ -247,6 +257,7 @@ export default function EssBenefitsPage() {
 
           {petrol.entries.length > 0 && (
             <div className="mt-4 overflow-x-auto">
+              <div className="mb-3 flex flex-wrap items-center gap-2">{petrolFilters.controls}</div>
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
@@ -256,7 +267,7 @@ export default function EssBenefitsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {petrol.entries.map((e) => (
+                  {petrolFilters.filtered.map((e) => (
                     <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)' }}>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{new Date(e.travelDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })}</td>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.vehicleType === 'CAR' ? 'Car' : e.vehicleType === 'BIKE' ? 'Bike' : '—'}</td>

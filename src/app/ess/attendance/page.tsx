@@ -36,6 +36,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { Button, DataTable, KPICard, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, toneColors, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
 import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, CalendarDays, Table2 } from 'lucide-react';
@@ -136,6 +137,24 @@ const DAY_STATUS_LABELS: Record<string, string> = {
 // Pill tones are looked up by the lower-cased status; same colours as the row badges.
 const DAY_PILL_TONES = { onduty: 'success', lop: 'danger', missingpunch: 'danger', permission: 'warning', late: 'warning' } as const;
 const getDayStatus = (d: { status: string }) => d.status;
+// Dropdown filters for the day tables. Both views are scoped to one month by their
+// own picker, so no Month filter; the rows are the user's own, so no org filters.
+// Exceptions overlap (a day can be Late and LOM), hence predicates. LOM mirrors
+// lomDisplay() (late + early-out) and OT mirrors otOf() (approved figure once decided).
+const DAY_FILTER_DEFS: FilterDef<DayRow>[] = [
+  { key: 'shift', label: 'Shifts', get: (d) => d.shiftMaster?.name },
+  {
+    key: 'exceptions',
+    label: 'Exceptions',
+    options: [
+      { value: 'late', label: 'Late', test: (d) => d.lateMinutes > 0 },
+      { value: 'earlyOut', label: 'Early Out', test: (d) => d.earlyOutMinutes > 0 },
+      { value: 'lom', label: 'LOM', test: (d) => d.lateMinutes + d.earlyOutMinutes > 0 },
+      { value: 'ot', label: 'OT', test: (d) => (d.otApprovalStatus === 'approved' ? (d.otMinutesApproved ?? 0) : d.otMinutesCalculated) > 0 },
+      { value: 'missingPunch', label: 'Missing Punch', test: (d) => d.status === 'MissingPunch' || !!d.inTime !== !!d.outTime },
+    ],
+  },
+];
 const presentDayStatuses = (rows: { status: string }[]) => DAY_STATUSES.filter((st) => rows.some((r) => r.status === st));
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -199,6 +218,7 @@ function ManagerAttendanceView() {
   const dayStatuses = useMemo(() => presentDayStatuses(days), [days]);
   const tabs = useStatusTabs(days, getDayStatus, { statuses: dayStatuses, labels: DAY_STATUS_LABELS, tones: DAY_PILL_TONES });
   const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
+  const f = useTableFilters(tabs.filtered, DAY_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -547,13 +567,14 @@ function ManagerAttendanceView() {
           </div>
         ) : (
           <>
-            <div className="px-2 pt-2">
-              <StatusFilterTabs tabs={tabs} />
+            <div className="flex flex-wrap items-center gap-2 px-2 pt-2 pb-3">
+              <StatusFilterTabs tabs={tabs} className="" />
+              {f.controls}
             </div>
             <div className="max-h-[520px] overflow-y-auto p-2">
               <DataTable
                 columns={timecardColumns}
-                data={tabs.filtered}
+                data={f.filtered}
                 emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} days this month.` : 'No attendance records for this month.'}
               />
             </div>
@@ -701,6 +722,7 @@ function EmployeeAttendanceView() {
   const dayStatuses = useMemo(() => presentDayStatuses(days), [days]);
   const tabs = useStatusTabs(days, getDayStatus, { statuses: dayStatuses, labels: DAY_STATUS_LABELS, tones: DAY_PILL_TONES });
   const tabLabel = tabs.items.find((i) => i.value === tabs.value)?.label ?? tabs.value;
+  const f = useTableFilters(tabs.filtered, DAY_FILTER_DEFS);
 
   const fetchMonthly = useCallback(async () => {
     const [curRes, wfhRes, leaveRes, permRes] = await Promise.all([
@@ -1125,10 +1147,13 @@ function EmployeeAttendanceView() {
              option: same status resolution (resolveDayMeta) the calendar
              cells use, so the two views can never disagree. */
           <div className="mt-4">
-            <StatusFilterTabs tabs={tabs} />
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <StatusFilterTabs tabs={tabs} className="" />
+              {f.controls}
+            </div>
             <DataTable
               columns={monthColumns}
-              data={tabs.filtered}
+              data={f.filtered}
               emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} days this month.` : 'No attendance records for this month.'}
             />
           </div>

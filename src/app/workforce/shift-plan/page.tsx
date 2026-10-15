@@ -15,6 +15,8 @@ import Link from 'next/link';
 import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, ConfirmDialog, OverlayModal, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ShiftPlanRow {
   employeeId: number;
@@ -85,6 +87,12 @@ const MoonIcon = () => (
   </svg>
 );
 
+/** One roster row (an employee and their days in the period) for the dropdown filters. */
+interface RosterEmployee {
+  employeeId: number;
+  days: ShiftPlanRow[];
+}
+
 export default function ShiftPlanPage() {
   const toast = useToast();
   const [view, setView] = useState<'week' | 'month'>('week');
@@ -147,15 +155,44 @@ export default function ShiftPlanPage() {
     return m;
   }, [plan]);
 
-  const employees = useMemo(() => {
+  const searchedEmployees = useMemo<RosterEmployee[]>(() => {
     const ids = Array.from(empMap.keys());
     const q = search.trim().toLowerCase();
-    if (!q) return ids;
-    return ids.filter((id) => {
-      const info = empMap.get(id)?.[0];
-      return info && `${info.employeeCode} ${info.employeeName}`.toLowerCase().includes(q);
-    });
+    const matched = !q
+      ? ids
+      : ids.filter((id) => {
+          const info = empMap.get(id)?.[0];
+          return info && `${info.employeeCode} ${info.employeeName}`.toLowerCase().includes(q);
+        });
+    return matched.map((employeeId) => ({ employeeId, days: empMap.get(employeeId) ?? [] }));
   }, [empMap, search]);
+
+  // Roster dropdowns: Department / Designation / Employee Type from the employee directory, and Shift
+  // (anyone rostered on that shift at some point in the period). KPI tiles keep counting the whole plan.
+  const directory = useEmployeeDirectory();
+  const rosterFilterDefs = useMemo<FilterDef<RosterEmployee>[]>(
+    () => [
+      ...(directory.byId.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byId.get(r.employeeId)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byId.get(r.employeeId)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+          ] as FilterDef<RosterEmployee>[])
+        : []),
+      ...(shifts.length > 0
+        ? ([
+            {
+              key: 'shift',
+              label: 'Shifts',
+              options: shifts.map((sh) => ({ value: String(sh.id), label: `${sh.code} — ${sh.name}`, test: (r: RosterEmployee) => r.days.some((d) => d.shiftMasterId === sh.id) })),
+            },
+          ] as FilterDef<RosterEmployee>[])
+        : []),
+    ],
+    [directory, shifts],
+  );
+  const rosterFilters = useTableFilters(searchedEmployees, rosterFilterDefs);
+  const employees = useMemo(() => rosterFilters.filtered.map((r) => r.employeeId), [rosterFilters.filtered]);
 
   // Date columns
   const dates: Date[] = useMemo(() => {
@@ -296,6 +333,8 @@ export default function ShiftPlanPage() {
             </span>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+          {rosterFilters.controls}
           <input
             type="text"
             value={search}
@@ -304,12 +343,13 @@ export default function ShiftPlanPage() {
             className="w-44 rounded-lg border px-3 py-1.5 text-xs focus:outline-none focus:ring-2"
             style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
           />
+          </div>
         </div>
 
         {loading ? (
           <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading shift plan…</div>
         ) : employees.length === 0 ? (
-          <EmptyState title="No employees to show" description={search ? 'No employee matches your filter.' : 'No active employees have a shift assignment in this period.'} />
+          <EmptyState title="No employees to show" description={search || rosterFilters.activeCount > 0 ? 'No employee matches your filter.' : 'No active employees have a shift assignment in this period.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>

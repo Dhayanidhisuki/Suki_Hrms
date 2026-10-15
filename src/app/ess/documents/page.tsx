@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 
 interface DocType {
@@ -89,6 +90,16 @@ export default function EssDocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const presentStatuses = useMemo(() => DOC_STATUSES.filter((st) => docs.some((d) => d.verificationStatus === st)), [docs]);
   const tabs = useStatusTabs(docs, getDocStatus, { statuses: presentStatuses, labels: DOC_STATUS_LABELS, tones: DOC_PILL_TONES });
+
+  // Rows carry only the type code/name; the category lives on the type list.
+  const filterDefs = useMemo<FilterDef<DocRow>[]>(() => {
+    const categoryByCode = new Map(types.map((t) => [t.code, t.category]));
+    return [
+      { key: 'type', label: 'Document Types', get: (d) => d.documentTypeName },
+      { key: 'category', label: 'Categories', get: (d) => categoryByCode.get(d.documentTypeCode) },
+    ];
+  }, [types]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // The platform document API takes ownerEntityId explicitly (HR also uses
   // it to act on other employees' documents), so the client needs its own
@@ -267,11 +278,14 @@ export default function EssDocumentsPage() {
         </div>
       ) : (
         <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} documents.` : 'No documents uploaded yet.'}
           renderRowActions={(d) => (
             <>

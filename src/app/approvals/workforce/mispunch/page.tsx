@@ -14,6 +14,9 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface MispunchRow {
@@ -37,6 +40,13 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+// Department / Designation / Employee Type come from the employee directory;
+// Month comes from the request itself.
+const mispunchOrg = (dir: EmployeeDirectory, r: MispunchRow) => dir.byCode.get(r.employee.employeeCode);
+const MISPUNCH_FILTERS: FilterDef<MispunchRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+];
 
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
@@ -93,6 +103,7 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
   // confirmation. Keep it in place showing its new status; it leaves the
   // queue on the next load, and "My Approval History" holds it after that.
   const [actioned, setActioned] = useState<Record<number, string>>({});
+  const f = useApprovalFilters(records, mispunchOrg, MISPUNCH_FILTERS);
 
   if (!visible) return null;
 
@@ -133,12 +144,13 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
       count={loading ? undefined : records.length}
       flush
     >
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="Nothing pending here."
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         highlightKey={highlightKey}
         renderRowActions={(row) =>
           actioned[row.id] ? (
@@ -201,6 +213,7 @@ const getMispunchStatus = (r: MispunchRow) => r.status;
 function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useMispunchQueue('actioned');
   const tabs = useStatusTabs(records, getMispunchStatus, { statuses: HIST_STATUSES, labels: STATUS_LABEL, tones: HIST_TONES });
+  const f = useApprovalFilters(tabs.filtered, mispunchOrg, MISPUNCH_FILTERS);
   if (!visible) return null;
 
   const columns: Column<MispunchRow>[] = [
@@ -230,10 +243,11 @@ function MispunchHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <div className="px-4 pt-3">
-        <StatusFilterTabs tabs={tabs} />
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
+      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} requests.` : 'You have not actioned any requests yet.'} highlightKey={highlightKey} />
     </SectionCard>
   );
 }
