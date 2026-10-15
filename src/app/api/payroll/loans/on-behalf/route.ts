@@ -8,6 +8,12 @@
  *     disburse from Payroll > Loans.
  *
  * GET  → { canApproveNow, employees: [{ id, label }], loanTypes: [...] }
+ * GET ?view=raised      → { data } loans this login raised for others (HR / admin: every
+ *                         loan raised on someone's behalf), with who raised each
+ * GET ?view=annotations → { raisedBy: { [loanId]: name } } for the approval list
+ *                         (needs payroll.processing.view)
+ * GET ?view=for-me      → { raisedBy: { [loanId]: name } } the login's own loans that
+ *                         someone else raised
  * POST { employeeId, loanTypeId, principal, tenureMonths, remarks?, approveNow? }
  *   Same checks as the employee's own application (ESS > My Loans): loan
  *   type limits, one open loan per type, Approval Chain start, Hold block.
@@ -45,10 +51,68 @@ async function callerScope(request: NextRequest, companyId: number) {
   return { userId, isHr, where };
 }
 
+/** Loans raised on someone else's behalf (requester ≠ the employee's own login), with the requester's name. */
+async function onBehalfLoans(where: Record<string, unknown>) {
+  const loans = await prisma.loan.findMany({
+    where: { ...where, requestedByUserId: { not: null } },
+    include: {
+      employee: { select: { userId: true, oldEmployeeCode: true, employeeCode: true, firstName: true, lastName: true } },
+      loanType: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 300,
+  });
+  const raised = loans.filter((l) => l.requestedByUserId !== l.employee.userId);
+  const userIds = [...new Set(raised.map((l) => l.requestedByUserId!))];
+  const users = userIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, email: true, employee: { select: { firstName: true, lastName: true } } },
+      })
+    : [];
+  const nameOf = new Map(users.map((u) => [u.id, u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email]));
+  return raised.map((l) => ({ loan: l, raisedBy: nameOf.get(l.requestedByUserId!) ?? 'Another user' }));
+}
+
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const view = request.nextUrl.searchParams.get('view');
+
+  if (view === 'annotations') {
+    const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
+    if (permErr) return permErr;
+    const rows = await onBehalfLoans({ companyId: scope.companyId });
+    return NextResponse.json({ raisedBy: Object.fromEntries(rows.map((r) => [r.loan.id, r.raisedBy])) });
+  }
+
+  const userId = Number(request.headers.get('x-user-id')) || 0;
+  if (view === 'for-me') {
+    const own = userId ? await resolveOwnEmployeeId(userId) : null;
+    if (!own) return NextResponse.json({ raisedBy: {} });
+    const rows = await onBehalfLoans({ companyId: scope.companyId, employeeId: own });
+    return NextResponse.json({ raisedBy: Object.fromEntries(rows.map((r) => [r.loan.id, r.raisedBy])) });
+  }
+
   const { isHr, where } = await callerScope(request, scope.companyId);
+  if (view === 'raised') {
+    const rows = await onBehalfLoans(isHr ? { companyId: scope.companyId } : { companyId: scope.companyId, requestedByUserId: userId });
+    return NextResponse.json({
+      data: rows.map(({ loan: l, raisedBy }) => ({
+        id: l.id,
+        code: l.code,
+        status: l.status,
+        principal: l.principal,
+        installmentAmount: l.installmentAmount,
+        tenureMonths: l.tenureMonths,
+        createdAt: l.createdAt,
+        rejectionReason: l.rejectionReason,
+        employee: `${l.employee.oldEmployeeCode ?? l.employee.employeeCode} — ${l.employee.firstName} ${l.employee.lastName}`.trim(),
+        loanType: l.loanType.name,
+        raisedBy,
+      })),
+    });
+  }
   const [employees, loanTypes] = await Promise.all([
     where
       ? prisma.employee.findMany({
