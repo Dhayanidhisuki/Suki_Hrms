@@ -10,6 +10,9 @@
  *     payroll already run for this company, calculates a month-wise
  *     arrear. The arrear (if any) is included in the response so the UI
  *     can point straight to the Arrears page.
+ * A revision submitted while approvers are set on Masters > Approval Chain
+ * follows those approvers instead (e.g. Reporting Manager → HR → Company
+ * Admin); the last one applies the revision.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,6 +23,8 @@ import { applySalaryRevision } from '@/lib/salaryRevisioning';
 import { calculateArrear } from '@/lib/arrearCalculation';
 import { logActivity } from '@/lib/activity-log';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
+import { REVISION_PENDING_STATUSES, revisionStatusForStage } from '@/lib/salaryRevisionChain';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -32,9 +37,33 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     include: { components: true, employee: { select: { id: true } } },
   });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!REVISION_PENDING_STATUSES.includes(record.status)) {
+    return NextResponse.json({ error: `Cannot approve a revision in ${record.status} status.` }, { status: 409 });
+  }
+
+  // ── Masters > Approval Chain ───────────────────────────────────────────
+  const step = await decideChainApproval(
+    scope.companyId,
+    'SALARY_REVISION',
+    { currentStage: record.approvalStage, status: 'pending_hr' },
+    { request, userId: performedByUserId ?? 0, subjectEmployeeId: record.employeeId, hrPermission: 'payroll.revision.approve', managerLevel: 'any' }
+  );
+  if (step.kind === 'forbidden') return NextResponse.json({ error: step.message }, { status: 403 });
+  if (step.kind === 'advance') {
+    const updated = await prisma.salaryRevisionRequest.update({
+      where: { id: record.id },
+      data: {
+        status: await revisionStatusForStage(scope.companyId, step.stage),
+        approvalStage: step.stage,
+        managerActionByUserId: performedByUserId,
+        managerActionAt: new Date(),
+      },
+    });
+    return NextResponse.json({ message: `Approved, forwarded to ${step.label}`, data: updated });
+  }
 
   // ── Stage 1: Manager approval ──────────────────────────────────────────
-  if (record.status === 'PENDING_MANAGER') {
+  if (step.kind === 'legacy' && record.status === 'PENDING_MANAGER') {
     const ownEmployeeId = await resolveOwnEmployeeId(performedByUserId ?? 0);
     if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
       return NextResponse.json(
@@ -53,60 +82,55 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ message: 'Approved by manager, forwarded to HR', data: updated });
   }
 
-  // ── Stage 2: HR approval ───────────────────────────────────────────────
-  if (record.status === 'PENDING_HR') {
+  // ── Stage 2: HR approval (or the last chain approver) ──────────────────
+  if (step.kind === 'legacy') {
     const permErr = await checkSpecificPermission(request, 'payroll.revision.approve');
     if (permErr) return permErr;
-
-    try {
-      await prisma.$transaction(async (tx) => {
-        const revision = await applySalaryRevision(tx, {
-          employeeId: record.employeeId,
-          grossSalary: Number(record.revisedGross),
-          effectiveFrom: record.effectiveFrom,
-          components: record.components.map((c) => ({ salaryComponentId: c.salaryComponentId, amount: Number(c.revisedAmount) })),
-          performedByUserId,
-        });
-
-        await tx.salaryRevisionRequest.update({
-          where: { id: record.id },
-          data: {
-            status: 'APPROVED',
-            appliedRevisionId: revision.id,
-            approvedByUserId: performedByUserId,
-            approvedAt: new Date(),
-          },
-        });
-
-        await logActivity(tx, {
-          employeeId: record.employeeId,
-          activityType: 'salary_revised',
-          module: 'salary',
-          performedByUserId,
-          newValue: { grossSalary: record.revisedGross, effectiveFrom: record.effectiveFrom, revisionRequestId: record.id },
-          relatedRecordId: revision.id,
-        });
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes('Overlap detected') || message.includes('must be effective after')) {
-        return NextResponse.json({ error: message }, { status: 409 });
-      }
-      throw err;
-    }
-
-    const arrear = await calculateArrear(record.id);
-
-    const updated = await prisma.salaryRevisionRequest.findUnique({
-      where: { id: record.id },
-      include: { arrear: true },
-    });
-
-    return NextResponse.json({ revision: updated, arrear });
   }
 
-  return NextResponse.json(
-    { error: `Cannot approve a revision in ${record.status} status.` },
-    { status: 409 }
-  );
+  try {
+    await prisma.$transaction(async (tx) => {
+      const revision = await applySalaryRevision(tx, {
+        employeeId: record.employeeId,
+        grossSalary: Number(record.revisedGross),
+        effectiveFrom: record.effectiveFrom,
+        components: record.components.map((c) => ({ salaryComponentId: c.salaryComponentId, amount: Number(c.revisedAmount) })),
+        performedByUserId,
+      });
+
+      await tx.salaryRevisionRequest.update({
+        where: { id: record.id },
+        data: {
+          status: 'APPROVED',
+          appliedRevisionId: revision.id,
+          approvedByUserId: performedByUserId,
+          approvedAt: new Date(),
+        },
+      });
+
+      await logActivity(tx, {
+        employeeId: record.employeeId,
+        activityType: 'salary_revised',
+        module: 'salary',
+        performedByUserId,
+        newValue: { grossSalary: record.revisedGross, effectiveFrom: record.effectiveFrom, revisionRequestId: record.id },
+        relatedRecordId: revision.id,
+      });
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('Overlap detected') || message.includes('must be effective after')) {
+      return NextResponse.json({ error: message }, { status: 409 });
+    }
+    throw err;
+  }
+
+  const arrear = await calculateArrear(record.id);
+
+  const updated = await prisma.salaryRevisionRequest.findUnique({
+    where: { id: record.id },
+    include: { arrear: true },
+  });
+
+  return NextResponse.json({ revision: updated, arrear });
 }

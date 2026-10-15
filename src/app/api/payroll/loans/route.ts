@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { chainStart } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
 import { loanSchema } from '@/lib/validations/master';
 
@@ -69,9 +70,12 @@ export async function POST(request: NextRequest) {
   }
 
   const userId = Number(request.headers.get('x-user-id'));
+  // Masters > Approval Chain: with Loan approvers set, start at Approver 1.
+  const chain = await chainStart(scope.companyId, 'LOAN', parsed.data.employeeId);
   const record = await prisma.loan.create({
     data: {
       ...parsed.data,
+      ...(chain ? { approvalStage: chain.stage } : {}),
       companyId: scope.companyId,
       outstandingBalance: parsed.data.principal,
       firstDeductionMonth: parsed.data.firstDeductionMonth ?? null,

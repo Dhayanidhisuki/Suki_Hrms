@@ -9,10 +9,11 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Button, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast } from '@/components/ui';
 import { APPROVAL_FLOWS, approvalPageFor, type ApprovalFlowDef } from '@/lib/approvalFlows';
+import type { PendingItem } from '@/lib/approvalFlowAccess';
 
 type ApproverType = 'REPORTING_MANAGER' | 'HR' | 'ROLE' | 'SPECIFIC_USER';
 
@@ -52,6 +53,9 @@ export default function ApprovalChainConfigPage() {
   // Live / Hold per flow, requests pending per flow, and the flows ticked for a bulk action.
   const [statuses, setStatuses] = useState<Record<string, 'LIVE' | 'HOLD'>>({});
   const [pending, setPending] = useState<Record<string, number>>({});
+  // The flow whose "N pending" list is open, and that list.
+  const [openPending, setOpenPending] = useState<string | null>(null);
+  const [pendingList, setPendingList] = useState<{ code: string; total: number; data: PendingItem[] } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [switching, setSwitching] = useState(false);
 
@@ -200,6 +204,24 @@ export default function ApprovalChainConfigPage() {
     APPROVAL_FLOWS.filter((f) => f.group === group && (!q || f.label.toLowerCase().includes(q) || f.group.toLowerCase().includes(q)));
   const configuredCount = APPROVAL_FLOWS.filter((f) => (byFlow.get(f.code) ?? []).length > 0).length;
   const holdCount = APPROVAL_FLOWS.filter((f) => statusOf(f.code) === 'HOLD').length;
+  const togglePending = async (code: string) => {
+    if (openPending === code) {
+      setOpenPending(null);
+      return;
+    }
+    setOpenPending(code);
+    setPendingList(null);
+    try {
+      const res = await fetch(`/api/masters/approval-chain/pending?module=${code}`);
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? 'Could not load pending requests');
+      setPendingList({ code, total: j.total ?? 0, data: j.data ?? [] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not load pending requests');
+      setOpenPending(null);
+    }
+  };
+
   const pendingTotal = Object.values(pending).reduce((a, n) => a + n, 0);
   const flowsWithPending = APPROVAL_FLOWS.filter((f) => (pending[f.code] ?? 0) > 0).length;
   const shownCodes = GROUPS.flatMap((g) => visibleFlows(g).map((f) => f.code));
@@ -318,8 +340,8 @@ export default function ApprovalChainConfigPage() {
                       const chain = byFlow.get(f.code) ?? [];
                       const blank = <span style={{ color: 'var(--text-muted)' }}>—</span>;
                       return (
+                        <Fragment key={f.code}>
                         <tr
-                          key={f.code}
                           className="border-b last:border-b-0"
                           style={{ borderColor: 'var(--border-main)', backgroundColor: statusOf(f.code) === 'HOLD' ? 'color-mix(in srgb, var(--color-danger) 5%, transparent)' : undefined }}
                         >
@@ -338,11 +360,24 @@ export default function ApprovalChainConfigPage() {
                           </td>
                           <td className={cell}>
                             {statusOf(f.code) === 'HOLD' ? <StatusBadge tone="danger">Blocked</StatusBadge> : <StatusBadge tone="success">Connected</StatusBadge>}
-                            {(pending[f.code] ?? 0) > 0 && (
-                              <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }} title="Requests waiting for a decision — the flow can't be blocked until they are cleared">
-                                {pending[f.code]} pending
-                              </span>
-                            )}
+                            {/* Every flow whose requests are counted shows its pending total, 0 included. */}
+                            {pending[f.code] != null &&
+                              (pending[f.code] > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => togglePending(f.code)}
+                                  aria-expanded={openPending === f.code}
+                                  className="ml-2 text-[11px] font-semibold underline-offset-2 hover:underline"
+                                  style={{ color: 'var(--color-warning)' }}
+                                  title="Show the requests waiting for a decision — the flow can't be blocked until they are cleared"
+                                >
+                                  {pending[f.code].toLocaleString('en-IN')} pending {openPending === f.code ? '▴' : '▾'}
+                                </button>
+                              ) : (
+                                <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }} title="Nothing waiting for a decision">
+                                  0 pending
+                                </span>
+                              ))}
                           </td>
                           {Array.from({ length: approverCols }, (_, i) =>
                             chain.length ? (
@@ -370,6 +405,14 @@ export default function ApprovalChainConfigPage() {
                             </Button>
                           </td>
                         </tr>
+                        {openPending === f.code && (
+                          <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                            <td colSpan={approverCols + 5} className="px-4 py-3">
+                              <PendingList flow={f} list={pendingList?.code === f.code ? pendingList : null} />
+                            </td>
+                          </tr>
+                        )}
+                        </Fragment>
                       );
                     })}
                   </tbody>
@@ -470,6 +513,57 @@ export default function ApprovalChainConfigPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The requests waiting in one flow, opened from its "N pending". */
+function PendingList({ flow, list }: { flow: ApprovalFlowDef; list: { total: number; data: PendingItem[] } | null }) {
+  if (!list) return <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Loading pending requests…</p>;
+  const page = approvalPageFor(flow.code);
+  const th = 'px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide';
+  const td = 'px-3 py-1.5 text-xs';
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+          {flow.label} — {list.total.toLocaleString('en-IN')} waiting
+          {list.data.length < list.total && (
+            <span className="font-normal" style={{ color: 'var(--text-muted)' }}> · newest {list.data.length} shown</span>
+          )}
+        </p>
+        {page && (
+          <Link href={page} className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+            Open approval page →
+          </Link>
+        )}
+      </div>
+      <div className="max-h-72 overflow-auto rounded-md border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <table className="w-full">
+          <thead className="sticky top-0" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+            <tr>
+              <th className={th}>#</th>
+              <th className={th}>Employee / request</th>
+              <th className={th}>For</th>
+              <th className={th}>Status</th>
+              <th className={th}>Details</th>
+              <th className={th}>Raised on</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.map((r, i) => (
+              <tr key={`${r.id}-${i}`} className="border-t" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                <td className={td} style={{ color: 'var(--text-muted)' }}>{i + 1}</td>
+                <td className={td}>{r.who ?? `#${r.id}`}</td>
+                <td className={td}>{r.date ?? '—'}</td>
+                <td className={td}>{r.status ? <StatusBadge tone="warning">{r.status.replace(/_/g, ' ')}</StatusBadge> : '—'}</td>
+                <td className={`${td} max-w-xs truncate`} title={r.detail ?? undefined}>{r.detail ?? '—'}</td>
+                <td className={td}>{r.raisedAt ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

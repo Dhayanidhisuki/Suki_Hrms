@@ -27,9 +27,9 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'WFH', label: 'Work From Home', group: 'Workforce', defaults: RM_HR, wired: true },
   { code: 'PERMISSION', label: 'Permission', group: 'Workforce', defaults: RM_HR, wired: true },
   { code: 'OT', label: 'Overtime', group: 'Workforce', defaults: RM_HR, wired: true },
-  { code: 'OT_CONVERSION', label: 'OT ↔ Comp-Off Conversion', group: 'Workforce', defaults: HR },
-  { code: 'COMP_OFF', label: 'Comp-Off Claim', group: 'Workforce', defaults: HR },
-  { code: 'LOM', label: 'LOM (Loss of Minutes)', group: 'Workforce', defaults: HR },
+  { code: 'OT_CONVERSION', label: 'OT ↔ Comp-Off Conversion', group: 'Workforce', defaults: HR, wired: true },
+  { code: 'COMP_OFF', label: 'Comp-Off Claim', group: 'Workforce', defaults: HR, wired: true },
+  { code: 'LOM', label: 'LOM (Loss of Minutes)', group: 'Workforce', defaults: HR, wired: true },
   { code: 'SHIFT_CHANGE', label: 'Shift Change', group: 'Workforce', defaults: RM_HR, wired: true },
   // Employees
   { code: 'EMP_CONFIRMATION', label: 'Confirmation', group: 'Employees', defaults: RM_HR },
@@ -43,8 +43,8 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'RECRUIT_JOINING', label: 'Employee Joining', group: 'Recruitment', defaults: HR },
   // Payroll
   { code: 'PAYROLL_RUN', label: 'Salary Processing', group: 'Payroll', defaults: HR },
-  { code: 'SALARY_REVISION', label: 'Salary Revision / Increment', group: 'Payroll', defaults: RM_HR },
-  { code: 'LOAN', label: 'Loan', group: 'Payroll', defaults: HR },
+  { code: 'SALARY_REVISION', label: 'Salary Revision / Increment', group: 'Payroll', defaults: RM_HR, wired: true },
+  { code: 'LOAN', label: 'Loan', group: 'Payroll', defaults: HR, wired: true },
   { code: 'OTHER_INCENTIVE', label: 'Double Machine & Other Incentives', group: 'Payroll', defaults: ['HR', 'Company Admin'] },
   { code: 'PERFORMANCE_INCENTIVE', label: 'Performance Incentive', group: 'Payroll', defaults: ['HR', 'Company Admin'] },
   { code: 'FULL_AND_FINAL', label: 'Full & Final Settlement', group: 'Payroll', defaults: HR },

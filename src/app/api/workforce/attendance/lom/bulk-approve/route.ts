@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { computeLomMinutes, type LomConfigLite } from '@/lib/attendanceCalc';
@@ -21,8 +22,8 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  // Checked per record: Masters > Approval Chain may name someone else for LOM.
   const permErr = await checkSpecificPermission(request, 'workforce.ot.approve');
-  if (permErr) return permErr;
 
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
@@ -70,6 +71,19 @@ export async function POST(request: NextRequest) {
       if (await checkMonthNotFrozen(record.employeeId, record.date)) {
         results.push({ id: record.id, status: 'skipped', message: 'Month is locked' });
         skipped++;
+        continue;
+      }
+      // Masters > Approval Chain first; otherwise the built-in HR step.
+      const step = await decideChainApproval(record.employee.companyId, 'LOM', { currentStage: record.lomApprovalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+      if (step.kind === 'forbidden' || (step.kind === 'legacy' && permErr)) {
+        results.push({ id: record.id, status: 'skipped', message: step.kind === 'forbidden' ? step.message : 'HR permission required' });
+        skipped++;
+        continue;
+      }
+      if (step.kind === 'advance') {
+        await prisma.dailyAttendance.update({ where: { id: record.id }, data: { lomApprovalStage: step.stage } });
+        results.push({ id: record.id, status: 'ok', message: `Forwarded to ${step.label}` });
+        approved++;
         continue;
       }
       const approvedMinutes = computeLomMinutes(
