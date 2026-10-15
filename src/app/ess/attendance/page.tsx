@@ -717,6 +717,14 @@ function EmployeeAttendanceView() {
 
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  // Superadmin per-company opt-in for the in-app GPS + camera punch card —
+  // hidden entirely for companies that haven't enabled it.
+  const [hrmsPunchEnabled, setHrmsPunchEnabled] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => { if (!cancelled) setHrmsPunchEnabled(!!me?.hrmsAttendancePunchEnabled); });
+    return () => { cancelled = true; };
+  }, []);
   // Filters on the stored day status (the calendar's WFH / pending-leave
   // overlays are display-only and not statuses of their own).
   const dayStatuses = useMemo(() => presentDayStatuses(days), [days]);
@@ -1042,6 +1050,17 @@ function EmployeeAttendanceView() {
           </>
         }
       />
+
+      {hrmsPunchEnabled && (
+        <Link
+          href="/ess/attendance-punch"
+          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition hover:opacity-80"
+          style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+        >
+          <span>Punch in or out for today on the Attendance Punch page</span>
+          <span aria-hidden>→</span>
+        </Link>
+      )}
 
       {/* KPI row — day counts for whichever period/scope is selected, not a
           fixed "today": the header above already says which month/year is

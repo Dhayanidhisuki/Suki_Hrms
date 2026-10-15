@@ -19,4 +19,10 @@ export const companySchema = z.object({
   phone: z.string().max(30).optional().nullable(),
   email: z.string().max(120).optional().nullable(),
   isActive: z.boolean().default(true),
+  // Which attendance capture methods this company allows to contribute.
+  // Biometric/app default on (existing companies already run on one or
+  // both today); hrms is a new capability, default off.
+  biometricSyncEnabled: z.boolean().default(true),
+  appSyncEnabled: z.boolean().default(true),
+  hrmsAttendancePunchEnabled: z.boolean().default(false),
 });

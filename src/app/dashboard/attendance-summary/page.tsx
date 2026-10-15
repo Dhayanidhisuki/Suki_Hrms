@@ -19,6 +19,9 @@ import {
   ReportDonutChart,
 } from '@/components/ui/ReportCharts';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface AttendanceSummaryReport {
   period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
@@ -61,6 +64,24 @@ interface AttendanceSummaryReport {
   }>;
 }
 
+type EmployeeSummary = AttendanceSummaryReport['employees'][number];
+
+const EMPLOYEE_EXTRA_FILTERS: FilterDef<EmployeeSummary>[] = [
+  { key: 'status', label: 'Statuses', width: 'w-44', get: (e) => e.status },
+  {
+    key: 'exceptions',
+    label: 'Exceptions',
+    width: 'w-44',
+    options: [
+      { value: 'absent', label: 'Absent', test: (e) => (e.absentDays ?? 0) > 0 },
+      { value: 'lop', label: 'LOP', test: (e) => e.lopDays > 0 },
+      { value: 'ot', label: 'OT', test: (e) => e.otMinutes > 0 },
+      { value: 'late', label: 'Late', test: (e) => e.lateMinutes > 0 },
+      { value: 'earlyOut', label: 'Early Out', test: (e) => e.earlyOutMinutes > 0 },
+    ],
+  },
+];
+
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -86,6 +107,15 @@ export default function AttendanceSummaryDashboardPage() {
   const [data, setData] = useState<AttendanceSummaryReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Employee rows carry the employee code (new or old); org dimensions resolve through the directory by code.
+  const dir = useEmployeeDirectory();
+  const employeeRows = useMemo(() => data?.employees ?? [], [data]);
+  const filterDefs = useMemo(
+    () => [...orgFilterDefs<EmployeeSummary>(dir, (e) => dir.byCode.get(e.employeeCode)), ...EMPLOYEE_EXTRA_FILTERS],
+    [dir],
+  );
+  const f = useTableFilters(employeeRows, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -278,10 +308,13 @@ export default function AttendanceSummaryDashboardPage() {
           <SectionCard
             title="Employee Breakdown"
             actions={
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{data.employees.length} employees</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {f.activeCount > 0 ? `${f.filtered.length} of ${data.employees.length}` : data.employees.length} employees
+              </span>
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">{f.controls}</div>
             <div className="overflow-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -298,7 +331,7 @@ export default function AttendanceSummaryDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-main)]">
-                  {data.employees.map((e) => (
+                  {f.filtered.map((e) => (
                     <tr key={e.employeeCode} className="transition-colors hover:bg-[var(--bg-hover)]">
                       <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>

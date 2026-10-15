@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
 import { DataTable, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
@@ -210,15 +210,31 @@ function initials(e: { firstName: string; lastName: string }): string {
   return `${e.firstName?.[0] ?? ''}${e.lastName?.[0] ?? ''}`.toUpperCase() || '?';
 }
 
-/** Small "App"/"Bio" tag under a punch time when the merge recorded which feed supplied it. */
-function SourceTag({ source }: { source: string | null }) {
+const ENDPOINT_SOURCE_LABELS: Record<string, string> = { app: 'App', biometric: 'Bio', hrms: 'HRMS' };
+
+/**
+ * Small "App"/"Bio"/"HRMS" tag under a punch time when the merge recorded
+ * which feed supplied it. An 'hrms' tag is clickable — it's the only source
+ * with a liveness selfie behind it, so `onViewPhoto` opens that evidence.
+ */
+function SourceTag({ source, onViewPhoto }: { source: string | null; onViewPhoto?: () => void }) {
   if (!source) return null;
-  const label = source === 'app' ? 'App' : source === 'biometric' ? 'Bio' : source;
+  const label = ENDPOINT_SOURCE_LABELS[source] ?? source;
+  const tagStyle = { borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' };
+  if (source === 'hrms' && onViewPhoto) {
+    return (
+      <button
+        onClick={onViewPhoto}
+        title="View the camera check captured for this punch"
+        className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 rounded border px-1 text-[10px] font-medium hover:opacity-70"
+        style={tagStyle}
+      >
+        {label} <Camera className="h-2.5 w-2.5" />
+      </button>
+    );
+  }
   return (
-    <span
-      className="mt-0.5 inline-block rounded border px-1 text-[10px] font-medium"
-      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
-    >
+    <span className="mt-0.5 inline-block rounded border px-1 text-[10px] font-medium" style={tagStyle}>
       {label}
     </span>
   );
@@ -291,6 +307,25 @@ export default function DailyAttendancePage() {
   const [whyRow, setWhyRow] = useState<AttendanceRow | null>(null);
   const [whyLoading, setWhyLoading] = useState(false);
   const [whyResult, setWhyResult] = useState<WhyResult | null>(null);
+
+  // Liveness selfie(s) from an HRMS-sourced punch — fetched on demand so the
+  // list response never has to carry base64 photos for every row.
+  const [photoRow, setPhotoRow] = useState<AttendanceRow | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoResult, setPhotoResult] = useState<{ inPhoto: string | null; outPhoto: string | null } | null>(null);
+
+  const fetchHrmsPhotos = useCallback(async (row: AttendanceRow) => {
+    setPhotoRow(row);
+    setPhotoLoading(true);
+    setPhotoResult(null);
+    try {
+      const res = await fetch(`/api/workforce/attendance/hrms-punch-photo?employeeId=${row.employeeId}&date=${row.date.slice(0, 10)}`);
+      const json = await res.json();
+      if (res.ok) setPhotoResult({ inPhoto: json.inPhoto, outPhoto: json.outPhoto });
+    } finally {
+      setPhotoLoading(false);
+    }
+  }, []);
 
   /**
    * Cross-queries the HR-facing mispunch/permission/leave endpoints for one
@@ -857,7 +892,7 @@ export default function DailyAttendancePage() {
       render: (r) => (
         <span className="inline-flex flex-col whitespace-nowrap">
           {formatWallClockTime(r.inTime)}
-          <SourceTag source={r.inTime ? r.inSource : null} />
+          <SourceTag source={r.inTime ? r.inSource : null} onViewPhoto={r.inSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
         </span>
       ),
     },
@@ -869,7 +904,7 @@ export default function DailyAttendancePage() {
           return (
             <span className="inline-flex flex-col whitespace-nowrap">
               {formatWallClockTime(r.outTime)}
-              <SourceTag source={r.outSource} />
+              <SourceTag source={r.outSource} onViewPhoto={r.outSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
             </span>
           );
         }
@@ -1318,6 +1353,41 @@ export default function DailyAttendancePage() {
               <Link href={`/approvals/workforce/permission?employeeId=${whyRow?.employeeId}`} className="inline-flex items-center gap-1 hover:underline" style={{ color: 'var(--primary)' }}>
                 Full permission history <ExternalLink size={12} />
               </Link>
+            </div>
+          </div>
+        )}
+      </OverlayModal>
+
+      <OverlayModal
+        open={photoRow !== null}
+        onClose={() => { setPhotoRow(null); setPhotoResult(null); }}
+        title="HRMS punch — camera check"
+        subtitle={photoRow ? `${photoRow.employee.employeeCode} — ${photoRow.employee.firstName} ${photoRow.employee.lastName} · ${isoDateLabel(photoRow.date)}` : undefined}
+        size="md"
+      >
+        {photoLoading || !photoResult ? (
+          <p className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</p>
+        ) : !photoResult.inPhoto && !photoResult.outPhoto ? (
+          <p className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>No camera check on file for this punch.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 py-2">
+            <div className="flex flex-col items-center gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch In</p>
+              {photoResult.inPhoto ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photoResult.inPhoto} alt="Punch in camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Not captured</p>
+              )}
+            </div>
+            <div className="flex flex-col items-center gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Punch Out</p>
+              {photoResult.outPhoto ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photoResult.outPhoto} alt="Punch out camera check" className="w-full rounded-lg border object-cover" style={{ borderColor: 'var(--border-main)' }} />
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Not captured</p>
+              )}
             </div>
           </div>
         )}

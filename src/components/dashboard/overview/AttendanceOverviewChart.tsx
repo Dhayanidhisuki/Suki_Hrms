@@ -320,30 +320,39 @@ function renderBarLabel(
     ) {
       return null;
     }
+    // Recharts hands negative-value bars a negative-height viewBox — the
+    // same normalisation CapsuleBar does, so the maths below always sees
+    // the capsule's real box.
+    let { x, y, width, height } = { x: vb.x, y: vb.y, width: vb.width, height: vb.height };
+
+    if (height < 0) { y += height; height = -height; }
+    if (width < 0) { x += width; width = -width; }
+    // Inside labels must fit within the pill's straight body — the capsule
+    // can be ~13px wide, far narrower than a 3-char value, so width AND
+    // height both gate "inside"; anything smaller renders outside instead
+    // of spilling over the rounded cap.
+    const capR = Math.min(width, height) / 2;
     const horizontal = side === 'right' || side === 'left';
-    const inside = (horizontal ? vb.width : vb.height) >= (horizontal ? 30 : 24);
-    let x: number;
-    let y: number;
+    const inside = horizontal
+      ? width >= Math.max(30, capR * 2 + 14)
+      : width >= 28 && height >= 26;
     let anchor: 'start' | 'middle' | 'end';
     if (!horizontal) {
       anchor = 'middle';
-      x = vb.x + vb.width / 2;
-      y =
-        side === 'top'
-          ? inside
-            ? vb.y + 14
-            : vb.y - 7
-          : inside
-            ? vb.y + vb.height - 7
-            : vb.y + vb.height + 14;
+      x = x + width / 2;
+      if (side === 'top') {
+        y = inside ? y + capR + 3.5 : y - 7;
+      } else {
+        y = inside ? y + height - capR + 3.5 : y + height + 14;
+      }
     } else {
-      y = vb.y + vb.height / 2 + 3.5;
+      y = y + height / 2 + 3.5;
       if (side === 'right') {
         anchor = inside ? 'end' : 'start';
-        x = inside ? vb.x + vb.width - 6 : vb.x + vb.width + 6;
+        x = inside ? x + width - capR : x + width + 6;
       } else {
         anchor = inside ? 'start' : 'end';
-        x = inside ? vb.x + 6 : vb.x - 6;
+        x = inside ? x + capR : x - 6;
       }
     }
     return (

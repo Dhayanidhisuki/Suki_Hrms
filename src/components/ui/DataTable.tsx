@@ -661,7 +661,7 @@ export default function DataTable<T extends { id?: number | string }>({
         </div>
 
         {effectivePagination && effectivePagination.totalPages > 1 && (
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col items-center gap-2">
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {effectivePagination.total} record{effectivePagination.total !== 1 ? 's' : ''}
             </span>

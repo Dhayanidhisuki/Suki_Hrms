@@ -186,13 +186,22 @@ function initials(name: string): string {
   return name.split(/\s+/).filter((w) => w.length > 1).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 }
 
+const SOURCE_TOKEN_LABELS: Record<string, string> = { app: 'App', biometric: 'Biometric', hrms: 'HRMS' };
+
+// Day-level `source` can be a single token ('app', 'manual', 'SYSTEM_AUTO', ...)
+// or a '+'-joined combination of feeds (e.g. 'app+biometric', 'app+hrms',
+// 'biometric+app+hrms') written by reconcileAttendanceDay's SOURCE_PRIORITY
+// join (src/lib/attendanceMerge.ts) — parsed here token-by-token rather than
+// exact-string-matched, so this stays correct regardless of that join order
+// and automatically covers any source combination, present or future.
 function sourceLabel(s: string | null): string | null {
   if (!s) return null;
-  if (s === 'biometric+app') return 'Biometric + App';
-  if (s === 'app') return 'App';
-  if (s === 'biometric') return 'Biometric';
   if (s === 'SYSTEM_AUTO') return 'Auto (finalise)';
-  return s;
+  const tokens = s.split('+').filter(Boolean);
+  if (tokens.length > 1 && tokens.every((t) => t in SOURCE_TOKEN_LABELS)) {
+    return tokens.map((t) => SOURCE_TOKEN_LABELS[t]).join(' + ');
+  }
+  return SOURCE_TOKEN_LABELS[s] ?? s;
 }
 
 const noSubscribe = () => () => {};

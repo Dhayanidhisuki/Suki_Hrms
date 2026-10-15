@@ -26,6 +26,7 @@ import { biometricApiConfigured, fetchDeviceDailyAttendance, type ParsedDeviceDa
 import { buildEmployeeLookup, resolveDeviceUser } from './biometricSync';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { refreshMonthlySummary, type EmployeeShiftConfig, resolveEmployeeShiftConfig } from './biometricConversion';
+import { isBiometricSyncEnabledForCompany, isAppSyncEnabledForCompany } from './attendanceSourceToggles';
 import type { SyncOutcome, UnmatchedDeviceUser } from './biometricSync';
 
 export interface AppSyncOptions {
@@ -135,9 +136,16 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
 
   try {
     // Biometric feed: device HTTP API when reachable, else the ERP's
-    // ESSL_ATTENDANCE_LOG rollup. App feed: OD_ATTENDANCE_ENTRY.
-    const deviceDays = await fetchDeviceDays(opts.biometricSource, rangeStart, rangeEnd);
-    const appDays = await fetchAppAttendance(rangeStart, rangeEnd);
+    // ESSL_ATTENDANCE_LOG rollup. App feed: OD_ATTENDANCE_ENTRY. Each is
+    // independently gated per company (Company.biometricSyncEnabled /
+    // appSyncEnabled) — a company can run one, both, or (alongside HRMS
+    // punch) neither of these automatic feeds.
+    const [biometricEnabled, appEnabled] = await Promise.all([
+      isBiometricSyncEnabledForCompany(opts.companyId),
+      isAppSyncEnabledForCompany(opts.companyId),
+    ]);
+    const deviceDays = biometricEnabled ? await fetchDeviceDays(opts.biometricSource, rangeStart, rangeEnd) : [];
+    const appDays = appEnabled ? await fetchAppAttendance(rangeStart, rangeEnd) : [];
     counts.rowsFetched = deviceDays.length + appDays.length;
 
     const lookup = await buildEmployeeLookup(opts.companyId);

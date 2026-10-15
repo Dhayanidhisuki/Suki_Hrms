@@ -40,6 +40,8 @@ export interface CurrentUser {
   disabledModules?: string[];
   /** Top-level permission modules the role holds (masters, payroll, ...). */
   permissionModules?: string[];
+  /** Superadmin per-company opt-in for the in-app GPS + camera-liveness attendance punch. */
+  hrmsAttendancePunchEnabled?: boolean;
 }
 
 let inFlight: Promise<CurrentUser | null> | null = null;

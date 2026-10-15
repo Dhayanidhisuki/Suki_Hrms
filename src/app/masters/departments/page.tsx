@@ -21,7 +21,7 @@ const extraColumns: Column<SimpleMaster>[] = [
   {
     key: 'headcount',
     label: 'Headcount (Current / Sanctioned)',
-    render: (row) => <HeadcountCell current={row.currentHeadcount as number} sanctioned={row.sanctionedHeadcount as number | null} />,
+    render: (row) => <HeadcountCell variant="progress" current={row.currentHeadcount as number} sanctioned={row.sanctionedHeadcount as number | null} />,
   },
   {
     key: 'subDepartments',

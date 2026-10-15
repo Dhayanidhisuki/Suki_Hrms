@@ -620,7 +620,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                             accent="#dc2626"
                             rows={[
                               ...(d.pfEmployee > 0 ? [{ key: 'pf', label: 'PF', monthly: d.pfEmployee }] : []),
-                              ...(d.esiEmployee > 0 ? [{ key: 'esi', label: 'ESI', monthly: d.esiEmployee }] : []),
+                              ...(d.esiEmployee > 0 ? [{ key: 'esi', label: d.esiOverCeiling ? 'ESI (conditional — over wage ceiling)' : 'ESI', monthly: d.esiEmployee }] : []),
                               ...(d.ptEligible ? [{ key: 'pt', label: 'Professional Tax', monthly: d.ptEmployee }] : []),
                               ...d.otherDeductions.filter((o) => o.amount > 0).map((o) => ({ key: o.code, label: o.name, monthly: o.amount })),
                             ]}
@@ -637,7 +637,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                             accent="#f59e0b"
                             rows={[
                               ...(d.pfEmployer > 0 ? [{ key: 'pf-employer', label: 'PF (Employer)', monthly: d.pfEmployer }] : []),
-                              ...(d.esiEmployer > 0 ? [{ key: 'esi-employer', label: 'ESI (Employer)', monthly: d.esiEmployer }] : []),
+                              ...(d.esiEmployer > 0 ? [{ key: 'esi-employer', label: d.esiOverCeiling ? 'ESI (Employer, conditional — over wage ceiling)' : 'ESI (Employer)', monthly: d.esiEmployer }] : []),
                               ...currentNonPayrollComponents.map((c) => ({ key: String(c.id), label: c.salaryComponent.name, monthly: Number(c.amount) })),
                             ]}
                           />
@@ -898,9 +898,15 @@ function computeDeductionsShared(
     ? round2(pfWage * (deductionContext!.pfRate!.employerContributionRate / 100))
     : 0;
 
-  const esiEligible = Boolean(
-    deductionContext?.esiApplicable && deductionContext?.esiRate && actual > 0 && actual <= deductionContext.esiRate.wageCeilingMonthly
-  );
+  // ESI eligibility here is driven by the employee's ESI Applicable flag +
+  // an active ESI Rate — NOT the rate's wage ceiling. The ceiling is a
+  // run-time check in payrollCalculation.ts against that month's EARNED
+  // (LOP-adjusted) gross, which this structure-time preview can't know: a
+  // heavy-LOP month can pull an over-ceiling employee back under it and get
+  // ESI deducted anyway. esiOverCeiling flags that case so the UI can
+  // annotate the row instead of silently dropping it.
+  const esiEligible = Boolean(deductionContext?.esiApplicable && deductionContext?.esiRate && actual > 0);
+  const esiOverCeiling = esiEligible && actual > deductionContext!.esiRate!.wageCeilingMonthly;
   const esiEmployee = esiEligible ? round2(actual * (deductionContext!.esiRate!.employeeContributionRate / 100)) : 0;
   const esiEmployer = esiEligible ? round2(actual * (deductionContext!.esiRate!.employerContributionRate / 100)) : 0;
 
@@ -927,7 +933,7 @@ function computeDeductionsShared(
 
   const total = round2(pfEmployee + esiEmployee + ptEmployee + otherDeductions.reduce((s, d) => s + d.amount, 0));
   const employerTotal = round2(pfEmployer + esiEmployer);
-  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, ptEmployee, ptEligible, otherDeductions, total, pfEmployer, esiEmployer, employerTotal };
+  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, esiOverCeiling, ptEmployee, ptEligible, otherDeductions, total, pfEmployer, esiEmployer, employerTotal };
 }
 
 function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; onDirtyChange?: (dirty: boolean) => void }) {
@@ -1442,7 +1448,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                       {deductionContext?.esiApplicable && (
                         <tr className="border-b" style={{ borderColor: 'var(--border-main)' }}>
                           <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>
-                            ESI{!d.esiEligible && <span style={{ color: 'var(--text-secondary)' }}> (not eligible — Actual Gross above ESI wage ceiling)</span>}
+                            ESI{d.esiOverCeiling && <span style={{ color: 'var(--text-secondary)' }}> (over the ₹{deductionContext?.esiRate?.wageCeilingMonthly} wage ceiling — deducted only in months where earned gross stays under it)</span>}
                           </td>
                           <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.esiEmployee}</td>
                           <td className="py-1.5" />
@@ -1668,7 +1674,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                     hasDeductions
                       ? [
                           ...(d.pfEmployee > 0 ? [{ key: 'pf', label: 'PF', amount: d.pfEmployee }] : []),
-                          ...(d.esiEmployee > 0 ? [{ key: 'esi', label: 'ESI', amount: d.esiEmployee }] : []),
+                          ...(d.esiEmployee > 0 ? [{ key: 'esi', label: d.esiOverCeiling ? 'ESI (conditional — over wage ceiling)' : 'ESI', amount: d.esiEmployee }] : []),
                           ...(d.ptEligible ? [{ key: 'pt', label: 'Professional Tax', amount: d.ptEmployee }] : []),
                           ...d.otherDeductions.filter((o) => o.amount > 0).map((o) => ({ key: o.code, label: o.name, amount: o.amount })),
                         ]

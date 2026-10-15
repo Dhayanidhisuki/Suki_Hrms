@@ -253,6 +253,19 @@ model Company {
   factoryRegNo String? @db.NVarChar(50)
 
   isActive  Boolean   @default(true)
+  // Per-company control over which of the three attendance capture methods
+  // are allowed to contribute: biometric device sync, mobile app sync, and
+  // in-app HRMS punch (GPS + camera). Any combination may be on at once —
+  // reconcileAttendanceDay (src/lib/attendanceMerge.ts) always takes the
+  // earliest in / latest out across whichever sources actually contributed
+  // a row that day, independent of how many are enabled. Biometric and app
+  // default true (existing companies already run on one or both of these
+  // today — this flag only ever turns OFF a feed a superadmin explicitly
+  // disables, never changes default behavior); hrms defaults false since
+  // it is a brand-new capability. See src/app/superadmin/companies/page.tsx.
+  biometricSyncEnabled       Boolean   @default(true)
+  appSyncEnabled             Boolean   @default(true)
+  hrmsAttendancePunchEnabled Boolean   @default(false)
   deletedAt DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -2453,20 +2466,21 @@ model DailyAttendance {
   // by a later re-save or by the modal pre-computing on open.
   metricsManual Boolean @default(false)
 
-  // manual | biometric | app | biometric+app — which feed(s) produced the
-  // stored in/out. 'biometric+app' means the two endpoints came from
-  // different sources; inSource/outSource say which.
+  // manual | biometric | app | hrms | biometric+app | ... — which feed(s)
+  // produced the stored in/out. A "a+b" combination means the two
+  // endpoints came from different sources; inSource/outSource say which.
   source String @default("manual") @db.NVarChar(20)
 
   // App-merge phase — per-endpoint attribution and the GPS the mobile app
-  // captured for the winning punch. inSource/outSource record which feed
-  // supplied each stored punch ('biometric' | 'app'); null on rows written
-  // before this phase or by manual entry. GPS is stored only when the app
-  // supplied that endpoint, and is cleared when biometric/manual replaces
-  // it — coordinates always belong to the punch they were captured with,
-  // never carried over to a different punch. inSourceRef/outSourceRef hold
-  // the winning source row's identifier (e.g. the app log ROW_ID) for
-  // traceability. Storage only — no geofencing or map use.
+  // or HRMS web punch captured for the winning punch. inSource/outSource
+  // record which feed supplied each stored punch ('biometric' | 'app' |
+  // 'hrms'); null on rows written before this phase or by manual entry.
+  // GPS is stored only when the app/hrms source supplied that endpoint,
+  // and is cleared when biometric/manual replaces it — coordinates always
+  // belong to the punch they were captured with, never carried over to a
+  // different punch. inSourceRef/outSourceRef hold the winning source
+  // row's identifier (e.g. the app log ROW_ID) for traceability. Storage
+  // only — no geofencing or map use.
   inLatitude    Float?
   inLongitude   Float?
   outLatitude   Float?
@@ -2698,12 +2712,12 @@ model BiometricSyncRun {
 // time either changes. Keeping each source's contribution separate is what
 // lets a corrected app/biometric value REPLACE a previously winning punch
 // (min/max against the saved final row alone can never go backwards).
-// GPS columns are populated only for the app source.
+// GPS columns are populated for the app and hrms sources.
 model AttendanceSourceDay {
   id         Int      @id @default(autoincrement())
   employeeId Int
   date       DateTime @db.Date
-  source     String   @db.NVarChar(20) // biometric | app
+  source     String   @db.NVarChar(20) // biometric | app | hrms
 
   inTime  DateTime?
   outTime DateTime?
@@ -2716,6 +2730,12 @@ model AttendanceSourceDay {
   inLongitude  Float?
   outLatitude  Float?
   outLongitude Float?
+
+  // hrms source only — the liveness selfie captured at punch time (base64
+  // data URL), kept purely as audit evidence. Never read by the merge
+  // logic or any matching/recognition step.
+  inPhoto  String? @db.NVarChar(Max)
+  outPhoto String? @db.NVarChar(Max)
 
   // The source row this rollup came from (app log ROW_ID / device date
   // key), so attribution on DailyAttendance can name the winning record.

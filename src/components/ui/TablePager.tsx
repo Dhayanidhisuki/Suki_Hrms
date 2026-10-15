@@ -43,7 +43,7 @@ export function TablePager({
   const nums = pageWindow(page, totalPages);
 
   return (
-    <div className="mt-4 pt-3 border-t border-[var(--border-main)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div className="mt-4 pt-3 border-t border-[var(--border-main)] flex flex-col items-center justify-center gap-3">
       <span className="text-xs text-[var(--text-muted)]">
         Showing{" "}
         <span className="font-semibold text-[var(--text-primary)]">
@@ -54,7 +54,7 @@ export function TablePager({
       </span>
 
       {totalPages > 1 && (
-        <div className="flex items-center gap-1 flex-wrap">
+        <div className="flex items-center justify-center gap-1 flex-wrap">
           <button
             type="button"
             id={`${idPrefix}-first`}

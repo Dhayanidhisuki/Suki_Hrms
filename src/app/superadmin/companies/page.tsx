@@ -14,7 +14,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, Alert, useToast, type Column, type FieldDef } from '@/components/ui';
 import { CompanyModulePanel } from '@/components/superadmin/CompanyModulePanel';
 
 interface Company {
@@ -30,6 +30,9 @@ interface Company {
   phone: string | null;
   email: string | null;
   isActive: boolean;
+  biometricSyncEnabled: boolean;
+  appSyncEnabled: boolean;
+  hrmsAttendancePunchEnabled: boolean;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -119,6 +122,7 @@ export default function SuperadminCompaniesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [passwordModalRow, setPasswordModalRow] = useState<Company | null>(null);
   const [toggleBusyId, setToggleBusyId] = useState<number | null>(null);
+  const [sourceToggleBusy, setSourceToggleBusy] = useState<string | null>(null);
   // Clicking a company name drops its module-access panel down below the
   // table — the same CompanyModulePanel the dedicated /modules page renders.
   const [expandedCompany, setExpandedCompany] = useState<Company | null>(null);
@@ -185,10 +189,11 @@ export default function SuperadminCompaniesPage() {
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    // isActive is never edited through this form — it has its own toggle
-    // (eye icon) since it has real consequences (blocks that company's
-    // logins), so preserve the row's current value rather than letting the
-    // API default it back to true on every edit.
+    // isActive and the three attendance-source flags are never edited
+    // through this form — each has its own toggle (Actions column /
+    // Attendance Sources column) since they have real consequences, so
+    // preserve the row's current values rather than letting the API
+    // default them back on every edit.
     const payload = {
       code: values.code,
       name: values.name,
@@ -201,6 +206,9 @@ export default function SuperadminCompaniesPage() {
       phone: values.phone || null,
       email: values.email || null,
       isActive: editingRow?.isActive ?? true,
+      biometricSyncEnabled: editingRow?.biometricSyncEnabled ?? true,
+      appSyncEnabled: editingRow?.appSyncEnabled ?? true,
+      hrmsAttendancePunchEnabled: editingRow?.hrmsAttendancePunchEnabled ?? false,
     };
 
     if (editingRow) {
@@ -276,6 +284,9 @@ export default function SuperadminCompaniesPage() {
           name: row.name,
           description: row.description,
           isActive: !row.isActive,
+          biometricSyncEnabled: row.biometricSyncEnabled,
+          appSyncEnabled: row.appSyncEnabled,
+          hrmsAttendancePunchEnabled: row.hrmsAttendancePunchEnabled,
         }),
       });
       if (!res.ok) {
@@ -287,6 +298,40 @@ export default function SuperadminCompaniesPage() {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setToggleBusyId(null);
+    }
+  };
+
+  type AttendanceSourceField = 'biometricSyncEnabled' | 'appSyncEnabled' | 'hrmsAttendancePunchEnabled';
+
+  // One handler for all three attendance-source toggles — any combination
+  // may be on at once (reconcileAttendanceDay always takes the earliest in
+  // / latest out across whichever sources actually contributed that day).
+  const handleToggleSource = async (row: Company, field: AttendanceSourceField) => {
+    setSourceToggleBusy(`${row.id}:${field}`);
+    try {
+      const res = await fetch(`/api/superadmin/companies/${row.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: row.code,
+          name: row.name,
+          description: row.description,
+          isActive: row.isActive,
+          biometricSyncEnabled: row.biometricSyncEnabled,
+          appSyncEnabled: row.appSyncEnabled,
+          hrmsAttendancePunchEnabled: row.hrmsAttendancePunchEnabled,
+          [field]: !row[field],
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error ?? 'Failed to update attendance source setting');
+      }
+      fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setSourceToggleBusy(null);
     }
   };
 
@@ -342,6 +387,31 @@ export default function SuperadminCompaniesPage() {
       ),
     },
     {
+      key: 'attendanceSources',
+      label: 'Attendance Sources',
+      render: (row) => (
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { field: 'biometricSyncEnabled' as const, label: 'Biometric' },
+              { field: 'appSyncEnabled' as const, label: 'App' },
+              { field: 'hrmsAttendancePunchEnabled' as const, label: 'HRMS' },
+            ]
+          ).map(({ field, label }) => (
+            <button
+              key={field}
+              onClick={() => handleToggleSource(row, field)}
+              disabled={sourceToggleBusy === `${row.id}:${field}`}
+              title={`Click to ${row[field] ? 'disable' : 'enable'} ${label} attendance for this company`}
+              className="cursor-pointer disabled:opacity-40"
+            >
+              <StatusBadge tone={row[field] ? 'success' : 'neutral'}>{label}</StatusBadge>
+            </button>
+          ))}
+        </div>
+      ),
+    },
+    {
       key: 'adminLogin',
       label: 'Admin Login',
       render: (row) => (
@@ -380,6 +450,16 @@ export default function SuperadminCompaniesPage() {
           </Button>
         }
       />
+
+      <Alert tone="info">
+        <strong>Attendance Sources</strong> column — click a badge to turn that attendance capture
+        method on or off for this company. Any combination may be on at once (e.g. Suki runs
+        Biometric + App; a company could run just Biometric, or add HRMS on top) — whichever
+        sources are enabled, the earliest in-punch and latest out-punch across all of them is
+        what gets recorded each day. <strong>Biometric</strong> and <strong>App</strong> default on
+        (matching how every existing company already runs); <strong>HRMS</strong> (in-app GPS +
+        camera punch) defaults off since it is a new capability.
+      </Alert>
 
       <DataTable
         variant="card"
@@ -423,15 +503,17 @@ export default function SuperadminCompaniesPage() {
           ) : null
         }
         renderRowActions={(row) => (
-          <button
-            onClick={() => handleToggleActive(row)}
-            disabled={toggleBusyId === row.id}
-            title={row.isActive ? 'Deactivate — blocks this company\'s logins' : 'Activate'}
-            className="cursor-pointer hover:opacity-70 disabled:opacity-40"
-            style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
-          >
-            {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleToggleActive(row)}
+              disabled={toggleBusyId === row.id}
+              title={row.isActive ? 'Deactivate — blocks this company\'s logins' : 'Activate'}
+              className="cursor-pointer hover:opacity-70 disabled:opacity-40"
+              style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
+            >
+              {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
+            </button>
+          </div>
         )}
       />
 

@@ -17,6 +17,9 @@ import {
   ReportDonutChart,
 } from '@/components/ui/ReportCharts';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface LeaveReport {
   period: { year: number; month: number };
@@ -38,6 +41,9 @@ interface LeaveReport {
   }>;
 }
 
+type BalanceRow = LeaveReport['balances'][number];
+const LEAVE_TYPE_DEF: FilterDef<BalanceRow> = { key: 'leaveType', label: 'Leave Types', get: (b) => b.leaveType };
+
 const APPROVED = '#10b981';
 const PENDING = '#f59e0b';
 const REJECTED = '#f43f5e';
@@ -54,6 +60,15 @@ export default function LeaveSummaryDashboardPage() {
   const [data, setData] = useState<LeaveReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Balance rows carry the employee code (new or old); org dimensions resolve through the directory by code.
+  const dir = useEmployeeDirectory();
+  const balanceRows = useMemo(() => data?.balances ?? [], [data]);
+  const filterDefs = useMemo(
+    () => [...orgFilterDefs<BalanceRow>(dir, (b) => dir.byCode.get(b.employeeCode)), LEAVE_TYPE_DEF],
+    [dir],
+  );
+  const f = useTableFilters(balanceRows, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -203,11 +218,12 @@ export default function LeaveSummaryDashboardPage() {
             title={`Leave Balances · ${year}`}
             actions={
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {data.balances.length} row{data.balances.length === 1 ? '' : 's'} · {closingTotal.toFixed(2)} days closing
+                {f.activeCount > 0 ? `${f.filtered.length} of ${data.balances.length}` : data.balances.length} row{data.balances.length === 1 ? '' : 's'} · {closingTotal.toFixed(2)} days closing
               </span>
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">{f.controls}</div>
             <div className="overflow-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -224,7 +240,7 @@ export default function LeaveSummaryDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-main)]">
-                  {data.balances.map((b, i) => (
+                  {f.filtered.map((b, i) => (
                     <tr key={`${b.employeeCode}-${b.leaveType}-${i}`} className="transition-colors hover:bg-[var(--bg-hover)]">
                       <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{b.employeeCode}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{b.name}</td>
@@ -235,10 +251,10 @@ export default function LeaveSummaryDashboardPage() {
                       <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.closing.toFixed(2)}</td>
                     </tr>
                   ))}
-                  {data.balances.length === 0 && (
+                  {f.filtered.length === 0 && (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                        No leave balances for {year}.
+                        {data.balances.length === 0 ? `No leave balances for ${year}.` : 'No leave balances match these filters.'}
                       </td>
                     </tr>
                   )}

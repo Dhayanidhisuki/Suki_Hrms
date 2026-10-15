@@ -27,7 +27,7 @@ interface MispunchRow {
   appliedAt: string;
 }
 
-/** The biometric-recorded day, as /api/workforce/my-attendance returns it. */
+/** The recorded day (biometric, app or HRMS punch), as /api/workforce/my-attendance returns it. */
 interface RecordedDay {
   date: string;
   status: string;
@@ -404,7 +404,7 @@ function MisPunchModal({
           </Alert>
         )}
 
-        {/* The device buckets punches by calendar date, so a shift crossing
+        {/* Punches are bucketed by calendar date, so a shift crossing
             midnight leaves the day unclosed and its exit punch sitting on the
             next day. The sync only auto-pairs an unambiguous night shift —
             everything else lands here, and the employee has no way to know
@@ -417,8 +417,8 @@ function MisPunchModal({
               <li>If your shift ended the <strong>next morning</strong>, tick “Out time is on the next day” below.</li>
               <li>
                 If you worked straight through into another shift, file this correction against the day you
-                <strong> started</strong>, and raise a second one for the following day — the device logged your exit
-                there as a fresh entry.
+                <strong> started</strong>, and raise a second one for the following day — your exit punch was
+                recorded there as a fresh entry.
               </li>
             </ul>
             <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
@@ -466,7 +466,7 @@ function MisPunchModal({
           label="Out time is on the next day (night shift)"
         />
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Prefilled from the biometric record where available — change only the punch that is wrong.
+          Prefilled from your recorded punch where available — change only the punch that is wrong.
         </p>
 
         <div>

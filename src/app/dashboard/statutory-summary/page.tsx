@@ -18,6 +18,9 @@ import {
   ReportStackedBarChart,
 } from '@/components/ui/ReportCharts';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import {
   MONTH_NAMES,
   fetchPayrollYear,
@@ -42,6 +45,9 @@ interface BreakdownRow {
   totalDeductions: number;
   net: number;
 }
+
+// Department comes on the row; Designation / Employee Type are added from the directory (by employee code).
+const BREAKDOWN_DEPT_DEF: FilterDef<BreakdownRow> = { key: 'department', label: 'Departments', get: (e) => e.department };
 
 const EMPLOYEE_COLOR = '#6d4aff';
 const EMPLOYER_COLOR = '#a3e635';
@@ -251,45 +257,7 @@ export default function StatutorySummaryDashboardPage() {
             }
             flush
           >
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                    {['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
-                      <th
-                        key={h}
-                        className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-main)]">
-                  {breakdown.map((e) => (
-                    <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
-                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
-                      <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
-                      <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.earnings ?? e.gross)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.pf)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.esi)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.professionalTax)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.totalDeductions)}</td>
-                      <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(e.net)}</td>
-                    </tr>
-                  ))}
-                  {breakdown.length === 0 && (
-                    <tr>
-                      <td colSpan={9} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                        No per-employee lines for this period.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <BreakdownTable rows={breakdown} emptyText="No per-employee lines for this period." />
           </SectionCard>
 
           <SectionCard title="Statutory Heads">
@@ -463,45 +431,7 @@ function AllMonthsStatutoryView({ months, year, breakdown }: { months: PayrollMo
         }
         flush
       >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                {['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
-                  <th
-                    key={h}
-                    className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-main)]">
-              {breakdown.map((e) => (
-                <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
-                  <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
-                  <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
-                  <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
-                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.earnings ?? e.gross)}</td>
-                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.pf)}</td>
-                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.esi)}</td>
-                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.professionalTax)}</td>
-                  <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.totalDeductions)}</td>
-                  <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(e.net)}</td>
-                </tr>
-              ))}
-              {breakdown.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                    No per-employee lines for this year.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <BreakdownTable rows={breakdown} emptyText="No per-employee lines for this year." />
       </SectionCard>
 
       <SectionCard title="Statutory Heads">
@@ -534,6 +464,70 @@ function AllMonthsStatutoryView({ months, year, breakdown }: { months: PayrollMo
           </tbody>
         </table>
       </SectionCard>
+    </>
+  );
+}
+
+/**
+ * Per-employee breakdown table with its own Department / Designation / Employee
+ * Type dropdowns. They narrow only this table — the totals, charts and Statutory
+ * Heads above and below stay whole-run, since those are what gets remitted.
+ */
+function BreakdownTable({ rows, emptyText }: { rows: BreakdownRow[]; emptyText: string }) {
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [BREAKDOWN_DEPT_DEF, ...orgFilterDefs<BreakdownRow>(dir, (e) => dir.byCode.get(e.employeeCode), ['designation', 'employeeType'])],
+    [dir],
+  );
+  const f = useTableFilters(rows, filterDefs);
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        {f.controls}
+        {f.activeCount > 0 && (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{f.filtered.length} of {rows.length}</span>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+              {['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
+                <th
+                  key={h}
+                  className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-main)]">
+            {f.filtered.map((e) => (
+              <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
+                <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
+                <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.earnings ?? e.gross)}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.pf)}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.esi)}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.professionalTax)}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.totalDeductions)}</td>
+                <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{inr(e.net)}</td>
+              </tr>
+            ))}
+            {f.filtered.length === 0 && (
+              <tr>
+                <td colSpan={9} className="py-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {rows.length === 0 ? emptyText : 'No employees match these filters.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
