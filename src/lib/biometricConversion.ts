@@ -674,10 +674,12 @@ export async function refreshMonthlySummary(employeeId: number, year: number, mo
     // Phase 12 — count holiday/weekly-off worked days.
     if (d.isHolidayWorked) holidayWorkedDays += 1;
 
-    // otMinutesTotal is the total calculated overtime for the month; payroll
-    // will later apply the OTPlan threshold, caps and approval status.
-    if (['Present', 'HalfDay', 'OnDuty'].includes(d.status)) {
-      otMinutesApprovedTotal += d.otMinutesCalculated ?? 0;
+    // otMinutesTotal is the month's APPROVED OT Pay minutes: a day counts only
+    // once its OT is approved as paid overtime, and only for the minutes that
+    // are the approved OT Pay (as confirmed or edited at approval). Days still in the
+    // approval queue, rejected days and comp-off settlements add nothing.
+    if (['Present', 'HalfDay', 'OnDuty'].includes(d.status) && d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT') {
+      otMinutesApprovedTotal += d.otMinutesApproved ?? 0;
     }
     lateMinutesTotal += d.lateMinutes;
     earlyOutMinutesTotal += d.earlyOutMinutes;

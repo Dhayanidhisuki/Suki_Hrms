@@ -27,6 +27,8 @@ interface DayRecord {
   earlyOutMinutes: number;
   otMinutesCalculated: number;
   otMinutesApproved: number | null;
+  otApprovalStatus?: string | null;
+  otSettlementType?: string | null;
   remarks: string | null;
   source: string | null;
   inSource: string | null;
@@ -171,8 +173,13 @@ function hm(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
+/**
+ * OT Pay minutes shown for a day. A day's OT reflects here only after it is
+ * approved as paid overtime — until then it waits in the OT approval queue
+ * and adds nothing to the grid or the totals.
+ */
 function otMinutes(d: DayRecord): number {
-  return d.otMinutesApproved ?? d.otMinutesCalculated ?? 0;
+  return d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT' ? d.otMinutesApproved ?? 0 : 0;
 }
 
 function initials(name: string): string {

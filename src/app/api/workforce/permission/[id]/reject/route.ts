@@ -12,6 +12,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { permissionRejectSchema } from '@/lib/validations/workforce';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -32,9 +33,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   // ── Stage 1: Manager rejection ──────────────────────────────────────────
-  if (record.status === 'pending_manager') {
+  // Masters > Approval Chain: whoever holds the current stage may reject.
+  const chainReject = await decideChainReject((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'PERMISSION', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.permission.approve', managerLevel: 'any' as const });
+  if (chainReject.kind === 'forbidden') return NextResponse.json({ error: chainReject.message }, { status: 403 });
+  const byChain = chainReject.kind === 'allowed';
+  const chainManagerStage = chainReject.kind === 'allowed' && chainReject.managerStage;
+
+  if (byChain ? chainManagerStage : record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
+    if (!byChain && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only the employee's Reporting Manager can reject this stage" },
         { status: 403 }
@@ -60,9 +67,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   // ── Stage 2: HR rejection ───────────────────────────────────────────────
-  if (record.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.permission.approve');
-    if (permErr) return permErr;
+  if (byChain ? !chainManagerStage : record.status === 'pending_hr') {
+    if (!byChain) {
+      const permErr = await checkSpecificPermission(request, 'workforce.permission.approve');
+      if (permErr) return permErr;
+    }
 
     const updated = await prisma.permissionRequest.update({
       where: { id: requestId },

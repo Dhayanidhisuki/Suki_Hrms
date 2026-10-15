@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 import { mispunchRejectSchema } from '@/lib/validations/workforce';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
@@ -32,9 +33,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'On-Duty request not found' }, { status: 404 });
   }
 
-  if (record.status === 'pending_manager') {
+  // Masters > Approval Chain: whoever holds the current stage may reject.
+  const chainReject = await decideChainReject((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'ON_DUTY', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.on-duty.approve', managerLevel: 'any' as const });
+  if (chainReject.kind === 'forbidden') return NextResponse.json({ error: chainReject.message }, { status: 403 });
+  const byChain = chainReject.kind === 'allowed';
+  const chainManagerStage = chainReject.kind === 'allowed' && chainReject.managerStage;
+
+  if (byChain ? chainManagerStage : record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
+    if (!byChain && (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId)))) {
       return NextResponse.json(
         { error: "Forbidden — only the employee's Reporting Manager can reject this stage" },
         { status: 403 }
@@ -63,9 +70,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(updated);
   }
 
-  if (record.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.on-duty.approve');
-    if (permErr) return permErr;
+  if (byChain ? !chainManagerStage : record.status === 'pending_hr') {
+    if (!byChain) {
+      const permErr = await checkSpecificPermission(request, 'workforce.on-duty.approve');
+      if (permErr) return permErr;
+    }
     const updated = await prisma.onDutyRequest.update({
       where: { id: requestId },
       data: {

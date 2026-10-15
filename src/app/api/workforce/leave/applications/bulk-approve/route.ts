@@ -21,6 +21,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 import {
   checkCanApprove,
   commitLeaveApproval,
@@ -77,7 +78,24 @@ export async function POST(request: NextRequest) {
   for (const record of records) {
     const base = { id: record.id, employeeCode: record.employee.employeeCode };
     try {
-      if (record.status === 'pending_manager') {
+      // Masters > Approval Chain first; legacy Manager → HR below.
+      const step = await decideChainApproval(scope.companyId, 'LEAVE', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
+      if (step.kind === 'forbidden') {
+        results.push({ ...base, status: 'skipped', message: step.message });
+        skipped++;
+        continue;
+      }
+      if (step.kind === 'advance') {
+        await prisma.leaveApplication.update({
+          where: { id: record.id },
+          data: { status: step.status, approvalStage: step.stage, managerActionByUserId: userId, managerActionAt: new Date() },
+        });
+        results.push({ ...base, status: 'ok', message: `Forwarded to ${step.label}` });
+        approved++;
+        continue;
+      }
+      const chainFinal = step.kind === 'final';
+      if (!chainFinal && record.status === 'pending_manager') {
         if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, record.employeeId))) {
           results.push({ ...base, status: 'skipped', stage: 'manager', message: 'Not the reporting manager' });
           skipped++;
@@ -89,8 +107,8 @@ export async function POST(request: NextRequest) {
         });
         results.push({ ...base, status: 'ok', stage: 'manager', message: 'Forwarded to HR' });
         approved++;
-      } else if (record.status === 'pending_hr') {
-        if (!hasHrPermission) {
+      } else if (chainFinal || record.status === 'pending_hr') {
+        if (!chainFinal && !hasHrPermission) {
           results.push({ ...base, status: 'skipped', stage: 'hr', message: 'HR permission required' });
           skipped++;
           continue;

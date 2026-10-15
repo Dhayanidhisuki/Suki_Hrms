@@ -13,6 +13,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 
 const bodySchema = z.object({ rejectionReason: z.string().min(1).max(500) });
 
@@ -37,6 +38,29 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // A rejection is still a decision on a pay input — locked month, no change.
   const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
   if (freezeErr) return freezeErr;
+
+  // Masters > Approval Chain: whoever holds the current stage may reject.
+  const chainReject = await decideChainReject((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'OT', { currentStage: record.otApprovalStage, status: record.otApprovalStatus }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+  if (chainReject.kind === 'forbidden') return NextResponse.json({ error: chainReject.message }, { status: 403 });
+  if (chainReject.kind === 'allowed') {
+    const actor = chainReject.managerStage
+      ? { otManagerActionByUserId: userId, otManagerActionAt: new Date() }
+      : { otHrActionByUserId: userId, otHrActionAt: new Date() };
+    const updated = await prisma.dailyAttendance.update({
+      where: { id: attendanceId },
+      data: { otApprovalStatus: 'rejected', otRejectionReason: parsed.data.rejectionReason, ...actor },
+    });
+    await notifyEssRequest({
+      kind: 'OT',
+      action: 'REJECTED',
+      employeeId: record.employeeId,
+      requestId: attendanceId,
+      period: formatPeriod(record.date),
+      reason: parsed.data.rejectionReason,
+      linkPath: '/ess/ot-request',
+    });
+    return NextResponse.json(updated);
+  }
 
   if (record.otApprovalStatus === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);

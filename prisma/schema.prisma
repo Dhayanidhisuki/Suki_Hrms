@@ -1529,6 +1529,21 @@ model ApprovalChainConfig {
   @@map("ApprovalChainConfig")
 }
 
+// Masters > Approval Chain Configuration: is a flow Live or on Hold for this
+// company. No row = LIVE. HOLD hides the flow's approval page from everyone
+// (admin included) and its ESS entry, and blocks new requests.
+model ApprovalFlowSetting {
+  id              Int      @id @default(autoincrement())
+  companyId       Int
+  module          String   @db.NVarChar(50) // ApprovalChainConfig.module / flow code
+  status          String   @default("LIVE") @db.NVarChar(10) // LIVE | HOLD
+  updatedByUserId Int?
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, module])
+  @@map("ApprovalFlowSetting")
+}
+
 // Phase TimeOffice — Employee shift change request.
 // Employee requests a shift change for a specific date. The request flows
 // through the configured approval chain (ApprovalChainConfig for module
@@ -2393,6 +2408,8 @@ model DailyAttendance {
   // MispunchCorrection, but tracked directly on the day instead of a
   // separate request table since OT isn't employee-initiated.
   otApprovalStatus    String? @db.NVarChar(20)
+  // Masters > Approval Chain stage this OT is at (null = built-in Manager -> HR flow).
+  otApprovalStage     Int?
   // OT | COMP_OFF — set at HR approval time. Only meaningful for work on a
   // Sunday/weekly-off (BRD: "Either based on approval"); weekday OT is
   // always settled as OT. COMP_OFF credits the employee's Compensatory Off
@@ -2886,6 +2903,8 @@ model LeaveApplication {
 
   // pending_manager | pending_hr | approved | rejected | cancelled
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage this leave is at (null = built-in Manager -> HR flow).
+  approvalStage          Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)
@@ -2944,6 +2963,8 @@ model MispunchCorrection {
 
   // pending_manager | pending_hr | approved | rejected
   status String @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
 
   managerActionByUserId  Int?
   managerActionAt        DateTime?
@@ -3397,6 +3418,8 @@ model PermissionRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)
@@ -7500,6 +7523,8 @@ model OnDutyRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)
@@ -7653,6 +7678,8 @@ model WfhRequest {
 
   // pending_manager | pending_hr | approved | rejected
   status                 String    @default("pending_manager") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in Manager -> HR flow).
+  approvalStage Int?
   managerActionByUserId  Int?
   managerActionAt        DateTime?
   managerRejectionReason String?   @db.NVarChar(500)

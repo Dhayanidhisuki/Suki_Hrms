@@ -39,6 +39,9 @@ interface OtDayRow {
   otMinutesApproved: number | null;
   payableOtMinutes: number;
   payableStatus: string;
+  /** Approved minutes differ from the computed OT Pay — HR edited them at approval. */
+  edited?: boolean;
+  approvedByRole?: string | null;
   dayType: string;
 }
 
@@ -78,19 +81,46 @@ function empKey(r: OtDayRow): string {
 }
 
 const PAYABLE_LABEL: Record<string, string> = {
-  payable_cash: 'Payable',
-  payable_no_workflow: 'Payable',
+  payable_cash: 'Approved',
   comp_off: 'Comp-off',
-  pending: 'Pending',
-  rejected: 'Rejected',
+  pending: 'Hold',
+  rejected: 'Declined',
+  not_queued: 'Not queued',
   not_payable: '—',
 };
+
+// Approved green, Hold orange, Declined red — as text colour.
+const STATUS_COLOR: Record<string, string> = {
+  payable_cash: '#16a34a',
+  pending: '#ea580c',
+  rejected: '#dc2626',
+  comp_off: '#2563eb',
+};
+const statusColor = (payableStatus: string) => STATUS_COLOR[payableStatus] ?? 'var(--text-muted)';
+
+const STATUS_FILTER_OPTIONS: { value: string; label: string }[] = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'payable_cash', label: 'Approved' },
+  { value: 'pending', label: 'Hold' },
+  { value: 'rejected', label: 'Declined' },
+  { value: 'comp_off', label: 'Comp-off' },
+  { value: 'not_queued', label: 'Not queued' },
+];
+
+/** "Approved", or "Approved (edited by HR Admin)" when HR changed the OT Pay at approval. */
+function dayStatusLabel(r: OtDayRow): string {
+  if (r.payableStatus === 'payable_cash' && r.edited) return `Approved (edited by ${r.approvedByRole ?? 'approver'})`;
+  return PAYABLE_LABEL[r.payableStatus] ?? r.payableStatus;
+}
 
 export function OvertimePanel({ asOf }: { asOf: string }) {
   const todayIso = asOf.slice(0, 10);
   const [from, setFrom] = useState(`${todayIso.slice(0, 7)}-01`);
   const [to, setTo] = useState(todayIso);
   const [employee, setEmployee] = useState(ALL);
+  const [statusFilter, setStatusFilter] = useState('all');
+  // Detail dialog: one line per employee, or one line per day (date, OT raw, payable, status).
+  const [detailView, setDetailView] = useState<'employee' | 'day'>('employee');
   const [rowsByMonth, setRowsByMonth] = useState<Record<string, OtDayRow[]>>({});
   const [loadingMonths, setLoadingMonths] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -158,9 +188,10 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
         (r) =>
           r.date >= from &&
           r.date <= to &&
-          (employee === ALL || empKey(r) === employee)
+          (employee === ALL || empKey(r) === employee) &&
+          (statusFilter === 'all' || r.payableStatus === statusFilter)
       ),
-    [allRows, from, to, employee]
+    [allRows, from, to, employee, statusFilter]
   );
 
   /** OT share by department — the donut slices. */
@@ -213,21 +244,43 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
     if (!selected) return [];
     const map = new Map<
       string,
-      { name: string; days: number; calc: number; approved: number; payable: number }
+      {
+        name: string; days: number; calc: number; approved: number; payable: number;
+        approvedDays: number; pending: number; rejected: number; compOff: number; editedBy: Set<string>;
+      }
     >();
     for (const r of selected.rows) {
       const key = empKey(r);
       let x = map.get(key);
       if (!x) {
-        x = { name: key, days: 0, calc: 0, approved: 0, payable: 0 };
+        x = { name: key, days: 0, calc: 0, approved: 0, payable: 0, approvedDays: 0, pending: 0, rejected: 0, compOff: 0, editedBy: new Set<string>() };
         map.set(key, x);
       }
       x.days += 1;
       x.calc += r.otMinutesCalculated;
       x.approved += r.otMinutesApproved ?? 0;
       x.payable += r.payableOtMinutes;
+      if (r.payableStatus === 'payable_cash') {
+        x.approvedDays += 1;
+        if (r.edited) x.editedBy.add(r.approvedByRole ?? 'approver');
+      } else if (r.payableStatus === 'pending') x.pending += 1;
+      else if (r.payableStatus === 'rejected') x.rejected += 1;
+      else if (r.payableStatus === 'comp_off') x.compOff += 1;
     }
-    return Array.from(map.values()).sort((a, b) => b.calc - a.calc);
+    return Array.from(map.values())
+      .map((x) => {
+        const edited = x.editedBy.size > 0 ? ` (edited by ${[...x.editedBy].join(', ')})` : '';
+        let status: string;
+        let statusTone: string;
+        if (x.approvedDays === x.days) { status = `Approved${edited}`; statusTone = 'payable_cash'; }
+        else if (x.approvedDays > 0) { status = `Approved ${x.approvedDays}/${x.days}${edited}`; statusTone = 'pending'; }
+        else if (x.pending > 0) { status = 'Hold'; statusTone = 'pending'; }
+        else if (x.rejected > 0) { status = 'Declined'; statusTone = 'rejected'; }
+        else if (x.compOff > 0) { status = 'Comp-off'; statusTone = 'comp_off'; }
+        else { status = 'Not queued'; statusTone = 'not_queued'; }
+        return { ...x, status, statusTone };
+      })
+      .sort((a, b) => b.calc - a.calc);
   }, [selected]);
 
   const rangeInvalid = from > to;
@@ -252,6 +305,17 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
           <option value={ALL}>All Employees</option>
           {employees.map((e) => (
             <option key={e} value={e}>{e}</option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Filter OT by approval status"
+          className="h-8 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
+          style={statusFilter === 'all' ? undefined : { color: statusColor(statusFilter) }}
+        >
+          {STATUS_FILTER_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
         <input
@@ -333,31 +397,53 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
         subtitle={`${from === to ? 'Per-day detail' : 'Per-employee rollup'} · ${employee === ALL ? 'all employees' : employee}`}
         size="lg"
       >
+        {selected && selected.rows.length > 0 && from !== to && (
+          <div className="mb-3 inline-flex rounded-lg border p-0.5 text-[11px] font-semibold" style={{ borderColor: 'var(--border-main)' }} role="tablist" aria-label="Overtime detail view">
+            {(['employee', 'day'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={detailView === v}
+                onClick={() => setDetailView(v)}
+                className="rounded-md px-3 py-1 transition-colors"
+                style={detailView === v ? { backgroundColor: 'var(--primary)', color: '#fff' } : { color: 'var(--text-muted)' }}
+              >
+                {v === 'employee' ? 'By employee' : 'By day'}
+              </button>
+            ))}
+          </div>
+        )}
         {!selected ? null : selected.rows.length === 0 ? (
           <p className="pb-6 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
             No OT rows in this period.
           </p>
-        ) : from === to ? (
+        ) : from === to || detailView === 'day' ? (
           <table className="w-full text-[12.5px]">
             <thead>
               <tr
                 className="border-b text-left text-[11px] uppercase tracking-wide"
                 style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
               >
+                {from !== to && <th className="pb-2 pr-3 font-semibold">Date</th>}
                 <th className="pb-2 font-semibold">Employee</th>
                 <th className="pb-2 text-right font-semibold">Check-in</th>
                 <th className="pb-2 text-right font-semibold">Check-out</th>
                 <th className="pb-2 text-right font-semibold">OT worked</th>
-                <th className="pb-2 text-right font-semibold">Approved</th>
                 <th className="pb-2 text-right font-semibold">Payable</th>
                 <th className="pb-2 text-right font-semibold">Status</th>
               </tr>
             </thead>
             <tbody>
               {[...selected.rows]
-                .sort((a, b) => b.otMinutesCalculated - a.otMinutesCalculated)
+                .sort((a, b) => (from === to ? b.otMinutesCalculated - a.otMinutesCalculated : a.date.localeCompare(b.date) || b.otMinutesCalculated - a.otMinutesCalculated))
                 .map((r, i) => (
                   <tr key={`${r.employeeCode}-${r.date}-${i}`} className="border-b last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+                    {from !== to && (
+                      <td className="py-2.5 pr-3 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                        {new Date(`${r.date}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short' })}
+                      </td>
+                    )}
                     <td className="py-2.5 pr-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                       {empKey(r)}
                     </td>
@@ -370,14 +456,11 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
                     <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
                       {minLabel(r.otMinutesCalculated)}
                     </td>
-                    <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      {r.otMinutesApproved != null ? minLabel(r.otMinutesApproved) : '—'}
-                    </td>
                     <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
                       {r.payableOtMinutes > 0 ? minLabel(r.payableOtMinutes) : '—'}
                     </td>
-                    <td className="py-2.5 text-right" style={{ color: 'var(--text-muted)' }}>
-                      {PAYABLE_LABEL[r.payableStatus] ?? r.payableStatus}
+                    <td className="py-2.5 text-right font-semibold" style={{ color: statusColor(r.payableStatus) }}>
+                      {dayStatusLabel(r)}
                     </td>
                   </tr>
                 ))}
@@ -393,7 +476,7 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
                 <th className="pb-2 font-semibold">Employee</th>
                 <th className="pb-2 text-right font-semibold">OT days</th>
                 <th className="pb-2 text-right font-semibold">OT worked</th>
-                <th className="pb-2 text-right font-semibold">Approved</th>
+                <th className="pb-2 text-right font-semibold">Status</th>
                 <th className="pb-2 text-right font-semibold">Payable</th>
               </tr>
             </thead>
@@ -409,8 +492,8 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
                   <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
                     {minLabel(r.calc)}
                   </td>
-                  <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                    {r.approved > 0 ? minLabel(r.approved) : '—'}
+                  <td className="py-2.5 text-right font-semibold" style={{ color: statusColor(r.statusTone) }}>
+                    {r.status}
                   </td>
                   <td className="py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
                     {r.payable > 0 ? minLabel(r.payable) : '—'}

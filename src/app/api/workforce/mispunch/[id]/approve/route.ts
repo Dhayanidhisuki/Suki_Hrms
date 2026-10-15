@@ -29,6 +29,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isReportingManagerOf } from '@/lib/reportingManager';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
@@ -54,7 +55,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Mispunch correction request not found' }, { status: 404 });
   }
 
-  if (record.status === 'pending_manager') {
+  // ── Masters > Approval Chain ───────────────────────────────────────────
+  // A request that started under configured approvers follows them; others
+  // use the built-in Manager → HR stages below.
+  const chainStep = await decideChainApproval((await prisma.employee.findUnique({ where: { id: record.employeeId }, select: { companyId: true } }))?.companyId ?? 0, 'MISPUNCH', { currentStage: record.approvalStage, status: record.status }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.mispunch.approve', managerLevel: 'l1' as const });
+  if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
+  if (chainStep.kind === 'advance') {
+    const updated = await prisma.mispunchCorrection.update({
+      where: { id: mispunchId },
+      data: { status: chainStep.status, approvalStage: chainStep.stage, managerActionByUserId: userId, managerActionAt: new Date() },
+    });
+    return NextResponse.json({ message: `Approved, forwarded to ${chainStep.label}`, data: updated });
+  }
+  const chainFinal = chainStep.kind === 'final';
+
+  if (!chainFinal && record.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
       return NextResponse.json({ error: 'Forbidden — only this employee\'s Reporting Manager can approve this stage' }, { status: 403 });
@@ -67,9 +82,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(updated);
   }
 
-  if (record.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.mispunch.approve');
-    if (permErr) return permErr;
+  if (chainFinal || record.status === 'pending_hr') {
+    if (!chainFinal) {
+      const permErr = await checkSpecificPermission(request, 'workforce.mispunch.approve');
+      if (permErr) return permErr;
+    }
 
     const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);
     if (freezeErr) return freezeErr;

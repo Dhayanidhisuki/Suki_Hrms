@@ -20,12 +20,34 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { otPayMinutes } from '@/lib/otPayable';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 
 export async function GET(request: NextRequest) {
-  const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
-  if (permErr) return permErr;
+  // OT 360: HR / admin (workforce.attendance.view) see every employee; anyone else
+  // sees only their own OT and, when they manage people, their direct reports'.
+  const isHr = (await checkSpecificPermission(request, 'workforce.attendance.view')) === null;
+  const userId = Number(request.headers.get('x-user-id'));
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
+  }
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
+  const ownEmployeeId = await resolveOwnEmployeeId(userId);
+  let allowedIds: number[] | null = null; // null = everyone (HR)
+  let viewerScope: 'all' | 'team' | 'self' = 'all';
+  if (!isHr) {
+    if (!ownEmployeeId) {
+      return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+    }
+    const reports = await prisma.employee.findMany({
+      where: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null, isActive: true },
+      select: { id: true },
+    });
+    allowedIds = [ownEmployeeId, ...reports.map((r) => r.id)];
+    viewerScope = reports.length > 0 ? 'team' : 'self';
+  }
+  const viewer = { scope: viewerScope, ownEmployeeId, canSeeAmounts: isHr };
 
   const { searchParams } = new URL(request.url);
   const year = parseInt(searchParams.get('year') ?? '0');
@@ -53,7 +75,7 @@ export async function GET(request: NextRequest) {
 
   // ── Fetch employees ──
   const employees = await prisma.employee.findMany({
-    where: { companyId: scope.companyId, deletedAt: null, isActive: true },
+    where: { companyId: scope.companyId, deletedAt: null, isActive: true, ...(allowedIds ? { id: { in: allowedIds } } : {}) },
     select: {
       id: true,
       employeeCode: true,
@@ -97,6 +119,13 @@ export async function GET(request: NextRequest) {
     orderBy: { date: 'asc' },
   });
 
+  // Role of whoever approved each day (for "Approved (edited by HR Admin)").
+  const approverIds = [...new Set(dailyOtRows.map((d) => d.otHrActionByUserId).filter((id): id is number => id != null))];
+  const approvers = approverIds.length
+    ? await prisma.user.findMany({ where: { id: { in: approverIds } }, select: { id: true, role: { select: { name: true } } } })
+    : [];
+  const roleNameByUser = new Map(approvers.map((u) => [u.id, u.role?.name ?? null]));
+
   const dailyOtByEmp = new Map<number, typeof dailyOtRows>();
   for (const d of dailyOtRows) {
     const list = dailyOtByEmp.get(d.employeeId) ?? [];
@@ -125,7 +154,11 @@ export async function GET(request: NextRequest) {
   const rows = employees.map((emp) => {
     const jobInfo = emp.jobInfos[0];
     const summary = summaryByEmp.get(emp.id);
-    const dailyRows = dailyOtByEmp.get(emp.id) ?? [];
+    // OT is calculated only for OT-eligible employees. An ineligible one has no OT
+    // days here — apart from days HR approved as paid OT (comp-off converted to OT).
+    const dailyRows = (dailyOtByEmp.get(emp.id) ?? []).filter(
+      (d) => (jobInfo?.overtimeAllowed ?? false) || (d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT'),
+    );
     const payrollLine = payrollLineByEmp.get(emp.id);
 
     const otMinutesTotal = Number(summary?.otMinutesTotal ?? 0);
@@ -156,10 +189,8 @@ export async function GET(request: NextRequest) {
         payableStatus = 'payable_cash';
         totalPayableOtMinutes += approvedMin;
       } else if (d.otApprovalStatus === null && rawOtMinutes > 0) {
-        // No approval workflow — pay calculated minutes
-        payableOtMinutes = rawOtMinutes;
-        payableStatus = 'payable_no_workflow';
-        totalPayableOtMinutes += rawOtMinutes;
+        // Never queued for approval — payroll pays nothing until it is queued and approved.
+        payableStatus = 'not_queued';
       } else if (isCompOff) {
         payableStatus = 'comp_off';
       } else if (isPending) {
@@ -167,6 +198,17 @@ export async function GET(request: NextRequest) {
       } else if (isRejected) {
         payableStatus = 'rejected';
       }
+
+      // Edited at approval: HR confirmed a different figure than the day's computed OT Pay.
+      const computedPay = otPlan
+        ? otPayMinutes(
+            rawOtMinutes,
+            { applicableAfterMinutes: otPlan.applicableAfterMinutes, maxOtHoursPerDay: otPlan.maxOtHoursPerDay, roundingSlabMinutes: otPlan.roundingSlabMinutes },
+            d.shiftMaster?.endTime,
+          )
+        : rawOtMinutes;
+      const edited = isApprovedOt && approvedMin !== null && approvedMin !== computedPay;
+      const approvedByRole = isApprovedOt && d.otHrActionByUserId != null ? roleNameByUser.get(d.otHrActionByUserId) ?? null : null;
 
       // Day type
       let dayType = 'weekday';
@@ -200,6 +242,11 @@ export async function GET(request: NextRequest) {
         factorApplied: factor,
         payableOtMinutes,
         payableStatus,
+        edited,
+        approvedByRole,
+        otPayComputed: computedPay,
+        otStart: d.shiftMaster?.endTime ?? null,
+        rejectionReason: d.otApprovalStatus === 'rejected' ? d.otRejectionReason ?? null : null,
         isHolidayWorked: d.isHolidayWorked,
         isWeeklyOffWorked: d.isWeeklyOffWorked,
       };
@@ -278,6 +325,29 @@ export async function GET(request: NextRequest) {
     }
   );
 
+  // Not HR: the same per-day OT detail, without pay amounts, slab or plan config, and no CSV.
+  if (!isHr) {
+    if (format === 'csv') {
+      return NextResponse.json({ error: 'Export is available to HR only' }, { status: 403 });
+    }
+    return NextResponse.json({
+      run: null,
+      otPlan: null,
+      rows: rows.map((r) => ({
+        ...r,
+        otAmountComputed: 0,
+        otIncentiveAmountComputed: 0,
+        lineStatus: '—',
+        matchedSlabCode: null,
+        matchedSlabType: null,
+        matchedSlabFlatBonus: null,
+        matchedSlabMultiplier: null,
+      })),
+      totals: { ...totals, otAmountComputed: 0, otIncentiveAmountComputed: 0 },
+      viewer,
+    });
+  }
+
   // ── CSV export ──
   if (format === 'csv') {
     if (detail) {
@@ -351,6 +421,7 @@ export async function GET(request: NextRequest) {
       } : null,
       rows: flatDaily,
       totals,
+      viewer,
     });
   }
 
@@ -366,5 +437,6 @@ export async function GET(request: NextRequest) {
     } : null,
     rows,
     totals,
+    viewer,
   });
 }

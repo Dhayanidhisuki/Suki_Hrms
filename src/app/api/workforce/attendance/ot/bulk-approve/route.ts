@@ -23,10 +23,14 @@ import { creditCompOff } from '@/lib/compOffTransactions';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from '@/lib/weeklyOff';
 import { upsertDailyAttendanceWithHistory } from '@/lib/attendanceHistory';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
+import { loadOtPlanLite, otPayLimits, isValidOtPayEdit } from '@/lib/otPayable';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 
 const bodySchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, 'At least one ID required'),
   settlementType: z.enum(['OT', 'COMP_OFF']).default('OT'),
+  // OT Pay minutes edited in the table, by attendance id (others use the computed OT Pay).
+  approvedMinutes: z.record(z.string(), z.number().int().min(0)).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -40,13 +44,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { ids, settlementType: requestedSettlement } = parsed.data;
+  const { ids, settlementType: requestedSettlement, approvedMinutes: editedMinutes } = parsed.data;
 
   // Fetch all requested rows in one query.
   const records = await prisma.dailyAttendance.findMany({
     where: { id: { in: ids } },
-    include: { employee: { select: { companyId: true } } },
+    include: { employee: { select: { companyId: true } }, shiftMaster: { select: { endTime: true } } },
   });
+  const otPlan = await loadOtPlanLite();
 
   if (records.length === 0) {
     return NextResponse.json({ error: 'No matching attendance records found' }, { status: 404 });
@@ -70,7 +75,33 @@ export async function POST(request: NextRequest) {
 
   for (const record of records) {
     try {
-      if (record.otApprovalStatus === 'pending_manager') {
+      // Masters > Approval Chain first; legacy Manager → HR below.
+      const step = await decideChainApproval(record.employee.companyId, 'OT', { currentStage: record.otApprovalStage, status: record.otApprovalStatus }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+      if (step.kind === 'forbidden') {
+        results.push({ id: record.id, status: 'skipped', message: step.message });
+        skipped++;
+        continue;
+      }
+      if (step.kind === 'advance') {
+        if (await checkMonthNotFrozen(record.employeeId, record.date)) {
+          results.push({ id: record.id, status: 'skipped', message: 'Month is locked' });
+          skipped++;
+          continue;
+        }
+        await upsertDailyAttendanceWithHistory(
+          prisma,
+          record.employeeId,
+          record.date,
+          { otApprovalStatus: step.status, otApprovalStage: step.stage, otManagerActionByUserId: userId, otManagerActionAt: new Date() },
+          { userId, changedBySource: 'manual' }
+        );
+        await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
+        results.push({ id: record.id, status: 'ok', message: `Forwarded to ${step.label}` });
+        approved++;
+        continue;
+      }
+      const chainFinal = step.kind === 'final';
+      if (!chainFinal && record.otApprovalStatus === 'pending_manager') {
         // Manager stage — check hierarchy.
         if (!ownEmployeeId || !(await isReportingManagerOf(ownEmployeeId, record.employeeId))) {
           results.push({ id: record.id, status: 'skipped', message: 'Not the reporting manager' });
@@ -97,9 +128,9 @@ export async function POST(request: NextRequest) {
         await refreshMonthlySummary(record.employeeId, record.date.getUTCFullYear(), record.date.getUTCMonth() + 1);
         results.push({ id: record.id, status: 'ok' });
         approved++;
-      } else if (record.otApprovalStatus === 'pending_hr') {
-        // HR stage — check permission.
-        if (!hasHrPermission) {
+      } else if (chainFinal || record.otApprovalStatus === 'pending_hr') {
+        // HR stage — check permission (the chain already checked its own final approver).
+        if (!chainFinal && !hasHrPermission) {
           results.push({ id: record.id, status: 'skipped', message: 'HR permission required' });
           skipped++;
           continue;
@@ -136,6 +167,14 @@ export async function POST(request: NextRequest) {
             { userId, changedBySource: 'manual' }
           );
         } else {
+          const limits = otPayLimits(record.otMinutesCalculated, otPlan, record.shiftMaster?.endTime);
+          const edited = editedMinutes?.[String(record.id)];
+          if (edited !== undefined && !isValidOtPayEdit(edited, limits)) {
+            results.push({ id: record.id, status: 'error', message: `OT Pay must be a whole number of minutes, at most ${limits.max}` });
+            skipped++;
+            continue;
+          }
+          const payForRecord = edited ?? limits.payable;
           await upsertDailyAttendanceWithHistory(
             prisma,
             record.employeeId,
@@ -143,7 +182,8 @@ export async function POST(request: NextRequest) {
             {
               otApprovalStatus: 'approved',
               otSettlementType: 'OT',
-              otMinutesApproved: record.otMinutesCalculated,
+              // OT Pay minutes (plan threshold / slab / cap applied), not raw OT.
+              otMinutesApproved: payForRecord,
               otHrActionByUserId: userId,
               otHrActionAt: new Date(),
             },

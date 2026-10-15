@@ -7,6 +7,8 @@ interface ConfirmDialogProps {
   /** Plain text, or a node for a multi-line summary (e.g. what a workflow action will do). */
   message: ReactNode;
   confirmLabel?: string;
+  /** Confirm button colour. Defaults to 'danger' (red, for delete-style actions); use 'success' for approvals. */
+  tone?: 'danger' | 'success' | 'primary';
   cancelLabel?: string;
   isOpen: boolean;
   onConfirm: () => void;
@@ -17,6 +19,7 @@ export default function ConfirmDialog({
   title,
   message,
   confirmLabel = 'Delete',
+  tone = 'danger',
   cancelLabel = 'Cancel',
   isOpen,
   onConfirm,
@@ -58,7 +61,7 @@ export default function ConfirmDialog({
               onClose();
             }}
             className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--color-danger)' }}
+            style={{ backgroundColor: tone === 'success' ? 'var(--color-success)' : tone === 'primary' ? 'var(--primary)' : 'var(--color-danger)' }}
           >
             {confirmLabel}
           </button>

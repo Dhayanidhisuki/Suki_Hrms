@@ -35,6 +35,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { verifyTokenJose } from '@/lib/jwt';
 import { disabledModuleKeys, moduleKeyForPath } from '@/lib/moduleCatalog';
 import { permissionModulesForRole } from '@/lib/rbac';
+import { flowsForPath, hiddenPathsFor } from '@/lib/approvalFlowAccess';
 
 /**
  * HR-side surfaces — pages and the APIs that carry no per-handler permission
@@ -81,6 +82,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/dashboard/') ||
     pathname.startsWith('/api/superadmin/') ||
     pathname.startsWith('/api/workforce/') ||
+    pathname === '/api/approvals/flow-access' ||
     pathname.startsWith('/api/biometric/') ||
     pathname.startsWith('/api/payroll/') ||
     pathname.startsWith('/api/reports/') ||
@@ -222,7 +224,15 @@ export async function proxy(request: NextRequest) {
   // HR-side gate — superadmin is handled by its own section/routes.
   if (payload.isSuperAdmin !== true) {
     const rules = isApiRoute ? HR_ONLY_API_RULES : HR_ONLY_PAGE_RULES;
-    const rule = rules.find(([prefix]) => startsWithSegment(pathname, prefix));
+    // The OT report doubles as the OT 360 view for employees and team leads: it is
+    // open to every signed-in login except gate security, and the report API itself
+    // scopes the rows to the viewer (everyone / team / self).
+    const openOt360 =
+      !isApiRoute &&
+      startsWithSegment(pathname, '/reports/attendance/overtime') &&
+      payload.roleCode !== 'security' &&
+      payload.roleCode !== 'security-lead';
+    const rule = openOt360 ? undefined : rules.find(([prefix]) => startsWithSegment(pathname, prefix));
     if (rule) {
       const roleId = payload.roleId !== undefined ? Number(payload.roleId) : null;
       let allowed = false;
@@ -234,6 +244,24 @@ export async function proxy(request: NextRequest) {
         if (isApiRoute) {
           return NextResponse.json({ error: 'Forbidden — insufficient permissions' }, { status: 403 });
         }
+        return NextResponse.redirect(new URL('/', request.url));
+      }
+    }
+  }
+
+  // Masters > Approval Chain Live / Hold: a flow's approval page is shown only to
+  // its approvers and admin while Live, to nobody while on Hold; its ESS page is
+  // hidden while on Hold. The sidebar hides them too — this is the server side.
+  if (!isApiRoute && payload.isSuperAdmin !== true && payload.companyId !== undefined) {
+    const codes = flowsForPath(pathname);
+    if (codes.length > 0) {
+      const hidden = await hiddenPathsFor(Number(payload.companyId), {
+        userId: Number(payload.userId) || 0,
+        roleId: payload.roleId !== undefined ? Number(payload.roleId) : null,
+        roleCode: payload.roleCode ?? null,
+        isSuperAdmin: false,
+      }, codes);
+      if (hidden.some((p) => startsWithSegment(pathname, p))) {
         return NextResponse.redirect(new URL('/', request.url));
       }
     }
@@ -382,6 +410,7 @@ export const config = {
     '/api/platform/audit',
     '/learning/:path*',
     '/approvals/:path*',
+    '/api/approvals/flow-access',
     '/api/auth/me',
   ],
 };

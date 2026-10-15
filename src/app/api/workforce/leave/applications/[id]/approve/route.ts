@@ -18,6 +18,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { checkCanApprove, commitLeaveApproval, planFor, LeaveApprovalError, type LeaveApprovalTarget } from '@/lib/leave/finalizeApproval';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 
 export async function POST(
   request: NextRequest,
@@ -37,8 +38,22 @@ export async function POST(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
+  // ── Masters > Approval Chain ───────────────────────────────────────────
+  // A leave that started under configured approvers follows them; others use
+  // the built-in Manager → HR stages below.
+  const chainStep = await decideChainApproval(scope.companyId, 'LEAVE', { currentStage: application.approvalStage, status: application.status }, { request, userId, subjectEmployeeId: application.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
+  if (chainStep.kind === 'forbidden') return NextResponse.json({ error: chainStep.message }, { status: 403 });
+  if (chainStep.kind === 'advance') {
+    const updated = await prisma.leaveApplication.update({
+      where: { id: applicationId },
+      data: { status: chainStep.status, approvalStage: chainStep.stage, managerActionByUserId: userId, managerActionAt: new Date() },
+    });
+    return NextResponse.json({ message: `Approved, forwarded to ${chainStep.label}`, data: updated });
+  }
+  const chainFinal = chainStep.kind === 'final';
+
   // ── Stage 1: Manager approval ──────────────────────────────────────────
-  if (application.status === 'pending_manager') {
+  if (!chainFinal && application.status === 'pending_manager') {
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
     if (!ownEmployeeId || !(await isManagerOfAnyLevel(ownEmployeeId, application.employeeId))) {
       return NextResponse.json(
@@ -58,9 +73,11 @@ export async function POST(
   }
 
   // ── Stage 2: HR approval ───────────────────────────────────────────────
-  if (application.status === 'pending_hr') {
-    const permErr = await checkSpecificPermission(request, 'workforce.leave.approve');
-    if (permErr) return permErr;
+  if (chainFinal || application.status === 'pending_hr') {
+    if (!chainFinal) {
+      const permErr = await checkSpecificPermission(request, 'workforce.leave.approve');
+      if (permErr) return permErr;
+    }
 
     const target: LeaveApprovalTarget = {
       id: applicationId,

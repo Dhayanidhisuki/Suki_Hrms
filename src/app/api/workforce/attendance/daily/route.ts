@@ -167,6 +167,13 @@ export async function GET(request: NextRequest) {
     ),
   ]);
 
+  // OT is only calculated for OT-eligible employees (Job Info > Overtime allowed).
+  const eligibility = await prisma.jobInfo.findMany({
+    where: { employeeId: { in: employees.map((e) => e.id) }, effectiveTo: null },
+    select: { employeeId: true, overtimeAllowed: true },
+  });
+  const otEligibleByEmp = new Map(eligibility.map((j) => [j.employeeId, j.overtimeAllowed]));
+
   const data = records.map((r) => {
     // GPS stays server-side for now — strip it from the response (inSource/
     // outSource do flow through for the per-endpoint source badges).
@@ -184,7 +191,8 @@ export async function GET(request: NextRequest) {
       otPlan ? { applicableAfterMinutes: otPlan.applicableAfterMinutes, maxOtHoursPerDay: otPlan.maxOtHoursPerDay, roundingSlabMinutes: otPlan.roundingSlabMinutes } : null,
       shift ? parseShiftTime(shift.endTime) : undefined
     );
-    return { ...rest, lomMinutes, otPayableMinutes, permissionExcusedMinutes };
+    const otEligible = otEligibleByEmp.get(r.employeeId) ?? false;
+    return { ...rest, lomMinutes, otPayableMinutes: otEligible ? otPayableMinutes : 0, otEligible, permissionExcusedMinutes };
   });
 
   return NextResponse.json({

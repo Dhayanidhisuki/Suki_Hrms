@@ -10,8 +10,9 @@
  * There is now exactly one place the pipeline lives:
  *
  *   status filter (Present/HalfDay/OnDuty)
- *     → payable-row selection (approved-as-OT, or no approval decision)
- *     → computeOtPayableMinutes (threshold, rounding slab, daily cap)
+ *     → payable-row selection (approved-as-OT only)
+ *     → the approved OT Pay minutes (threshold / rounding slab / daily cap were
+ *       applied by daily attendance and may have been edited by HR at approval)
  *     → per-day day-type factor (weekday / weeklyOff / holiday)
  *     → weekly cap → monthly cap
  *     → OTIncentiveSlab match on the POST-cap hours
@@ -22,7 +23,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
-import { applyMonthlyOtCap, computeOtPayableMinutes, parseShiftTime } from '@/lib/attendanceCalc';
+import { applyMonthlyOtCap } from '@/lib/attendanceCalc';
 
 /** Prisma Decimal, or anything Number() understands. */
 type Numeric = number | { toString(): string };
@@ -176,32 +177,22 @@ export async function computeEmployeeOtForMonth(
   }
 
   const otPlan = otPlans.find((p) => p.isActive) ?? null;
-  const otPlanLite = otPlan
-    ? { applicableAfterMinutes: otPlan.applicableAfterMinutes, maxOtHoursPerDay: otPlan.maxOtHoursPerDay, roundingSlabMinutes: otPlan.roundingSlabMinutes }
-    : null;
 
   // Phase 13 — per-day OT calculation with day-type factors.
-  // Two kinds of row are payable in cash:
-  //   1. approved-as-OT rows → otMinutesApproved;
-  //   2. rows with NO approval decision at all (otApprovalStatus null)
-  //      → otMinutesCalculated (sites without the approval workflow).
-  // Rejected rows and COMP_OFF settlements are never paid in cash — the
-  // comp-off route credits a comp-off day and nulls otMinutesApproved
-  // but leaves otMinutesCalculated untouched, so it must not be a
-  // fallback here. Pending rows are paid once decided.
+  // Only days approved as paid OT are payable: daily attendance's OT Pay goes
+  // to the OT Approval queue, and salary processing picks up the approved
+  // minutes (otMinutesApproved — as confirmed or edited by HR). Pending,
+  // rejected and COMP_OFF days pay nothing, and neither does a day that was
+  // never queued (otApprovalStatus null): it has to be queued and approved.
   const dailyOtRows = await prisma.dailyAttendance.findMany({
     where: {
       employeeId,
       date: convertedDates ? { in: convertedDates } : { gte: monthStart, lt: monthEnd },
       status: { in: ['Present', 'HalfDay', 'OnDuty'] },
-      OR: convertedDates
-        ? [{ otMinutesApproved: { gt: 0 }, otApprovalStatus: 'approved', otSettlementType: 'OT' }]
-        : [
-            { otMinutesApproved: { gt: 0 }, otApprovalStatus: 'approved', otSettlementType: 'OT' },
-            { otApprovalStatus: null, otMinutesCalculated: { gt: 0 } },
-          ],
+      otMinutesApproved: { gt: 0 },
+      otApprovalStatus: 'approved',
+      otSettlementType: 'OT',
     },
-    include: { shiftMaster: { select: { endTime: true } } },
     orderBy: { date: 'asc' },
   });
 
@@ -239,18 +230,13 @@ export async function computeEmployeeOtForMonth(
   const weeklyOtHours = new Map<string, number>();
   for (const d of dailyOtRows) {
     const isApprovedOt = d.otApprovalStatus === 'approved' && d.otSettlementType === 'OT';
-    // Mirror the query: approved-as-OT → approved minutes; undecided →
-    // calculated minutes; any other decision (rejected, COMP_OFF,
-    // pending) → nothing in cash.
-    if (!isApprovedOt && d.otApprovalStatus !== null) continue;
-    const rawOtMinutes = isApprovedOt
-      ? Number(d.otMinutesApproved ?? 0)
-      : Number(d.otMinutesCalculated ?? 0);
-    // Threshold (qualification, not deduction) + daily cap. A null
-    // maxOtHoursPerDay means no cap — one implementation, shared with
-    // the attendance screens.
-    const shiftEndTod = d.shiftMaster ? parseShiftTime(d.shiftMaster.endTime) : undefined;
-    const dayOtMinutes = computeOtPayableMinutes(rawOtMinutes, otPlanLite, shiftEndTod);
+    // Mirror the query: only approved-as-OT days, at their approved minutes.
+    if (!isApprovedOt) continue;
+    const rawOtMinutes = Number(d.otMinutesApproved ?? 0);
+    // An approved day's minutes are already OT Pay — what the approver confirmed
+    // or edited on the OT Approval page — so they are paid as they are, not run
+    // through the plan's threshold / slab again.
+    const dayOtMinutes = Math.max(0, rawOtMinutes);
     if (dayOtMinutes <= 0) continue;
     const dayOtHours = dayOtMinutes / 60;
     let dayFactor = baseFactor;

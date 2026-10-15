@@ -24,6 +24,8 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
 import { createApprovedLeave } from '@/lib/leave/hrLeave';
+import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 export async function GET(request: NextRequest) {
   const scope = getCompanyId(request);
@@ -42,15 +44,19 @@ export async function GET(request: NextRequest) {
   if (queue === 'manager') {
     const userId = Number(request.headers.get('x-user-id'));
     const ownEmployeeId = await resolveOwnEmployeeId(userId);
-    if (!ownEmployeeId) {
+    // Leave assigned to this caller's role / login by Masters > Approval Chain.
+    const { assigned } = await chainQueueStages(scope.companyId, 'LEAVE', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
+    if (!ownEmployeeId && assigned.length === 0) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
     // Fail closed: without this filter the query below would fall through to
     // every leave application in the company.
-    managerFilter = {
-      status: 'pending_manager',
-      employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null },
-    };
+    const mine: Record<string, unknown>[] = [];
+    if (ownEmployeeId) {
+      mine.push({ status: 'pending_manager', employee: { reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null } });
+    }
+    if (assigned.length) mine.push({ status: { in: ['pending_manager', 'pending_hr'] }, approvalStage: { in: assigned } });
+    managerFilter = { OR: mine };
   } else if (queue === 'actioned') {
     // What this caller has already decided, at either stage. Needs no grant:
     // filtered to their own recorded action, so it can only return decisions
@@ -60,7 +66,14 @@ export async function GET(request: NextRequest) {
   } else {
     const permErr = await checkSpecificPermission(request, 'workforce.leave.view');
     if (permErr) return permErr;
-    if (queue === 'hr') managerFilter = { status: 'pending_hr' };
+    if (queue === 'hr') {
+      // Stages the chain gives to a role / named person are theirs, not the HR queue's.
+      const { assigned, other } = await chainQueueStages(scope.companyId, 'LEAVE', { userId: Number(request.headers.get('x-user-id')), roleId: Number(request.headers.get('x-role-id')) || null });
+      const notHr = [...assigned, ...other];
+      managerFilter = notHr.length
+        ? { status: 'pending_hr', OR: [{ approvalStage: null }, { approvalStage: { notIn: notHr } }] }
+        : { status: 'pending_hr' };
+    }
   }
 
   // `pending` is not a stored status — the two live stages are
@@ -98,6 +111,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'LEAVE');
+  if (flowHold) return flowHold;
   const permErr = await checkSpecificPermission(request, 'workforce.leave.edit');
   if (permErr) return permErr;
   const scope = getCompanyId(request);
@@ -156,6 +172,8 @@ export async function POST(request: NextRequest) {
       where: { reportingManagerId: employeeId, deletedAt: null, isActive: true },
     })) > 0;
 
+  // Masters > Approval Chain: with approvers set for Leave, start at Approver 1.
+  const chain = await chainStart(scope.companyId, 'LEAVE', employeeId);
   const record = await prisma.leaveApplication.create({
     data: {
       employeeId,
@@ -168,7 +186,9 @@ export async function POST(request: NextRequest) {
       nonWorkingDaysCounted: checked.plan.nonWorkingCounted,
       isHalfDay,
       reason,
-      status: isManagerApplicant ? 'pending_hr' : 'pending_manager',
+      ...(chain
+        ? { status: chain.status, approvalStage: chain.stage }
+        : { status: isManagerApplicant ? 'pending_hr' : 'pending_manager' }),
     },
   });
 

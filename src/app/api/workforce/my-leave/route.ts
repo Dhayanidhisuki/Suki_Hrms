@@ -24,12 +24,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { chainStart } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { myLeaveApplicationSchema } from '@/lib/validations/workforce';
 import { validateLeaveSubmission, planSummary } from '@/lib/leave/submission';
 import { getCompOffBalance } from '@/lib/compOffTransactions';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkRangeNotFrozen } from '@/lib/attendanceFreeze';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -94,6 +96,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'LEAVE');
+  if (flowHold) return flowHold;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
@@ -128,6 +133,8 @@ export async function POST(request: NextRequest) {
       where: { reportingManagerId: ownEmployeeId, deletedAt: null, isActive: true },
     })) > 0;
 
+  // Masters > Approval Chain: with approvers set for Leave, start at Approver 1.
+  const chain = await chainStart(companyId, 'LEAVE', ownEmployeeId);
   const record = await prisma.leaveApplication.create({
     data: {
       employeeId: ownEmployeeId,
@@ -140,7 +147,9 @@ export async function POST(request: NextRequest) {
       nonWorkingDaysCounted: checked.plan.nonWorkingCounted,
       isHalfDay,
       reason: reason ?? null,
-      status: isManagerApplicant ? 'pending_hr' : 'pending_manager',
+      ...(chain
+        ? { status: chain.status, approvalStage: chain.stage }
+        : { status: isManagerApplicant ? 'pending_hr' : 'pending_manager' }),
     },
     include: { leaveMaster: { select: { code: true, name: true } } },
   });

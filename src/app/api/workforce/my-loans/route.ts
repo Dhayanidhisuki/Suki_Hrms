@@ -16,6 +16,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateInstallmentSchedule } from '@/lib/loanCalculation';
 import { z } from 'zod';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
 const applyLoanSchema = z.object({
   loanTypeId: z.coerce.number().int().positive(),
@@ -47,6 +48,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Masters > Approval Chain: no new requests while this flow is on Hold.
+  const flowHold = await flowOnHoldResponse(Number(request.headers.get('x-company-id')) || 0, 'LOAN');
+  if (flowHold) return flowHold;
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
