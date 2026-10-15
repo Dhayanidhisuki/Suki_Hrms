@@ -263,9 +263,15 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, str
   const monthName = new Date(Date.UTC(d.year, d.month - 1, 1)).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' }).toUpperCase();
   const periodEnd = new Date(Date.UTC(d.year, d.month, 0));
   const lom = d.deductions.find((x) => /loss of min|\blom\b/i.test(x.name));
-  const leave = (i: number) => (d.leaveBalances[i] ? `${d.leaveBalances[i].label} ${d.leaveBalances[i].days}` : '');
+  // Leave in Credit has two cells: every leave type with its balance, split between them
+  // ("CL 6" | "EL 12"; with more types each cell carries several: "CL 6, SL 4" | "EL 12, CO 1").
+  const days = (n: number) => String(Math.round(n * 100) / 100);
+  const balances = d.leaveBalances.map((b) => `${b.label} ${days(b.days)}`);
+  const half = Math.ceil(balances.length / 2);
+  const leaveCells = [balances.slice(0, half).join(', '), balances.slice(half).join(', ')];
   return {
     'payslip.month': `${monthName} ${d.year}`,
+    'payslip.title': `PAYSLIP FOR THE MONTH OF ${monthName} ${d.year}`,
     // The pay period's last day, not today — the same payslip must stay byte-identical.
     'payslip.generated': periodEnd.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' }),
     'person.name': d.employeeName,
@@ -292,8 +298,8 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, str
     'payslip.dedTotal': money(d.totalDeductions),
     'payslip.net': `Rs. ${money(d.netSalary)}`,
     'payslip.netWords': amountInWordsInr(d.netSalary),
-    'payslip.leave1': leave(0),
-    'payslip.leave2': leave(1),
+    'payslip.leave1': leaveCells[0] || '-',
+    'payslip.leave2': leaveCells[1] || '',
   };
 }
 
