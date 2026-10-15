@@ -3,6 +3,8 @@
  * employee from ESS > My Loans). Opens on the Pending tab; open a row to
  * review the terms and repayment schedule, then approve or reject. Approved
  * and rejected requests stay viewable on their own tabs (read-only).
+ * "Apply Loan" raises a request for an employee — a reporting manager for
+ * their team, HR / admin for anyone (optionally approving it right away).
  */
 
 'use client';
@@ -13,6 +15,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import ApplyLoanOnBehalfModal, { fetchOnBehalfOptions, type OnBehalfOptions } from '@/components/loans/ApplyLoanOnBehalfModal';
 
 interface PendingLoan {
   id: number;
@@ -86,6 +89,13 @@ export default function LoanApprovalPage() {
   const tabs = useStatusTabs(rows, getLoanStatus, { statuses: APPROVAL_STATUSES, initial: 'pending', includeUnknown: false });
   const f = useApprovalFilters(tabs.filtered, loanOrg, LOAN_FILTERS);
 
+  // "Apply Loan": who this login may apply for (hidden when nobody).
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [onBehalf, setOnBehalf] = useState<OnBehalfOptions | null>(null);
+  useEffect(() => {
+    void fetchOnBehalfOptions().then(setOnBehalf);
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -147,7 +157,16 @@ export default function LoanApprovalPage() {
         eyebrow="Approvals"
         title="Loan Approval"
         description="Review pending loan and advance requests. Approved loans are disbursed from Payroll > Loans."
+        actions={
+          onBehalf?.employees.length ? (
+            <Button variant="primary" onClick={() => setApplyOpen(true)}>
+              Apply Loan
+            </Button>
+          ) : undefined
+        }
       />
+
+      <ApplyLoanOnBehalfModal open={applyOpen} onClose={() => setApplyOpen(false)} onCreated={() => void load()} options={onBehalf} />
 
       {error && <Alert tone="danger">{error}</Alert>}
 
