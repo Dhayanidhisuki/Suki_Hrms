@@ -34,6 +34,8 @@ interface CurrentUser {
   disabledModules: string[];
   /** Top-level permission modules the role holds. */
   permissionModules: string[];
+  /** Superadmin per-company opt-in for the in-app GPS + camera-liveness attendance punch. */
+  hrmsAttendancePunchEnabled?: boolean;
 }
 
 /**
@@ -139,6 +141,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             roleName: data.roleCode ?? null,
             disabledModules: data.disabledModules ?? [],
             permissionModules: data.permissionModules ?? [],
+            hrmsAttendancePunchEnabled: !!data.hrmsAttendancePunchEnabled,
           });
       })
       .catch(() => {});
@@ -213,8 +216,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   // flag used to strip every HR module the moment that person was given an
   // employee record.
   const baseNavigation = useMemo(() => {
-    // Services items an admin hid for this role (Admin > Roles > Services card).
+    // Services items an admin hid for this role (Admin > Roles > Services card),
+    // plus Attendance Punch when the superadmin hasn't enabled it for this company.
     const hiddenEss = new Set(me?.essServicesHidden ?? []);
+    if (!me?.hrmsAttendancePunchEnabled) hiddenEss.add("/ess/attendance-punch");
     const trimServices = (mod: NavModule): NavModule =>
       mod.label !== "Services" || hiddenEss.size === 0
         ? mod

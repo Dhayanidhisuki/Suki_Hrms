@@ -39,7 +39,6 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
-import AttendancePunchCard from '@/components/ess/AttendancePunchCard';
 import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, CalendarDays, Table2 } from 'lucide-react';
 
 interface DayRow {
@@ -1052,7 +1051,16 @@ function EmployeeAttendanceView() {
         }
       />
 
-      {hrmsPunchEnabled && <AttendancePunchCard />}
+      {hrmsPunchEnabled && (
+        <Link
+          href="/ess/attendance-punch"
+          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition hover:opacity-80"
+          style={{ borderColor: 'var(--primary)', backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+        >
+          <span>Punch in or out for today on the Attendance Punch page</span>
+          <span aria-hidden>→</span>
+        </Link>
+      )}
 
       {/* KPI row — day counts for whichever period/scope is selected, not a
           fixed "today": the header above already says which month/year is

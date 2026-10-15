@@ -693,6 +693,7 @@ export const navigation: NavModule[] = [
         label: "Request & Approval",
         items: [
           { label: "Attendance", href: "/ess/attendance", ready: true },
+          { label: "Attendance Punch", short: "Clock In/Out", href: "/ess/attendance-punch", ready: true },
           { label: "Leave Management", short: "Leave", href: "/ess/leave", ready: true },
           { label: "Permission Requests", short: "Permission", href: "/ess/permission", ready: true },
           { label: "Mis-Punch Requests", short: "Mis-Punch", href: "/ess/mis-punch", ready: true },
