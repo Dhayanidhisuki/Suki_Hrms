@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
 
 const bodySchema = z.object({
@@ -17,8 +18,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // Checked after the loan is loaded: Masters > Approval Chain may name someone else.
   const permErr = await checkSpecificPermission(request, 'payroll.processing.manage');
-  if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
@@ -35,6 +36,11 @@ export async function POST(
   if (loan.status !== 'pending') {
     return NextResponse.json({ error: `Loan is already ${loan.status}` }, { status: 409 });
   }
+
+  // Masters > Approval Chain: whoever holds the current stage may reject.
+  const rej = await decideChainReject(scope.companyId, 'LOAN', { currentStage: loan.approvalStage, status: 'pending_hr' }, { request, userId: Number(request.headers.get('x-user-id')), subjectEmployeeId: loan.employeeId, hrPermission: 'payroll.processing.manage', managerLevel: 'any' as const });
+  if (rej.kind === 'forbidden') return NextResponse.json({ error: rej.message }, { status: 403 });
+  if (rej.kind === 'legacy' && permErr) return permErr;
 
   const updated = await prisma.loan.update({
     where: { id: loanId },

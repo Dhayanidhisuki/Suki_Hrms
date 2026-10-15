@@ -1610,6 +1610,8 @@ model CompOffRequest {
   requestedDate    DateTime  @db.Date // the date they want to take as comp-off
   reason           String?   @db.NVarChar(500)
   status           String    @default("pending") @db.NVarChar(20) // pending | approved | rejected
+  // Masters > Approval Chain stage (null = built-in single HR step).
+  approvalStage    Int?
   approvedByUserId Int?
   approvedAt       DateTime?
   rejectionReason  String?   @db.NVarChar(500)
@@ -1637,6 +1639,8 @@ model OtConversionRequest {
   direction        String    @db.NVarChar(20)
   reason           String?   @db.NVarChar(500)
   status           String    @default("pending") @db.NVarChar(20) // pending | approved | rejected
+  // Masters > Approval Chain stage (null = built-in single HR step).
+  approvalStage    Int?
   decidedByUserId  Int?
   decidedAt        DateTime?
   rejectionReason  String?   @db.NVarChar(500)
@@ -2428,6 +2432,8 @@ model DailyAttendance {
   // null = not queued (no LOM minutes or not eligible); pending = awaiting
   // approval; approved = deduction will apply; rejected = no deduction.
   lomApprovalStatus  String?   @db.NVarChar(20)
+  // Masters > Approval Chain stage for LOM (null = built-in single HR step).
+  lomApprovalStage   Int?
   lomApprovedMinutes Int?
   lomActionByUserId  Int?
   lomActionAt        DateTime?
@@ -2502,6 +2508,8 @@ model DailyAttendance {
   leaveConflictOutTime         DateTime?
   leaveConflictSource          String?   @db.NVarChar(20) // biometric | manual
   leaveConflictDecision        String?   @db.NVarChar(20) // present | keep_leave
+  // Masters > Approval Chain stage for a leave conflict (null = built-in single HR step).
+  leaveConflictStage           Int?
   leaveConflictDecidedAt       DateTime?
   leaveConflictDecidedByUserId Int?
 
@@ -4613,6 +4621,8 @@ model Loan {
 
   // pending | approved | rejected | disbursed | active | closed | written_off
   status String @default("pending") @db.NVarChar(20)
+  // Masters > Approval Chain stage (null = built-in single HR step).
+  approvalStage Int?
 
   // Approval chain
   requestedByUserId Int?

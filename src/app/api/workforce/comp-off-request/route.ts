@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { chainStart } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { creditCompOff, getCompOffBalance } from '@/lib/compOffTransactions';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
@@ -203,8 +204,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'A comp-off request for this worked date already exists' }, { status: 400 });
   }
 
+  // Masters > Approval Chain: with approvers set for Comp-Off, start at Approver 1.
+  const chain = await chainStart(Number(request.headers.get('x-company-id')) || 0, 'COMP_OFF', ownEmployeeId);
   const created = await prisma.compOffRequest.create({
     data: {
+      ...(chain ? { approvalStage: chain.stage } : {}),
       employeeId: ownEmployeeId,
       workedDate,
       requestedDate,

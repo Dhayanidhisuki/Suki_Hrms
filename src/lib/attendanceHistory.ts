@@ -36,6 +36,8 @@ export interface DailyAttendanceValues {
   otHrActionByUserId?: number | null;
   otHrActionAt?: Date | null;
   lomApprovalStatus?: string | null;
+  /** Masters > Approval Chain stage for LOM (null = built-in single HR step). */
+  lomApprovalStage?: number | null;
   permissionOverrideMinutes?: number | null;
   metricsManual?: boolean;
   isWeeklyOffWorked?: boolean;
@@ -98,6 +100,7 @@ function isUnchanged(
     otApprovalStatus: string | null;
     otApprovalStage: number | null;
     lomApprovalStatus: string | null;
+    lomApprovalStage: number | null;
     permissionOverrideMinutes: number | null;
     metricsManual: boolean;
     isWeeklyOffWorked: boolean;
@@ -135,6 +138,7 @@ function isUnchanged(
   if (next.otApprovalStatus !== undefined && next.otApprovalStatus !== current.otApprovalStatus) return false;
   if (next.otApprovalStage !== undefined && next.otApprovalStage !== current.otApprovalStage) return false;
   if (next.lomApprovalStatus !== undefined && next.lomApprovalStatus !== current.lomApprovalStatus) return false;
+  if (next.lomApprovalStage !== undefined && next.lomApprovalStage !== current.lomApprovalStage) return false;
   if (next.permissionOverrideMinutes !== undefined && next.permissionOverrideMinutes !== current.permissionOverrideMinutes) return false;
   if (next.metricsManual !== undefined && next.metricsManual !== current.metricsManual) return false;
   if (next.isWeeklyOffWorked !== undefined && next.isWeeklyOffWorked !== current.isWeeklyOffWorked) return false;
@@ -306,7 +310,14 @@ export async function upsertDailyAttendanceWithHistory(
     const nextEarly = resolvedValues.earlyOutMinutes ?? existing?.earlyOutMinutes ?? 0;
     const lomChanged = !existing || existing.lateMinutes !== nextLate || existing.earlyOutMinutes !== nextEarly;
     if (lomChanged) {
-      resolvedValues = { ...resolvedValues, lomApprovalStatus: nextLate + nextEarly > 0 ? 'pending' : null };
+      const lomPending = nextLate + nextEarly > 0;
+      // Masters > Approval Chain: with LOM approvers set, the day starts at Approver 1.
+      let lomChain: { stage: number } | null = null;
+      if (lomPending) {
+        const companyId = (await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId;
+        if (companyId) lomChain = await chainStart(companyId, 'LOM', employeeId, db);
+      }
+      resolvedValues = { ...resolvedValues, lomApprovalStatus: lomPending ? 'pending' : null, lomApprovalStage: lomPending ? lomChain?.stage ?? null : null };
     }
   }
 
@@ -326,6 +337,7 @@ export async function upsertDailyAttendanceWithHistory(
         otApprovalStatus: resolvedValues.otApprovalStatus ?? null,
         otApprovalStage: resolvedValues.otApprovalStage ?? null,
         lomApprovalStatus: resolvedValues.lomApprovalStatus ?? null,
+        lomApprovalStage: resolvedValues.lomApprovalStage ?? null,
         permissionOverrideMinutes: resolvedValues.permissionOverrideMinutes ?? null,
         metricsManual: resolvedValues.metricsManual ?? false,
         isWeeklyOffWorked: resolvedValues.isWeeklyOffWorked ?? false,

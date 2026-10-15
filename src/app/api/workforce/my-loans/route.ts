@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { chainStart } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateInstallmentSchedule } from '@/lib/loanCalculation';
 import { z } from 'zod';
@@ -92,8 +93,11 @@ export async function POST(request: NextRequest) {
   const installmentAmount = schedule[0]?.totalAmount ?? Number((principal / tenureMonths).toFixed(2));
   const code = `LN-${employee?.employeeCode ?? ownEmployeeId}-${Date.now().toString(36).toUpperCase()}`;
 
+  // Masters > Approval Chain: with Loan approvers set, start at Approver 1.
+  const chain = await chainStart(scope.companyId, 'LOAN', ownEmployeeId);
   const loan = await prisma.loan.create({
     data: {
+      ...(chain ? { approvalStage: chain.stage } : {}),
       companyId: scope.companyId,
       employeeId: ownEmployeeId,
       loanTypeId,
