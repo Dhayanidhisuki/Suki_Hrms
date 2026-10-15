@@ -54,6 +54,7 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'letter.body', label: 'Letter text (standard wording)', group: 'Letter', aliases: ['body', 'letter body', 'content'] },
 
   { code: 'payslip.month', label: 'Pay month (e.g. SEPTEMBER 2026)', group: 'Payslip', aliases: [] },
+  { code: 'payslip.title', label: 'Title line (PAYSLIP FOR THE MONTH OF …)', group: 'Payslip', aliases: [] },
   { code: 'payslip.generated', label: 'Generated date', group: 'Payslip', aliases: [] },
   { code: 'payslip.uan', label: 'UAN no', group: 'Payslip', aliases: [] },
   { code: 'payslip.esi', label: 'ESI no', group: 'Payslip', aliases: [] },
@@ -74,8 +75,8 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'payslip.dedTotal', label: 'Total deductions', group: 'Payslip', aliases: [] },
   { code: 'payslip.net', label: 'Net salary', group: 'Payslip', aliases: [] },
   { code: 'payslip.netWords', label: 'Net salary in words', group: 'Payslip', aliases: [] },
-  { code: 'payslip.leave1', label: 'Leave balance 1', group: 'Payslip', aliases: [] },
-  { code: 'payslip.leave2', label: 'Leave balance 2', group: 'Payslip', aliases: [] },
+  { code: 'payslip.leave1', label: 'Leave balances — first cell', group: 'Payslip', aliases: [] },
+  { code: 'payslip.leave2', label: 'Leave balances — second cell', group: 'Payslip', aliases: [] },
   { code: 'fnf.date', label: 'F&F date', group: 'F&F', aliases: [] },
   { code: 'fnf.resignationDate', label: 'Resignation date', group: 'F&F', aliases: [] },
   { code: 'fnf.joinDate', label: 'Date of joining', group: 'F&F', aliases: [] },
