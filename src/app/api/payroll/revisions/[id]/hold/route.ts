@@ -1,5 +1,6 @@
 /**
- * POST /api/payroll/revisions/[id]/hold — SUBMITTED → HOLD.
+ * POST /api/payroll/revisions/[id]/hold — PENDING_MANAGER / PENDING_HR → HOLD
+ * (the step is kept in heldFromStatus for release-hold).
  * Requires holdReason (BRD §13.1). Employee Master/Payroll are untouched
  * (BR-09).
  */
@@ -9,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { holdRevisionSchema } from '@/lib/validations/payroll';
+import { REVISION_PENDING_STATUSES } from '@/lib/salaryRevisionChain';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkSpecificPermission(request, 'payroll.revision.approve');
@@ -24,13 +26,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const record = await prisma.salaryRevisionRequest.findFirst({ where: { id: Number(id), companyId: scope.companyId } });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (record.status !== 'SUBMITTED') {
+  if (!REVISION_PENDING_STATUSES.includes(record.status)) {
     return NextResponse.json({ error: `Cannot hold a revision in ${record.status} status.` }, { status: 409 });
   }
 
   const updated = await prisma.salaryRevisionRequest.update({
     where: { id: record.id },
-    data: { status: 'HOLD', holdReason: parsed.data.holdReason },
+    data: { status: 'HOLD', holdReason: parsed.data.holdReason, heldFromStatus: record.status },
   });
 
   return NextResponse.json(updated);

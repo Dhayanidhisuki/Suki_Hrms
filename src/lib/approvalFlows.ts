@@ -43,7 +43,7 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'RECRUIT_JOINING', label: 'Employee Joining', group: 'Recruitment', defaults: HR },
   // Payroll
   { code: 'PAYROLL_RUN', label: 'Salary Processing', group: 'Payroll', defaults: HR },
-  { code: 'SALARY_REVISION', label: 'Salary Revision / Increment', group: 'Payroll', defaults: RM_HR },
+  { code: 'SALARY_REVISION', label: 'Salary Revision / Increment', group: 'Payroll', defaults: RM_HR, wired: true },
   { code: 'LOAN', label: 'Loan', group: 'Payroll', defaults: HR, wired: true },
   { code: 'OTHER_INCENTIVE', label: 'Double Machine & Other Incentives', group: 'Payroll', defaults: ['HR', 'Company Admin'] },
   { code: 'PERFORMANCE_INCENTIVE', label: 'Performance Incentive', group: 'Payroll', defaults: ['HR', 'Company Admin'] },
