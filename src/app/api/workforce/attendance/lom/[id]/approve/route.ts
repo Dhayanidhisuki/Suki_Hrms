@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { decideChainApproval } from '@/lib/approvalChainEngine';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { refreshMonthlySummary } from '@/lib/biometricConversion';
 import { computeLomMinutes } from '@/lib/attendanceCalc';
@@ -21,8 +22,8 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // Checked per record: Masters > Approval Chain may name someone else for LOM.
   const permErr = await checkSpecificPermission(request, 'workforce.ot.approve');
-  if (permErr) return permErr;
 
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
@@ -44,6 +45,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (record.lomApprovalStatus !== 'pending') {
     return NextResponse.json({ error: `LOM is already ${record.lomApprovalStatus ?? 'not pending'} — nothing to approve` }, { status: 409 });
+  }
+
+  // Masters > Approval Chain: LOM queued under configured approvers follows them.
+  const step = await decideChainApproval(record.employee.companyId, 'LOM', { currentStage: record.lomApprovalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: record.employeeId, hrPermission: 'workforce.ot.approve', managerLevel: 'l1' as const });
+  if (step.kind === 'forbidden') return NextResponse.json({ error: step.message }, { status: 403 });
+  if (step.kind === 'legacy' && permErr) return permErr;
+  if (step.kind === 'advance') {
+    const updated = await prisma.dailyAttendance.update({ where: { id: attendanceId }, data: { lomApprovalStage: step.stage } });
+    return NextResponse.json({ message: `Approved, forwarded to ${step.label}`, data: updated });
   }
 
   const freezeErr = await checkMonthNotFrozen(record.employeeId, record.date);

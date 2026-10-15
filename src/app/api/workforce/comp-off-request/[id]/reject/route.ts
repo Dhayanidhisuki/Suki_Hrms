@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { decideChainReject } from '@/lib/approvalChainEngine';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -14,8 +15,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized — authentication required' }, { status: 401 });
   }
+  // Checked after the record is loaded: Masters > Approval Chain may name someone else.
   const permErr = await checkSpecificPermission(request, 'workforce.leave.approve');
-  if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
@@ -34,6 +35,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (req.status !== 'pending') {
     return NextResponse.json({ error: `Request is already ${req.status}` }, { status: 409 });
   }
+
+  // Masters > Approval Chain: whoever holds the current stage may reject.
+  const rej = await decideChainReject(scope.companyId, 'COMP_OFF', { currentStage: req.approvalStage, status: 'pending_hr' }, { request, userId, subjectEmployeeId: req.employeeId, hrPermission: 'workforce.leave.approve', managerLevel: 'any' });
+  if (rej.kind === 'forbidden') return NextResponse.json({ error: rej.message }, { status: 403 });
+  if (rej.kind === 'legacy' && permErr) return permErr;
 
   const body = await request.json().catch(() => null);
   const rejectionReason = body?.rejectionReason ?? null;

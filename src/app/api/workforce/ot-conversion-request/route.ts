@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { chainStart } from '@/lib/approvalChainEngine';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { listConvertibleDays, validateNewRequest, parseWorkedDate } from '@/lib/otConversion';
 
@@ -65,8 +66,10 @@ export async function POST(request: NextRequest) {
   const check = await validateNewRequest(employeeId, workedDate);
   if ('error' in check) return NextResponse.json({ error: check.error }, { status: 409 });
 
+  // Masters > Approval Chain: with approvers set for this flow, start at Approver 1.
+  const chain = await chainStart(Number(request.headers.get('x-company-id')) || 0, 'OT_CONVERSION', employeeId);
   const created = await prisma.otConversionRequest.create({
-    data: { employeeId, workedDate, direction: check.direction, reason: parsed.data.reason ?? null, createdByUserId: userId },
+    data: { ...(chain ? { approvalStage: chain.stage } : {}), employeeId, workedDate, direction: check.direction, reason: parsed.data.reason ?? null, createdByUserId: userId },
   });
   return NextResponse.json(created, { status: 201 });
 }
