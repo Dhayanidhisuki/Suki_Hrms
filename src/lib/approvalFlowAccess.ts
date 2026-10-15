@@ -45,7 +45,8 @@ export async function flowStatuses(companyId: number): Promise<Map<string, FlowS
 
 // ── Pending requests (a flow can't go on Hold while any are waiting) ────────
 const PENDING_TWO_STAGE = { status: { in: ['pending_manager', 'pending_hr'] } };
-const PENDING: Record<string, { model: string; where: Record<string, unknown> }[]> = {
+// unscoped: the model has no company link at all (Recruitment, KPI revisions) — counted as its own list route does.
+const PENDING: Record<string, { model: string; where: Record<string, unknown>; unscoped?: boolean }[]> = {
   LEAVE: [{ model: 'leaveApplication', where: PENDING_TWO_STAGE }],
   MISPUNCH: [{ model: 'mispunchCorrection', where: PENDING_TWO_STAGE }],
   ON_DUTY: [{ model: 'onDutyRequest', where: PENDING_TWO_STAGE }],
@@ -66,7 +67,29 @@ const PENDING: Record<string, { model: string; where: Record<string, unknown> }[
   PERFORMANCE_INCENTIVE: [{ model: 'pmsIncentive', where: { status: 'pending_admin' } }],
   VISITOR_PASS: [{ model: 'visitorGatePass', where: { status: 'PENDING_APPROVAL' } }],
   TRAINING_NOMINATION: [{ model: 'trainingNomination', where: { status: 'PENDING' } }],
+  TRAINING: [{ model: 'trainingNeedRequest', where: { status: 'SUBMITTED' } }],
+  TRAINING_PLAN: [{ model: 'trainingPlan', where: { status: 'SUBMITTED' } }],
+  TRAINING_EXTERNAL: [{ model: 'externalTraining', where: { status: { in: ['SUBMITTED', 'UNDER_REVIEW'] } } }],
+  EMP_TRANSFER: [{ model: 'workflowRequest', where: { requestTypeCode: 'EMP_TRANSFER', currentStatus: { in: ['Submitted', 'PendingApproval'] } } }],
+  EMP_PROMOTION: [{ model: 'workflowRequest', where: { requestTypeCode: 'EMP_PROMOTION', currentStatus: { in: ['Submitted', 'PendingApproval'] } } }],
+  EMP_DESIGNATION_CHANGE: [{ model: 'workflowRequest', where: { requestTypeCode: 'EMP_DESIGNATION_CHANGE', currentStatus: { in: ['Submitted', 'PendingApproval'] } } }],
+  RECRUIT_HIRING: [{ model: 'jobPosting', where: { status: 'Pending' }, unscoped: true }],
+  RECRUIT_FINAL_SELECTION: [{ model: 'offerLetter', where: { status: 'Draft' }, unscoped: true }],
+  RECRUIT_OFFER: [{ model: 'offerLetter', where: { status: 'Sent' }, unscoped: true }],
+  RECRUIT_JOINING: [{ model: 'candidateJoining', where: { joiningStatus: 'Joining Approval' }, unscoped: true }],
+  PAYROLL_RUN: [{ model: 'payrollRun', where: { status: { in: ['CALCULATED', 'VALIDATED', 'SUBMITTED'] } } }],
+  FULL_AND_FINAL: [{ model: 'fnFSettlement', where: { status: { in: ['pending_manager', 'submitted'] } } }],
+  LEAVE_ENCASHMENT: [{ model: 'leaveEncashmentRequest', where: { status: 'SUBMITTED' } }],
+  TDS_DECLARATION: [{ model: 'tdsInvestmentDeclaration', where: { status: 'pending_hr' } }],
+  BONUS: [{ model: 'bonusRecord', where: { status: 'CALCULATED' } }],
+  GRATUITY: [{ model: 'gratuityRecord', where: { status: 'CALCULATED' } }],
+  PETROL_ALLOWANCE: [{ model: 'petrolAllowanceEntry', where: { status: 'PENDING' } }],
+  GNR: [{ model: 'gateNumberRegister', where: { status: { in: ['GNR_CREATED', 'AWAITING_AUTHORIZATION'] } } }],
+  KPI_REVISION: [{ model: 'kpiRevision', where: { status: 'pending' }, unscoped: true }],
 };
+
+/** Whether a flow's pending requests are counted (Confirmation, Arrears, Document Verification aren't request queues). */
+export const pendingTracked = (code: string) => code in PENDING;
 
 type Counter = { count: (args: { where: Record<string, unknown> }) => Promise<number> };
 
@@ -77,7 +100,7 @@ export async function pendingCount(companyId: number, code: string): Promise<num
     const delegate = (prisma as unknown as Record<string, Counter | undefined>)[q.model];
     if (!delegate) continue;
     // Scope to the company through the employee relation, else a companyId column.
-    for (const scope of [{ employee: { companyId } }, { companyId }]) {
+    for (const scope of [{ employee: { companyId } }, { companyId }, ...(q.unscoped ? [{}] : [])]) {
       try {
         total += await delegate.count({ where: { ...q.where, ...scope } });
         break;

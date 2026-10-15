@@ -338,9 +338,14 @@ export default function ApprovalChainConfigPage() {
                           </td>
                           <td className={cell}>
                             {statusOf(f.code) === 'HOLD' ? <StatusBadge tone="danger">Blocked</StatusBadge> : <StatusBadge tone="success">Connected</StatusBadge>}
-                            {(pending[f.code] ?? 0) > 0 && (
-                              <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }} title="Requests waiting for a decision — the flow can't be blocked until they are cleared">
-                                {pending[f.code]} pending
+                            {/* Every flow whose requests are counted shows its pending total, 0 included. */}
+                            {pending[f.code] != null && (
+                              <span
+                                className="ml-2 text-[11px]"
+                                style={pending[f.code] > 0 ? { color: 'var(--color-warning)', fontWeight: 600 } : { color: 'var(--text-muted)' }}
+                                title={pending[f.code] > 0 ? "Requests waiting for a decision — the flow can't be blocked until they are cleared" : 'Nothing waiting for a decision'}
+                              >
+                                {pending[f.code].toLocaleString('en-IN')} pending
                               </span>
                             )}
                           </td>
