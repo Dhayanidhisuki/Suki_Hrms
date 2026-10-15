@@ -265,7 +265,9 @@ export default function SalaryComponentsPage() {
         includeInGratuity: row.includeInGratuity,
         includeInEsi: row.includeInEsi,
         includeInPf: row.includeInPf,
-        includeInGross: row.includeInGross,
+        // The tier decides Include in Gross (the field is hidden): on for Fixed / Additional,
+        // off for Non-payroll; Payroll-hidden keeps what it has.
+        includeInGross: tier === 'FIXED' || tier === 'ADDITIONAL' ? true : tier === 'NON_PAYROLL' ? false : row.includeInGross,
         grossTier: tier,
         fnfPayable: row.fnfPayable,
         fnfProration: row.fnfProration,
@@ -351,14 +353,27 @@ export default function SalaryComponentsPage() {
       key: 'grossTier',
       label: 'Tier',
       render: (r) => (
-        <InlineSelect
-          value={r.grossTier as GrossTier}
-          options={GROSS_TIER_OPTIONS}
-          onChange={(tier) => setGrossTier(r, tier)}
-          tone={GROSS_TIER_TONE[r.grossTier as GrossTier]}
-          muted={r.grossTier !== 'NON_PAYROLL' && !r.includeInGross}
-          ariaLabel={`Gross tier for ${r.name}`}
-        />
+        <div className="flex items-center gap-2">
+          <InlineSelect
+            value={r.grossTier as GrossTier}
+            options={GROSS_TIER_OPTIONS}
+            onChange={(tier) => setGrossTier(r, tier)}
+            tone={GROSS_TIER_TONE[r.grossTier as GrossTier]}
+            muted={r.grossTier !== 'NON_PAYROLL' && !r.includeInGross}
+            ariaLabel={`Gross tier for ${r.name}`}
+          />
+          {/* A Fixed / Additional earning that is saved as "not in gross" is quoted in the CTC but never paid. */}
+          {r.type === 'earning' && (r.grossTier === 'FIXED' || r.grossTier === 'ADDITIONAL') && !r.includeInGross && (
+            <button
+              type="button"
+              onClick={() => setGrossTier(r, r.grossTier as 'FIXED' | 'ADDITIONAL')}
+              title="This component is saved as not part of gross, so payroll never pays it. Click to count it in gross (applies to every employee whose salary has it, from the next payroll calculation)."
+              className="whitespace-nowrap rounded-md border border-[var(--color-warning)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-warning)] transition hover:bg-[var(--color-warning)]/10"
+            >
+              Not paid — count in gross
+            </button>
+          )}
+        </div>
       ),
     },
     {
