@@ -59,7 +59,7 @@ function revisionTone(status: string): BadgeTone {
 }
 
 // Revision lifecycle order (the full set the API can hold, including the multi-level PENDING_* states).
-const REVISION_STATUSES = ['DRAFT', 'SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
+const REVISION_STATUSES = ['DRAFT', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
 const REVISION_TONES = { draft: 'neutral', cancelled: 'neutral' } as const;
 const getRevisionStatus = (r: RevisionRow) => r.status;
 const REVISION_TYPE_LABELS: Record<string, string> = { ANNUAL_INCREMENT: 'Annual Increment', PROMOTION: 'Promotion', SPECIAL: 'Special' };
@@ -637,7 +637,7 @@ export default function SalaryRevisionPage() {
               </Button>
             </>
           )}
-          {r.status === 'SUBMITTED' && (
+          {(r.status === 'PENDING_MANAGER' || r.status === 'PENDING_HR') && (
             <>
               <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setConfirm({ row: r, action: 'approve' })}>
                 Approve

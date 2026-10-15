@@ -1,8 +1,9 @@
 /**
  * GET  /api/payroll/revisions  — list this company's revision requests
  *                                 (optional ?status=, ?employeeId= filters)
- * POST /api/payroll/revisions  — create a DRAFT (or SUBMITTED, if
- *                                 body.submit is true) revision request.
+ * POST /api/payroll/revisions  — create a DRAFT (or PENDING_MANAGER, if
+ *                                 body.submit is true — see
+ *                                 lib/salaryRevisionChain) revision request.
  *                                 Server computes whichever of
  *                                 incrementAmount/incrementPercent/
  *                                 revisedGross wasn't the direct input.
@@ -10,6 +11,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { revisionSubmitState } from '@/lib/salaryRevisionChain';
+import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId, findEmployeeInCompany } from '@/lib/companyScope';
 import { createSalaryRevisionRequestSchema } from '@/lib/validations/payroll';
@@ -55,6 +58,11 @@ export async function POST(request: NextRequest) {
 
   const employee = await findEmployeeInCompany(data.employeeId, scope.companyId);
   if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
+  if (data.submit) {
+    const blocked = await flowOnHoldResponse(scope.companyId, 'SALARY_REVISION');
+    if (blocked) return blocked;
+  }
+  const submitState = data.submit ? await revisionSubmitState(scope.companyId, data.employeeId) : null;
 
   const currentRevision = await prisma.employeeSalaryRevision.findFirst({
     where: { employeeId: data.employeeId, effectiveTo: null },
@@ -126,7 +134,8 @@ export async function POST(request: NextRequest) {
       revisedGross,
       effectiveFrom: data.effectiveFrom,
       remarks: data.remarks ?? null,
-      status: data.submit ? 'SUBMITTED' : 'DRAFT',
+      status: submitState?.status ?? 'DRAFT',
+      approvalStage: submitState?.approvalStage ?? null,
       createdByUserId: performedByUserId,
       components: { create: componentsToCreate },
     },

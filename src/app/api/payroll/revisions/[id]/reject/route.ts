@@ -5,6 +5,8 @@
  *   - PENDING_MANAGER: only the employee's own Reporting Manager may reject.
  *     Stores managerRejectReason.
  *   - PENDING_HR: requires payroll.revision.approve. Stores rejectReason.
+ * A revision following Masters > Approval Chain may be rejected by its
+ * current approver.
  * Employee Master/Payroll are untouched (BR-10).
  */
 
@@ -14,6 +16,8 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { rejectRevisionSchema } from '@/lib/validations/payroll';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
+import { decideChainReject } from '@/lib/approvalChainEngine';
+import { REVISION_PENDING_STATUSES } from '@/lib/salaryRevisionChain';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -28,6 +32,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const record = await prisma.salaryRevisionRequest.findFirst({ where: { id: Number(id), companyId: scope.companyId } });
   if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!REVISION_PENDING_STATUSES.includes(record.status)) {
+    return NextResponse.json({ error: `Cannot reject a revision in ${record.status} status.` }, { status: 409 });
+  }
+
+  // ── Masters > Approval Chain ───────────────────────────────────────────
+  const step = await decideChainReject(
+    scope.companyId,
+    'SALARY_REVISION',
+    { currentStage: record.approvalStage, status: 'pending_hr' },
+    { request, userId: userId ?? 0, subjectEmployeeId: record.employeeId, hrPermission: 'payroll.revision.approve', managerLevel: 'any' }
+  );
+  if (step.kind === 'forbidden') return NextResponse.json({ error: step.message }, { status: 403 });
+  if (step.kind === 'allowed') {
+    const updated = await prisma.salaryRevisionRequest.update({
+      where: { id: record.id },
+      data: step.managerStage
+        ? { status: 'REJECTED', managerRejectReason: parsed.data.rejectReason }
+        : { status: 'REJECTED', rejectReason: parsed.data.rejectReason },
+    });
+    return NextResponse.json(updated);
+  }
 
   // ── Stage 1: Manager rejection ──────────────────────────────────────────
   if (record.status === 'PENDING_MANAGER') {
@@ -46,19 +71,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   // ── Stage 2: HR rejection ───────────────────────────────────────────────
-  if (record.status === 'PENDING_HR') {
-    const permErr = await checkSpecificPermission(request, 'payroll.revision.approve');
-    if (permErr) return permErr;
+  const permErr = await checkSpecificPermission(request, 'payroll.revision.approve');
+  if (permErr) return permErr;
 
-    const updated = await prisma.salaryRevisionRequest.update({
-      where: { id: record.id },
-      data: { status: 'REJECTED', rejectReason: parsed.data.rejectReason },
-    });
-    return NextResponse.json(updated);
-  }
-
-  return NextResponse.json(
-    { error: `Cannot reject a revision in ${record.status} status.` },
-    { status: 409 }
-  );
+  const updated = await prisma.salaryRevisionRequest.update({
+    where: { id: record.id },
+    data: { status: 'REJECTED', rejectReason: parsed.data.rejectReason },
+  });
+  return NextResponse.json(updated);
 }

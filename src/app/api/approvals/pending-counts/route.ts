@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
     {
       href: '/approvals/payroll/salary-revision',
       permission: 'payroll.revision.view',
-      count: () => prisma.salaryRevisionRequest.count({ where: { companyId, status: 'SUBMITTED' } }),
+      count: () => prisma.salaryRevisionRequest.count({ where: { companyId, status: { in: ['PENDING_MANAGER', 'PENDING_HR'] } } }),
     },
     {
       href: '/approvals/payroll/performance-incentive',

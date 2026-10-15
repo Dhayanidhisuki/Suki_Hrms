@@ -1,5 +1,5 @@
 /**
- * POST /api/payroll/revisions/[id]/cancel — DRAFT/SUBMITTED/HOLD → CANCELLED.
+ * POST /api/payroll/revisions/[id]/cancel — DRAFT / PENDING_MANAGER / PENDING_HR / HOLD → CANCELLED.
  * Not allowed once APPROVED (the salary version already exists by then).
  */
 
@@ -8,7 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
-const CANCELLABLE_STATUSES = ['DRAFT', 'SUBMITTED', 'HOLD'];
+const CANCELLABLE_STATUSES = ['DRAFT', 'PENDING_MANAGER', 'PENDING_HR', 'HOLD'];
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const permErr = await checkSpecificPermission(request, 'payroll.revision.edit');

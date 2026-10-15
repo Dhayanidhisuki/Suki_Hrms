@@ -1,5 +1,6 @@
 /**
- * POST /api/payroll/revisions/[id]/release-hold — HOLD → SUBMITTED.
+ * POST /api/payroll/revisions/[id]/release-hold — HOLD → the pending step it
+ * was held at (PENDING_MANAGER when unknown).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -22,7 +23,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const updated = await prisma.salaryRevisionRequest.update({
     where: { id: record.id },
-    data: { status: 'SUBMITTED', holdReason: null },
+    data: { status: record.heldFromStatus ?? 'PENDING_MANAGER', holdReason: null, heldFromStatus: null },
   });
 
   return NextResponse.json(updated);

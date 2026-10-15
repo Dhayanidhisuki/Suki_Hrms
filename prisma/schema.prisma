@@ -3650,6 +3650,11 @@ model SalaryRevisionRequest {
   managerActionAt       DateTime?
   managerRejectReason   String?   @db.NVarChar(500)
 
+  // Masters > Approval Chain stage (NULL = built-in Manager -> HR) and the
+  // pending step a revision on Hold returns to
+  approvalStage  Int?
+  heldFromStatus String? @db.NVarChar(20)
+
   // Set once approved — the new EmployeeSalaryRevision version this request
   // produced. @unique here is for Prisma's relation typing only — the real
   // DB constraint is a FILTERED unique index (WHERE appliedRevisionId IS

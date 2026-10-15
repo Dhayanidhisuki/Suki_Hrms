@@ -1,7 +1,8 @@
 /**
  * Salary Revision Approval — approve salary revision requests.
- * Statuses: DRAFT → SUBMITTED → APPROVED (also PENDING_MANAGER / PENDING_HR, REJECTED, HOLD, CANCELLED)
- * Opens on the Pending tab; Approve/Reject are offered on SUBMITTED rows only.
+ * Statuses: DRAFT → PENDING_MANAGER → PENDING_HR → APPROVED (also REJECTED, HOLD, CANCELLED)
+ * Opens on the Pending tab; Approve/Reject are offered on PENDING_MANAGER / PENDING_HR rows — the API
+ * checks the caller is that step's approver (Reporting Manager, HR, or Masters > Approval Chain).
  */
 
 'use client';
@@ -29,14 +30,11 @@ interface SalaryRevision {
 }
 
 // Pending = every state still waiting on a decision. Draft/Cancelled are only under All.
-const PENDING_STATUSES = ['SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR'];
+const PENDING_STATUSES = ['PENDING_MANAGER', 'PENDING_HR'];
 const REVISION_TABS = ['pending', 'hold', 'approved', 'rejected'];
 const REVISION_TAB_TONES = { pending: 'warning', hold: 'warning', approved: 'success', rejected: 'danger' } as const;
 const getRevisionTab = (r: SalaryRevision) => (PENDING_STATUSES.includes(r.status) ? 'pending' : r.status);
-// Lifecycle gap: /api/payroll/revisions/[id]/approve only accepts PENDING_MANAGER / PENDING_HR (409 for
-// SUBMITTED), yet this page has always offered actions on SUBMITTED. Eligibility is kept exactly as it was
-// (SUBMITTED only) — the PENDING_* rows are visible on the Pending tab but read-only here.
-const canDecide = (r: SalaryRevision) => r.status === 'SUBMITTED';
+const canDecide = (r: SalaryRevision) => PENDING_STATUSES.includes(r.status);
 
 // Department / Designation / Employee Type come from the employee directory;
 // Revision Type and Month (of the effective date) come from the row.
@@ -89,12 +87,10 @@ export default function SalaryRevisionApprovalPage() {
     setApproving(true);
     try {
       const res = await fetch(`/api/payroll/revisions/${id}/approve`, { method: 'POST' });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? 'Approve failed');
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'Approve failed');
       fetchRevisions();
-      toast.success('Salary revision approved.');
+      toast.success(data.message ?? 'Salary revision approved.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to approve');
     } finally {
