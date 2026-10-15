@@ -11,6 +11,7 @@ import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, 
 import { downloadUrl } from '@/lib/downloadUrl';
 import { formatDate } from '@/lib/format-date';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { Download } from 'lucide-react';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -65,6 +66,12 @@ export default function BankStatementPage() {
     if (runId) void load(Number(runId));
   }, [runId, load]);
 
+  // One bank's salary credit request letter as PDF (the company template when uploaded).
+  const letterPdf = useCallback(
+    (bank: string) => downloadUrl(`/api/reports/payroll/bank-letters?runId=${runId}&format=pdf&bank=${encodeURIComponent(bank)}`),
+    [runId]
+  );
+
   const summaryColumns = useMemo<Column<BankGroup>[]>(() => [
     { key: 'bank', label: 'Bank', sortable: true, render: (r) => <span className="font-medium">{r.bank}</span> },
     { key: 'count', label: 'Employees', numeric: true, numericValue: (r) => r.count },
@@ -72,12 +79,19 @@ export default function BankStatementPage() {
     {
       key: 'action', label: '',
       render: (r) => (
-        <Button size="xs" variant={openBank === r.id ? 'primary' : 'secondary'} onClick={() => setOpenBank(openBank === r.id ? null : r.id)}>
-          {openBank === r.id ? 'Hide' : 'View'} Letter
-        </Button>
+        <div className="flex items-center justify-end gap-2">
+          <Button size="xs" variant={openBank === r.id ? 'primary' : 'secondary'} onClick={() => setOpenBank(openBank === r.id ? null : r.id)}>
+            {openBank === r.id ? 'Hide' : 'View'} Letter
+          </Button>
+          {r.bank !== 'Missing bank details' && (
+            <Button size="xs" variant="secondary" onClick={() => letterPdf(r.bank)}>
+              <Download className="mr-1 inline h-3.5 w-3.5" />PDF
+            </Button>
+          )}
+        </div>
       ),
     },
-  ], [openBank]);
+  ], [openBank, letterPdf]);
 
   interface EmpRow { id: number; code: string; name: string; account: string | null; ifsc: string | null; net: number }
   const empColumns = useMemo<Column<EmpRow>[]>(
@@ -150,7 +164,16 @@ export default function BankStatementPage() {
                     of {run ? `${MONTHS[run.month - 1]} ${run.year}` : ''}.
                   </p>
                 </div>
-                <div className="mt-5 flex justify-end">
+                <div className="mt-5 flex justify-end gap-2">
+                  {open.bank !== 'Missing bank details' && (
+                    <button
+                      className="rounded-lg border px-3 py-1 text-xs font-semibold print:hidden"
+                      style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
+                      onClick={() => letterPdf(open.bank)}
+                    >
+                      Download PDF
+                    </button>
+                  )}
                   <button
                     className="rounded-lg border px-3 py-1 text-xs print:hidden"
                     style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
