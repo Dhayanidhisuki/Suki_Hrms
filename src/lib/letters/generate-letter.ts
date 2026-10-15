@@ -18,6 +18,8 @@ import {
   prepareChrome,
   wrapToWidth,
 } from '@/lib/letter-template';
+import { activePlaceholderTemplate, loadCompanyLogo, prefillValues, renderPlaceholderLetter } from './letter-template-fill';
+import type { LogoInput } from '@/lib/document-placeholders';
 
 export const LETTER_TYPES = [
   'OFFER_LETTER',
@@ -273,6 +275,12 @@ export async function issueHrLetter(input: {
   fields: LetterFields;
   actor: PlatformActor;
   purpose?: string | null;
+  /**
+   * Values edited on the letter screen. Used when the company uploaded a
+   * {{placeholder}} template for this letter type; a logo here replaces the
+   * company logo for this one letter.
+   */
+  templateEdits?: { values?: Record<string, string>; logo?: LogoInput | null };
 }): Promise<{ id: number; referenceNo: string; platformDocumentId: number | null; pdf: Uint8Array }> {
   const spec = SPECS[input.letterType];
   const year = (input.fields.effectiveDate ?? new Date()).getUTCFullYear();
@@ -288,7 +296,27 @@ export async function issueHrLetter(input: {
     companyPhone: profile?.phone ?? null,
     companyEmail: profile?.email ?? null,
   };
-  const pdf = await generateLetterPdf(spec.title, referenceNo, fields, input.letterType);
+  // The company's {{placeholder}} template when one is uploaded, else the built-in layout.
+  const template = await activePlaceholderTemplate(input.companyId, input.letterType);
+  let pdf: Uint8Array;
+  let valuesJson: string | null = null;
+  if (template) {
+    const rendered = await renderPlaceholderLetter({
+      templateFilePath: template.row.filePath,
+      fields: template.fields,
+      prefill: await prefillValues(input.companyId, template.fields, fields, {
+        referenceNo,
+        body: letterBody(spec.title, fields, input.letterType).join('\n'),
+      }),
+      edited: input.templateEdits?.values ?? {},
+      logo: input.templateEdits?.logo ?? (await loadCompanyLogo(input.companyId)),
+      referenceNo,
+    });
+    pdf = rendered.pdf;
+    valuesJson = JSON.stringify({ templateFileId: template.row.id, values: rendered.values });
+  } else {
+    pdf = await generateLetterPdf(spec.title, referenceNo, fields, input.letterType);
+  }
   const bytes = Buffer.from(pdf);
 
   const ownerEntityType = spec.owner;
@@ -333,6 +361,7 @@ export async function issueHrLetter(input: {
       bodySnapshot: letterBody(spec.title, fields, input.letterType).filter(Boolean).join('\n'),
       platformDocumentId: indexed?.id ?? null,
       issuedByUserId: input.actor.userId,
+      valuesJson,
     },
   });
 

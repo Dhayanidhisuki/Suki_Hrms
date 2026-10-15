@@ -1,12 +1,13 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button, PageHeader } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import LetterTemplateEditor, { type EditorField, type TemplateEdits } from './LetterTemplateEditor';
 
 type LetterRow = {
   id: number;
@@ -104,6 +105,12 @@ function LetterIssuePageInner({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The company's own template for this letter (Admin > Document Templates), when it has fields.
+  const [template, setTemplate] = useState<{ fields: EditorField[]; hasCompanyLogo: boolean; fileName: string } | null>(null);
+  const edits = useRef<TemplateEdits>({ values: {}, logoDataUrl: null });
+  const onEdits = useCallback((e: TemplateEdits) => {
+    edits.current = e;
+  }, []);
 
   // Issued-letter log filters. Every letter on this page is one type, so only Month plus (for
   // employee letters) the employee's current Department / Designation are worth slicing on.
@@ -197,6 +204,42 @@ function LetterIssuePageInner({
     return () => clearTimeout(t);
   }, [query, ownerKind]);
 
+  const baseBody = useMemo(() => {
+    if (!ownerId) return null;
+    const body: Record<string, unknown> = { letterType, ...extra };
+    if (ownerKind === 'EMPLOYEE') body.employeeId = Number(ownerId);
+    else body.applicantId = Number(ownerId);
+    return body;
+  }, [letterType, extra, ownerId, ownerKind]);
+
+  // Load the template's fields, prefilled for the chosen person.
+  useEffect(() => {
+    if (!baseBody) {
+      setTemplate(null);
+      return;
+    }
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/letters/template', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(baseBody),
+          signal: ctl.signal,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error ?? 'Could not load the letter template');
+        setTemplate(json.template ?? null);
+      } catch (err) {
+        if (!ctl.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load the letter template');
+      }
+    }, 300);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [baseBody]);
+
   const issue = async () => {
     setError(null);
     if (!ownerId) {
@@ -205,9 +248,11 @@ function LetterIssuePageInner({
     }
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { letterType, ...extra };
-      if (ownerKind === 'EMPLOYEE') body.employeeId = Number(ownerId);
-      else body.applicantId = Number(ownerId);
+      const body: Record<string, unknown> = { ...baseBody };
+      if (template) {
+        body.values = edits.current.values;
+        body.logoDataUrl = edits.current.logoDataUrl;
+      }
       const res = await fetch('/api/letters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -255,9 +300,23 @@ function LetterIssuePageInner({
             />
           </label>
         ))}
+        {template && baseBody && (
+          <div className="space-y-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Using your company template <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{template.fileName}</span> — edit any field; the preview updates as you type.
+            </div>
+            <LetterTemplateEditor
+              key={`${ownerKind}-${ownerId}`}
+              fields={template.fields}
+              baseBody={baseBody}
+              hasCompanyLogo={template.hasCompanyLogo}
+              onChange={onEdits}
+            />
+          </div>
+        )}
         {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
         <Button type="button" variant="primary" loading={busy} onClick={issue}>
-          Generate and archive
+          {template ? 'Generate, archive and download' : 'Generate and archive'}
         </Button>
       </div>
       {rows.length > 1 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}

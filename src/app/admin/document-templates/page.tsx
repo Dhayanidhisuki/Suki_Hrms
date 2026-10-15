@@ -6,7 +6,9 @@
  * glance which documents run on its own uploaded layout vs the built-in
  * default. Uploads are versioned: a new upload is vN+1, never an overwrite,
  * so a re-issued document can reproduce the template it was generated on.
- * Preview streams the stored PDF into a modal.
+ * Preview streams the stored PDF into a modal. Fields lists what was read
+ * from an upload ({{placeholders}}, marked sample text, the logo) and where
+ * each value comes from; HR letters are filled from it.
  */
 
 'use client';
@@ -27,6 +29,8 @@ import {
 import FilePicker from '@/components/ui/FilePicker';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import TemplateLayoutEditor from '@/components/admin/TemplateLayoutEditor';
+import TemplateFieldsEditor from '@/components/admin/TemplateFieldsEditor';
+import CompanyLogoCard from '@/components/admin/CompanyLogoCard';
 import { LAYOUT_FIELDS } from '@/lib/document-template-layout';
 import { Eye, Upload } from 'lucide-react';
 
@@ -90,6 +94,7 @@ export default function DocumentTemplatesPage() {
   const [uploading, setUploading] = useState(false);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [layoutFor, setLayoutFor] = useState<TemplateVersion | null>(null);
+  const [fieldsFor, setFieldsFor] = useState<TemplateVersion | null>(null);
 
   // No setLoading(true) before the first await — a synchronous setState inside
   // an effect-traced call trips react-hooks/set-state-in-effect, and the
@@ -136,6 +141,8 @@ export default function DocumentTemplatesPage() {
       toast.success(`${uploadFor.label}: uploaded as version ${uploadFor.versions.length + 1}`);
       // A flat/image PDF has no fields to fill — go straight to placing the value boxes.
       if (created?.id && LAYOUT_FIELDS[uploadFor.code] && !created.hasFormFields) setLayoutFor({ ...created, hasLayout: false });
+      // Letters are filled from their fields — show what was read from the upload.
+      else if (created?.id && uploadFor.group === 'LETTERS') setFieldsFor({ ...created, hasLayout: false });
       setUploadFor(null);
       setFile(null);
       setDescription('');
@@ -237,6 +244,8 @@ export default function DocumentTemplatesPage() {
         description="Upload your company's PDF layout for each generated document. Payslips, letters and passes are drawn on top of the uploaded skeleton; types with no upload keep the built-in layout."
       />
 
+      <CompanyLogoCard />
+
       <DataTable<TemplateItem>
         variant="card"
         columns={columns}
@@ -303,6 +312,11 @@ export default function DocumentTemplatesPage() {
                     <StatusBadge tone={v.hasLayout ? 'success' : 'warning'}>{v.hasLayout ? 'Layout set' : 'No layout'}</StatusBadge>
                   )}
                   <div className="flex items-center gap-1">
+                    {row.group === 'LETTERS' && (
+                      <Button size="xs" variant="ghost" onClick={() => setFieldsFor(v)}>
+                        Fields
+                      </Button>
+                    )}
                     {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && (
                       <Button size="xs" variant="ghost" onClick={() => setLayoutFor(v)}>
                         Set layout
@@ -381,6 +395,13 @@ export default function DocumentTemplatesPage() {
         isActive={layoutFor?.isActive ?? false}
         onClose={() => setLayoutFor(null)}
         onSaved={() => void load()}
+      />
+
+      <TemplateFieldsEditor
+        key={fieldsFor?.id ?? 'closed-fields'}
+        versionId={fieldsFor?.id ?? null}
+        fileName={fieldsFor?.fileName ?? ''}
+        onClose={() => setFieldsFor(null)}
       />
 
       {/* PDF preview modal */}
