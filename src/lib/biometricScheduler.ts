@@ -11,10 +11,26 @@
  * overlapped by the next tick.
  */
 
+import { prisma } from './prisma';
 import { biometricApiConfigured } from './biometricApi';
 import { runBiometricSync, sinceLastRunSyncRange } from './biometricSync';
 import { appSyncEnabled } from './appAttendanceDb';
 import { runAppSync } from './appAttendanceSync';
+
+/**
+ * Every active company — the scheduler used to hardcode a single
+ * BIOMETRIC_COMPANY_ID, syncing only that one company. Harmless for a
+ * deployment whose database holds exactly one company (the common case:
+ * each customer typically runs its own database), but wrong for a shared
+ * database with more than one (e.g. a demo environment). Which sources
+ * actually run for a given company is still decided per-company inside
+ * runBiometricSync/runAppSync (Company.biometricSyncEnabled/appSyncEnabled);
+ * this just makes sure every company's tick happens at all.
+ */
+async function activeCompanyIds(): Promise<number[]> {
+  const companies = await prisma.company.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true } });
+  return companies.map((c) => c.id);
+}
 
 interface SchedulerState {
   timer: NodeJS.Timeout | null;
@@ -45,22 +61,28 @@ async function appTick(state: SchedulerState) {
   if (!appSyncEnabled()) return;
   state.running = true;
   try {
-    const companyId = Number(process.env.BIOMETRIC_COMPANY_ID ?? 1);
-    const { rangeStart, rangeEnd } = await sinceLastRunSyncRange(companyId, 'app');
-    const outcome = await runAppSync({
-      companyId,
-      rangeStart,
-      rangeEnd,
-      trigger: 'scheduled',
-      biometricSource: 'auto',
-    });
-    if (outcome.status !== 'success' || outcome.daysCreated + outcome.daysUpdated > 0 || outcome.needsReview > 0) {
-      console.log(
-        `[app-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
-      );
+    const companyIds = await activeCompanyIds();
+    for (const companyId of companyIds) {
+      try {
+        const { rangeStart, rangeEnd } = await sinceLastRunSyncRange(companyId, 'app');
+        const outcome = await runAppSync({
+          companyId,
+          rangeStart,
+          rangeEnd,
+          trigger: 'scheduled',
+          biometricSource: 'auto',
+        });
+        if (outcome.status !== 'success' || outcome.daysCreated + outcome.daysUpdated > 0 || outcome.needsReview > 0) {
+          console.log(
+            `[app-sync] company ${companyId} run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
+          );
+        }
+      } catch (err) {
+        console.error(`[app-sync] scheduled run crashed for company ${companyId}`, err);
+      }
     }
   } catch (err) {
-    console.error('[app-sync] scheduled run crashed', err);
+    console.error('[app-sync] scheduled tick crashed', err);
   } finally {
     state.running = false;
   }
@@ -71,42 +93,51 @@ async function tick(state: SchedulerState) {
   state.running = true;
   state.lastStartedAt = new Date();
   try {
-    const companyId = Number(process.env.BIOMETRIC_COMPANY_ID ?? 1);
+    const companyIds = await activeCompanyIds();
 
     // Merge on: one combined run covers biometric (device API, falling back
     // to ESSL_ATTENDANCE_LOG when unreachable) + app on every tick. Merge
     // off: the original HTTP-only path, byte-identical to before. Both catch
     // up from their last successful run rather than a fixed lookback window.
-    if (appSyncEnabled()) {
-      try {
-        const app = await sinceLastRunSyncRange(companyId, 'app');
-        const outcome = await runAppSync({
-          companyId,
-          rangeStart: app.rangeStart,
-          rangeEnd: app.rangeEnd,
-          trigger: 'scheduled',
-          biometricSource: 'auto',
-        });
-        console.log(
-          `[app-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
-        );
-      } catch (err) {
-        console.error('[app-sync] scheduled run crashed', err);
+    // Which write-path is active is a global/infra decision (ESSL_SYNC_ENABLED);
+    // which companies actually get a biometric/app contribution out of it is
+    // decided per company inside runAppSync/runBiometricSync.
+    for (const companyId of companyIds) {
+      if (appSyncEnabled()) {
+        try {
+          const app = await sinceLastRunSyncRange(companyId, 'app');
+          const outcome = await runAppSync({
+            companyId,
+            rangeStart: app.rangeStart,
+            rangeEnd: app.rangeEnd,
+            trigger: 'scheduled',
+            biometricSource: 'auto',
+          });
+          console.log(
+            `[app-sync] company ${companyId} run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, needs-review ${outcome.needsReview}, unmatched ${outcome.unmatched.length}`
+          );
+        } catch (err) {
+          console.error(`[app-sync] scheduled run crashed for company ${companyId}`, err);
+        }
+      } else if (biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false') {
+        try {
+          const bio = await sinceLastRunSyncRange(companyId, 'biometric');
+          const outcome = await runBiometricSync({
+            companyId,
+            rangeStart: bio.rangeStart,
+            rangeEnd: bio.rangeEnd,
+            trigger: 'scheduled',
+          });
+          console.log(
+            `[biometric-sync] company ${companyId} run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, unmatched ${outcome.unmatched.length}`
+          );
+        } catch (err) {
+          console.error(`[biometric-sync] scheduled run crashed for company ${companyId}`, err);
+        }
       }
-    } else if (biometricApiConfigured() && process.env.BIOMETRIC_SYNC_ENABLED !== 'false') {
-      const bio = await sinceLastRunSyncRange(companyId, 'biometric');
-      const outcome = await runBiometricSync({
-        companyId,
-        rangeStart: bio.rangeStart,
-        rangeEnd: bio.rangeEnd,
-        trigger: 'scheduled',
-      });
-      console.log(
-        `[biometric-sync] scheduled run #${outcome.runId} ${outcome.status}: fetched ${outcome.rowsFetched}, created ${outcome.daysCreated}, updated ${outcome.daysUpdated}, unchanged ${outcome.daysUnchanged}, frozen-skipped ${outcome.skippedFrozen}, unmatched ${outcome.unmatched.length}`
-      );
     }
   } catch (err) {
-    console.error('[biometric-sync] scheduled run crashed', err);
+    console.error('[biometric-sync] scheduled tick crashed', err);
   } finally {
     state.running = false;
     state.lastFinishedAt = new Date();

@@ -251,10 +251,18 @@ model Company {
   factoryRegNo String? @db.NVarChar(50)
 
   isActive  Boolean   @default(true)
-  // Per-company opt-in for in-app (HRMS) attendance punch in/out — a third
-  // capture method alongside the app/biometric sync feeds. Default false so
-  // existing companies are unaffected until a superadmin explicitly enables
-  // it (see src/app/superadmin/companies/page.tsx quick-toggle).
+  // Per-company control over which of the three attendance capture methods
+  // are allowed to contribute: biometric device sync, mobile app sync, and
+  // in-app HRMS punch (GPS + camera). Any combination may be on at once —
+  // reconcileAttendanceDay (src/lib/attendanceMerge.ts) always takes the
+  // earliest in / latest out across whichever sources actually contributed
+  // a row that day, independent of how many are enabled. Biometric and app
+  // default true (existing companies already run on one or both of these
+  // today — this flag only ever turns OFF a feed a superadmin explicitly
+  // disables, never changes default behavior); hrms defaults false since
+  // it is a brand-new capability. See src/app/superadmin/companies/page.tsx.
+  biometricSyncEnabled       Boolean   @default(true)
+  appSyncEnabled             Boolean   @default(true)
   hrmsAttendancePunchEnabled Boolean   @default(false)
   deletedAt DateTime?
   createdAt DateTime  @default(now())

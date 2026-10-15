@@ -30,6 +30,8 @@ interface Company {
   phone: string | null;
   email: string | null;
   isActive: boolean;
+  biometricSyncEnabled: boolean;
+  appSyncEnabled: boolean;
   hrmsAttendancePunchEnabled: boolean;
   deletedAt: string | null;
   createdAt: string;
@@ -120,7 +122,7 @@ export default function SuperadminCompaniesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [passwordModalRow, setPasswordModalRow] = useState<Company | null>(null);
   const [toggleBusyId, setToggleBusyId] = useState<number | null>(null);
-  const [hrmsToggleBusyId, setHrmsToggleBusyId] = useState<number | null>(null);
+  const [sourceToggleBusy, setSourceToggleBusy] = useState<string | null>(null);
   // Clicking a company name drops its module-access panel down below the
   // table — the same CompanyModulePanel the dedicated /modules page renders.
   const [expandedCompany, setExpandedCompany] = useState<Company | null>(null);
@@ -187,10 +189,11 @@ export default function SuperadminCompaniesPage() {
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    // isActive and hrmsAttendancePunchEnabled are never edited through this
-    // form — each has its own toggle (Actions column icons) since both have
-    // real consequences, so preserve the row's current value rather than
-    // letting the API default it back on every edit.
+    // isActive and the three attendance-source flags are never edited
+    // through this form — each has its own toggle (Actions column /
+    // Attendance Sources column) since they have real consequences, so
+    // preserve the row's current values rather than letting the API
+    // default them back on every edit.
     const payload = {
       code: values.code,
       name: values.name,
@@ -203,6 +206,8 @@ export default function SuperadminCompaniesPage() {
       phone: values.phone || null,
       email: values.email || null,
       isActive: editingRow?.isActive ?? true,
+      biometricSyncEnabled: editingRow?.biometricSyncEnabled ?? true,
+      appSyncEnabled: editingRow?.appSyncEnabled ?? true,
       hrmsAttendancePunchEnabled: editingRow?.hrmsAttendancePunchEnabled ?? false,
     };
 
@@ -279,6 +284,8 @@ export default function SuperadminCompaniesPage() {
           name: row.name,
           description: row.description,
           isActive: !row.isActive,
+          biometricSyncEnabled: row.biometricSyncEnabled,
+          appSyncEnabled: row.appSyncEnabled,
           hrmsAttendancePunchEnabled: row.hrmsAttendancePunchEnabled,
         }),
       });
@@ -294,8 +301,13 @@ export default function SuperadminCompaniesPage() {
     }
   };
 
-  const handleToggleHrmsPunch = async (row: Company) => {
-    setHrmsToggleBusyId(row.id);
+  type AttendanceSourceField = 'biometricSyncEnabled' | 'appSyncEnabled' | 'hrmsAttendancePunchEnabled';
+
+  // One handler for all three attendance-source toggles — any combination
+  // may be on at once (reconcileAttendanceDay always takes the earliest in
+  // / latest out across whichever sources actually contributed that day).
+  const handleToggleSource = async (row: Company, field: AttendanceSourceField) => {
+    setSourceToggleBusy(`${row.id}:${field}`);
     try {
       const res = await fetch(`/api/superadmin/companies/${row.id}`, {
         method: 'PUT',
@@ -305,18 +317,21 @@ export default function SuperadminCompaniesPage() {
           name: row.name,
           description: row.description,
           isActive: row.isActive,
-          hrmsAttendancePunchEnabled: !row.hrmsAttendancePunchEnabled,
+          biometricSyncEnabled: row.biometricSyncEnabled,
+          appSyncEnabled: row.appSyncEnabled,
+          hrmsAttendancePunchEnabled: row.hrmsAttendancePunchEnabled,
+          [field]: !row[field],
         }),
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error ?? 'Failed to update HRMS punch setting');
+        throw new Error(err.error ?? 'Failed to update attendance source setting');
       }
       fetchData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setHrmsToggleBusyId(null);
+      setSourceToggleBusy(null);
     }
   };
 
@@ -372,19 +387,28 @@ export default function SuperadminCompaniesPage() {
       ),
     },
     {
-      key: 'hrmsAttendancePunchEnabled',
-      label: 'HRMS Attendance Punch',
+      key: 'attendanceSources',
+      label: 'Attendance Sources',
       render: (row) => (
-        <button
-          onClick={() => handleToggleHrmsPunch(row)}
-          disabled={hrmsToggleBusyId === row.id}
-          title="Click to toggle — lets this company's ESS employees punch in/out from inside the HRMS app (GPS + camera check required)"
-          className="cursor-pointer disabled:opacity-40"
-        >
-          <StatusBadge tone={row.hrmsAttendancePunchEnabled ? 'success' : 'neutral'}>
-            {row.hrmsAttendancePunchEnabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
-          </StatusBadge>
-        </button>
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { field: 'biometricSyncEnabled' as const, label: 'Biometric' },
+              { field: 'appSyncEnabled' as const, label: 'App' },
+              { field: 'hrmsAttendancePunchEnabled' as const, label: 'HRMS' },
+            ]
+          ).map(({ field, label }) => (
+            <button
+              key={field}
+              onClick={() => handleToggleSource(row, field)}
+              disabled={sourceToggleBusy === `${row.id}:${field}`}
+              title={`Click to ${row[field] ? 'disable' : 'enable'} ${label} attendance for this company`}
+              className="cursor-pointer disabled:opacity-40"
+            >
+              <StatusBadge tone={row[field] ? 'success' : 'neutral'}>{label}</StatusBadge>
+            </button>
+          ))}
+        </div>
       ),
     },
     {
@@ -428,10 +452,13 @@ export default function SuperadminCompaniesPage() {
       />
 
       <Alert tone="info">
-        <strong>HRMS Attendance Punch</strong> column — click a company&apos;s badge to turn its in-app
-        check-in/check-out on or off. When enabled, that company&apos;s ESS employees get a Punch
-        In/Out card on My Attendance; each punch requires a resolved GPS location and a quick
-        camera liveness check, or it is rejected. Off by default for every company.
+        <strong>Attendance Sources</strong> column — click a badge to turn that attendance capture
+        method on or off for this company. Any combination may be on at once (e.g. Suki runs
+        Biometric + App; a company could run just Biometric, or add HRMS on top) — whichever
+        sources are enabled, the earliest in-punch and latest out-punch across all of them is
+        what gets recorded each day. <strong>Biometric</strong> and <strong>App</strong> default on
+        (matching how every existing company already runs); <strong>HRMS</strong> (in-app GPS +
+        camera punch) defaults off since it is a new capability.
       </Alert>
 
       <DataTable

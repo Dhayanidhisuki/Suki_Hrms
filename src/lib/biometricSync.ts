@@ -37,6 +37,7 @@ import {
   type EmployeeShiftConfig,
 } from './biometricConversion';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
+import { isBiometricSyncEnabledForCompany } from './attendanceSourceToggles';
 
 export interface SyncOptions {
   companyId: number;
@@ -65,6 +66,8 @@ export interface SyncOutcome {
   needsReview?: number;
   unmatched: UnmatchedDeviceUser[];
   error?: string;
+  /** True when this company has biometricSyncEnabled off — no run row was created, all counts are 0. */
+  skipped?: boolean;
 }
 
 /** "E062" -> "62", "099" -> "99", "105" -> "105" — the key both sides are compared on. */
@@ -100,6 +103,20 @@ function utcMidnight(d: Date): Date {
 }
 
 export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> {
+  if (!(await isBiometricSyncEnabledForCompany(opts.companyId))) {
+    return {
+      runId: 0,
+      status: 'success',
+      rowsFetched: 0,
+      daysCreated: 0,
+      daysUpdated: 0,
+      daysUnchanged: 0,
+      skippedFrozen: 0,
+      unmatched: [],
+      skipped: true,
+    };
+  }
+
   const rangeStart = utcMidnight(opts.rangeStart);
   const rangeEnd = utcMidnight(opts.rangeEnd);
 
