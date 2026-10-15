@@ -17,6 +17,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   DataTable,
+  KPICard,
+  KPIGrid,
   OverlayModal,
   PageHeader,
   StatusBadge,
@@ -126,6 +128,23 @@ export default function DocumentTemplatesPage() {
   // Counts follow the selected group, so the status pills describe what that group holds.
   const tabs = useStatusTabs(inGroup, getTemplateState, { statuses: TEMPLATE_STATUSES, labels: TEMPLATE_LABELS, tones: TEMPLATE_TONES, includeUnknown: false });
   const rows = tabs.filtered;
+
+  // Headline counts across every document type (all groups).
+  const kpi = useMemo(() => {
+    const by = (state: string) => items.filter((i) => getTemplateState(i) === state).length;
+    const inGroup = (g: TemplateItem['group']) => items.filter((i) => i.group === g).length;
+    return {
+      total: items.length,
+      custom: by('custom'),
+      builtIn: by('built_in'),
+      inactive: by('uploaded_inactive'),
+      groups: `Payroll ${inGroup('PAYROLL')} · Letters ${inGroup('LETTERS')} · Passes & reports ${inGroup('PASSES_REPORTS')}`,
+    };
+  }, [items]);
+  const showState = (state: string) => {
+    setGroup('ALL');
+    tabs.setValue(state);
+  };
 
   const upload = async () => {
     if (!uploadFor || !file) return;
@@ -243,6 +262,31 @@ export default function DocumentTemplatesPage() {
         title="Document Templates"
         description="Upload your company's PDF layout for each generated document. Payslips, letters and passes are drawn on top of the uploaded skeleton; types with no upload keep the built-in layout."
       />
+
+      <KPIGrid columns={4}>
+        <KPICard label="Document types" value={String(kpi.total)} subtitle={kpi.groups} tone="info" />
+        <KPICard
+          label="Using your design"
+          value={String(kpi.custom)}
+          subtitle="An uploaded template is active"
+          tone="success"
+          action={{ label: 'Show', onClick: () => showState('custom') }}
+        />
+        <KPICard
+          label="Built-in layout"
+          value={String(kpi.builtIn)}
+          subtitle="Nothing uploaded yet"
+          tone="accent"
+          action={{ label: 'Show', onClick: () => showState('built_in') }}
+        />
+        <KPICard
+          label="Uploaded · inactive"
+          value={String(kpi.inactive)}
+          subtitle="Versions on file, none active"
+          tone="warning"
+          action={{ label: 'Show', onClick: () => showState('uploaded_inactive') }}
+        />
+      </KPIGrid>
 
       <CompanyLogoCard />
 
