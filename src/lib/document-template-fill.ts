@@ -1,0 +1,57 @@
+/**
+ * Payslips, F&F statements, No Due forms, passes and bank letters from the
+ * company's uploaded template (Admin > Document Templates). Each generator
+ * hands over its data keyed by field source (document-placeholder-sources.ts
+ * — e.g. 'payslip.net', 'person.name'), tables as rows of cells and images
+ * (a pass QR) by source; the template's fields decide where each lands.
+ * Returns null when the company has no fillable template for the document
+ * (or it can't be filled) — the caller then draws its built-in layout, so a
+ * broken upload never breaks payroll or the gate.
+ */
+
+import { readStoredFile } from '@/lib/file-storage';
+import { loadCompanyProfile } from '@/lib/company-profile';
+import { resolveDocumentTemplate } from '@/lib/document-templates';
+import { fillTemplatePdf, type LogoInput } from '@/lib/document-placeholders';
+import { FIXED_SOURCE, LOGO_SOURCE } from '@/lib/document-placeholder-sources';
+import { loadCompanyLogo, templateFieldsOf } from '@/lib/letters/letter-template-fill';
+
+export async function fillDocumentTemplate(
+  companyId: number,
+  docType: string,
+  data: Record<string, string | null | undefined>,
+  opts: {
+    tables?: Record<string, string[][]>;
+    images?: Record<string, LogoInput | null>;
+    meta?: { anchor?: Date | null; title?: string };
+  } = {}
+): Promise<Uint8Array | null> {
+  try {
+    const row = await resolveDocumentTemplate(companyId, docType);
+    if (!row) return null;
+    const { fields } = await templateFieldsOf(row);
+    if (!fields.length) return null;
+
+    const profile = await loadCompanyProfile(companyId);
+    const bySource: Record<string, string> = {
+      'company.name': profile?.name ?? '',
+      'company.address': profile?.address ?? '',
+      'company.phone': profile?.phone ?? '',
+      'company.email': profile?.email ?? '',
+    };
+    for (const [k, v] of Object.entries(data)) bySource[k] = v ?? '';
+
+    const values: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.source === LOGO_SOURCE) continue;
+      if (f.table) values[f.key] = JSON.stringify(opts.tables?.[f.source] ?? []);
+      else if (f.source === FIXED_SOURCE) values[f.key] = f.fixed ?? '';
+      else values[f.key] = bySource[f.source] ?? '';
+    }
+    const bytes = new Uint8Array(await readStoredFile(row.filePath));
+    return await fillTemplatePdf(bytes, fields, values, await loadCompanyLogo(companyId), opts.images ?? {}, opts.meta ?? {});
+  } catch (err) {
+    console.error(`[document-template] ${docType} could not be filled — using the built-in layout`, err);
+    return null;
+  }
+}

@@ -20,6 +20,7 @@ import { amountInWordsInr } from '@/lib/fnf/amount-in-words';
 import { getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/payslipReport';
 import { fillTemplateFormFields, hasTemplateFormFields, loadTemplateWithLayout } from '@/lib/document-templates';
 import { expandLayout } from '@/lib/document-template-layout';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -218,7 +219,60 @@ function payslipTemplateValues(data: PayslipData): Record<string, string> {
   return values;
 }
 
+/** "2026-01-08" → "08-01-2026"; anything else as is. */
+const dmy = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('-') : iso ?? '');
+
+/** Payslip data keyed by document-template field source (document-placeholder-sources.ts). */
+function payslipSourceValues(d: PayslipData): Record<string, string> {
+  const monthName = new Date(Date.UTC(d.year, d.month - 1, 1)).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' }).toUpperCase();
+  const periodEnd = new Date(Date.UTC(d.year, d.month, 0));
+  const lom = d.deductions.find((x) => /loss of min|\blom\b/i.test(x.name));
+  const leave = (i: number) => (d.leaveBalances[i] ? `${d.leaveBalances[i].label} ${d.leaveBalances[i].days}` : '');
+  return {
+    'payslip.month': `${monthName} ${d.year}`,
+    // The pay period's last day, not today — the same payslip must stay byte-identical.
+    'payslip.generated': periodEnd.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    'person.name': d.employeeName,
+    'person.code': d.employeeCode,
+    'person.department': d.department ?? '',
+    'person.designation': d.designation ?? '',
+    'payslip.uan': d.uanNumber ?? '-',
+    'payslip.esi': d.esiNumber ?? '-',
+    'payslip.pf': d.pfNumber ?? '-',
+    'payslip.nodw': String(d.totalWorkingDays),
+    'payslip.nopl': String(d.payableDays),
+    'payslip.noph': '-',
+    'payslip.lop': String(d.lopDays),
+    'payslip.lom': lom ? money(lom.amount) : '0.00',
+    'payslip.doj': dmy(d.dateOfJoining),
+    'payslip.father': d.fatherName ?? '-',
+    'payslip.bankAccount': d.bankAccountNo ?? '-',
+    'payslip.bankName': d.bankName ?? '-',
+    'payslip.fixedTotal': money(d.fixedGross),
+    'payslip.grossTotal': money(d.grossEarnings),
+    'payslip.dedTotal': money(d.totalDeductions),
+    'payslip.net': `Rs. ${money(d.netSalary)}`,
+    'payslip.netWords': amountInWordsInr(d.netSalary),
+    'payslip.leave1': leave(0),
+    'payslip.leave2': leave(1),
+  };
+}
+
 export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array> {
+  // The company's own payslip design with fields (Admin → Document Templates),
+  // filled; null = none uploaded → the layouts below.
+  const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data), {
+    tables: {
+      'payslip.earnings': data.earnings.map((e) => [e.name, e.actual === null ? '' : money(e.actual), money(e.amount)]),
+      'payslip.deductions': data.deductions.map((x) => [x.name, money(x.amount)]),
+    },
+    meta: {
+      anchor: new Date(Date.UTC(data.year, data.month - 1, 1)),
+      title: `Payslip ${data.employeeCode} ${data.year}-${String(data.month).padStart(2, '0')}`,
+    },
+  });
+  if (filled) return filled;
+
   // Company-uploaded skeleton (Admin → Document Templates): the uploaded PDF
   // supplies the header branding + footer/sign-off band, and we draw only the
   // data regions on top. Anything that goes wrong with the upload falls back

@@ -22,6 +22,7 @@ import path from 'path';
 import { readFile } from 'fs/promises';
 import { PDFDict, PDFDocument, PDFName, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import { LOGO_SOURCE, placeholderKey, type TemplateField } from './document-placeholder-sources';
+import { stampDeterministicMetadata } from './pdf-metadata';
 
 const PLACEHOLDER_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const RIGHT_MARGIN = 36;
@@ -216,7 +217,22 @@ export async function scanTemplate(bytes: Uint8Array): Promise<TemplateScan> {
         const measured = it.w / total;
         it.size = chars.length >= 3 && measured > 3 && measured < it.nominal * 1.3 ? measured : it.nominal;
       };
+      // Runs too short to measure ("PF", "31") print at the size longer runs of the same nominal size measure.
+      const sizeByNominal = (byNominal: Map<number, number[]>) => {
+        for (const it of items) {
+          if (it.str.length < 3) continue;
+          const k = Math.round(it.nominal * 10);
+          byNominal.set(k, [...(byNominal.get(k) ?? []), it.size]);
+        }
+        for (const it of items) {
+          if (it.str.length >= 3) continue;
+          const sizes = (byNominal.get(Math.round(it.nominal * 10)) ?? []).sort((x, y) => x - y);
+          if (sizes.length) it.size = sizes[Math.floor(sizes.length / 2)];
+        }
+      };
+      const settleSizes = () => sizeByNominal(new Map());
       items.forEach(spread);
+      settleSizes();
 
       // Group into baselines, then split a baseline into columns at wide gaps.
       items.sort((a, b) => b.y - a.y || a.x - b.x);
@@ -301,6 +317,7 @@ export async function scanTemplate(bytes: Uint8Array): Promise<TemplateScan> {
       // A space takes the weight of the word before it.
       for (const it of items) it.glyphs.forEach((g, k) => g.ch === ' ' && k > 0 && (g.bold = it.glyphs[k - 1].bold));
       items.forEach(spread);
+      settleSizes();
 
       let lineN = 0;
       for (const c of columns) {
@@ -489,10 +506,15 @@ export async function fillTemplatePdf(
   bytes: Uint8Array,
   fields: TemplateField[],
   values: Record<string, string>,
-  logo: LogoInput | null
+  logo: LogoInput | null,
+  /** Other images by field source, e.g. { 'pass.qr': … } — drawn into the field's image / area. */
+  images: Record<string, LogoInput | null> = {},
+  /** Fixed metadata so identical data gives identical bytes (archive de-duplication). */
+  meta?: { anchor?: Date | null; title?: string }
 ): Promise<Uint8Array> {
   const scan = await scanTemplate(bytes);
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  if (meta) stampDeterministicMetadata(doc, meta);
   const fontCache = new Map<string, PDFFont>();
   const fontFor = async (bold: boolean, serif: boolean) => {
     const name = serif ? (bold ? StandardFonts.TimesRomanBold : StandardFonts.TimesRoman) : bold ? 'sans-bold' : 'sans';
@@ -521,6 +543,7 @@ export async function fillTemplatePdf(
   // With no company logo uploaded the design's own image stays as it is.
   for (const f of fields) {
     if (!f.imageId || (f.source === LOGO_SOURCE && !logoImage)) continue;
+    if (f.source !== LOGO_SOURCE) continue; // other images are drawn with the area / image fields below
     const marked = scan.images.find((i) => i.id === f.imageId);
     if (!marked) continue;
     // The same image in the same place on other pages (a letterhead logo) is replaced too.
@@ -551,7 +574,7 @@ export async function fillTemplatePdf(
     const { bg, fg } = boxColours(raster, pageHeight, startX, endX, yBottom, yTop);
 
     // Runs to reprint: literal text keeps its weight; a value takes the weight of the text it replaces.
-    type Run = { text: string; bold: boolean; serif: boolean } | { logo: true };
+    type Run = { text: string; bold: boolean; serif: boolean; color?: [number, number, number] } | { logo: true };
     const runs: Run[] = [];
     const pushText = (from: number, to: number) => {
       let i = from;
@@ -566,7 +589,7 @@ export async function fillTemplatePdf(
     for (const t of tokens) {
       if (t.start > cursor) pushText(cursor, t.start);
       if (t.field.source === LOGO_SOURCE) runs.push({ logo: true });
-      else runs.push({ text: values[t.field.key] ?? '', bold: g[t.start].bold, serif: g[t.start].serif });
+      else runs.push({ text: values[t.field.key] ?? '', bold: t.field.bold ?? g[t.start].bold, serif: g[t.start].serif, color: t.field.color });
       cursor = t.end;
     }
     if (cursor < g.length) pushText(cursor, g.length);
@@ -599,14 +622,115 @@ export async function fillTemplatePdf(
         continue;
       }
       if (!texts[i]) continue;
-      page.drawText(texts[i], { x, y: line.y, size, font: r.font, color: toRgb(fg) });
+      page.drawText(texts[i], { x, y: line.y, size, font: r.font, color: toRgb(r.color ?? fg) });
       x += advance(r, texts[i], size);
     }
   }
 
-  // Area fields: wrapped text in a blank box, shrunk until it fits.
+  // Tables: sample rows are slots; extra rows continue on added pages.
+  const lineById = new Map(scan.lines.map((l) => [l.id, l]));
+  for (const f of fields) {
+    if (!f.table || !f.table.rows.length) continue;
+    let data: string[][] = [];
+    try {
+      const parsed = JSON.parse(values[f.key] ?? '[]');
+      if (Array.isArray(parsed)) data = parsed.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : []));
+    } catch {
+      data = [];
+    }
+    const slots = f.table.rows;
+    const cols = Math.max(...slots.map((r) => r.length));
+    // Each column is styled after its first sample cell (size, weight, colour, x).
+    const proto = Array.from({ length: cols }, (_, c) => {
+      const line = slots.map((r) => lineById.get(r[c] ?? '')).find(Boolean);
+      if (!line) return null;
+      const r = scan.rasters[line.page];
+      const ph = scan.pages[line.page].height;
+      const x0 = line.glyphs[0].x;
+      const x1 = line.glyphs[line.glyphs.length - 1].end;
+      return { line, x0, x1, fg: boxColours(r, ph, x0, x1, line.y - line.size * 0.32, line.y + line.size * 0.98).fg };
+    });
+    const colRight = (c: number) => {
+      const next = proto.slice(c + 1).find(Boolean);
+      return next ? next.x0 - 6 : scan.pages[proto[c]!.line.page].width - RIGHT_MARGIN;
+    };
+    const rowY = (r: number) => slots[r].map((id) => lineById.get(id)).find(Boolean)?.y;
+    const pitch = slots.length > 1 && rowY(0) != null && rowY(1) != null ? rowY(0)! - rowY(1)! : (proto.find(Boolean)?.line.size ?? 11) * 2;
+
+    const drawCell = async (page: PDFPage, c: number, text: string, y: number, header = false) => {
+      const p = proto[c];
+      if (!p || !text) return;
+      const font = await fontFor(header || p.line.glyphs[0].bold, p.line.glyphs[0].serif);
+      const clean = printable(font, text);
+      const right = f.table!.aligns?.[c] === 'right';
+      const max = (right ? p.x1 : colRight(c)) - p.x0;
+      let size = p.line.size;
+      while (size > 5 && font.widthOfTextAtSize(clean, size) > Math.max(max, 20)) size -= 0.25;
+      const w = font.widthOfTextAtSize(clean, size);
+      page.drawText(clean, { x: right ? p.x1 - w : p.x0, y, size, font, color: header ? rgb(0.1, 0.1, 0.12) : toRgb(p.fg) });
+    };
+
+    for (let r = 0; r < slots.length; r++) {
+      const y = rowY(r);
+      if (y == null) continue;
+      const pageIndex = slots[r].map((id) => lineById.get(id)).find(Boolean)!.page;
+      const page = doc.getPage(pageIndex);
+      for (let c = 0; c < cols; c++) {
+        const line = lineById.get(slots[r][c] ?? '');
+        if (line) {
+          const x0 = line.glyphs[0].x;
+          const x1 = line.glyphs[line.glyphs.length - 1].end;
+          const { bg } = boxColours(scan.rasters[line.page], scan.pages[line.page].height, x0, x1, line.y - line.size * 0.32, line.y + line.size * 0.98);
+          page.drawRectangle({ x: x0 - 0.6, y: line.y - line.size * 0.32, width: x1 - x0 + 1.2, height: line.size * 1.3, color: toRgb(bg) });
+        }
+        await drawCell(page, c, data[r]?.[c] ?? '', y);
+      }
+    }
+
+    // Rows that don't fit the design's sample rows: continuation pages.
+    const rest = data.slice(slots.length);
+    if (rest.length) {
+      const first = proto.find(Boolean)!;
+      const { width, height } = scan.pages[first.line.page];
+      const titleFont = await fontFor(true, false);
+      let page: PDFPage | null = null;
+      let y = 0;
+      const newPage = async () => {
+        page = doc.addPage([width, height]);
+        y = height - 60;
+        page.drawText(printable(titleFont, `${f.label} (continued)`), { x: first.x0, y, size: 12, font: titleFont, color: rgb(0.1, 0.1, 0.12) });
+        y -= 30;
+        for (let c = 0; c < cols; c++) {
+          const h = lineById.get(f.table!.header?.[c] ?? '');
+          if (h) await drawCell(page, c, h.text, y, true);
+        }
+        y -= Math.max(pitch, 16);
+      };
+      await newPage();
+      for (const row of rest) {
+        if (y < 60) await newPage();
+        for (let c = 0; c < cols; c++) await drawCell(page!, c, row[c] ?? '', y);
+        y -= Math.max(pitch, 16);
+      }
+    }
+  }
+
+  // Area fields: wrapped text in a blank box, shrunk until it fits — or an image (e.g. a QR code).
   for (const f of fields) {
     if (!f.area || f.source === LOGO_SOURCE) continue;
+    const areaImage = images[f.source];
+    if (areaImage) {
+      const page = doc.getPage(Math.min(f.area.page, doc.getPageCount() - 1));
+      const { bg } = boxColours(scan.rasters[f.area.page], scan.pages[f.area.page].height, f.area.x, f.area.x + f.area.w, f.area.y - f.area.h, f.area.y);
+      page.drawRectangle({ x: f.area.x, y: f.area.y - f.area.h, width: f.area.w, height: f.area.h, color: toRgb(bg) });
+      try {
+        const img = areaImage.type === 'png' ? await doc.embedPng(areaImage.bytes) : await doc.embedJpg(areaImage.bytes);
+        drawContained(page, img, { x: f.area.x, y: f.area.y - f.area.h, w: f.area.w, h: f.area.h });
+      } catch {
+        // unreadable image — the box stays blank
+      }
+      continue;
+    }
     const text = values[f.key] ?? '';
     if (!text.trim() || f.area.page >= doc.getPageCount()) continue;
     const page = doc.getPage(f.area.page);

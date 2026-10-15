@@ -19,6 +19,7 @@ import {
   wrapToWidth,
 } from '@/lib/letter-template';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 export type BankLetterEmployee = {
   code: string;
@@ -29,6 +30,8 @@ export type BankLetterEmployee = {
 };
 
 export type BankLetterFields = {
+  /** When set, the company's uploaded salary credit template (Admin → Document Templates) is used. */
+  companyId?: number;
   companyName: string;
   companyAddress?: string | null;
   companyPhone?: string | null;
@@ -46,6 +49,25 @@ export type BankLetterFields = {
 const COL = { code: 56, name: 118, account: 268, ifsc: 396, net: 470, end: 539 };
 
 export async function generateBankLetterPdf(fields: BankLetterFields): Promise<Uint8Array> {
+  if (fields.companyId) {
+    const filled = await fillDocumentTemplate(
+      fields.companyId,
+      'BANK_LETTER',
+      {
+        'bank.date': fields.date ?? '',
+        'bank.name': fields.bankName,
+        'bank.branch': fields.bankBranch ?? '',
+        'bank.month': fields.month,
+        'bank.total': fields.totalAmount,
+        'bank.count': `Total (${fields.employees.length} employee${fields.employees.length === 1 ? '' : 's'})`,
+      },
+      {
+        tables: { 'bank.employees': fields.employees.map((e) => [e.code, e.name, e.accountNo, e.ifsc ?? '', e.net]) },
+        meta: { title: `Salary credit request — ${fields.bankName} — ${fields.month}` },
+      }
+    );
+    if (filled) return filled;
+  }
   const doc = await PDFDocument.create();
   stampDeterministicMetadata(doc, { title: `Bank Salary Letter — ${fields.month}` });
   const page = doc.addPage([PAGE.width, PAGE.height]);

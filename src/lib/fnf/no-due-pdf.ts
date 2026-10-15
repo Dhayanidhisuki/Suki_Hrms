@@ -20,6 +20,7 @@ import {
   wrapToWidth,
 } from '@/lib/letter-template';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 export type NoDueClearanceRow = {
   /** Department / authority that must clear — e.g. "Manager / HOD", "IT". */
@@ -31,6 +32,8 @@ export type NoDueClearanceRow = {
 };
 
 export type NoDueFormFields = {
+  /** When set, the company's uploaded No Due template (Admin → Document Templates) is used. */
+  companyId?: number;
   companyName: string;
   companyAddress?: string | null;
   companyPhone?: string | null;
@@ -91,6 +94,30 @@ function infoRow(
 }
 
 export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uint8Array> {
+  if (fields.companyId) {
+    const pending = fields.clearances.some((c) => c.status === 'PENDING');
+    const filled = await fillDocumentTemplate(
+      fields.companyId,
+      'NO_DUE_FORM',
+      {
+        'person.name': fields.employeeName,
+        'person.code': fields.employeeCode ?? '',
+        'person.designation': fields.designation ?? '',
+        'person.department': fields.department ?? '',
+        'nodue.ref': fields.referenceNo ?? '',
+        'nodue.date': fields.date ?? '',
+        'nodue.joinDate': fields.joinDate ?? '',
+        'nodue.lastDay': fields.lastWorkingDay ?? '',
+        'nodue.reason': fields.reason ?? '',
+        'nodue.status': pending ? 'PENDING' : 'CLEARED',
+      },
+      {
+        tables: { 'nodue.clearances': fields.clearances.map((c) => [c.department, c.items, c.status, c.remark ?? '']) },
+        meta: { title: `No Due — ${fields.employeeCode ?? fields.employeeName}` },
+      }
+    );
+    if (filled) return filled;
+  }
   const doc = await PDFDocument.create();
   stampDeterministicMetadata(doc, {
     anchor: fields.lastWorkingDay ? new Date(fields.lastWorkingDay) : null,

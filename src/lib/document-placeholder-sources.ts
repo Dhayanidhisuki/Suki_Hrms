@@ -13,7 +13,7 @@
 export type PlaceholderSource = {
   code: string;
   label: string;
-  group: 'Company' | 'Person' | 'Letter' | 'Other';
+  group: 'Company' | 'Person' | 'Letter' | 'Payslip' | 'F&F' | 'No Due' | 'Pass' | 'Bank letter' | 'Other';
   /** Normalised placeholder labels that map here automatically. */
   aliases: string[];
 };
@@ -53,6 +53,95 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'letter.internshipPeriod', label: 'Internship period', group: 'Letter', aliases: ['internship period', 'internship duration', 'duration'] },
   { code: 'letter.body', label: 'Letter text (standard wording)', group: 'Letter', aliases: ['body', 'letter body', 'content'] },
 
+  { code: 'payslip.month', label: 'Pay month (e.g. SEPTEMBER 2026)', group: 'Payslip', aliases: [] },
+  { code: 'payslip.generated', label: 'Generated date', group: 'Payslip', aliases: [] },
+  { code: 'payslip.uan', label: 'UAN no', group: 'Payslip', aliases: [] },
+  { code: 'payslip.esi', label: 'ESI no', group: 'Payslip', aliases: [] },
+  { code: 'payslip.pf', label: 'PF no', group: 'Payslip', aliases: [] },
+  { code: 'payslip.nodw', label: 'Working days (NODW)', group: 'Payslip', aliases: [] },
+  { code: 'payslip.nopl', label: 'Payable days (NOPL)', group: 'Payslip', aliases: [] },
+  { code: 'payslip.noph', label: 'Paid holidays (NOPH)', group: 'Payslip', aliases: [] },
+  { code: 'payslip.lop', label: 'LOP days', group: 'Payslip', aliases: [] },
+  { code: 'payslip.lom', label: 'Loss of minutes amount', group: 'Payslip', aliases: [] },
+  { code: 'payslip.doj', label: 'Date of joining', group: 'Payslip', aliases: [] },
+  { code: 'payslip.father', label: 'Father name', group: 'Payslip', aliases: [] },
+  { code: 'payslip.bankAccount', label: 'Bank account no', group: 'Payslip', aliases: [] },
+  { code: 'payslip.bankName', label: 'Bank name', group: 'Payslip', aliases: [] },
+  { code: 'payslip.earnings', label: 'Earnings table', group: 'Payslip', aliases: [] },
+  { code: 'payslip.deductions', label: 'Deductions table', group: 'Payslip', aliases: [] },
+  { code: 'payslip.fixedTotal', label: 'Total fixed', group: 'Payslip', aliases: [] },
+  { code: 'payslip.grossTotal', label: 'Total earnings', group: 'Payslip', aliases: [] },
+  { code: 'payslip.dedTotal', label: 'Total deductions', group: 'Payslip', aliases: [] },
+  { code: 'payslip.net', label: 'Net salary', group: 'Payslip', aliases: [] },
+  { code: 'payslip.netWords', label: 'Net salary in words', group: 'Payslip', aliases: [] },
+  { code: 'payslip.leave1', label: 'Leave balance 1', group: 'Payslip', aliases: [] },
+  { code: 'payslip.leave2', label: 'Leave balance 2', group: 'Payslip', aliases: [] },
+  { code: 'fnf.date', label: 'F&F date', group: 'F&F', aliases: [] },
+  { code: 'fnf.resignationDate', label: 'Resignation date', group: 'F&F', aliases: [] },
+  { code: 'fnf.joinDate', label: 'Date of joining', group: 'F&F', aliases: [] },
+  { code: 'fnf.leavingDate', label: 'Date of leaving', group: 'F&F', aliases: [] },
+  { code: 'fnf.month', label: 'Salary month', group: 'F&F', aliases: [] },
+  { code: 'fnf.totalDays', label: 'Total days in month', group: 'F&F', aliases: [] },
+  { code: 'fnf.paidDays', label: 'Paid days', group: 'F&F', aliases: [] },
+  { code: 'fnf.earnings', label: 'Earnings table', group: 'F&F', aliases: [] },
+  { code: 'fnf.deductions', label: 'Deductions table', group: 'F&F', aliases: [] },
+  { code: 'fnf.leaveDays', label: 'Leave encashment days', group: 'F&F', aliases: [] },
+  { code: 'fnf.leaveAmount', label: 'Leave encashment amount', group: 'F&F', aliases: [] },
+  { code: 'fnf.gratuityPeriod', label: 'Gratuity period', group: 'F&F', aliases: [] },
+  { code: 'fnf.gratuityAmount', label: 'Gratuity amount', group: 'F&F', aliases: [] },
+  { code: 'fnf.incentiveActual', label: 'Incentive (actual)', group: 'F&F', aliases: [] },
+  { code: 'fnf.incentiveEarned', label: 'Incentive (earned)', group: 'F&F', aliases: [] },
+  { code: 'fnf.bonusPeriod', label: 'Bonus period', group: 'F&F', aliases: [] },
+  { code: 'fnf.bonusAmount', label: 'Bonus amount', group: 'F&F', aliases: [] },
+  { code: 'fnf.earnTotalActual', label: 'Total earnings (actual)', group: 'F&F', aliases: [] },
+  { code: 'fnf.earnTotalEarned', label: 'Total earnings (earned)', group: 'F&F', aliases: [] },
+  { code: 'fnf.otherTotal', label: 'Other earnings total', group: 'F&F', aliases: [] },
+  { code: 'fnf.dedTotalActual', label: 'Total deductions (actual)', group: 'F&F', aliases: [] },
+  { code: 'fnf.dedTotalEarned', label: 'Total deductions (earned)', group: 'F&F', aliases: [] },
+  { code: 'fnf.netActual', label: 'Net salary (actual)', group: 'F&F', aliases: [] },
+  { code: 'fnf.netEarned', label: 'Net salary (earned)', group: 'F&F', aliases: [] },
+  { code: 'fnf.netPayable', label: 'Net payable', group: 'F&F', aliases: [] },
+  { code: 'fnf.netWords', label: 'Net payable in words', group: 'F&F', aliases: [] },
+  { code: 'fnf.ackDate', label: 'Acknowledgement date', group: 'F&F', aliases: [] },
+  { code: 'nodue.ref', label: 'Reference no', group: 'No Due', aliases: [] },
+  { code: 'nodue.date', label: 'Date', group: 'No Due', aliases: [] },
+  { code: 'nodue.joinDate', label: 'Date of joining', group: 'No Due', aliases: [] },
+  { code: 'nodue.lastDay', label: 'Last working day', group: 'No Due', aliases: [] },
+  { code: 'nodue.reason', label: 'Reason for leaving', group: 'No Due', aliases: [] },
+  { code: 'nodue.clearances', label: 'Clearance table', group: 'No Due', aliases: [] },
+  { code: 'nodue.status', label: 'Overall clearance status', group: 'No Due', aliases: [] },
+  { code: 'pass.no', label: 'Pass no', group: 'Pass', aliases: [] },
+  { code: 'pass.type', label: 'Pass type', group: 'Pass', aliases: [] },
+  { code: 'pass.status', label: 'Status', group: 'Pass', aliases: [] },
+  { code: 'pass.date', label: 'Visit date', group: 'Pass', aliases: [] },
+  { code: 'pass.validFrom', label: 'Valid from', group: 'Pass', aliases: [] },
+  { code: 'pass.validTo', label: 'Valid to', group: 'Pass', aliases: [] },
+  { code: 'pass.visitorName', label: 'Visitor name', group: 'Pass', aliases: [] },
+  { code: 'pass.mobile', label: 'Mobile', group: 'Pass', aliases: [] },
+  { code: 'pass.visitorType', label: 'Visitor type', group: 'Pass', aliases: [] },
+  { code: 'pass.party', label: 'Party / company', group: 'Pass', aliases: [] },
+  { code: 'pass.email', label: 'Email', group: 'Pass', aliases: [] },
+  { code: 'pass.address', label: 'Address', group: 'Pass', aliases: [] },
+  { code: 'pass.purpose', label: 'Purpose', group: 'Pass', aliases: [] },
+  { code: 'pass.host', label: 'Person to meet', group: 'Pass', aliases: [] },
+  { code: 'pass.persons', label: 'No. of persons', group: 'Pass', aliases: [] },
+  { code: 'pass.plannedIn', label: 'Planned in', group: 'Pass', aliases: [] },
+  { code: 'pass.plannedOut', label: 'Planned out', group: 'Pass', aliases: [] },
+  { code: 'pass.food', label: 'Food required', group: 'Pass', aliases: [] },
+  { code: 'pass.foodCategory', label: 'Food category', group: 'Pass', aliases: [] },
+  { code: 'pass.foodType', label: 'Food type', group: 'Pass', aliases: [] },
+  { code: 'pass.gadgets', label: 'Gadgets', group: 'Pass', aliases: [] },
+  { code: 'pass.checkIn', label: 'Check-in', group: 'Pass', aliases: [] },
+  { code: 'pass.checkOut', label: 'Check-out', group: 'Pass', aliases: [] },
+  { code: 'pass.qr', label: 'QR code (image)', group: 'Pass', aliases: [] },
+  { code: 'pass.qrToken', label: 'QR token', group: 'Pass', aliases: [] },
+  { code: 'bank.date', label: 'Date', group: 'Bank letter', aliases: [] },
+  { code: 'bank.name', label: 'Bank name', group: 'Bank letter', aliases: [] },
+  { code: 'bank.branch', label: 'Bank branch', group: 'Bank letter', aliases: [] },
+  { code: 'bank.month', label: 'Salary month', group: 'Bank letter', aliases: [] },
+  { code: 'bank.total', label: 'Total amount', group: 'Bank letter', aliases: [] },
+  { code: 'bank.employees', label: 'Employee table', group: 'Bank letter', aliases: [] },
+  { code: 'bank.count', label: 'Total row label', group: 'Bank letter', aliases: [] },
   { code: FIXED_SOURCE, label: 'Fixed text (set here)', group: 'Other', aliases: [] },
   { code: MANUAL_SOURCE, label: 'Type at download', group: 'Other', aliases: [] },
 ];
@@ -95,6 +184,17 @@ export type TemplateField = {
   hidden?: boolean;
   /** For a value alone on its line (a table cell): keep the right edge or centre of the original. */
   align?: 'right' | 'center';
+  /** Force the value's weight (when the design's weight can't be read reliably, e.g. two-character values). */
+  bold?: boolean;
+  /** Force the value's colour (0-255 RGB) — e.g. where the sample was a grey placeholder dash. */
+  color?: [number, number, number];
+  /**
+   * A table in the design: rows[r][c] is the text line of the sample cell
+   * (row r, column c), '' for an empty cell. The value is a JSON string[][];
+   * rows beyond the design's sample rows continue on an extra page under
+   * the header cells. aligns: per column, default left.
+   */
+  table?: { rows: string[][]; header?: string[]; aligns?: ('left' | 'right')[] };
   /** A blank box on the page the value is written into, wrapped (PDF points, origin bottom-left; y = top edge). */
   area?: { page: number; x: number; y: number; w: number; h: number; size?: number };
   /** Image in the design this field replaces, e.g. the logo (TemplateScan image id). */
@@ -124,6 +224,17 @@ export function parseTemplateFields(raw: unknown): TemplateFields | null {
           ...(Array.isArray(f.lineIds) && f.lineIds.length ? { lineIds: f.lineIds.filter((m) => typeof m === 'string' && m).slice(0, 40) } : {}),
           ...(f.hidden === true ? { hidden: true } : {}),
           ...(f.align === 'right' || f.align === 'center' ? { align: f.align } : {}),
+          ...(typeof f.bold === 'boolean' ? { bold: f.bold } : {}),
+          ...(Array.isArray(f.color) && f.color.length === 3 && f.color.every((n) => typeof n === 'number') ? { color: f.color } : {}),
+          ...(f.table && Array.isArray(f.table.rows)
+            ? {
+                table: {
+                  rows: f.table.rows.filter(Array.isArray).map((r) => r.map((c) => (typeof c === 'string' ? c : ''))),
+                  ...(Array.isArray(f.table.header) ? { header: f.table.header.map((c) => (typeof c === 'string' ? c : '')) } : {}),
+                  ...(Array.isArray(f.table.aligns) ? { aligns: f.table.aligns.map((a) => (a === 'right' ? 'right' : 'left')) } : {}),
+                },
+              }
+            : {}),
           ...(f.area && [f.area.page, f.area.x, f.area.y, f.area.w, f.area.h].every((n) => typeof n === 'number' && Number.isFinite(n))
             ? { area: { page: f.area.page, x: f.area.x, y: f.area.y, w: f.area.w, h: f.area.h, ...(typeof f.area.size === 'number' ? { size: f.area.size } : {}) } }
             : {}),
