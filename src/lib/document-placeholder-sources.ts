@@ -207,7 +207,19 @@ export type TemplateField = {
      * (first to last). Tables with the same group share one row count so a
      * grid shared by two tables (earnings | deductions) stays aligned.
      */
-    fit?: { group: string; top: number; bottom: number; cols: number[]; maxRows?: number };
+    fit?: {
+      group: string;
+      top: number;
+      bottom: number;
+      cols: number[];
+      maxRows?: number;
+      /**
+       * Let the table grow at the design's own row height: the page below the table
+       * (from y = cut, the blank band above the footer, up to the total row) moves
+       * down by the extra rows, at most maxDelta points. Preferred over squeezing.
+       */
+      grow?: { cut: number; maxDelta: number };
+    };
   };
   /** A blank box on the page the value is written into, wrapped (PDF points, origin bottom-left; y = top edge). */
   area?: { page: number; x: number; y: number; w: number; h: number; size?: number };
@@ -259,6 +271,9 @@ export function parseTemplateFields(raw: unknown): TemplateFields | null {
                           bottom: f.table.fit.bottom,
                           cols: f.table.fit.cols,
                           ...(typeof f.table.fit.maxRows === 'number' ? { maxRows: f.table.fit.maxRows } : {}),
+                          ...(f.table.fit.grow && typeof f.table.fit.grow.cut === 'number' && typeof f.table.fit.grow.maxDelta === 'number'
+                            ? { grow: { cut: f.table.fit.grow.cut, maxDelta: f.table.fit.grow.maxDelta } }
+                            : {}),
                         },
                       }
                     : {}),
