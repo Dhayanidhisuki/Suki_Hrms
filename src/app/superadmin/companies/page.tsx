@@ -14,7 +14,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, Alert, useToast, type Column, type FieldDef } from '@/components/ui';
 import { CompanyModulePanel } from '@/components/superadmin/CompanyModulePanel';
 
 interface Company {
@@ -86,17 +86,6 @@ const EyeOffIcon = () => (
     <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a17.6 17.6 0 0 1-2.16 3.19M6.42 6.42C3.5 8.34 1 11.5 1 12s4 8 11 8a9.9 9.9 0 0 0 5.14-1.42" />
     <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
     <path d="M1 1l22 22" />
-  </svg>
-);
-
-// HRMS in-app attendance punch quick toggle (Actions column) — same
-// "its own toggle, not in the edit form" pattern as isActive, since
-// enabling it exposes a GPS+camera punch flow to every employee of that
-// company.
-const CameraIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
-    <circle cx="12" cy="13" r="4" />
   </svg>
 );
 
@@ -383,6 +372,22 @@ export default function SuperadminCompaniesPage() {
       ),
     },
     {
+      key: 'hrmsAttendancePunchEnabled',
+      label: 'HRMS Attendance Punch',
+      render: (row) => (
+        <button
+          onClick={() => handleToggleHrmsPunch(row)}
+          disabled={hrmsToggleBusyId === row.id}
+          title="Click to toggle — lets this company's ESS employees punch in/out from inside the HRMS app (GPS + camera check required)"
+          className="cursor-pointer disabled:opacity-40"
+        >
+          <StatusBadge tone={row.hrmsAttendancePunchEnabled ? 'success' : 'neutral'}>
+            {row.hrmsAttendancePunchEnabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
+          </StatusBadge>
+        </button>
+      ),
+    },
+    {
       key: 'adminLogin',
       label: 'Admin Login',
       render: (row) => (
@@ -421,6 +426,13 @@ export default function SuperadminCompaniesPage() {
           </Button>
         }
       />
+
+      <Alert tone="info">
+        <strong>HRMS Attendance Punch</strong> column — click a company&apos;s badge to turn its in-app
+        check-in/check-out on or off. When enabled, that company&apos;s ESS employees get a Punch
+        In/Out card on My Attendance; each punch requires a resolved GPS location and a quick
+        camera liveness check, or it is rejected. Off by default for every company.
+      </Alert>
 
       <DataTable
         variant="card"
@@ -473,19 +485,6 @@ export default function SuperadminCompaniesPage() {
               style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
             >
               {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
-            </button>
-            <button
-              onClick={() => handleToggleHrmsPunch(row)}
-              disabled={hrmsToggleBusyId === row.id}
-              title={
-                row.hrmsAttendancePunchEnabled
-                  ? 'Disable HRMS attendance punch (in-app GPS + camera check-in/out)'
-                  : 'Enable HRMS attendance punch (in-app GPS + camera check-in/out)'
-              }
-              className="cursor-pointer hover:opacity-70 disabled:opacity-40"
-              style={{ color: row.hrmsAttendancePunchEnabled ? 'var(--accent)' : 'var(--text-muted)' }}
-            >
-              <CameraIcon />
             </button>
           </div>
         )}
