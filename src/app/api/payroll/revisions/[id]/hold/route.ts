@@ -1,5 +1,5 @@
 /**
- * POST /api/payroll/revisions/[id]/hold — PENDING_MANAGER / PENDING_HR → HOLD
+ * POST /api/payroll/revisions/[id]/hold — any pending step → HOLD
  * (the step is kept in heldFromStatus for release-hold).
  * Requires holdReason (BRD §13.1). Employee Master/Payroll are untouched
  * (BR-09).
