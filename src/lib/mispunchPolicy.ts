@@ -1,6 +1,6 @@
 /**
- * How far back a mis-punch (biometric correction) request can be dated, and
- * how many an employee may file in a calendar month.
+ * How far back a mis-punch (punch correction — biometric, app or HRMS) request
+ * can be dated, and how many an employee may file in a calendar month.
  *
  * Same reasoning as permissionPolicy.ts: several call sites (the ESS submit
  * form, the API's own guard, the countdown display) need the same numbers, so
