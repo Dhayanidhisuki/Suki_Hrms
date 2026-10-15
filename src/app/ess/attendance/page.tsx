@@ -39,6 +39,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
+import AttendancePunchCard from '@/components/ess/AttendancePunchCard';
 import { ChevronLeft, ChevronRight, CheckCircle2, AlarmClockOff, Palmtree, Frown, CalendarDays, Table2 } from 'lucide-react';
 
 interface DayRow {
@@ -717,6 +718,14 @@ function EmployeeAttendanceView() {
 
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  // Superadmin per-company opt-in for the in-app GPS + camera punch card —
+  // hidden entirely for companies that haven't enabled it.
+  const [hrmsPunchEnabled, setHrmsPunchEnabled] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then((me) => { if (!cancelled) setHrmsPunchEnabled(!!me?.hrmsAttendancePunchEnabled); });
+    return () => { cancelled = true; };
+  }, []);
   // Filters on the stored day status (the calendar's WFH / pending-leave
   // overlays are display-only and not statuses of their own).
   const dayStatuses = useMemo(() => presentDayStatuses(days), [days]);
@@ -1042,6 +1051,8 @@ function EmployeeAttendanceView() {
           </>
         }
       />
+
+      {hrmsPunchEnabled && <AttendancePunchCard />}
 
       {/* KPI row — day counts for whichever period/scope is selected, not a
           fixed "today": the header above already says which month/year is

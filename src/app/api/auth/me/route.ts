@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
       : Promise.all(MASTER_GROUPS.map((g: MasterGroup) => hasPermission(Number(roleId), { module: 'masters', submodule: g, action: 'edit' }))),
     prisma.user.findUnique({
       where: { id: Number(userId) },
-      select: { email: true, gateId: true, company: { select: { name: true } } },
+      select: { email: true, gateId: true, company: { select: { name: true, hrmsAttendancePunchEnabled: true } } },
     }),
     companyId
       ? prisma.employee.findFirst({
@@ -120,5 +120,9 @@ export async function GET(request: NextRequest) {
       !isSuperAdmin && companyId
         ? Array.from(await disabledModuleKeys(Number(companyId)))
         : [],
+    // Superadmin per-company opt-in for the in-app GPS + camera-liveness
+    // punch in/out (a third attendance capture method, alongside app sync
+    // and biometric). Default false.
+    hrmsAttendancePunchEnabled: user?.company?.hrmsAttendancePunchEnabled ?? false,
   });
 }

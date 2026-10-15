@@ -30,6 +30,7 @@ interface Company {
   phone: string | null;
   email: string | null;
   isActive: boolean;
+  hrmsAttendancePunchEnabled: boolean;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -88,6 +89,17 @@ const EyeOffIcon = () => (
   </svg>
 );
 
+// HRMS in-app attendance punch quick toggle (Actions column) — same
+// "its own toggle, not in the edit form" pattern as isActive, since
+// enabling it exposes a GPS+camera punch flow to every employee of that
+// company.
+const CameraIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
+    <circle cx="12" cy="13" r="4" />
+  </svg>
+);
+
 const passwordFields: FieldDef[] = [
   // Admin Email is its own editable field — the login address can be changed
   // here (default admin@<code>.suki.hrms is prefilled by the modal). Keep it
@@ -119,6 +131,7 @@ export default function SuperadminCompaniesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [passwordModalRow, setPasswordModalRow] = useState<Company | null>(null);
   const [toggleBusyId, setToggleBusyId] = useState<number | null>(null);
+  const [hrmsToggleBusyId, setHrmsToggleBusyId] = useState<number | null>(null);
   // Clicking a company name drops its module-access panel down below the
   // table — the same CompanyModulePanel the dedicated /modules page renders.
   const [expandedCompany, setExpandedCompany] = useState<Company | null>(null);
@@ -185,10 +198,10 @@ export default function SuperadminCompaniesPage() {
   };
 
   const handleSubmit = async (values: Record<string, string | number | boolean>) => {
-    // isActive is never edited through this form — it has its own toggle
-    // (eye icon) since it has real consequences (blocks that company's
-    // logins), so preserve the row's current value rather than letting the
-    // API default it back to true on every edit.
+    // isActive and hrmsAttendancePunchEnabled are never edited through this
+    // form — each has its own toggle (Actions column icons) since both have
+    // real consequences, so preserve the row's current value rather than
+    // letting the API default it back on every edit.
     const payload = {
       code: values.code,
       name: values.name,
@@ -201,6 +214,7 @@ export default function SuperadminCompaniesPage() {
       phone: values.phone || null,
       email: values.email || null,
       isActive: editingRow?.isActive ?? true,
+      hrmsAttendancePunchEnabled: editingRow?.hrmsAttendancePunchEnabled ?? false,
     };
 
     if (editingRow) {
@@ -276,6 +290,7 @@ export default function SuperadminCompaniesPage() {
           name: row.name,
           description: row.description,
           isActive: !row.isActive,
+          hrmsAttendancePunchEnabled: row.hrmsAttendancePunchEnabled,
         }),
       });
       if (!res.ok) {
@@ -287,6 +302,32 @@ export default function SuperadminCompaniesPage() {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setToggleBusyId(null);
+    }
+  };
+
+  const handleToggleHrmsPunch = async (row: Company) => {
+    setHrmsToggleBusyId(row.id);
+    try {
+      const res = await fetch(`/api/superadmin/companies/${row.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: row.code,
+          name: row.name,
+          description: row.description,
+          isActive: row.isActive,
+          hrmsAttendancePunchEnabled: !row.hrmsAttendancePunchEnabled,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error ?? 'Failed to update HRMS punch setting');
+      }
+      fetchData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setHrmsToggleBusyId(null);
     }
   };
 
@@ -423,15 +464,30 @@ export default function SuperadminCompaniesPage() {
           ) : null
         }
         renderRowActions={(row) => (
-          <button
-            onClick={() => handleToggleActive(row)}
-            disabled={toggleBusyId === row.id}
-            title={row.isActive ? 'Deactivate — blocks this company\'s logins' : 'Activate'}
-            className="cursor-pointer hover:opacity-70 disabled:opacity-40"
-            style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
-          >
-            {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleToggleActive(row)}
+              disabled={toggleBusyId === row.id}
+              title={row.isActive ? 'Deactivate — blocks this company\'s logins' : 'Activate'}
+              className="cursor-pointer hover:opacity-70 disabled:opacity-40"
+              style={{ color: row.isActive ? 'var(--color-success)' : 'var(--color-danger)' }}
+            >
+              {row.isActive ? <EyeIcon /> : <EyeOffIcon />}
+            </button>
+            <button
+              onClick={() => handleToggleHrmsPunch(row)}
+              disabled={hrmsToggleBusyId === row.id}
+              title={
+                row.hrmsAttendancePunchEnabled
+                  ? 'Disable HRMS attendance punch (in-app GPS + camera check-in/out)'
+                  : 'Enable HRMS attendance punch (in-app GPS + camera check-in/out)'
+              }
+              className="cursor-pointer hover:opacity-70 disabled:opacity-40"
+              style={{ color: row.hrmsAttendancePunchEnabled ? 'var(--accent)' : 'var(--text-muted)' }}
+            >
+              <CameraIcon />
+            </button>
+          </div>
         )}
       />
 

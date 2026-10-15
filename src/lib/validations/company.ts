@@ -19,4 +19,6 @@ export const companySchema = z.object({
   phone: z.string().max(30).optional().nullable(),
   email: z.string().max(120).optional().nullable(),
   isActive: z.boolean().default(true),
+  // In-app (HRMS) attendance punch in/out — per-company opt-in, default off.
+  hrmsAttendancePunchEnabled: z.boolean().default(false),
 });

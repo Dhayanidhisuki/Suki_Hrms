@@ -56,7 +56,7 @@ import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export type AttendanceSourceName = 'biometric' | 'app';
+export type AttendanceSourceName = 'biometric' | 'app' | 'hrms';
 
 /** True only when the app-database merge is enabled. Everything automatic stays on the old path otherwise. */
 export function appMergeEnabled(): boolean {
@@ -73,6 +73,9 @@ export interface SourceContribution {
   inLongitude?: number | null;
   outLatitude?: number | null;
   outLongitude?: number | null;
+  /** hrms source only — liveness selfie captured at punch time (base64 data URL), audit evidence only. */
+  inPhoto?: string | null;
+  outPhoto?: string | null;
   /** The source row this contribution came from (app ROW_ID / device day key) for traceability. */
   sourceRowId?: string | null;
 }
@@ -110,6 +113,8 @@ export async function recordSourceContribution(
       inLongitude: c.inLongitude ?? null,
       outLatitude: c.outLatitude ?? null,
       outLongitude: c.outLongitude ?? null,
+      inPhoto: c.inPhoto ?? null,
+      outPhoto: c.outPhoto ?? null,
       sourceRowId: c.sourceRowId ?? null,
       lastSeenAt: new Date(),
     },
@@ -121,6 +126,8 @@ export async function recordSourceContribution(
       inLongitude: c.inLongitude ?? null,
       outLatitude: c.outLatitude ?? null,
       outLongitude: c.outLongitude ?? null,
+      inPhoto: c.inPhoto ?? null,
+      outPhoto: c.outPhoto ?? null,
       sourceRowId: c.sourceRowId ?? null,
       lastSeenAt: new Date(),
     },
@@ -150,26 +157,30 @@ interface EndpointCandidate extends Omit<EndpointPick, 'time' | 'source'> {
 }
 
 /**
+ * Tie-break priority when two sources report the exact same timestamp —
+ * 'app' first (keeps its GPS, matches the original two-source behaviour),
+ * then 'hrms' (also GPS/selfie-backed), then 'biometric' last.
+ */
+const SOURCE_PRIORITY: AttendanceSourceName[] = ['app', 'hrms', 'biometric'];
+
+/**
  * Pick the winning endpoint across sources.
  *  - kind 'in': earliest valid punch wins.
  *  - kind 'out': latest valid punch wins.
- *  - Exact tie -> app wins, so the app's GPS is preserved deterministically
- *    and the result never depends on which sync ran first.
+ *  - Exact tie -> SOURCE_PRIORITY order wins, so the result is
+ *    deterministic and never depends on which sync/punch ran first.
  */
-function pickEndpoint(
-  kind: 'in' | 'out',
-  bio: { time: Date | null; ref: string | null },
-  app: { time: Date | null; ref: string | null; lat: number | null; lon: number | null }
-): EndpointPick {
+function pickEndpoint(kind: 'in' | 'out', rows: Record<AttendanceSourceName, EndpointCandidate | null>): EndpointPick {
   const candidates: EndpointCandidate[] = [];
-  // App is pushed first so the reduce's tie-keep favours it deterministically.
-  if (app.time) candidates.push({ time: app.time, source: 'app', ref: app.ref, lat: app.lat, lon: app.lon });
-  if (bio.time) candidates.push({ time: bio.time, source: 'biometric', ref: bio.ref, lat: null, lon: null });
+  for (const src of SOURCE_PRIORITY) {
+    const c = rows[src];
+    if (c) candidates.push(c);
+  }
   if (candidates.length === 0) return { time: null, source: null, ref: null, lat: null, lon: null };
 
   return candidates.reduce((a, b) => {
     const cmp = a.time.getTime() - b.time.getTime();
-    if (kind === 'in' ? cmp <= 0 : cmp >= 0) return a; // tie keeps 'a' — app first wins ties
+    if (kind === 'in' ? cmp <= 0 : cmp >= 0) return a; // tie keeps 'a' — SOURCE_PRIORITY order wins ties
     return b;
   });
 }
@@ -204,26 +215,49 @@ export async function reconcileAttendanceDay(
 
   const bio = sourceDays.find((s) => s.source === 'biometric') ?? null;
   const app = sourceDays.find((s) => s.source === 'app') ?? null;
-  if (!bio && !app) return 'no_source';
+  const hrms = sourceDays.find((s) => s.source === 'hrms') ?? null;
+  if (!bio && !app && !hrms) return 'no_source';
 
-  const inPick = pickEndpoint(
-    'in',
-    { time: bio?.inTime ?? null, ref: bio?.sourceRowId ?? null },
-    { time: app?.inTime ?? null, ref: app?.sourceRowId ?? null, lat: app?.inLatitude ?? null, lon: app?.inLongitude ?? null }
-  );
-  const outPick = pickEndpoint(
-    'out',
-    { time: bio?.outTime ?? null, ref: bio?.sourceRowId ?? null },
-    { time: app?.outTime ?? null, ref: app?.sourceRowId ?? null, lat: app?.outLatitude ?? null, lon: app?.outLongitude ?? null }
-  );
+  const toCandidate = (
+    kind: 'in' | 'out',
+    source: AttendanceSourceName,
+    row: (typeof sourceDays)[number] | null
+  ): EndpointCandidate | null => {
+    const time = kind === 'in' ? row?.inTime ?? null : row?.outTime ?? null;
+    if (!row || !time) return null;
+    return {
+      time,
+      source,
+      ref: row.sourceRowId ?? null,
+      lat: kind === 'in' ? row.inLatitude ?? null : row.outLatitude ?? null,
+      lon: kind === 'in' ? row.inLongitude ?? null : row.outLongitude ?? null,
+    };
+  };
 
-  // Day-level source: which feed(s) supplied the stored punches.
-  const daySource =
-    inPick.source && outPick.source
-      ? inPick.source === outPick.source
-        ? inPick.source
-        : 'biometric+app'
-      : inPick.source ?? outPick.source ?? (bio ? 'biometric' : 'app');
+  const inPick = pickEndpoint('in', {
+    app: toCandidate('in', 'app', app),
+    hrms: toCandidate('in', 'hrms', hrms),
+    biometric: toCandidate('in', 'biometric', bio),
+  });
+  const outPick = pickEndpoint('out', {
+    app: toCandidate('out', 'app', app),
+    hrms: toCandidate('out', 'hrms', hrms),
+    biometric: toCandidate('out', 'biometric', bio),
+  });
+
+  // Day-level source: which feed(s) supplied the stored punches, e.g.
+  // 'app', 'app+hrms', 'biometric+app+hrms' — joined in SOURCE_PRIORITY
+  // order so the label is deterministic regardless of which punch
+  // happened first.
+  const daySource = (() => {
+    const distinct = new Set<AttendanceSourceName>();
+    if (inPick.source) distinct.add(inPick.source);
+    if (outPick.source) distinct.add(outPick.source);
+    if (distinct.size > 0) return SOURCE_PRIORITY.filter((s) => distinct.has(s)).join('+');
+    // No punch times at all — only the legacy hours-only biometric import
+    // fallback reaches here.
+    return bio ? 'biometric' : app ? 'app' : 'hrms';
+  })();
 
   // Resolve the shift (override-aware, same as the import path) and derive
   // status/minutes from the merged pair using the existing engine — no new
