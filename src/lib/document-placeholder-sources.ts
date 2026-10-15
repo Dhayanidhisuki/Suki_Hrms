@@ -195,7 +195,20 @@ export type TemplateField = {
    * rows beyond the design's sample rows continue on an extra page under
    * the header cells. aligns: per column, default left.
    */
-  table?: { rows: string[][]; header?: string[]; aligns?: ('left' | 'right')[] };
+  table?: {
+    rows: string[][];
+    header?: string[];
+    aligns?: ('left' | 'right')[];
+    /**
+     * Keep a long table on the template page: when there are more rows than the
+     * design's sample rows, the rows inside this box (PDF points, origin
+     * bottom-left; top > bottom, the interior between the header and the total
+     * row) are redrawn closer together. cols are the x of the vertical borders
+     * (first to last). Tables with the same group share one row count so a
+     * grid shared by two tables (earnings | deductions) stays aligned.
+     */
+    fit?: { group: string; top: number; bottom: number; cols: number[]; maxRows?: number };
+  };
   /** A blank box on the page the value is written into, wrapped (PDF points, origin bottom-left; y = top edge). */
   area?: { page: number; x: number; y: number; w: number; h: number; size?: number };
   /** Image in the design this field replaces, e.g. the logo (TemplateScan image id). */
@@ -233,6 +246,22 @@ export function parseTemplateFields(raw: unknown): TemplateFields | null {
                   rows: f.table.rows.filter(Array.isArray).map((r) => r.map((c) => (typeof c === 'string' ? c : ''))),
                   ...(Array.isArray(f.table.header) ? { header: f.table.header.map((c) => (typeof c === 'string' ? c : '')) } : {}),
                   ...(Array.isArray(f.table.aligns) ? { aligns: f.table.aligns.map((a) => (a === 'right' ? 'right' : 'left')) } : {}),
+                  ...(f.table.fit &&
+                  typeof f.table.fit.group === 'string' &&
+                  [f.table.fit.top, f.table.fit.bottom].every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+                  Array.isArray(f.table.fit.cols) &&
+                  f.table.fit.cols.length >= 2 &&
+                  f.table.fit.cols.every((n) => typeof n === 'number' && Number.isFinite(n))
+                    ? {
+                        fit: {
+                          group: f.table.fit.group,
+                          top: f.table.fit.top,
+                          bottom: f.table.fit.bottom,
+                          cols: f.table.fit.cols,
+                          ...(typeof f.table.fit.maxRows === 'number' ? { maxRows: f.table.fit.maxRows } : {}),
+                        },
+                      }
+                    : {}),
                 },
               }
             : {}),
