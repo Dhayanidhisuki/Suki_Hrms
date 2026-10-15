@@ -98,6 +98,9 @@ interface Summary {
   workingMinutes: number;
   expectedWorkingMinutes: number;
   biometricDays: number;
+  appDays: number;
+  hrmsDays: number;
+  mergedDays: number;
   manualDays: number;
 }
 
@@ -971,6 +974,9 @@ function OverviewInner() {
                 ['Paid days', s.paidDays],
                 ['LOP days', s.lopDays],
                 ['Biometric days', s.biometricDays],
+                ['App days', s.appDays],
+                ['HRMS days', s.hrmsDays],
+                ['Merged (multi-source) days', s.mergedDays],
                 ['Manual days', s.manualDays],
                 ['Month status', data.monthStatus],
               ]}

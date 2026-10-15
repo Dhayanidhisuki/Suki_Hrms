@@ -210,10 +210,12 @@ function initials(e: { firstName: string; lastName: string }): string {
   return `${e.firstName?.[0] ?? ''}${e.lastName?.[0] ?? ''}`.toUpperCase() || '?';
 }
 
-/** Small "App"/"Bio" tag under a punch time when the merge recorded which feed supplied it. */
+const ENDPOINT_SOURCE_LABELS: Record<string, string> = { app: 'App', biometric: 'Bio', hrms: 'HRMS' };
+
+/** Small "App"/"Bio"/"HRMS" tag under a punch time when the merge recorded which feed supplied it. */
 function SourceTag({ source }: { source: string | null }) {
   if (!source) return null;
-  const label = source === 'app' ? 'App' : source === 'biometric' ? 'Bio' : source;
+  const label = ENDPOINT_SOURCE_LABELS[source] ?? source;
   return (
     <span
       className="mt-0.5 inline-block rounded border px-1 text-[10px] font-medium"

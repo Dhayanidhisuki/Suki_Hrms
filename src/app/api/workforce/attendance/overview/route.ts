@@ -319,9 +319,15 @@ export async function GET(request: NextRequest) {
     expectedWorkingMinutes: days
       .filter((d) => !['WeeklyOff', 'Holiday', 'Upcoming'].includes(d.status))
       .reduce((acc, d) => acc + d.shiftMinutes, 0),
-    biometricDays: count((d) => d.source === 'biometric' || d.source === 'biometric+app'),
-    appDays: count((d) => d.source === 'app' || d.source === 'biometric+app'),
-    mergedDays: count((d) => d.source === 'biometric+app'),
+    // `source` is a single token ('app', 'manual', 'SYSTEM_AUTO', ...) or a
+    // '+'-joined combination of feeds (e.g. 'app+biometric', 'app+hrms') —
+    // membership-tested per token rather than exact-string-matched, so this
+    // stays correct regardless of reconcileAttendanceDay's join order
+    // (src/lib/attendanceMerge.ts SOURCE_PRIORITY) and covers 'hrms' too.
+    biometricDays: count((d) => d.source?.split('+').includes('biometric') ?? false),
+    appDays: count((d) => d.source?.split('+').includes('app') ?? false),
+    hrmsDays: count((d) => d.source?.split('+').includes('hrms') ?? false),
+    mergedDays: count((d) => (d.source?.split('+').filter(Boolean).length ?? 0) > 1),
     manualDays: count((d) => d.source === 'manual'),
   };
 
