@@ -54,8 +54,8 @@ export default function EssHolidayCalendarPage() {
   const [loading, setLoading] = useState(true);
   const toast = useToast();
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`/api/workforce/my-holidays?year=${year}`);
       if (!res.ok) {
@@ -66,7 +66,7 @@ export default function EssHolidayCalendarPage() {
       setHolidays(json.holidays ?? []);
       setYearlyLeave(json.yearlyLeave ?? []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load holidays');
+      if (!silent) toast.error(err instanceof Error ? err.message : 'Failed to load holidays');
     } finally {
       setLoading(false);
     }
@@ -74,6 +74,20 @@ export default function EssHolidayCalendarPage() {
 
   useEffect(() => {
     void fetchData();
+  }, [fetchData]);
+
+  // HR edits the Yearly Leave Calendar / Holiday Master elsewhere — pick the
+  // change up when this tab regains focus and every 30 s while it is open.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') void fetchData(true); };
+    const timer = setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
   }, [fetchData]);
 
   // Declared Holidays merges HolidayMaster with Yearly Leave Calendar entries
@@ -121,11 +135,28 @@ export default function EssHolidayCalendarPage() {
   const upcomingCount = declaredRows.filter((r) => r.date.slice(0, 10) >= today).length;
 
   // ── Calendar grid (mirrors the admin Yearly Leave Calendar tab) ──────────
+  // Yearly leave days plus declared holidays (Holiday Master) on dates the
+  // yearly calendar doesn't already cover — so every row of the table above
+  // is also visible on the grid.
+  const calendarEntries = useMemo(() => {
+    const colors: Record<string, string> = { COMPANY: '#0ea5e9', FESTIVAL: '#f59e0b', GOVERNMENT: '#16a34a', OTHER: '#64748b' };
+    const extra: YearlyLeaveEntry[] = holidays
+      .filter((h) => !yearlyLeave.some((e) => e.date.slice(0, 10) === h.date.slice(0, 10)))
+      .map((h) => ({
+        id: -h.id,
+        date: h.date,
+        name: h.name,
+        description: h.description,
+        leaveTypeMaster: { id: -1, code: h.holidayType, name: `${h.holidayType.charAt(0)}${h.holidayType.slice(1).toLowerCase()} holiday`, color: colors[h.holidayType] ?? '#64748b' },
+      }));
+    return [...yearlyLeave, ...extra].sort((a, b) => a.date.localeCompare(b.date));
+  }, [holidays, yearlyLeave]);
+
   const entryMap = useMemo(() => {
     const m = new Map<string, YearlyLeaveEntry>();
-    yearlyLeave.forEach((e) => m.set(e.date.slice(0, 10), e));
+    calendarEntries.forEach((e) => m.set(e.date.slice(0, 10), e));
     return m;
-  }, [yearlyLeave]);
+  }, [calendarEntries]);
 
   const leaveTypes = useMemo(() => {
     const m = new Map<number, { id: number; code: string; name: string; color: string }>();
@@ -149,8 +180,8 @@ export default function EssHolidayCalendarPage() {
   const todayStr = new Date().toISOString().slice(0, 10);
 
   const monthEntries = useMemo(
-    () => yearlyLeave.filter((e) => { const d = new Date(e.date); return d.getUTCFullYear() === year && d.getUTCMonth() === month; }),
-    [yearlyLeave, year, month],
+    () => calendarEntries.filter((e) => { const d = new Date(e.date); return d.getUTCFullYear() === year && d.getUTCMonth() === month; }),
+    [calendarEntries, year, month],
   );
 
   const goPrevMonth = () => { if (month === 0) { setMonth(11); setYear(year - 1); } else setMonth(month - 1); };
@@ -232,7 +263,7 @@ export default function EssHolidayCalendarPage() {
                     <button onClick={goNextMonth} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next month">›</button>
                     <button onClick={() => setYear(year + 1)} className={navBtn} style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }} aria-label="Next year">»</button>
                   </div>
-                  <StatusBadge tone="accent">{yearlyLeave.length} leave days in {year}</StatusBadge>
+                  <StatusBadge tone="accent">{calendarEntries.length} holidays in {year}</StatusBadge>
                 </div>
 
                 <div className="p-3">
