@@ -4,6 +4,7 @@ import type { PlatformActor } from '@/lib/platform/contracts';
 import { ensureDocumentType, indexGeneratedPdf } from '@/lib/platform/document/index-document';
 import { loadKunFnfStatement, readKunLogoBytes, type KunFnfStatement } from '@/lib/fnf/kun-statement';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -46,6 +47,51 @@ export async function generateFnfStatementPdf(settlementId: number): Promise<Uin
  * so a sample statement can be rendered without a real settlement row).
  */
 export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint8Array> {
+  // The company's own statement design with fields (Admin → Document Templates), filled.
+  if (stmt.companyId) {
+    const amt = (n: number | null | undefined) => (n == null ? '-' : money(n));
+    const rows = (list: KunFnfStatement['earnings']) => list.map((r) => [r.label, amt(r.actual), amt(r.earned)]);
+    const filled = await fillDocumentTemplate(
+      stmt.companyId,
+      'FNF_STATEMENT',
+      {
+        'person.name': stmt.employeeName,
+        'person.code': stmt.employeeCode,
+        'person.designation': stmt.designation,
+        'person.department': stmt.department,
+        'fnf.date': stmt.fnfDate,
+        'fnf.resignationDate': stmt.resignationDate,
+        'fnf.joinDate': stmt.joinDate,
+        'fnf.leavingDate': stmt.leavingDate,
+        'fnf.month': stmt.salaryMonth,
+        'fnf.totalDays': String(stmt.totalDays),
+        'fnf.paidDays': String(stmt.paidDays),
+        'fnf.leaveDays': String(stmt.leaveDays),
+        'fnf.leaveAmount': money(stmt.leaveAmount),
+        'fnf.gratuityPeriod': stmt.gratuityPeriod,
+        'fnf.gratuityAmount': money(stmt.gratuityAmount),
+        'fnf.incentiveActual': amt(stmt.incentiveActual),
+        'fnf.incentiveEarned': money(stmt.incentiveEarned),
+        'fnf.bonusPeriod': stmt.bonusPeriod,
+        'fnf.bonusAmount': money(stmt.bonusAmount),
+        'fnf.earnTotalActual': money(stmt.earningTotalActual),
+        'fnf.earnTotalEarned': money(stmt.earningTotalEarned),
+        'fnf.otherTotal': money(stmt.otherTotal),
+        'fnf.dedTotalActual': money(stmt.deductionTotalActual),
+        'fnf.dedTotalEarned': money(stmt.deductionTotalEarned),
+        'fnf.netActual': money(stmt.netSalaryActual),
+        'fnf.netEarned': money(stmt.netSalaryEarned),
+        'fnf.netPayable': [money(stmt.netPayable), stmt.netStatus].filter(Boolean).join(' · '),
+        'fnf.netWords': stmt.amountInWords,
+        'fnf.ackDate': '',
+      },
+      {
+        tables: { 'fnf.earnings': rows(stmt.earnings), 'fnf.deductions': rows(stmt.deductions) },
+        meta: { title: `${stmt.title} — ${stmt.employeeCode}` },
+      }
+    );
+    if (filled) return filled;
+  }
   const doc = await PDFDocument.create();
   // The statement's own dates are display strings, so there is no date to
   // anchor to — the fixed fallback still makes the bytes reproducible, which
