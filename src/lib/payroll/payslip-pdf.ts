@@ -21,6 +21,8 @@ import { getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/pay
 import { fillTemplateFormFields, hasTemplateFormFields, loadTemplateWithLayout } from '@/lib/document-templates';
 import { expandLayout } from '@/lib/document-template-layout';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
+import { computeLomMinutes } from '@/lib/attendanceCalc';
+import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -222,8 +224,42 @@ function payslipTemplateValues(data: PayslipData): Record<string, string> {
 /** "2026-01-08" → "08-01-2026"; anything else as is. */
 const dmy = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('-') : iso ?? '');
 
+/**
+ * Loss-of-minutes the pay run deducted for this employee and month — the same
+ * rule payroll applies (src/lib/payrollCalculation.ts): approved LOM minutes
+ * when the month has any, otherwise late + early-out minutes per day after
+ * grace, the daily cap and approved permissions. Payroll stores only the ₹
+ * amount, so the payslip derives the minutes it printed from the same data.
+ */
+async function lomMinutesFor(d: PayslipData): Promise<number> {
+  try {
+    const start = new Date(Date.UTC(d.year, d.month - 1, 1));
+    const end = new Date(Date.UTC(d.year, d.month, 1));
+    const approved = await prisma.dailyAttendance.findMany({
+      where: { employeeId: d.employeeId, date: { gte: start, lt: end }, lomApprovalStatus: 'approved', lomApprovedMinutes: { gt: 0 } },
+      select: { lomApprovedMinutes: true },
+    });
+    if (approved.length > 0) return approved.reduce((sum, r) => sum + (r.lomApprovedMinutes ?? 0), 0);
+
+    const cfg = await prisma.lomConfig.findUnique({ where: { companyId: d.companyId } });
+    const lite = cfg ? { graceMinutesExempt: cfg.graceMinutesExempt, dailyLomCap: cfg.dailyLomCap } : null;
+    const days = await prisma.dailyAttendance.findMany({
+      where: { employeeId: d.employeeId, date: { gte: start, lt: end }, NOT: { lomApprovalStatus: 'rejected' } },
+      include: { shiftMaster: { select: { startTime: true, endTime: true, graceMinutes: true } } },
+    });
+    const excused = await getApprovedPermissionMinutes([d.employeeId], start, end);
+    let minutes = 0;
+    for (const day of days) {
+      minutes += computeLomMinutes(Number(day.lateMinutes ?? 0), Number(day.earlyOutMinutes ?? 0), day.shiftMaster, lite, excusedMinutesFor(excused, d.employeeId, day.date));
+    }
+    return minutes;
+  } catch {
+    return 0;
+  }
+}
+
 /** Payslip data keyed by document-template field source (document-placeholder-sources.ts). */
-function payslipSourceValues(d: PayslipData): Record<string, string> {
+function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, string> {
   const monthName = new Date(Date.UTC(d.year, d.month - 1, 1)).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' }).toUpperCase();
   const periodEnd = new Date(Date.UTC(d.year, d.month, 0));
   const lom = d.deductions.find((x) => /loss of min|\blom\b/i.test(x.name));
@@ -243,12 +279,15 @@ function payslipSourceValues(d: PayslipData): Record<string, string> {
     'payslip.nopl': String(d.payableDays),
     'payslip.noph': '-',
     'payslip.lop': String(d.lopDays),
-    'payslip.lom': lom ? money(lom.amount) : '0.00',
+    // Minutes lost (what the header cell means) — the ₹ deduction stays in the deductions table.
+    'payslip.lom': lom ? String(lomMinutes) : '0',
     'payslip.doj': dmy(d.dateOfJoining),
     'payslip.father': d.fatherName ?? '-',
     'payslip.bankAccount': d.bankAccountNo ?? '-',
     'payslip.bankName': d.bankName ?? '-',
-    'payslip.fixedTotal': money(d.fixedGross),
+    // Sum of the Fixed (Rs) column — the salary structure. d.fixedGross is what payroll
+    // stored after loss-of-pay, i.e. the earned amount, not the structure.
+    'payslip.fixedTotal': money(d.earnings.reduce((sum, e) => sum + (e.actual ?? 0), 0)),
     'payslip.grossTotal': money(d.grossEarnings),
     'payslip.dedTotal': money(d.totalDeductions),
     'payslip.net': `Rs. ${money(d.netSalary)}`,
@@ -261,7 +300,7 @@ function payslipSourceValues(d: PayslipData): Record<string, string> {
 export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array> {
   // The company's own payslip design with fields (Admin → Document Templates),
   // filled; null = none uploaded → the layouts below.
-  const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data), {
+  const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data, await lomMinutesFor(data)), {
     tables: {
       'payslip.earnings': data.earnings.map((e) => [e.name, e.actual === null ? '' : money(e.actual), money(e.amount)]),
       'payslip.deductions': data.deductions.map((x) => [x.name, money(x.amount)]),
