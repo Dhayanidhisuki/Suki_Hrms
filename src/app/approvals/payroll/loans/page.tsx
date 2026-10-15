@@ -92,6 +92,8 @@ export default function LoanApprovalPage() {
   // "Apply Loan": who this login may apply for (hidden when nobody).
   const [applyOpen, setApplyOpen] = useState(false);
   const [onBehalf, setOnBehalf] = useState<OnBehalfOptions | null>(null);
+  // Loans someone raised on the employee's behalf → who raised them.
+  const [raisedBy, setRaisedBy] = useState<Record<number, string>>({});
   useEffect(() => {
     void fetchOnBehalfOptions().then(setOnBehalf);
   }, []);
@@ -104,6 +106,8 @@ export default function LoanApprovalPage() {
       if (!res.ok) throw new Error(json?.error ?? 'Failed to load loan requests');
       setRows(json.data ?? []);
       setError(null);
+      const ann = await fetch('/api/payroll/loans/on-behalf?view=annotations').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      setRaisedBy(ann?.raisedBy ?? {});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load loan requests');
     } finally {
@@ -139,7 +143,16 @@ export default function LoanApprovalPage() {
 
   const columns: Column<PendingLoan>[] = [
     { key: 'code', label: 'Request', className: 'font-medium' },
-    { key: 'employee', label: 'Employee', render: (r) => [r.employee.oldEmployeeCode, fullName(r)].filter(Boolean).join(' — ') },
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (r) => (
+        <div>
+          <div>{[r.employee.oldEmployeeCode, fullName(r)].filter(Boolean).join(' — ')}</div>
+          {raisedBy[r.id] && <div className="text-[11px] text-[var(--text-muted)]">Raised by {raisedBy[r.id]}</div>}
+        </div>
+      ),
+    },
     { key: 'loanType', label: 'Type', render: (r) => r.loanType.name },
     { key: 'principal', label: 'Amount', numeric: true, render: (r) => inr(r.principal), numericValue: (r) => Number(r.principal) },
     { key: 'installmentAmount', label: 'EMI', numeric: true, render: (r) => inr(r.installmentAmount), numericValue: (r) => Number(r.installmentAmount) },
