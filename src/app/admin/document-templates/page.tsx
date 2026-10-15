@@ -49,6 +49,8 @@ interface TemplateVersion {
   description: string | null;
   createdAt: string;
   hasLayout: boolean;
+  /** The upload's fields have been read / set (Fields screen) — the document is filled from them. */
+  hasFields?: boolean;
 }
 
 interface TemplateItem {
@@ -161,7 +163,7 @@ export default function DocumentTemplatesPage() {
       // A flat/image PDF has no fields to fill — go straight to placing the value boxes.
       if (created?.id && LAYOUT_FIELDS[uploadFor.code] && !created.hasFormFields) setLayoutFor({ ...created, hasLayout: false });
       // Letters are filled from their fields — show what was read from the upload.
-      else if (created?.id && uploadFor.group === 'LETTERS') setFieldsFor({ ...created, hasLayout: false });
+      else if (created?.id) setFieldsFor({ ...created, hasLayout: false });
       setUploadFor(null);
       setFile(null);
       setDescription('');
@@ -352,16 +354,16 @@ export default function DocumentTemplatesPage() {
                   ) : (
                     <StatusBadge tone="neutral">Inactive</StatusBadge>
                   )}
-                  {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && (
+                  {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && !v.hasFields && (
                     <StatusBadge tone={v.hasLayout ? 'success' : 'warning'}>{v.hasLayout ? 'Layout set' : 'No layout'}</StatusBadge>
                   )}
                   <div className="flex items-center gap-1">
-                    {row.group === 'LETTERS' && (
+                    {(row.group === 'LETTERS' || v.hasFields) && (
                       <Button size="xs" variant="ghost" onClick={() => setFieldsFor(v)}>
                         Fields
                       </Button>
                     )}
-                    {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && (
+                    {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && !v.hasFields && (
                       <Button size="xs" variant="ghost" onClick={() => setLayoutFor(v)}>
                         Set layout
                       </Button>

@@ -30,7 +30,8 @@ export async function fillDocumentTemplate(
     const row = await resolveDocumentTemplate(companyId, docType);
     if (!row) return null;
     const { fields } = await templateFieldsOf(row);
-    if (!fields.length) return null;
+    // Needs something to fill besides the logo, or the built-in layout is the better document.
+    if (!fields.some((f) => f.source !== LOGO_SOURCE)) return null;
 
     const profile = await loadCompanyProfile(companyId);
     const bySource: Record<string, string> = {

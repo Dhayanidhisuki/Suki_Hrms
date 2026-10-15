@@ -52,6 +52,8 @@ export default function TemplateFieldsEditor({
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [picked, setPicked] = useState<Line | null>(null);
+  // Which page of the template is shown (multi-page templates have a tab per page).
+  const [pageIdx, setPageIdx] = useState(0);
   const [sample, setSample] = useState('');
   const [newSource, setNewSource] = useState('person.name');
   const [newLabel, setNewLabel] = useState('');
@@ -85,7 +87,7 @@ export default function TemplateFieldsEditor({
     return () => ro.disconnect();
   }, [data]);
 
-  const page = data?.pages[0];
+  const page = data?.pages[pageIdx];
   const scale = page && imgW ? imgW / page.width : 0;
   const keys = useMemo(() => new Set(fields.map((f) => f.key)), [fields]);
 
@@ -170,10 +172,11 @@ export default function TemplateFieldsEditor({
     for (const f of fields) {
       if (f.imageId) {
         const i = data.images.find((x) => x.id === f.imageId);
-        if (i) out.push({ key: f.key, left: i.x * scale, top: (data.pages[0].height - i.y - i.h) * scale, width: i.w * scale, height: i.h * scale });
+        if (i && i.page === pageIdx) out.push({ key: f.key, left: i.x * scale, top: (data.pages[pageIdx].height - i.y - i.h) * scale, width: i.w * scale, height: i.h * scale });
         continue;
       }
       for (const l of data.lines) {
+        if (l.page !== pageIdx) continue;
         const hits: [number, number][] = [];
         if (f.match) {
           let at = l.text.indexOf(f.match);
@@ -186,12 +189,12 @@ export default function TemplateFieldsEditor({
         }
         for (const [a, b] of hits) {
           const per = l.w / Math.max(1, l.text.length);
-          out.push({ key: f.key, left: (l.x + a * per) * scale, top: (data.pages[0].height - l.y - l.size * 0.95) * scale, width: (b - a) * per * scale, height: l.size * 1.3 * scale });
+          out.push({ key: f.key, left: (l.x + a * per) * scale, top: (data.pages[pageIdx].height - l.y - l.size * 0.95) * scale, width: (b - a) * per * scale, height: l.size * 1.3 * scale });
         }
       }
     }
     return out;
-  }, [data, fields, scale]);
+  }, [data, fields, scale, pageIdx]);
 
   const open = versionId != null;
   return (
@@ -224,18 +227,39 @@ export default function TemplateFieldsEditor({
           <Spinner size={16} /> Reading the PDF…
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           {/* Page with clickable lines / images */}
-          <div>
+          <div className="min-w-0">
+            {data.pages.length > 1 && (
+              <div className="mb-2 flex flex-wrap gap-1.5" role="tablist" aria-label="Template pages">
+                {data.pages.map((_, n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    role="tab"
+                    aria-selected={pageIdx === n}
+                    onClick={() => {
+                      setPageIdx(n);
+                      setPicked(null);
+                    }}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      pageIdx === n ? 'border-[var(--primary)] bg-[var(--primary)] text-white' : 'border-[var(--border-main)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    Page {n + 1}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="mb-2 text-xs text-[var(--text-secondary)]">
               Click a line of sample text to make it a field, or an image to use it as the company logo. Fields are highlighted.
             </p>
             <div ref={imgBox} className="relative w-full overflow-hidden rounded-lg border border-[var(--border-main)] bg-white">
               {/* eslint-disable-next-line @next/next/no-img-element -- streamed PNG of the uploaded template */}
-              <img src={`/api/admin/document-templates/${versionId}/page-image?page=0`} alt="Template page 1" className="block w-full" />
+              <img src={`/api/admin/document-templates/${versionId}/page-image?page=${pageIdx}`} alt={`Template page ${pageIdx + 1}`} className="block w-full" />
               {scale > 0 &&
                 data.images
-                  .filter((i) => i.page === 0)
+                  .filter((i) => i.page === pageIdx)
                   .map((i) => (
                     <button
                       key={i.id}
@@ -248,7 +272,7 @@ export default function TemplateFieldsEditor({
                   ))}
               {scale > 0 &&
                 data.lines
-                  .filter((l) => l.page === 0)
+                  .filter((l) => l.page === pageIdx)
                   .map((l) => (
                     <button
                       key={l.id}
@@ -270,7 +294,7 @@ export default function TemplateFieldsEditor({
           </div>
 
           {/* Field list */}
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             {picked && (
               <div className="space-y-2 rounded-lg border border-[var(--primary)]/40 bg-[var(--bg-subtle)] p-3">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">Mark sample text as a field</div>
