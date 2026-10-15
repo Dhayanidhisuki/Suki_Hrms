@@ -82,7 +82,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/dashboard/') ||
     pathname.startsWith('/api/superadmin/') ||
     pathname.startsWith('/api/workforce/') ||
-    pathname === '/api/approvals/flow-access' ||
+    // Approvals APIs (flow-access, pending-counts, …) read the signed-in user from the headers set here.
+    pathname.startsWith('/api/approvals/') ||
     pathname.startsWith('/api/biometric/') ||
     pathname.startsWith('/api/payroll/') ||
     pathname.startsWith('/api/reports/') ||
@@ -410,7 +411,7 @@ export const config = {
     '/api/platform/audit',
     '/learning/:path*',
     '/approvals/:path*',
-    '/api/approvals/flow-access',
+    '/api/approvals/:path*',
     '/api/auth/me',
   ],
 };
