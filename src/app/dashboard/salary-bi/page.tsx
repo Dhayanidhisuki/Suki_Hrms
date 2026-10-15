@@ -23,6 +23,9 @@ import {
   ReportDonutChart,
 } from '@/components/ui/ReportCharts';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import { MONTH_NAMES, inr, inrShort } from '@/lib/payrollSummaryTypes';
 
 interface DeptRow {
@@ -480,7 +483,7 @@ export default function SalaryBiPage() {
                   {scoped.breakdown.length} employee{scoped.breakdown.length === 1 ? '' : 's'}
                 </span>
               </div>
-              <SalaryTable rows={scoped.breakdown} showStatus={!!month} />
+              <SalaryTable rows={scoped.breakdown} showStatus={!!month} filterable />
             </div>
 
             <div className="card p-5">
@@ -517,8 +520,37 @@ export default function SalaryBiPage() {
   );
 }
 
-/** The legacy report's "Breakage": gross through to net, per employee. */
-function SalaryTable({ rows, compact = false, showStatus = false }: { rows: EmpRow[]; compact?: boolean; showStatus?: boolean }) {
+const BAND_DEF: FilterDef<EmpRow> = { key: 'band', label: 'Salary Bands', width: 'w-52', get: (e) => e.band };
+const HOLD_DEF: FilterDef<EmpRow> = {
+  key: 'hold',
+  label: 'Hold',
+  width: 'w-40',
+  options: [
+    { value: 'hold', label: 'On hold', test: (e) => !!e.onHold },
+    { value: 'clear', label: 'Not on hold', test: (e) => !e.onHold },
+  ],
+};
+
+/**
+ * The legacy report's "Breakage": gross through to net, per employee. With
+ * `filterable`, the table gets its own Designation / Employee Type / Band / Hold
+ * dropdowns; they narrow only this table — the KPI cards and charts above keep
+ * following the page slicers.
+ */
+function SalaryTable({ rows, compact = false, showStatus = false, filterable = false }: { rows: EmpRow[]; compact?: boolean; showStatus?: boolean; filterable?: boolean }) {
+  const dir = useEmployeeDirectory();
+  const hasBand = useMemo(() => rows.some((e) => e.band), [rows]);
+  const hasHold = useMemo(() => rows.some((e) => e.onHold), [rows]);
+  const filterDefs = useMemo(
+    () => [
+      ...orgFilterDefs<EmpRow>(dir, (e) => dir.byCode.get(e.employeeCode), ['designation', 'employeeType']),
+      ...(hasBand ? [BAND_DEF] : []),
+      ...(hasHold ? [HOLD_DEF] : []),
+    ],
+    [dir, hasBand, hasHold],
+  );
+  const f = useTableFilters(rows, filterDefs, { enabled: filterable });
+  const shownRows = f.filtered;
   const cols = compact
     ? ['Emp Code', 'Employee', 'Department', 'Earnings']
     : ['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'];
@@ -526,6 +558,12 @@ function SalaryTable({ rows, compact = false, showStatus = false }: { rows: EmpR
 
   return (
     <div className="overflow-x-auto">
+      {filterable && filterDefs.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {f.controls}
+          {f.activeCount > 0 && <span className="text-xs text-[var(--text-muted)]">{shownRows.length} of {rows.length}</span>}
+        </div>
+      )}
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-[var(--border-main)] bg-[var(--bg-subtle)]">
@@ -540,7 +578,7 @@ function SalaryTable({ rows, compact = false, showStatus = false }: { rows: EmpR
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border-main)]">
-          {rows.map((e) => {
+          {shownRows.map((e) => {
             const tone = e.runStatus ? RUN_STATUS_TONE[e.runStatus] : null;
             return (
               <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
@@ -571,7 +609,7 @@ function SalaryTable({ rows, compact = false, showStatus = false }: { rows: EmpR
               </tr>
             );
           })}
-          {rows.length === 0 && (
+          {shownRows.length === 0 && (
             <tr>
               <td colSpan={cols.length} className="py-10 text-center text-sm text-[var(--text-muted)]">
                 No payroll lines for this selection.

@@ -995,7 +995,7 @@ export default function DoubleMachineIncentivePage() {
           </table>
         </div>
         {pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between gap-2 border-t px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+          <div className="flex flex-col items-center gap-2 border-t px-3 py-3" style={{ borderColor: 'var(--border-main)' }}>
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Showing {(pagination.page - 1) * pagination.limit + 1}–
               {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}

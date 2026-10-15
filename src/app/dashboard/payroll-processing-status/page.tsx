@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { KPIGrid, KPICard, DataTable, Spinner, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface PayrollRunRow {
   id: number;
@@ -24,6 +25,10 @@ interface PayrollRunRow {
 
 const STATUS_ORDER = ['DRAFT', 'CALCULATED', 'VALIDATED', 'SUBMITTED', 'APPROVED', 'LOCKED', 'POSTED'];
 const getRunStatus = (r: PayrollRunRow) => r.status;
+const RUN_FILTERS: FilterDef<PayrollRunRow>[] = [
+  { key: 'year', label: 'Years', width: 'w-36', get: (r) => r.year, sort: 'desc' },
+  { key: 'month', label: 'Months', width: 'w-40', get: (r) => r.month, format: (v) => new Date(2000, Number(v) - 1, 1).toLocaleString('default', { month: 'long' }) },
+];
 const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 export default function PayrollProcessingStatusPage() {
@@ -32,6 +37,7 @@ export default function PayrollProcessingStatusPage() {
   const [loading, setLoading] = useState(true);
 
   const tabs = useStatusTabs(runs, getRunStatus, { statuses: STATUS_ORDER });
+  const f = useTableFilters(tabs.filtered, RUN_FILTERS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -95,7 +101,7 @@ export default function PayrollProcessingStatusPage() {
             ))}
           </KPIGrid>
           <StatusFilterTabs tabs={tabs} className="" />
-          <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} payroll runs found.` : 'No payroll runs found.'} />
+          <DataTable variant="card" columns={columns} data={f.filtered} filters={f.controls} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} payroll runs found.` : 'No payroll runs found.'} />
         </>
       )}
     </div>

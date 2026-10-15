@@ -11,11 +11,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, IdCard, Users, VenetianMask } from 'lucide-react';
 import { Alert, PageHeader, SearchableSelect, Spinner } from '@/components/ui';
-import {
-  ReportBarChart,
-  ReportChartCard,
-  ReportDonutChart,
-} from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart, useAccentRamp } from '@/components/ui/ReportCharts';
+import { ReportRankedList, ReportShareBar, ReportTreemap } from '@/components/ui/ReportRanked';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 
 interface HeadcountReport {
@@ -28,13 +25,6 @@ interface HeadcountReport {
 }
 
 /** Gender is a fixed set, so it gets fixed colours rather than the accent. */
-const GENDER_COLORS: Record<string, string> = {
-  Male: '#38bdf8',
-  Female: '#f472b6',
-  Other: '#a78bfa',
-  Unknown: '#94a3b8',
-};
-
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -47,6 +37,8 @@ export default function HeadcountDashboardPage() {
   const [data, setData] = useState<HeadcountReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Gender slices are shades of the active theme colour, biggest slice darkest.
+  const genderShades = useAccentRamp(Math.max(data?.byGender.length ?? 0, 2));
 
   // Snapshot date = end of the selected month, but never in the future —
   // picking the current month still means "as of today".
@@ -168,14 +160,7 @@ export default function HeadcountDashboardPage() {
           className="mb-0"
           height={300}
         >
-          <ReportBarChart
-            data={byDepartment}
-            xKey="department"
-            yKey="count"
-            horizontal
-            categoryWidth={150}
-            seriesName="Employees"
-          />
+          <ReportRankedList data={byDepartment} labelKey="department" valueKey="count" unit="employee" />
         </ReportChartCard>
 
         <ReportChartCard
@@ -185,10 +170,10 @@ export default function HeadcountDashboardPage() {
           height={300}
         >
           <ReportDonutChart
-            data={byGender.map((g) => ({
+            data={[...byGender].sort((a, b) => b.count - a.count).map((g, i) => ({
               name: g.gender,
               value: g.count,
-              color: GENDER_COLORS[g.gender] ?? GENDER_COLORS.Unknown,
+              color: genderShades[i],
             }))}
             centerSubtext="employees"
           />
@@ -197,12 +182,7 @@ export default function HeadcountDashboardPage() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <ReportChartCard title="By Employee Type" subtitle="Permanent, contract, trainee …" className="mb-0">
-          <ReportBarChart
-            data={byEmployeeType}
-            xKey="employeeType"
-            yKey="count"
-            seriesName="Employees"
-          />
+          <ReportShareBar data={byEmployeeType} labelKey="employeeType" valueKey="count" shades />
         </ReportChartCard>
 
         <ReportChartCard
@@ -214,14 +194,7 @@ export default function HeadcountDashboardPage() {
           }
           className="mb-0"
         >
-          <ReportBarChart
-            data={topDesignations}
-            xKey="designation"
-            yKey="count"
-            horizontal
-            categoryWidth={150}
-            seriesName="Employees"
-          />
+          <ReportTreemap data={topDesignations} labelKey="designation" valueKey="count" />
         </ReportChartCard>
       </div>
         </>

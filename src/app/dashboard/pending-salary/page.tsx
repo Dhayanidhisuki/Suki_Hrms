@@ -10,7 +10,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   KPIGrid, KPICard, DataTable, Spinner, useToast,
@@ -18,6 +18,9 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -89,6 +92,7 @@ const ATTENDANCE_STATUSES = ['OPEN', 'FINALIZED', 'FROZEN', 'READY_FOR_PAYROLL']
 const ATTENDANCE_TONES = { open: 'warning', finalized: 'default', frozen: 'success', ready_for_payroll: 'success' } as const;
 const getRunStatus = (r: RunSummary) => r.status;
 const getAttendanceStatus = (e: HoldEmployee) => e.attendanceStatus;
+const HOLD_REASON_DEF: FilterDef<HoldEmployee> = { key: 'holdReason', label: 'Hold Reasons', width: 'w-52', get: (e) => e.holdReason };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -113,6 +117,12 @@ export default function PendingSalaryPage() {
 
   const holdTabs = useStatusTabs(holdEmployees, getAttendanceStatus, { statuses: ATTENDANCE_STATUSES, tones: ATTENDANCE_TONES });
   const runTabs = useStatusTabs(runs, getRunStatus, { statuses: RUN_STATUSES });
+  const dir = useEmployeeDirectory();
+  const holdFilterDefs = useMemo(
+    () => [...orgFilterDefs<HoldEmployee>(dir, (e) => dir.byId.get(e.employeeId)), HOLD_REASON_DEF],
+    [dir],
+  );
+  const holdFilters = useTableFilters(holdTabs.filtered, holdFilterDefs);
 
   // Load all runs for the selected year
   const fetchRuns = useCallback(async () => {
@@ -499,7 +509,8 @@ export default function PendingSalaryPage() {
                 <DataTable
                   variant="card"
                   columns={columns}
-                  data={holdTabs.filtered}
+                  data={holdFilters.filtered}
+                  filters={holdFilters.controls}
                   loading={false}
                   emptyMessage={holdTabs.value ? `No on-hold employees with ${holdTabs.value.replace(/_/g, ' ')} attendance.` : 'No employees on hold.'}
                   rowKey={(r) => r.lineId}
