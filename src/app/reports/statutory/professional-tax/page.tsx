@@ -10,6 +10,8 @@
 import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface EmployeeOption {
   id: number;
@@ -129,6 +131,21 @@ export default function ProfessionalTaxReportPage() {
     () => (data?.monthly ?? []).map((m) => ({ label: m.monthLabel, value: m.ptAmount })),
     [data]
   );
+
+  // Employee-wise table (section C) only: org dimensions come from the employee
+  // directory. Unit / employee / status above still refetch the whole report.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<EmployeeRow>[]>(() => {
+    if (directory.byId.size === 0) return [];
+    const org = (r: EmployeeRow) => directory.byId.get(r.employeeId);
+    return [
+      { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+      { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+      { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(data?.employees ?? [], filterDefs);
+  const shownEmployees = tableFilters.filtered;
 
   const monthlyColumns: Column<MonthlyRow>[] = [
     { key: 'sNo', label: 'S.No' },
@@ -252,7 +269,12 @@ export default function ProfessionalTaxReportPage() {
             <DataTable variant="card" columns={slabColumns} data={data.slabs.map((r) => ({ ...r, id: r.id }))} emptyMessage="No slabs configured." />
           </SectionCard>
 
-          <SectionCard title="C. Employee-wise Professional Tax Details" count={data.employees.length} flush>
+          <SectionCard title="C. Employee-wise Professional Tax Details" count={shownEmployees.length} flush>
+            {filterDefs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 print:hidden" style={{ borderColor: 'var(--border-main)' }}>
+                {tableFilters.controls}
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -277,14 +299,14 @@ export default function ProfessionalTaxReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.employees.length === 0 ? (
+                  {shownEmployees.length === 0 ? (
                     <tr>
                       <td colSpan={4 + data.months.length * 2} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                        No employees found.
+                        {data.employees.length === 0 ? 'No employees found.' : 'No employees match the selected filters.'}
                       </td>
                     </tr>
                   ) : (
-                    data.employees.map((e) => (
+                    shownEmployees.map((e) => (
                       <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border-main)' }}>
                         <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
                         <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.name}</td>

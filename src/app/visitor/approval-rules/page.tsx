@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, FormModal, ConfirmDialog, useToast, StatusFilterTabs, type Column, type FieldDef, type FieldOption } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import { fetchVisitorOptions, type VisitorOptions } from '@/lib/visitor-form-fields';
 
@@ -29,6 +30,11 @@ const RULE_STATUSES = ['active', 'inactive'];
 const getRuleStatus = (r: Rule) => (r.isActive ? 'active' : 'inactive');
 const RULE_TONES = { active: 'success', inactive: 'neutral' } as const;
 
+const RULE_FILTERS: FilterDef<Rule>[] = [
+  { key: 'visitorType', label: 'Visitor Types', get: (r) => r.visitorTypeValue, width: 'w-48' },
+  { key: 'department', label: 'Departments', get: (r) => r.departmentName, width: 'w-48' },
+];
+
 export default function VisitorApprovalRulesPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Rule[]>([]);
@@ -42,6 +48,7 @@ export default function VisitorApprovalRulesPage() {
   const [typeOptions, setTypeOptions] = useState<FieldOption[]>([]);
 
   const tabs = useStatusTabs(records, getRuleStatus, { statuses: RULE_STATUSES, tones: RULE_TONES });
+  const f = useTableFilters(tabs.filtered, RULE_FILTERS);
 
   useEffect(() => {
     fetchEmployeeRefs()
@@ -145,7 +152,8 @@ export default function VisitorApprovalRulesPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
+        filters={f.controls}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} rules` : "No approval rules — passes route to the host by default."}
         renderRowActions={(row) => (

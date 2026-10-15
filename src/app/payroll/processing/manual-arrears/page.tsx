@@ -6,9 +6,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { DataTable, FormModal, PageHeader, Button, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface Row {
   id: number;
@@ -19,7 +22,7 @@ interface Row {
   arrearMonth: number;
   description: string | null;
   status: string;
-  employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
+  employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
   [key: string]: unknown;
 }
 
@@ -49,6 +52,18 @@ function monthLabel(year: number, month: number) {
 // Manual arrear lifecycle: PENDING -> APPROVED -> APPLIED (into a payroll run), or REJECTED.
 const ARREAR_STATUSES = ['PENDING', 'APPROVED', 'APPLIED', 'REJECTED'];
 const getArrearStatus = (r: Row) => r.status;
+const ARREAR_TYPE_LABELS: Record<string, string> = {
+  ALLOWANCE: 'Allowance Arrear',
+  DEDUCTION_REVERSAL: 'Deduction Reversal',
+  ATTENDANCE: 'Attendance Arrear',
+  INCENTIVE: 'Incentive Arrear',
+  MANUAL: 'Manual Arrear',
+};
+const ARREAR_FILTERS: FilterDef<Row>[] = [
+  { key: 'arrearType', label: 'Arrear Types', get: (r) => r.arrearType, format: (v) => ARREAR_TYPE_LABELS[v] ?? v },
+  { key: 'amountType', label: 'Earning/Deduction', get: (r) => r.amountType, format: (v) => (v === 'EARNING' ? 'Earning' : v === 'DEDUCTION' ? 'Deduction' : v) },
+  { key: 'month', label: 'Months', get: (r) => r.arrearPeriod as string, format: formatMonthKey, sort: 'desc' },
+];
 
 const fields: FieldDef[] = [
   { name: 'employeeId', label: 'Employee ID', type: 'number', required: true },
@@ -80,6 +95,12 @@ export default function ManualArrearsPage() {
   const [applyId, setApplyId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(rows, getArrearStatus, { statuses: ARREAR_STATUSES, initial: 'pending' });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...orgFilterDefs<Row>(dir, (r) => dir.byId.get(r.employee.id), ['department', 'designation']), ...ARREAR_FILTERS],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -166,8 +187,9 @@ export default function ManualArrearsPage() {
         <StatusFilterTabs tabs={tabs} />
         <DataTable
           variant="card"
-          data={tabs.filtered}
+          data={f.filtered}
           columns={columns}
+          filters={f.controls}
           emptyMessage={tabs.value ? `No ${tabs.value} manual arrears` : 'No manual arrears'}
           renderRowActions={(row) => (
             <div className="flex gap-2">

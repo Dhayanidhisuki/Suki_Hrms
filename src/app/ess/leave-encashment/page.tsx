@@ -9,8 +9,9 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface EncashRow {
@@ -78,6 +79,16 @@ export default function EssLeaveEncashmentPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
   const tabs = useStatusTabs(records, getEncashStatus, { statuses: ENCASH_STATUSES, labels: STATUS_LABEL, tones: ENCASH_PILL_TONES, includeUnknown: false });
+
+  // Leave-type names come from the encashable buckets (the rows only carry the id).
+  const filterDefs = useMemo<FilterDef<EncashRow>[]>(() => {
+    const nameById = new Map((eligibility?.encashable ?? []).map((b) => [String(b.leaveMasterId), b.name]));
+    return [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.requestedAt), format: formatMonthKey, sort: 'desc' },
+      { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveMasterId, format: (v) => nameById.get(v) ?? `Leave #${v}` },
+    ];
+  }, [eligibility]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -162,11 +173,14 @@ export default function EssLeaveEncashmentPage() {
       )}
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value.toUpperCase()] ?? tabs.value).toLowerCase()} encashment requests.` : 'No encashment requests yet.'}
         />

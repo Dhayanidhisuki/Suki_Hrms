@@ -57,6 +57,8 @@ import {
 import { ReportStackedBarChart, StatusBadge, StatusFilterTabs, TablePager, toneColors, tooltipStyle, useAccent, type BadgeTone } from '@/components/ui';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface MonthPoint {
   year: number;
@@ -83,6 +85,9 @@ interface GridDay {
   otMinutesCalculated: number;
   otMinutesApproved: number | null;
   shiftMasterId: number | null;
+  // Whole DailyAttendance rows come back from the monthly API; read for the Exceptions filter.
+  lateMinutes?: number;
+  lomMinutes?: number;
 }
 
 interface EmployeeMonthRow {
@@ -148,7 +153,7 @@ interface ChartCardProps {
 /** Same chrome as ReportChartCard plus a footer strip, for the two chart cards here whose headers/footers are part of the Stitch layout. */
 function ChartCard({ title, subtitle, action, footer, children }: ChartCardProps) {
   return (
-    <article className="flex flex-col rounded-xl border p-5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+    <article className="card flex flex-col p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--border-main)' }}>
         <div>
           <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{title}</h2>
@@ -187,26 +192,39 @@ function HeadlineKpi({
   chip?: ReactNode;
 }) {
   const t = toneColors(tone);
+  // Same card as the shared KPICard: tone wash fading to the card colour, a
+  // tinted corner tab behind a white icon chip. A card with no health signal
+  // takes the theme accent.
+  const accent = tone === 'neutral' ? 'var(--primary)' : t.fg;
   return (
     <article
-      className="relative flex flex-col justify-between overflow-hidden rounded-xl border p-4 transition-shadow hover:shadow-md"
-      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', boxShadow: '0 1px 2px rgba(16,24,40,0.04)' }}
+      className="relative flex flex-col justify-between overflow-hidden rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5"
+      style={{
+        background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 11%, var(--bg-card)) 0%, var(--bg-card) 88%)`,
+        borderColor: `color-mix(in srgb, ${accent} 14%, var(--border-main))`,
+        boxShadow: `0 6px 18px -8px color-mix(in srgb, ${accent} 38%, transparent), 0 1px 2px rgba(16,24,40,0.05)`,
+      }}
     >
-      {tone !== 'neutral' && <div className="absolute left-0 right-0 top-0 h-1" style={{ backgroundColor: t.fg }} aria-hidden />}
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: tone === 'neutral' ? 'var(--text-muted)' : t.fg }}>
-            {label}
-          </p>
-          <h3 className="mt-1 text-3xl font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-            {typeof value === 'number' ? <AnimatedCountUp value={value} /> : value}
-          </h3>
-        </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg [&_svg]:h-5 [&_svg]:w-5" style={{ backgroundColor: t.bg, color: t.fg }}>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-[52px] w-[78px] rounded-bl-[28px]"
+        style={{ backgroundColor: `color-mix(in srgb, ${accent} 9%, transparent)` }}
+      />
+      <div className="relative flex items-start justify-between gap-3">
+        <p className="pt-1 text-[13px] font-medium leading-tight" style={{ color: 'var(--text-secondary)' }}>
+          {label}
+        </p>
+        <div
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5"
+          style={{ backgroundColor: 'var(--bg-card)', color: accent, boxShadow: '0 2px 8px -2px rgba(16,24,40,0.14)' }}
+        >
           {icon}
         </div>
       </div>
-      <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3 text-xs" style={{ borderColor: 'var(--border-light)' }}>
+      <h3 className="relative mt-2 text-[26px] font-bold leading-none tracking-tight tabular-nums" style={{ color: 'var(--text-primary)' }}>
+        {typeof value === 'number' ? <AnimatedCountUp value={value} /> : value}
+      </h3>
+      <div className="relative mt-4 flex items-center justify-between gap-2 border-t pt-3 text-xs" style={{ borderColor: 'color-mix(in srgb, var(--border-main) 70%, transparent)' }}>
         <span className="truncate" style={{ color: 'var(--text-secondary)' }}>{stat}</span>
         {chip}
       </div>
@@ -217,18 +235,29 @@ function HeadlineKpi({
 /** Small operational KPI — icon, label + context line on the left, number on the right. */
 function CompactKpi({ label, sub, value, icon, tone }: { label: string; sub: string; value: ReactNode; icon: ReactNode; tone: BadgeTone }) {
   const t = toneColors(tone);
+  const accent = tone === 'neutral' ? 'var(--primary)' : t.fg;
   return (
-    <div className="flex items-center justify-between rounded-lg border px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', boxShadow: '0 1px 2px rgba(16,24,40,0.04)' }}>
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4 [&_svg]:w-4" style={{ backgroundColor: t.bg, color: t.fg }}>
+    <div
+      className="relative flex items-center justify-between overflow-hidden rounded-2xl border px-4 py-3 transition-all duration-200 hover:-translate-y-0.5"
+      style={{
+        background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 9%, var(--bg-card)) 0%, var(--bg-card) 85%)`,
+        borderColor: `color-mix(in srgb, ${accent} 14%, var(--border-main))`,
+        boxShadow: `0 6px 18px -10px color-mix(in srgb, ${accent} 34%, transparent), 0 1px 2px rgba(16,24,40,0.05)`,
+      }}
+    >
+      <div className="relative flex min-w-0 items-center gap-3">
+        <div
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl [&_svg]:h-[18px] [&_svg]:w-[18px]"
+          style={{ backgroundColor: 'var(--bg-card)', color: accent, boxShadow: '0 2px 8px -2px rgba(16,24,40,0.14)' }}
+        >
           {icon}
         </div>
         <div className="min-w-0">
-          <div className="truncate text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{label}</div>
+          <div className="truncate text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>{label}</div>
           <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{sub}</div>
         </div>
       </div>
-      <div className="text-xl font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+      <div className="relative text-xl font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
         {typeof value === 'number' ? <AnimatedCountUp value={value} /> : value}
       </div>
     </div>
@@ -269,6 +298,26 @@ const ROW_STATUSES: RowStatus[] = ['Attention', 'High OT', 'Normal', 'Excellent'
 // Pill tones follow the row badge (keys are lower-cased by the hook).
 const ROW_STATUS_PILL_TONES = { attention: 'danger', 'high ot': 'success', normal: 'neutral', excellent: 'success' } as const;
 const getRowStatus = (r: { status: RowStatus }) => r.status;
+
+/** One row of the Department & Employee breakdown table. */
+interface BreakdownRow {
+  id: number;
+  code: string;
+  name: string;
+  designation: string | null;
+  department: string;
+  shiftLabel: string;
+  present: number;
+  absent: number;
+  lop: number;
+  earlyOut: number;
+  lateDays: number;
+  lomDays: number;
+  otMinutes: number;
+  otHours: number;
+  missing: number;
+  status: RowStatus;
+}
 
 /** Pastel avatar colour hashed off the name, like the reference's varied initial chips. */
 const AVATAR_TONES: BadgeTone[] = ['neutral', 'info', 'accent', 'success', 'warning'];
@@ -394,9 +443,9 @@ export default function CompanyOverviewDashboard({
     );
 
   // ── Per-employee breakdown rows (from the monthly grid) ────────────────
-  const table = useMemo(() => {
-    const rows = (grid ?? []).map((e) => {
-      let present = 0, absent = 0, lop = 0, missing = 0, earlyOut = 0, otMinutes = 0;
+  const table = useMemo<BreakdownRow[]>(() => {
+    const rows = (grid ?? []).map((e): BreakdownRow => {
+      let present = 0, absent = 0, lop = 0, missing = 0, earlyOut = 0, otMinutes = 0, lateDays = 0, lomDays = 0;
       const shiftUse = new Map<number, number>();
       for (const d of e.days) {
         const b = dayStatus(d);
@@ -405,6 +454,8 @@ export default function CompanyOverviewDashboard({
         else if (b === 'lop') lop++;
         else if (b === 'missing-punch') missing++;
         if (d.earlyOutMinutes > 0) earlyOut++;
+        if ((d.lateMinutes ?? 0) > 0) lateDays++;
+        if ((d.lomMinutes ?? 0) > 0) lomDays++;
         otMinutes += d.otMinutesApproved ?? d.otMinutesCalculated;
         if (d.shiftMasterId) shiftUse.set(d.shiftMasterId, (shiftUse.get(d.shiftMasterId) ?? 0) + 1);
       }
@@ -433,6 +484,8 @@ export default function CompanyOverviewDashboard({
         absent,
         lop,
         earlyOut,
+        lateDays,
+        lomDays,
         otMinutes,
         otHours,
         missing,
@@ -469,8 +522,34 @@ export default function CompanyOverviewDashboard({
     );
   }, [table, query, dept]);
 
+  // Designation / Employee Type / Shift / Exceptions dropdowns sit beside the department select. Employee type comes
+  // from the employee directory (the monthly grid rows don't carry it). They narrow the rows first, so the status
+  // pills below still count exactly what the table shows.
+  const directory = useEmployeeDirectory();
+  const hasDirectory = directory.byId.size > 0;
+  const filterDefs = useMemo<FilterDef<BreakdownRow>[]>(
+    () => [
+      { key: 'designation', label: 'Designations', get: (r) => r.designation },
+      ...(hasDirectory ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.id)?.employeeType }] as FilterDef<BreakdownRow>[]) : []),
+      { key: 'shift', label: 'Shifts', get: (r) => r.shiftLabel },
+      {
+        key: 'exceptions',
+        label: 'Exceptions',
+        options: [
+          { value: 'late', label: 'Has late arrivals', test: (r) => r.lateDays > 0 },
+          { value: 'early', label: 'Has early outs', test: (r) => r.earlyOut > 0 },
+          { value: 'lom', label: 'Has LOM', test: (r) => r.lomDays > 0 },
+          { value: 'ot', label: 'Has OT', test: (r) => r.otMinutes > 0 },
+          { value: 'missing', label: 'Has missing punches', test: (r) => r.missing > 0 },
+        ],
+      },
+    ],
+    [directory, hasDirectory],
+  );
+  const dropdowns = useTableFilters(searched, filterDefs);
+
   // Status pills count what the search/department filters leave, so they always add up to the table below.
-  const tabs = useStatusTabs(searched, getRowStatus, { statuses: ROW_STATUSES, tones: ROW_STATUS_PILL_TONES, includeUnknown: false });
+  const tabs = useStatusTabs(dropdowns.filtered, getRowStatus, { statuses: ROW_STATUSES, tones: ROW_STATUS_PILL_TONES, includeUnknown: false });
 
   const filtered = useMemo(() => {
     const base = tabs.filtered;
@@ -742,7 +821,7 @@ export default function CompanyOverviewDashboard({
       </section>
 
       {/* ── Annual health band ───────────────────────────────────────── */}
-      <section className="rounded-xl p-4 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #0f172a 0%, #1e293b 100%)' }}>
+      <section className="rounded-2xl p-5 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #0f172a 0%, #1e293b 100%)' }}>
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div className="space-y-0.5">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--primary)' }}>
@@ -786,7 +865,7 @@ export default function CompanyOverviewDashboard({
       </section>
 
       {/* ── Department & employee breakdown ──────────────────────────── */}
-      <section className="overflow-hidden rounded-xl border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+      <section className="card overflow-hidden">
         <div className="flex flex-col justify-between gap-3 border-b p-4 md:flex-row md:items-center" style={{ borderColor: 'var(--border-main)' }}>
           <div className="space-y-0.5">
             <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Department &amp; Employee Attendance Breakdown</h3>
@@ -822,8 +901,9 @@ export default function CompanyOverviewDashboard({
           </div>
         </div>
 
-        <div className="border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
           <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="" />
+          <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
         </div>
 
         <div className="overflow-x-auto">

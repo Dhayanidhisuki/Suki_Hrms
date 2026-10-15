@@ -27,6 +27,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  useChartWidth,
 } from "recharts";
 import { useTheme } from "@/contexts/ThemeContext";
 import { THEMES } from "@/lib/themes";
@@ -55,6 +56,131 @@ const tick = { fill: "var(--text-muted)", fontSize: 11 };
 export function useAccent() {
   const { theme } = useTheme();
   return THEMES[theme]?.dot || THEMES.blue.dot;
+}
+
+/**
+ * Category-axis label that fits its slot instead of being tilted by default:
+ * one flat centred line when the name fits under its point, two centred lines
+ * when it wraps cleanly, and only when neither works a tilted + shortened
+ * label (full name stays in the tooltip). Fixes the ragged, overlapping
+ * diagonal labels a fixed angle gives on a wide chart with room to spare.
+ * `rotateAngle` is the tilt used in that last-resort case (0 = never tilt,
+ * shorten instead).
+ */
+/** Greedy wrap into at most two lines of `maxChars`; null when it cannot fit flat. */
+function wrapFlat(label: string, maxChars: number): string[] | null {
+  if (label.length <= maxChars) return [label];
+  const lines: string[] = [];
+  let line = "";
+  for (const word of label.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length <= maxChars || !line) line = next;
+    else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length <= 2 && lines.every((l) => l.length <= maxChars) ? lines : null;
+}
+
+export function CategoryTick({
+  x = 0,
+  y = 0,
+  payload,
+  visibleTicksCount = 1,
+  fontSize = 11,
+  rotateAngle = -35,
+  allLabels,
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: string | number };
+  visibleTicksCount?: number;
+  fontSize?: number;
+  rotateAngle?: number;
+  /** Every category label on the axis. The flat-or-tilted choice is made for the whole axis, so labels never mix styles. */
+  allLabels?: string[];
+}) {
+  const chartWidth = useChartWidth() ?? 0;
+  const label = String(payload?.value ?? "");
+  const slot = Math.max((chartWidth - 70) / Math.max(visibleTicksCount, 1), 28);
+  const maxChars = Math.max(Math.floor((slot - 8) / (fontSize * 0.58)), 3);
+  const fill = "var(--text-muted)";
+
+  // One decision per axis: every label fits flat, or none are drawn flat.
+  const everyFlat = (allLabels ?? [label]).every((l) => wrapFlat(l, maxChars) !== null);
+  const lines = everyFlat ? wrapFlat(label, maxChars) : null;
+
+  if (lines) {
+    return (
+      <text x={x} y={y} textAnchor="middle" fill={fill} style={{ fontSize }}>
+        {lines.map((l, i) => (
+          <tspan key={i} x={x} dy={i === 0 ? fontSize + 3 : fontSize + 1}>
+            {l}
+          </tspan>
+        ))}
+      </text>
+    );
+  }
+
+  // Last resort for the whole axis: shorten, and tilt when allowed (full name stays in the tooltip).
+  const limit = rotateAngle === 0 ? maxChars : 14;
+  const short = label.length > limit ? `${label.slice(0, Math.max(limit - 1, 1))}…` : label;
+  return (
+    <text
+      x={x}
+      y={y}
+      dy={fontSize + 3}
+      textAnchor={rotateAngle === 0 ? "middle" : "end"}
+      transform={rotateAngle === 0 ? undefined : `rotate(${rotateAngle} ${x} ${y})`}
+      fill={fill}
+      style={{ fontSize }}
+    >
+      {short}
+    </text>
+  );
+}
+
+/**
+ * Height of the category-axis band. Tilted labels need ~80px, flat ones ~38px;
+ * the axis can't know the chart's width, so size for the worst case the labels
+ * could hit: many or long names get the tall band. An explicit `explicit`
+ * (a page's xTickHeight) always wins.
+ */
+export function categoryAxisHeight(labels: string[], explicit?: number): number {
+  if (explicit) return explicit;
+  const longest = labels.reduce((m, l) => Math.max(m, l.length), 0);
+  if (labels.length <= 6 && longest <= 12) return 38;
+  return longest <= 8 ? 50 : 80;
+}
+
+/** Mix two #rrggbb colours: t = 0 -> a, t = 1 -> b. */
+function mixHex(a: string, b: string, t: number): string {
+  const n = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  const c = (i: number) => Math.round(n(a, i) + (n(b, i) - n(a, i)) * t).toString(16).padStart(2, "0");
+  return `#${c(0)}${c(1)}${c(2)}`;
+}
+
+/**
+ * `count` shades of one colour, darkest first, with the colour itself near the
+ * start. For charts whose slices should all follow the active theme (change
+ * the theme and every slice changes) rather than use fixed hues; the slices
+ * are told apart by shade, label and position.
+ */
+export function accentRamp(accent: string, count: number): string[] {
+  if (count <= 1) return [accent];
+  const base = /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : "#2090ff";
+  return Array.from({ length: count }, (_, i) => {
+    const t = i / (count - 1); // 0 = first/biggest slice, 1 = last
+    return t <= 0.25 ? mixHex(mixHex(base, "#000000", 0.28), base, t / 0.25) : mixHex(base, "#ffffff", Math.min(((t - 0.25) / 0.75) * 0.6, 0.6));
+  });
+}
+
+/** accentRamp for the live theme. */
+export function useAccentRamp(count: number): string[] {
+  const accent = useAccent();
+  return useMemo(() => accentRamp(accent, count), [accent, count]);
 }
 
 function NoData() {
@@ -215,11 +341,9 @@ export function ReportBarChart({
               dataKey={xKey}
               axisLine={false}
               tickLine={false}
-              tick={xTickFontSize ? { ...tick, fontSize: xTickFontSize } : tick}
+              tick={<CategoryTick fontSize={xTickFontSize} rotateAngle={xTickAngle ?? -35} allLabels={data.map((r) => String((r as Record<string, unknown>)[xKey] ?? ""))} />}
               interval={0}
-              angle={xTickAngle ?? (data.length > 6 ? -20 : 0)}
-              textAnchor={(xTickAngle ?? (data.length > 6 ? -20 : 0)) !== 0 ? "end" : "middle"}
-              height={xTickHeight ?? (data.length > 6 ? 56 : 30)}
+              height={categoryAxisHeight(data.map((r) => String((r as Record<string, unknown>)[xKey] ?? "")), xTickHeight)}
             />
             <YAxis
               axisLine={false}
@@ -390,11 +514,9 @@ export function ReportBulletChart({
           dataKey={xKey}
           axisLine={false}
           tickLine={false}
-          tick={xTickFontSize ? { ...tick, fontSize: xTickFontSize } : tick}
+          tick={<CategoryTick fontSize={xTickFontSize} rotateAngle={xTickAngle ?? -35} allLabels={rows.map((r) => String((r as Record<string, unknown>)[xKey] ?? ""))} />}
           interval={0}
-          angle={xTickAngle ?? (rows.length > 6 ? -20 : 0)}
-          textAnchor={(xTickAngle ?? (rows.length > 6 ? -20 : 0)) !== 0 ? "end" : "middle"}
-          height={xTickHeight ?? (rows.length > 6 ? 56 : 30)}
+          height={categoryAxisHeight(rows.map((r) => String((r as Record<string, unknown>)[xKey] ?? "")), xTickHeight)}
         />
         <YAxis
           axisLine={false}
@@ -480,7 +602,7 @@ export function ReportStackedBarChart({
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }} barCategoryGap="28%">
-        <XAxis dataKey={xKey} axisLine={false} tickLine={false} tick={tick} />
+        <XAxis dataKey={xKey} axisLine={false} tickLine={false} tick={<CategoryTick allLabels={data.map((r) => String((r as Record<string, unknown>)[xKey] ?? ""))} />} interval={0} height={categoryAxisHeight(data.map((r) => String((r as Record<string, unknown>)[xKey] ?? "")))} />
         <YAxis axisLine={false} tickLine={false} tick={tick} allowDecimals={false} />
         <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--bg-hover)" }} isAnimationActive={false} />
         {series.map((s, i) => (
@@ -540,7 +662,7 @@ export function ReportGroupedBarChart({
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 16, left: -4, bottom: 4 }} barCategoryGap="22%">
-        <XAxis dataKey="label" axisLine={false} tickLine={false} tick={tick} />
+        <XAxis dataKey="label" axisLine={false} tickLine={false} tick={<CategoryTick allLabels={data.map((r) => String((r as Record<string, unknown>).label ?? ""))} />} interval={0} height={categoryAxisHeight(data.map((r) => String((r as Record<string, unknown>).label ?? "")))} />
         <YAxis axisLine={false} tickLine={false} tick={tick} tickFormatter={axisFormatter} />
         <Tooltip
           contentStyle={tooltipStyle}
@@ -812,10 +934,10 @@ export function ReportAreaChart({
           dataKey={xKey}
           axisLine={false}
           tickLine={false}
-          tick={xTickFontSize ? { ...tick, fontSize: xTickFontSize } : tick}
-          angle={xTickAngle ?? 0}
-          textAnchor={(xTickAngle ?? 0) !== 0 ? 'end' : 'middle'}
-          height={xTickHeight ?? 30}
+          tick={<CategoryTick fontSize={xTickFontSize} rotateAngle={xTickAngle ?? -35} allLabels={data.map((r) => String((r as Record<string, unknown>)[xKey] ?? ""))} />}
+          interval={data.length <= 14 ? 0 : "preserveStartEnd"}
+          padding={{ left: 16, right: 16 }}
+          height={categoryAxisHeight(data.map((r) => String((r as Record<string, unknown>)[xKey] ?? "")), xTickHeight)}
         />
         <YAxis
           axisLine={false}

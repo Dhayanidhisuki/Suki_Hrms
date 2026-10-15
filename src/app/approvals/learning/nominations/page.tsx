@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs, statusTone } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import type { FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 interface Nomination {
   id: number;
@@ -23,6 +26,9 @@ const NOMINATION_STATUSES = ['PENDING', 'RETURNED', 'APPROVED', 'REJECTED', 'CAN
 const NOMINATION_TONES = { returned: 'warning', cancelled: 'neutral' } as const;
 const getNominationStatus = (r: Nomination) => r.status;
 
+// Department / Designation / Employee Type come from the employee directory.
+const nominationOrg = (dir: EmployeeDirectory, r: Nomination) => dir.byId.get(r.employeeId);
+
 export default function NominationApprovalsPage() {
   const [records, setRecords] = useState<Nomination[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -34,6 +40,16 @@ export default function NominationApprovalsPage() {
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
 
   const tabs = useStatusTabs(records, getNominationStatus, { statuses: NOMINATION_STATUSES, tones: NOMINATION_TONES, initial: 'PENDING' });
+
+  // Training Program comes from the schedule the nomination is for, so the def follows the loaded schedules.
+  const nominationFilters = useMemo<FilterDef<Nomination>[]>(() => {
+    const programOf = new Map(schedules.map((s) => [s.id, s.trainingProgram?.name ?? s.title ?? '']));
+    return [
+      { key: 'program', label: 'Training Programs', get: (r) => programOf.get(r.trainingScheduleId) },
+      { key: 'priority', label: 'Priorities', get: (r) => r.priority },
+    ];
+  }, [schedules]);
+  const f = useApprovalFilters(tabs.filtered, nominationOrg, nominationFilters);
 
   const empName = (id: number) => {
     const e = employees.find((x) => x.id === id);
@@ -162,13 +178,16 @@ export default function NominationApprovalsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <StatusFilterTabs tabs={tabs} />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
+      </div>
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${tabs.value} nominations.` : 'No nominations in this queue.'}
+        emptyMessage={f.activeCount > 0 ? 'No nominations match the filters.' : tabs.value ? `No ${tabs.value} nominations.` : 'No nominations in this queue.'}
       />
 
       <ConfirmDialog

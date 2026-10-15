@@ -8,10 +8,13 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { DataTable, PageHeader, SectionCard, StatusBadge, statusTone, SearchableSelect, ConfirmDialog, Button, useToast, type Column } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface SalaryComponentOption {
   id: number;
@@ -129,6 +132,28 @@ function AdditionsDeductionsContent() {
 
   const isEditable = run && (run.status === 'DRAFT' || run.status === 'CALCULATED');
 
+  // Org dropdowns via the directory; "Component" lists the ad-hoc components actually used in this run
+  // (a line can carry several, so it is a predicate dropdown rather than a single-value one).
+  const dir = useEmployeeDirectory();
+  const runLines = useMemo(() => run?.lines ?? [], [run]);
+  const filterDefs = useMemo(() => {
+    const used = new Map<number, string>();
+    for (const l of runLines) for (const c of l.components) if (c.isAdhoc) used.set(c.salaryComponent.id, c.salaryComponent.name);
+    const defs: FilterDef<PayrollLine>[] = orgFilterDefs<PayrollLine>(dir, (l) => dir.byId.get(l.employeeId));
+    if (used.size > 0) {
+      defs.push({
+        key: 'component',
+        label: 'Components',
+        width: 'w-52',
+        options: [...used.entries()]
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([id, name]) => ({ value: String(id), label: name, test: (l: PayrollLine) => l.components.some((c) => c.isAdhoc && c.salaryComponent.id === id) })),
+      });
+    }
+    return defs;
+  }, [dir, runLines]);
+  const f = useTableFilters(runLines, filterDefs);
+
   const handleAdd = async () => {
     if (!selectedLine || !componentId || !amount) return;
     const component = components.find((c) => String(c.id) === componentId);
@@ -232,7 +257,7 @@ function AdditionsDeductionsContent() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 space-y-4">
-            <DataTable variant="card" columns={lineColumns} data={run.lines} loading={loading} emptyMessage="No employees in this run yet." />
+            <DataTable variant="card" columns={lineColumns} data={f.filtered} filters={f.controls} loading={loading} emptyMessage="No employees in this run yet." />
           </div>
 
           <SectionCard

@@ -14,6 +14,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 /** Both approval stages read as "pending" to the generic status vocabulary, but which one a row is in changes who can act on it — worth its own two-way color split rather than one shared "pending" tone. */
 function stageTone(status: string | undefined): BadgeTone {
@@ -50,7 +52,26 @@ export default function LeaveApprovalPage() {
   const [records, setRecords] = useState<LeaveApplicationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const tabs = useStatusTabs(records, getStage, { statuses: STAGE_STATUSES, labels: STAGE_LABELS, tones: STAGE_TONES, allLabel: 'Pending' });
-  const visible = tabs.filtered;
+
+  // Leave Type + Month come from the row; Department / Designation / Employee Type from the employee directory
+  // (looked up by employee code). Bulk approve/reject only ever acts on what these leave visible.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<LeaveApplicationRow>[]>(
+    () => [
+      { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveMaster.name },
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employee.employeeCode)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employee.employeeCode)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employee.employeeCode)?.employeeType },
+          ] as FilterDef<LeaveApplicationRow>[])
+        : []),
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
+    ],
+    [directory],
+  );
+  const dropdowns = useTableFilters(tabs.filtered, filterDefs);
+  const visible = dropdowns.filtered;
   const [approveId, setApproveId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
 
@@ -217,15 +238,16 @@ export default function LeaveApprovalPage() {
       />
 
       <SectionCard title="Pending Applications" count={loading ? undefined : records.length} flush>
-        <div className="px-4 pt-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">
           <StatusFilterTabs tabs={tabs} />
+          <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
         </div>
         <DataTable
           columns={columns}
           data={visible}
           loading={loading}
           zebra
-          emptyMessage={tabs.value ? `No leave applications ${STAGE_LABELS[tabs.value as keyof typeof STAGE_LABELS]?.toLowerCase() ?? tabs.value}.` : 'No pending leave applications.'}
+          emptyMessage={dropdowns.activeCount > 0 ? 'No leave applications match these filters.' : tabs.value ? `No leave applications ${STAGE_LABELS[tabs.value as keyof typeof STAGE_LABELS]?.toLowerCase() ?? tabs.value}.` : 'No pending leave applications.'}
           renderRowActions={(row) => (
             <div className="inline-flex items-center gap-1.5">
               <Button variant="success" size="xs" onClick={() => setApproveId(row.id)}>Approve</Button>

@@ -12,9 +12,12 @@ import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, leaveStatusTone, useToast,
 } from '@/components/ui';
-import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface AppRow {
   id: number;
@@ -107,6 +110,36 @@ export default function LeaveReportPage() {
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
+  // Dropdowns for the two tables. Applications carry the department; everything
+  // else on the employee (designation, type) comes from the employee directory.
+  const directory = useEmployeeDirectory();
+  const hasDirectory = directory.byCode.size > 0;
+  const appDefs = useMemo<FilterDef<AppRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    ...(hasDirectory
+      ? ([
+          { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employeeCode)?.designation },
+          { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType },
+        ] as FilterDef<AppRow>[])
+      : []),
+    { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveTypeName },
+    { key: 'status', label: 'Statuses', get: (r) => r.status, format: (v) => statusLabel[v] ?? v },
+  ], [directory, hasDirectory]);
+  const balanceDefs = useMemo<FilterDef<BalanceRow>[]>(() => [
+    ...(hasDirectory
+      ? ([
+          { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employeeCode)?.department },
+          { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employeeCode)?.designation },
+          { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType },
+        ] as FilterDef<BalanceRow>[])
+      : []),
+    { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveTypeName },
+  ], [directory, hasDirectory]);
+  const appFilters = useTableFilters(data?.applications ?? [], appDefs);
+  const balanceFilters = useTableFilters(data?.balances ?? [], balanceDefs);
+  const shownApps = appFilters.filtered;
+  const shownBalances = balanceFilters.filtered;
+
   const handleExport = () => {
     downloadUrl(`/api/reports/attendance/leave-summary?year=${year}&month=${month}&format=csv`);
   };
@@ -118,7 +151,7 @@ export default function LeaveReportPage() {
   // the by-leave-type summary — one sheet each, from the already-loaded data.
   const handleExportExcel = () => {
     if (!data) return;
-    const apps = data.applications.map((a, i) => ({
+    const apps = shownApps.map((a, i) => ({
       'Sl No': i + 1,
       'Emp Code': a.employeeCode,
       'Employee Name': a.employeeName,
@@ -134,7 +167,7 @@ export default function LeaveReportPage() {
       'Applied At': a.appliedAt,
       'Approved At': a.approvedAt ?? '',
     }));
-    const balances = data.balances.map((b, i) => ({
+    const balances = shownBalances.map((b, i) => ({
       'Sl No': i + 1,
       'Emp Code': b.employeeCode,
       'Employee Name': b.employeeName,
@@ -231,7 +264,7 @@ export default function LeaveReportPage() {
               <ReportDonutChart data={statusChartData} centerSubtext="applications" />
             </ReportChartCard>
             <ReportChartCard title="Days by Leave Type" subtitle="Approved + pending; rejected and cancelled excluded">
-              <ReportBarChart data={byTypeChartData} xKey="name" yKey="days" seriesName="Days" />
+              <ReportRankedList data={byTypeChartData} labelKey="name" valueKey="days" unit="day" />
             </ReportChartCard>
           </div>
 
@@ -272,7 +305,7 @@ export default function LeaveReportPage() {
           {/* View Toggle */}
           <SectionCard
             title={view === 'applications' ? 'Leave Applications' : 'Leave Balances'}
-            count={view === 'applications' ? data.applications.length : data.balances.length}
+            count={view === 'applications' ? shownApps.length : shownBalances.length}
             actions={
               <>
                 <Button size="xs" variant={view === 'applications' ? 'primary' : 'secondary'} onClick={() => setView('applications')}>
@@ -285,6 +318,10 @@ export default function LeaveReportPage() {
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {view === 'applications' ? appFilters.controls : balanceFilters.controls}
+            </div>
+
             {/* Applications Table */}
             {view === 'applications' && (
               <div className="overflow-x-auto">
@@ -305,9 +342,9 @@ export default function LeaveReportPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.applications.length === 0 ? (
-                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No leave applications for this period.</td></tr>
-                    ) : data.applications.map((a, i) => (
+                    {shownApps.length === 0 ? (
+                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.applications.length === 0 ? 'No leave applications for this period.' : 'No applications match the selected filters.'}</td></tr>
+                    ) : shownApps.map((a, i) => (
                       <tr key={a.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                         <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{a.employeeCode}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.employeeName}</td>
@@ -359,9 +396,9 @@ export default function LeaveReportPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.balances.length === 0 ? (
-                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No leave balances for this year.</td></tr>
-                    ) : data.balances.map((b, i) => (
+                    {shownBalances.length === 0 ? (
+                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.balances.length === 0 ? 'No leave balances for this year.' : 'No balances match the selected filters.'}</td></tr>
+                    ) : shownBalances.map((b, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                         <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{b.employeeCode}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.employeeName}</td>

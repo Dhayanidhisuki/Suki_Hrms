@@ -10,6 +10,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ComparisonRow {
   id: number;
@@ -59,6 +61,27 @@ export default function SalaryComparisonPage() {
     void load();
   }, [load]);
 
+  // Department / designation come from the row; employee type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<ComparisonRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byCode.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType }] as FilterDef<ComparisonRow>[])
+      : []),
+    {
+      key: 'change',
+      label: 'Changes',
+      options: [
+        { value: 'joined', label: 'Joined', test: (r) => r.joinedThisMonth },
+        { value: 'left', label: 'Left', test: (r) => r.leftThisMonth },
+        { value: 'up', label: 'Gross increased', test: (r) => r.grossDiff > 0 },
+        { value: 'down', label: 'Gross decreased', test: (r) => r.grossDiff < 0 },
+      ],
+    },
+  ], [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+
   const columns = useMemo<Column<ComparisonRow>[]>(() => [
     { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
     { key: 'employeeName', label: 'Employee' },
@@ -99,7 +122,7 @@ export default function SalaryComparisonPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No payroll lines for this period." />
+          <DataTable columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No payroll lines for this period." />
         )}
       </SectionCard>
     </div>

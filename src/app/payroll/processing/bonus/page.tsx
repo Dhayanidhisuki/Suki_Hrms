@@ -11,6 +11,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Button, Checkbox, DataTable, ConfirmDialog, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface BonusRow {
   id: number;
@@ -63,6 +66,18 @@ const STATUS_TONES: Record<string, BadgeTone> = {
 // Lifecycle order. PENDING is never written by the API, so it only gets a tab if a row ever carries it.
 const BONUS_STATUSES = ['CALCULATED', 'APPROVED', 'HOLD', 'REJECTED', 'NOT_ELIGIBLE', 'PROCESSED'];
 const getBonusStatus = (r: BonusRow) => r.status;
+const ELIGIBILITY_LABELS: Record<string, string> = {
+  ELIGIBLE: 'Eligible',
+  NOT_ELIGIBLE_WAGE: 'Not eligible (wage ceiling)',
+  NOT_ELIGIBLE_SERVICE: 'Not eligible (service)',
+  MANUAL_REVIEW: 'Manual review',
+};
+// Department / Designation come on the row; Employee Type is added from the directory.
+const BONUS_ROW_FILTERS: FilterDef<BonusRow>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.employee.jobInfos[0]?.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.employee.jobInfos[0]?.designation?.name },
+];
+const ELIGIBILITY_DEF: FilterDef<BonusRow> = { key: 'eligibility', label: 'Eligibility', width: 'w-56', get: (r) => r.eligibilityStatus, format: (v) => ELIGIBILITY_LABELS[v] ?? v };
 
 const now = new Date();
 const defaultAcYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
@@ -311,6 +326,12 @@ export default function BonusPage() {
     return records.filter((r) => (r.employee.oldEmployeeCode ?? '').toLowerCase().includes(q) || `${r.employee.firstName} ${r.employee.lastName}`.toLowerCase().includes(q));
   }, [records, search]);
   const tabs = useStatusTabs(searched, getBonusStatus, { statuses: BONUS_STATUSES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...BONUS_ROW_FILTERS, ...orgFilterDefs<BonusRow>(dir, (r) => dir.byId.get(r.employeeId), ['employeeType']), ELIGIBILITY_DEF],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -393,8 +414,10 @@ export default function BonusPage() {
     await fetchData();
   };
 
-  const selectableIds = tabs.filtered.filter((r) => r.status === 'CALCULATED').map((r) => r.id);
+  const selectableIds = f.filtered.filter((r) => r.status === 'CALCULATED').map((r) => r.id);
   const allSelectableChecked = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
+  // Bulk Set Bonus % acts only on selected rows still visible after search / tab / dropdown filters.
+  const visibleSelectedIds = selectableIds.filter((id) => selectedIds.has(id));
 
   const columns: Column<BonusRow>[] = [
     {
@@ -519,10 +542,10 @@ export default function BonusPage() {
           <Button
             variant="primary"
             size="sm"
-            disabled={selectedIds.size === 0}
-            onClick={() => setPercentTargetIds(Array.from(selectedIds))}
+            disabled={visibleSelectedIds.length === 0}
+            onClick={() => setPercentTargetIds(visibleSelectedIds)}
           >
-            Set Bonus % ({selectedIds.size} selected)
+            Set Bonus % ({visibleSelectedIds.length} selected)
           </Button>
         </div>
       )}
@@ -535,7 +558,8 @@ export default function BonusPage() {
           <DataTable
             variant="card"
             columns={columns}
-            data={tabs.filtered}
+            data={f.filtered}
+            filters={f.controls}
             loading={loading}
             emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} bonus records.` : 'No bonus records — click Calculate.'}
           />

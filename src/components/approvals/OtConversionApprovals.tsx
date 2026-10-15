@@ -10,6 +10,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, DataTable, FormModal, SectionCard, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from './useApprovalFilters';
 
 interface Row {
   id: number;
@@ -24,6 +27,14 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { tim
 
 const CONVERSION_STATUSES = ['pending', 'approved', 'rejected'];
 const getConversionStatus = (r: Row) => r.status;
+
+// Department / Designation / Employee Type come from the employee directory;
+// Month (of the worked day) and Conversion direction come from the row.
+const conversionOrg = (dir: EmployeeDirectory, r: Row) => dir.byCode.get(r.employee.employeeCode);
+const CONVERSION_FILTERS: FilterDef<Row>[] = [
+  { key: 'direction', label: 'Conversions', get: (r) => r.direction, format: (v) => (v === 'COMPOFF_TO_OT' ? 'Comp-off to OT' : 'OT to comp-off') },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.workedDate), format: formatMonthKey, sort: 'desc' },
+];
 
 const REJECT_FIELDS: FieldDef[] = [{ name: 'reason', label: 'Reason (shown to the employee)', type: 'textarea', maxLength: 500 }];
 
@@ -40,6 +51,7 @@ export default function OtConversionApprovals() {
   const tabs = useStatusTabs(rows, getConversionStatus, { statuses: CONVERSION_STATUSES, hideAll: true, initial: 'pending' });
   const status = tabs.value;
   const items = tabs.items.map((i) => (i.value === status ? i : { ...i, count: undefined }));
+  const f = useApprovalFilters(tabs.filtered, conversionOrg, CONVERSION_FILTERS);
 
   // A slow response for a tab the user already left must not overwrite the current one.
   const seqRef = useRef(0);
@@ -119,8 +131,11 @@ export default function OtConversionApprovals() {
       description="Employees asking to settle a weekly-off or holiday work day as OT or as comp-off. Not possible once payroll for that month is approved."
       count={rows.length}
     >
-      <StatusFilterTabs tabs={{ ...tabs, items }} />
-      <DataTable variant="card" columns={columns} data={tabs.filtered} rowKey={(r) => r.id} loading={loading} emptyMessage={`No ${status} conversion requests.`} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={{ ...tabs, items }} className="" />
+        {f.controls}
+      </div>
+      <DataTable variant="card" columns={columns} data={f.filtered} rowKey={(r) => r.id} loading={loading} emptyMessage={f.activeCount > 0 ? 'No conversion requests match the filters.' : `No ${status} conversion requests.`} />
       <FormModal
         title="Reject conversion request"
         fields={REJECT_FIELDS}

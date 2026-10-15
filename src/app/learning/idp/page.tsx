@@ -6,13 +6,16 @@
  * and mentors.
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 
 interface Idp {
   id: number;
@@ -59,6 +62,9 @@ export default function IdpPage() {
   const [refresh, setRefresh] = useState(0);
 
   const tabs = useStatusTabs(rows, getIdpStatus, { statuses: IDP_STATUSES, tones: IDP_TONES, initial: 'ACTIVE' });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Idp>[]>(() => employeeOrgFilters<Idp>(dir, (r) => dir.byId.get(r.employeeId)), [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   useEffect(() => {
     let mounted = true;
@@ -165,8 +171,9 @@ export default function IdpPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         onEdit={(r) => { setEditing(r); setModalOpen(true); }}
         onDelete={(r) => setDeleteId(r.id)}
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} development plans.` : 'No development plans yet.'}

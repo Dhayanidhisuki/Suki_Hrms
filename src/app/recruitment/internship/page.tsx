@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface InternshipRow {
   id: number;
@@ -62,12 +63,19 @@ const STATUS_OPTIONS = ['Applied', 'Accepted', 'Active', 'Completed', 'Terminate
 const INTERNSHIP_TONES = { Applied: 'default', Accepted: 'default', Active: 'success', Completed: 'success', Terminated: 'danger', Converted: 'warning', Closed: 'neutral' } as const;
 const getInternshipStatus = (r: InternshipRow) => r.status;
 
+const INTERNSHIP_FILTERS: FilterDef<InternshipRow>[] = [
+  { key: 'month', label: 'Start Months', get: (r) => monthKey(r.trainingStart), format: formatMonthKey, sort: 'desc' },
+  { key: 'department', label: 'Departments', get: (r) => r.department?.name },
+  { key: 'mentor', label: 'Mentors', get: (r) => (r.mentor ? `${r.mentor.firstName} ${r.mentor.lastName}`.trim() : '') },
+];
+
 const labelClass = 'mb-1 block text-xs font-medium';
 
 export default function InternshipPage() {
   const toast = useToast();
   const [records, setRecords] = useState<InternshipRow[]>([]);
   const tabs = useStatusTabs(records, getInternshipStatus, { statuses: STATUS_OPTIONS, tones: INTERNSHIP_TONES });
+  const f = useTableFilters(tabs.filtered, INTERNSHIP_FILTERS);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -157,10 +165,11 @@ export default function InternshipPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
         searchValue={search}
         onSearchChange={(v) => setSearch(v)}
+        filters={f.controls}
         onDelete={(row) => setDeleteId(row.id)}
         renderRowActions={(row) => (
           <button

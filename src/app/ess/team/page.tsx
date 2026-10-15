@@ -12,6 +12,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { handleExport } from '@/lib/export-utils';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import LeaveTypeKpiCard, { leaveCardColor } from '@/components/ess/LeaveTypeKpiCard';
 
 interface LeaveTypeBalance {
@@ -33,6 +34,12 @@ interface TeamMember {
   leaveUsed: number;
   leaveByType: LeaveTypeBalance[];
 }
+
+// Direct reports already carry their department/designation, so no directory lookup is needed.
+const TEAM_FILTER_DEFS: FilterDef<TeamMember>[] = [
+  { key: 'department', label: 'Departments', get: (m) => m.department },
+  { key: 'designation', label: 'Designations', get: (m) => m.designation },
+];
 
 function Avatar({ name, photoPath }: { name: string; photoPath: string | null }) {
   if (photoPath) {
@@ -56,6 +63,7 @@ export default function MyTeamPage() {
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const f = useTableFilters(members, TEAM_FILTER_DEFS);
 
   useEffect(() => {
     let cancelled = false;
@@ -100,7 +108,7 @@ export default function MyTeamPage() {
   );
 
   const exportRows = () =>
-    members.map((m) => {
+    f.filtered.map((m) => {
       const row: Record<string, unknown> = {
         'Employee Code': m.employeeCode ?? '',
         'Employee Name': m.name,
@@ -118,7 +126,7 @@ export default function MyTeamPage() {
     });
 
   const doExport = (format: 'excel' | 'pdf') => {
-    if (members.length === 0) return;
+    if (f.filtered.length === 0) return;
     handleExport({
       filename: `my-team-leave-balance-${year}`,
       title: `My Team — Leave Balance ${year}`,
@@ -151,7 +159,7 @@ export default function MyTeamPage() {
           <button
             type="button"
             onClick={() => doExport('excel')}
-            disabled={members.length === 0}
+            disabled={f.filtered.length === 0}
             className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
             style={{ borderColor: 'var(--border-main)', ...fg }}
           >
@@ -160,7 +168,7 @@ export default function MyTeamPage() {
           <button
             type="button"
             onClick={() => doExport('pdf')}
-            disabled={members.length === 0}
+            disabled={f.filtered.length === 0}
             className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
             style={{ borderColor: 'var(--border-main)', ...fg }}
           >
@@ -182,6 +190,8 @@ export default function MyTeamPage() {
           ))}
         </div>
       )}
+
+      {members.length > 0 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}
 
       <div className="card overflow-x-auto">
         {loading ? (
@@ -213,7 +223,10 @@ export default function MyTeamPage() {
               </tr>
             </thead>
             <tbody>
-              {members.map((m) => (
+              {f.filtered.length === 0 && (
+                <tr><td colSpan={2 + leaveTypes.length * 2 + 2} className="px-4 py-6 text-center" style={muted}>No team members match these filters.</td></tr>
+              )}
+              {f.filtered.map((m) => (
                 <tr
                   key={m.id}
                   onClick={() => router.push(`/ess/team/${m.id}`)}

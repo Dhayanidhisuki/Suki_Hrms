@@ -11,6 +11,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Button, Checkbox, ConfirmDialog, EmptyState, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast, type BadgeTone, type FieldDef } from '@/components/ui';
+import { formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { CheckCircle2, PauseCircle, RotateCcw, Users, Wallet } from 'lucide-react';
 
 interface Row {
@@ -30,6 +33,14 @@ const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const TONE: Record<string, BadgeTone> = { submitted: 'warning', complete: 'success', hold: 'danger', process: 'neutral' };
 const LABEL: Record<string, string> = { submitted: 'Awaiting approval', complete: 'Approved', hold: 'On hold', process: 'Returned' };
+
+// Designation / Employee Type come from the employee directory; Department is on the row.
+// Month is the pay period; Decision only matters on the History tab (the other tabs hold one status).
+const incentiveOrg = (dir: EmployeeDirectory, r: Row) => dir.byCode.get(r.employeeCode);
+const incentiveDepartment = (r: Row) => r.department;
+const MONTH_FILTER: FilterDef<Row> = { key: 'month', label: 'Months', get: (r) => `${r.year}-${String(r.month).padStart(2, '0')}`, format: formatMonthKey, sort: 'desc' };
+const QUEUE_FILTERS: FilterDef<Row>[] = [MONTH_FILTER];
+const HISTORY_FILTERS: FilterDef<Row>[] = [MONTH_FILTER, { key: 'status', label: 'Decisions', get: (r) => r.status, format: (v) => LABEL[v] ?? v }];
 
 const reasonFields: FieldDef[] = [{ name: 'reason', label: 'Reason', type: 'textarea', required: true, placeholder: 'What needs to be corrected?' }];
 
@@ -63,10 +74,13 @@ export default function IncentiveApprovalPage() {
     return () => clearTimeout(t);
   }, [load]);
 
-  const approvable = useMemo(() => rows.filter((r) => !r.blockedReason), [rows]);
-  const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
+  const f = useApprovalFilters(rows, incentiveOrg, tab === 'history' ? HISTORY_FILTERS : QUEUE_FILTERS, incentiveDepartment);
+  // Select-all and the bulk actions only cover rows still visible after filtering.
+  const approvable = useMemo(() => f.filtered.filter((r) => !r.blockedReason), [f.filtered]);
+  const picked = useMemo(() => f.filtered.filter((r) => selected.has(r.id)), [f.filtered, selected]);
   const pickedTotal = picked.reduce((s, r) => s + r.total, 0);
   const allTotal = rows.reduce((s, r) => s + r.total, 0);
+  const shownTotal = f.filtered.reduce((s, r) => s + r.total, 0);
   const periods = [...new Set(rows.map((r) => `${MONTHS[r.month - 1]} ${r.year}`))];
 
   const toggle = (id: number) => setSelected((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -148,13 +162,15 @@ export default function IncentiveApprovalPage() {
           <EmptyState compact title={tab === 'hold' ? 'Nothing on hold' : tab === 'pending' ? 'Nothing waiting' : 'No decisions yet'}
             description={tab === 'hold' ? 'Rows you put on hold appear here so you can approve them later.' : tab === 'pending' ? 'When HR sends incentives for approval from Workforce → Benefits they appear here.' : 'Approved, held and returned incentives will be listed here.'} />
         ) : (
+          <>
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
                   {tab !== 'history' && (
                     <th className={th} style={{ width: 40 }}>
-                      <Checkbox aria-label="Select all" checked={allSelected} indeterminate={selected.size > 0}
+                      <Checkbox aria-label="Select all" checked={allSelected} indeterminate={picked.length > 0 && !allSelected}
                         onChange={(c) => setSelected(c ? new Set(approvable.map((r) => r.id)) : new Set())} />
                     </th>
                   )}
@@ -170,7 +186,10 @@ export default function IncentiveApprovalPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {f.filtered.length === 0 && (
+                  <tr><td colSpan={10} className="px-3 py-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>No rows match the filters.</td></tr>
+                )}
+                {f.filtered.map((r) => (
                   <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border-main)', opacity: r.blockedReason ? 0.7 : 1 }}>
                     {tab !== 'history' && (
                       <td className="px-3 py-2.5" title={r.blockedReason ?? undefined}>
@@ -206,14 +225,15 @@ export default function IncentiveApprovalPage() {
               {tab !== 'history' && (
                 <tfoot>
                   <tr className="border-t font-semibold" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                    <td colSpan={8} className="px-3 py-2.5 text-right text-xs uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Queue total</td>
-                    <td className={num} style={{ color: 'var(--text-primary)' }}>{money(allTotal)}</td>
+                    <td colSpan={8} className="px-3 py-2.5 text-right text-xs uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{f.activeCount > 0 ? 'Filtered total' : 'Queue total'}</td>
+                    <td className={num} style={{ color: 'var(--text-primary)' }}>{money(shownTotal)}</td>
                     <td />
                   </tr>
                 </tfoot>
               )}
             </table>
           </div>
+          </>
         )}
       </SectionCard>
 

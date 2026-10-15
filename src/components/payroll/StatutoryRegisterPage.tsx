@@ -10,6 +10,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from './orgFilterDefs';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 
@@ -49,6 +52,12 @@ const REGISTER_LABELS = { payable: 'Payable', hold: 'On Hold' };
 const REGISTER_TONES = { payable: 'success', hold: 'warning' } as const;
 const getRegisterBucket = (r: RegisterRow) => (['OK', 'PROCESSED'].includes(r.status.toUpperCase()) ? 'payable' : r.status);
 
+// Department and Unit come on the register row; Designation and Employee Type are added from the directory.
+const REGISTER_ROW_FILTERS: FilterDef<RegisterRow>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.department },
+  { key: 'unit', label: 'Units', get: (r) => r.unit },
+];
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export default function StatutoryRegisterPage({ type, title, hasEmployerShare }: {
@@ -64,6 +73,12 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
 
   const registerRows = useMemo(() => data?.rows ?? [], [data]);
   const tabs = useStatusTabs(registerRows, getRegisterBucket, { statuses: REGISTER_BUCKETS, labels: REGISTER_LABELS, tones: REGISTER_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...REGISTER_ROW_FILTERS, ...orgFilterDefs<RegisterRow>(dir, (r) => dir.byId.get(r.employeeId), ['designation', 'employeeType'])],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -183,7 +198,8 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
             <StatusFilterTabs tabs={tabs} />
             <DataTable
               columns={columns}
-              data={tabs.filtered}
+              data={f.filtered}
+              filters={f.controls}
               emptyMessage={tabs.value ? `No ${REGISTER_LABELS[tabs.value as keyof typeof REGISTER_LABELS]?.toLowerCase() ?? tabs.value} lines in this run.` : 'No payroll lines in this run.'}
             />
             {data.rows.length > 0 && (

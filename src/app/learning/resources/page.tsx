@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Resource { id: number; name: string; resourceType: string | null; quantity: number; status: string; venueId: number | null; serialNumber: string | null; }
 
@@ -28,6 +29,10 @@ const RESOURCE_STATUSES = ['AVAILABLE', 'BOOKED', 'MAINTENANCE', 'RETIRED'];
 const RESOURCE_TONES = { maintenance: 'warning', retired: 'neutral' } as const;
 const getResourceStatus = (r: Resource) => r.status;
 
+const RESOURCE_FILTERS: FilterDef<Resource>[] = [
+  { key: 'type', label: 'Types', get: (r) => r.resourceType },
+];
+
 export default function ResourcesPage() {
   const [records, setRecords] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +44,7 @@ export default function ResourcesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(records, getResourceStatus, { statuses: RESOURCE_STATUSES, tones: RESOURCE_TONES });
+  const f = useTableFilters(tabs.filtered, RESOURCE_FILTERS);
 
   useEffect(() => {
     let mounted = true;
@@ -103,7 +109,7 @@ export default function ResourcesPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <StatusFilterTabs tabs={tabs} />
-      <DataTable variant="card" clientPaging columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${tabs.value} resources.` : 'No resources found.'} onEdit={(row) => {
+      <DataTable variant="card" clientPaging columns={columns} data={f.filtered} loading={loading} filters={f.controls} emptyMessage={tabs.value ? `No ${tabs.value} resources.` : 'No resources found.'} onEdit={(row) => {
         setEditingId(row.id);
         setInitialValues({ name: row.name, resourceType: row.resourceType ?? '', venueId: row.venueId ?? '', serialNumber: row.serialNumber ?? '', quantity: row.quantity, status: row.status });
         setModalOpen(true);

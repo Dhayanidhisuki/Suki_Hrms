@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Program {
   id: number;
@@ -64,6 +65,12 @@ const fields: FieldDef[] = [
   { name: 'refresherFrequency', label: 'Refresher Frequency', type: 'text' },
 ];
 
+const PROGRAM_FILTERS: FilterDef<Program>[] = [
+  { key: 'category', label: 'Categories', get: (r) => r.category },
+  { key: 'type', label: 'Types', get: (r) => r.type },
+  { key: 'method', label: 'Methods', get: (r) => r.method },
+];
+
 export default function TrainingProgramsPage() {
   const [records, setRecords] = useState<Program[]>([]);
   const [competencies, setCompetencies] = useState<{ id: number; name: string }[]>([]);
@@ -75,6 +82,8 @@ export default function TrainingProgramsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const f = useTableFilters(records, PROGRAM_FILTERS);
 
   useEffect(() => {
     let mounted = true;
@@ -197,8 +206,8 @@ export default function TrainingProgramsPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <SectionCard title="Programs" count={loading ? undefined : records.length} flush>
-        <DataTable variant="card" columns={columns} data={records} loading={loading} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
+      <SectionCard title="Programs" count={loading ? undefined : f.filtered.length} flush>
+        <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} filters={f.controls} onEdit={handleEdit} onDelete={(row) => setDeleteId(row.id)} />
       </SectionCard>
 
       <FormModal

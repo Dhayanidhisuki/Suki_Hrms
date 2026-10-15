@@ -9,6 +9,7 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Button, DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface OnDutyRow {
@@ -67,6 +68,10 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const ONDUTY_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const ONDUTY_FILTER_DEFS: FilterDef<OnDutyRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
+  { key: 'duration', label: 'Durations', get: (r) => r.durationType ?? 'full_day', format: (v) => DURATION_LABEL[v] ?? v },
+];
 const getOnDutyStatus = (r: { status: string }) => r.status;
 
 function OnDutyPageInner() {
@@ -78,6 +83,7 @@ function OnDutyPageInner() {
   const [formDurationType, setFormDurationType] = useState('full_day');
   const toast = useToast();
   const tabs = useStatusTabs(records, getOnDutyStatus, { statuses: ONDUTY_STATUSES, labels: STATUS_LABEL });
+  const f = useTableFilters(tabs.filtered, ONDUTY_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -192,11 +198,14 @@ function OnDutyPageInner() {
       />
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} On-Duty applications.` : 'No On-Duty applications yet.'}
           highlightKey={openId}

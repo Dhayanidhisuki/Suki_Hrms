@@ -12,6 +12,8 @@ import { ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, Lo
 import { DataTable, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -603,7 +605,7 @@ export default function DailyAttendancePage() {
   const lateCount = records.filter((r) => r.lateMinutes > 0).length;
   const lateMinutesTotal = records.reduce((a, r) => a + r.lateMinutes, 0);
 
-  const filteredRecords = useMemo(() => {
+  const statusFilteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter(
       (r) =>
@@ -611,6 +613,39 @@ export default function DailyAttendancePage() {
         (!q || fullName(r.employee).toLowerCase().includes(q) || r.employee.employeeCode.toLowerCase().includes(q))
     );
   }, [records, statusFilter, search, needsOutPunch]);
+
+  // Dropdown filters compose with the status legend + search above: Department /
+  // Designation / Employee Type come from the employee directory (rows carry only
+  // an employee id), Shift from the row, Exceptions are overlapping flags.
+  const directory = useEmployeeDirectory();
+  const hasDirectory = directory.byId.size > 0;
+  const filterDefs = useMemo<FilterDef<AttendanceRow>[]>(() => {
+    const org = (r: AttendanceRow) => directory.byId.get(r.employeeId);
+    return [
+      ...(hasDirectory
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<AttendanceRow>[])
+        : []),
+      { key: 'shift', label: 'Shifts', get: (r) => r.shiftMaster?.name },
+      {
+        key: 'exceptions',
+        label: 'Exceptions',
+        options: [
+          { value: 'late', label: 'Late', test: (r) => r.lateMinutes > 0 },
+          { value: 'early', label: 'Early Out', test: (r) => r.earlyOutMinutes > 0 },
+          { value: 'lom', label: 'LOM', test: (r) => r.lomMinutes > 0 },
+          { value: 'ot', label: 'OT', test: (r) => r.otMinutesCalculated > 0 || r.otPayableMinutes > 0 },
+          { value: 'missing', label: 'Missing Punch', test: (r) => r.status === 'MissingPunch' || !r.inTime !== !r.outTime },
+          { value: 'manual', label: 'Manual override', test: (r) => !!r.metricsManual },
+        ],
+      },
+    ];
+  }, [directory, hasDirectory]);
+  const tableFilters = useTableFilters(statusFilteredRecords, filterDefs);
+  const filteredRecords = tableFilters.filtered;
   const filteredStatuses = new Set(filteredRecords.map((r) => r.status));
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -876,8 +911,9 @@ export default function DailyAttendancePage() {
   const clearFilters = () => {
     setStatusFilter('');
     setSearch('');
+    tableFilters.reset();
   };
-  const filtering = !!statusFilter || !!search.trim();
+  const filtering = !!statusFilter || !!search.trim() || tableFilters.activeCount > 0;
 
   const legendButton = (key: string, label: string, count: number, color?: string) => {
     const active = statusFilter === key || (key === '' && !statusFilter);
@@ -1039,6 +1075,7 @@ export default function DailyAttendancePage() {
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search by name or employee code"
+        filters={tableFilters.controls}
         onEdit={handleEdit}
         selectedKeys={visibleSelectedIds}
         onToggleRow={toggleRow}

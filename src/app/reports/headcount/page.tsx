@@ -9,7 +9,9 @@
 
 import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
 import { Button, KPICard, KPIGrid, PageHeader, SectionCard, SearchableSelect, useToast } from '@/components/ui';
-import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard } from '@/components/ui/ReportCharts';
+import { ReportTreemap } from '@/components/ui/ReportRanked';
+import { ReportLollipopChart, ReportPieChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 
@@ -77,10 +79,19 @@ export default function HeadcountReportPage() {
 
   const handleExport = () => { downloadUrl('/api/reports/headcount?format=csv'); };
 
-  const deptChartData = useMemo(
-    () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, count: d.count })),
-    [data]
-  );
+  // A treemap stays readable up to ~12 tiles: past that, the smallest
+  // departments fold into one "Other" tile (the full list is in the table below).
+  const deptChartData = useMemo(() => {
+    const sorted = (data?.byDepartment ?? [])
+      .map((d) => ({ name: d.department, count: d.count }))
+      .sort((a, b) => b.count - a.count);
+    if (sorted.length <= 12) return sorted;
+    const rest = sorted.slice(11);
+    return [
+      ...sorted.slice(0, 11),
+      { name: `Other (${rest.length} departments)`, count: rest.reduce((s, d) => s + d.count, 0) },
+    ];
+  }, [data]);
   const genderDonutData = useMemo(
     () => (data?.byGender ?? []).map((g) => ({ name: g.gender, value: g.count })),
     [data]
@@ -191,14 +202,14 @@ export default function HeadcountReportPage() {
           </KPIGrid>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <ReportChartCard title="Headcount by Department">
-              <ReportBarChart data={deptChartData} horizontal xKey="name" yKey="count" seriesName="Employees" />
+              <ReportTreemap data={deptChartData} labelKey="name" valueKey="count" />
             </ReportChartCard>
             <ReportChartCard title="Headcount by Gender">
-              <ReportDonutChart data={genderDonutData} centerSubtext="employees" />
+              <ReportPieChart data={genderDonutData} nameKey="name" valueKey="value" centerText="employees" shades />
             </ReportChartCard>
           </div>
           <ReportChartCard title="Headcount by Employee Type" height={220}>
-            <ReportBarChart data={employeeTypeChartData} xKey="name" yKey="count" seriesName="Employees" />
+            <ReportLollipopChart data={employeeTypeChartData} xKey="name" yKey="count" seriesName="Employees" />
           </ReportChartCard>
           {renderBreakdown('By Department', data.byDepartment as Array<{ [key: string]: string | number }>, 'Department')}
           {renderBreakdown('By Employee Type', data.byEmployeeType as Array<{ [key: string]: string | number }>, 'EmployeeType')}

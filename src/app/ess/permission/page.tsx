@@ -10,6 +10,7 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 
 interface PermissionRow {
@@ -32,6 +33,9 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: 'Rejected',
 };
 const PERMISSION_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const PERMISSION_FILTER_DEFS: FilterDef<PermissionRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+];
 const getPermissionStatus = (r: { status: string }) => r.status;
 
 function formatWallClockTime(iso: string | null): string {
@@ -79,6 +83,7 @@ function PermissionRequestsInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
   const tabs = useStatusTabs(records, getPermissionStatus, { statuses: PERMISSION_STATUSES, labels: STATUS_LABEL });
+  const f = useTableFilters(tabs.filtered, PERMISSION_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -171,11 +176,14 @@ function PermissionRequestsInner() {
       )}
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           highlightKey={highlightKey}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} permission requests.` : 'No permission requests yet.'}

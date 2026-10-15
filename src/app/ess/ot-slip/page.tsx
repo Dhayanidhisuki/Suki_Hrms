@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { Button, DataTable, EmptyState, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 
 interface OTRecord {
@@ -34,6 +35,14 @@ const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => {
 function monthLabel(year: number, month: number) {
   return `${new Date(2000, month - 1, 1).toLocaleString('default', { month: 'long' })} ${year}`;
 }
+
+const OT_TYPE_LABEL: Record<string, string> = { REGULAR: 'Regular OT', HOLIDAY: 'Holiday OT', WEEKEND: 'Weekend OT' };
+const OT_STATUS_LABEL: Record<string, string> = { APPROVED: 'Approved', PENDING: 'Pending', REJECTED: 'Rejected' };
+// The month/year pickers already scope the list, so only type and status are added.
+const OT_FILTER_DEFS: FilterDef<OTRecord>[] = [
+  { key: 'otType', label: 'OT Types', get: (r) => r.otType, format: (v) => OT_TYPE_LABEL[v] ?? v },
+  { key: 'status', label: 'Statuses', get: (r) => r.status, format: (v) => OT_STATUS_LABEL[v] ?? v },
+];
 
 export default function OTSlipPage() {
   const [records, setRecords] = useState<OTRecord[]>([]);
@@ -72,6 +81,8 @@ export default function OTSlipPage() {
       setSelectedRecord(record ?? null);
     }
   }, [selectedId, records]);
+
+  const f = useTableFilters(records, OT_FILTER_DEFS);
 
   const getOTTypeLabel = (type: string) => {
     switch (type) {
@@ -224,17 +235,20 @@ export default function OTSlipPage() {
           <EmptyState title={`No OT records for ${monthLabel(year, month)}.`} />
         </SectionCard>
       ) : (
-        <DataTable
-          variant="card"
-          columns={columns}
-          data={records}
-          emptyMessage="No OT records."
-          renderRowActions={(row) => (
-            <Button size="xs" variant="secondary" onClick={() => setSelectedId(row.id)}>
-              View
-            </Button>
-          )}
-        />
+        <div>
+          <div className="mb-3 flex flex-wrap items-center gap-2">{f.controls}</div>
+          <DataTable
+            variant="card"
+            columns={columns}
+            data={f.filtered}
+            emptyMessage="No OT records."
+            renderRowActions={(row) => (
+              <Button size="xs" variant="secondary" onClick={() => setSelectedId(row.id)}>
+                View
+              </Button>
+            )}
+          />
+        </div>
       )}
     </div>
   );

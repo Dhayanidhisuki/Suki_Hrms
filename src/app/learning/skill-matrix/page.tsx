@@ -7,6 +7,7 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface SkillLevel {
   id: number;
@@ -51,6 +52,12 @@ interface MatrixResponse {
   };
 }
 
+// Department / designation / location already refetch from the server; these two slice the loaded rows.
+const MATRIX_FILTERS: FilterDef<MatrixRow>[] = [
+  { key: 'category', label: 'Categories', get: (r) => r.category },
+  { key: 'itemType', label: 'Types', get: (r) => r.itemType },
+];
+
 const views = [
   { label: 'Employee-wise', value: 'employee' },
   { label: 'Department-wise', value: 'department' },
@@ -89,6 +96,7 @@ export default function SkillMatrixPage() {
   const [editingRow, setEditingRow] = useState<MatrixRow | null>(null);
 
   const tabs = useStatusTabs(records, getGapStatus, { statuses: GAP_STATUSES, tones: GAP_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, MATRIX_FILTERS);
 
   useEffect(() => {
     const loadLevels = async () => {
@@ -319,11 +327,11 @@ export default function SkillMatrixPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <StatusFilterTabs tabs={tabs} />
-      <SectionCard title="Skill Gaps" count={loading ? undefined : tabs.filtered.length} flush>
+      <SectionCard title="Skill Gaps" count={loading ? undefined : f.filtered.length} flush>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${tabs.value} skill gaps.` : undefined}
           onEdit={handleEdit}
@@ -364,6 +372,7 @@ export default function SkillMatrixPage() {
                   placeholder="All Locations"
                 />
               </div>
+              {f.controls}
               <Checkbox
                 checked={myTeam}
                 onChange={(c) => setMyTeam(c)}

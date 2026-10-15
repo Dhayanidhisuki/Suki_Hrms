@@ -5,9 +5,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast } from '@/components/ui';
+import { useTableFilters } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface SummaryData {
   run: { id: number; year: number; month: number; status: string };
@@ -23,6 +26,8 @@ interface PayrollRun {
   month: number;
   status: string;
 }
+
+type HoldRow = SummaryData['holdReasons'][number];
 
 export default function PayrollSummaryPage() {
   return (
@@ -41,6 +46,15 @@ function PayrollSummaryContent() {
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // On-hold rows carry the employee code; org dimensions resolve through the directory by code.
+  const dir = useEmployeeDirectory();
+  const holdRows = useMemo(() => summary?.holdReasons ?? [], [summary]);
+  const holdDefs = useMemo(
+    () => orgFilterDefs<HoldRow>(dir, (h) => dir.byCode.get(h.employeeCode), ['department', 'designation']),
+    [dir],
+  );
+  const hf = useTableFilters(holdRows, holdDefs);
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -224,6 +238,7 @@ function PayrollSummaryContent() {
           {/* Hold Reasons */}
           {summary.holdReasons.length > 0 && (
             <SectionCard title="On Hold" count={summary.holdReasons.length} flush>
+              {holdDefs.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 py-2">{hf.controls}</div>}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -234,7 +249,7 @@ function PayrollSummaryContent() {
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.holdReasons.map((h, i) => (
+                    {hf.filtered.map((h, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{h.employeeCode}</td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{h.name}</td>

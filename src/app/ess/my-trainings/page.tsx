@@ -13,6 +13,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert, Button, Checkbox, DataTable, FormModal, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs, statusTone, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface ScheduleLite {
   id: number;
@@ -132,6 +133,22 @@ const TRAINING_REQUEST_STATUSES = ['SUBMITTED', 'RETURNED', 'PLANNED', 'APPROVED
 const TRAINING_PILL_TONES = { nominated: 'warning', returned: 'warning', planned: 'default', cancelled: 'neutral' } as const;
 const getTrainingStatus = (r: { status: string }) => r.status;
 
+const NOMINATION_FILTER_DEFS: FilterDef<NominationRow>[] = [
+  { key: 'program', label: 'Programs', get: (r) => r.schedule?.trainingProgram?.name ?? r.schedule?.title },
+  { key: 'method', label: 'Methods', get: (r) => r.schedule?.method },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.schedule?.scheduledDate), format: formatMonthKey, sort: 'desc' },
+];
+const REQUEST_FILTER_DEFS: FilterDef<TrainingRequest>[] = [
+  { key: 'priority', label: 'Priorities', get: (r) => r.priority },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.createdAt), format: formatMonthKey, sort: 'desc' },
+];
+const HISTORY_FILTER_DEFS: FilterDef<HistoryRow>[] = [
+  { key: 'program', label: 'Programs', get: (r) => r.programName },
+  { key: 'method', label: 'Methods', get: (r) => r.method },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.scheduledDate), format: formatMonthKey, sort: 'desc' },
+  { key: 'result', label: 'Results', get: (r) => r.result },
+];
+
 function TrainingStatusBadge({ status }: { status: string }) {
   return <StatusBadge tone={STATUS_TONE[status] ?? statusTone(status)} dot>{status}</StatusBadge>;
 }
@@ -141,6 +158,9 @@ export default function MyTrainingsPage() {
   const [loading, setLoading] = useState(true);
   const nominationTabs = useStatusTabs(data.nominations, getTrainingStatus, { statuses: NOMINATION_STATUSES, tones: TRAINING_PILL_TONES });
   const requestTabs = useStatusTabs(data.myRequests, getTrainingStatus, { statuses: TRAINING_REQUEST_STATUSES, tones: TRAINING_PILL_TONES });
+  const nominationFilters = useTableFilters(nominationTabs.filtered, NOMINATION_FILTER_DEFS);
+  const requestFilters = useTableFilters(requestTabs.filtered, REQUEST_FILTER_DEFS);
+  const historyFilters = useTableFilters(data.history, HISTORY_FILTER_DEFS);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checkingIn, setCheckingIn] = useState<number | null>(null);
@@ -677,11 +697,14 @@ export default function MyTrainingsPage() {
 
       <section>
         <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Upcoming & Pending</h2>
-        <StatusFilterTabs tabs={nominationTabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={nominationTabs} className="" />
+          {nominationFilters.controls}
+        </div>
         <DataTable
           variant="card"
           columns={nominationColumns}
-          data={nominationTabs.filtered}
+          data={nominationFilters.filtered}
           loading={loading}
           emptyMessage={nominationTabs.value ? `No ${nominationTabs.value} nominations.` : 'No training nominations yet.'}
         />
@@ -690,11 +713,14 @@ export default function MyTrainingsPage() {
       {data.myRequests.length > 0 && (
         <section>
           <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>My Training Requests</h2>
-          <StatusFilterTabs tabs={requestTabs} />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <StatusFilterTabs tabs={requestTabs} className="" />
+            {requestFilters.controls}
+          </div>
           <DataTable
             variant="card"
             columns={requestColumns}
-            data={requestTabs.filtered}
+            data={requestFilters.filtered}
             loading={loading}
             emptyMessage={requestTabs.value ? `No ${requestTabs.value} requests.` : 'No requests yet.'}
           />
@@ -703,10 +729,11 @@ export default function MyTrainingsPage() {
 
       <section>
         <h2 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Training History</h2>
+        {data.history.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2">{historyFilters.controls}</div>}
         <DataTable
           variant="card"
           columns={historyColumns}
-          data={data.history}
+          data={historyFilters.filtered}
           loading={loading}
           emptyMessage="No completed trainings yet."
         />

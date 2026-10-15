@@ -11,6 +11,9 @@
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface LeaveRow {
@@ -27,6 +30,14 @@ interface LeaveRow {
 
 const rejectFields: FieldDef[] = [
   { name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true },
+];
+
+// Department / Designation / Employee Type come from the employee directory;
+// Leave Type and Month (of the leave's start date) come from the row.
+const leaveOrg = (dir: EmployeeDirectory, r: LeaveRow) => dir.byId.get(r.employee.id);
+const LEAVE_FILTERS: FilterDef<LeaveRow>[] = [
+  { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveMaster.name },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
 ];
 
 const histTone = (status: string | null | undefined): BadgeTone =>
@@ -76,6 +87,7 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
   const [actioned, setActioned] = useState<Record<number, string>>({});
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const f = useApprovalFilters(records, leaveOrg, LEAVE_FILTERS);
 
   if (!visible) return null;
 
@@ -166,12 +178,13 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
       count={loading ? undefined : records.length}
       flush
     >
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
       <DataTable
         variant="card"
         columns={[...columns, outcomeColumn]}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="Nothing pending here."
+        emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : 'Nothing pending here.'}
         highlightKey={highlightKey}
         renderRowActions={(row) => actioned[row.id] ? (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
@@ -237,6 +250,7 @@ const getLeaveStatus = (r: LeaveRow) => r.status;
 function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useLeaveQueue('actioned');
   const tabs = useStatusTabs(records, getLeaveStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
+  const f = useApprovalFilters(tabs.filtered, leaveOrg, LEAVE_FILTERS);
   if (!visible) return null;
 
   const columns: Column<LeaveRow>[] = [
@@ -259,10 +273,11 @@ function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <div className="px-4 pt-3">
-        <StatusFilterTabs tabs={tabs} />
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} leave requests.` : 'You have not actioned any leave requests yet.'} highlightKey={highlightKey} />
+      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No requests match the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} leave requests.` : 'You have not actioned any leave requests yet.'} highlightKey={highlightKey} />
     </SectionCard>
   );
 }

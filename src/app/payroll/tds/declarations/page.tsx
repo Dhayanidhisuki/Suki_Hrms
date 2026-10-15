@@ -5,9 +5,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Button, DataTable, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface Declaration {
   id: number;
@@ -45,6 +48,22 @@ const columns: Column<Declaration>[] = [
 
 const DECLARATION_STATUSES = ['pending_hr', 'approved', 'rejected'];
 const getDeclarationStatus = (d: Declaration) => d.status;
+const claimed = (v: string) => Number(v) > 0;
+const DECLARATION_FILTERS: FilterDef<Declaration>[] = [
+  { key: 'regime', label: 'Regimes', get: (d) => d.regime, format: (v) => v.replace(/_/g, ' ') },
+  { key: 'financialYear', label: 'Financial Years', width: 'w-48', get: (d) => d.financialYear, format: (v) => `FY ${v}-${String(Number(v) + 1).slice(2)}`, sort: 'desc' },
+  {
+    key: 'section',
+    label: 'Sections Claimed',
+    width: 'w-52',
+    options: [
+      { value: '80c', label: 'Section 80C', test: (d) => claimed(d.section80C) },
+      { value: '80d', label: 'Section 80D', test: (d) => claimed(d.section80D) },
+      { value: 'hra', label: 'HRA exemption', test: (d) => claimed(d.hraExemption) },
+      { value: 'other', label: 'Other income', test: (d) => claimed(d.otherIncome) },
+    ],
+  },
+];
 
 export default function TdsDeclarationsPage() {
   const toast = useToast();
@@ -55,6 +74,12 @@ export default function TdsDeclarationsPage() {
   const [rejectReason, setRejectReason] = useState('');
 
   const tabs = useStatusTabs(records, getDeclarationStatus, { statuses: DECLARATION_STATUSES, initial: 'pending_hr' });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(
+    () => [...orgFilterDefs<Declaration>(dir, (d) => dir.byId.get(d.employeeId), ['department', 'designation']), ...DECLARATION_FILTERS],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -124,7 +149,8 @@ export default function TdsDeclarationsPage() {
       <StatusFilterTabs tabs={tabs} />
       <DataTable
         variant="card"
-        data={tabs.filtered}
+        data={f.filtered}
+        filters={f.controls}
         columns={columns}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} declarations` : 'No declarations submitted'}

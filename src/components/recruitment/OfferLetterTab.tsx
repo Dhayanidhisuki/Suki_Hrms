@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface TemplateOption { id: number; templateName: string; }
@@ -18,7 +19,7 @@ interface OfferRow {
   proposedSalary: number;
   joiningDate: string | null;
   employmentType: string | null;
-  candidate: { id: number; firstName: string; lastName: string; };
+  candidate: { id: number; firstName: string; lastName: string; department?: { name: string } | null; designation?: { name: string } | null };
   offerTemplate: { id: number; templateName: string } | null;
   sentAt: string | null;
   acceptedAt: string | null;
@@ -29,6 +30,12 @@ interface OfferRow {
 const OFFER_STATUSES = ['Draft', 'Pending Offer', 'Generated', 'Sent', 'Accepted', 'Rejected', 'Expired', 'Closed'];
 const OFFER_TONES = { Draft: 'neutral', 'Pending Offer': 'warning', Generated: 'default', Sent: 'warning', Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral' } as const;
 const getOfferStatus = (o: OfferRow) => o.status;
+const OFFER_FILTERS: FilterDef<OfferRow>[] = [
+  { key: 'month', label: 'Months', get: (o) => monthKey(o.createdAt), format: formatMonthKey, sort: 'desc' },
+  { key: 'department', label: 'Departments', get: (o) => o.candidate?.department?.name },
+  { key: 'designation', label: 'Designations', get: (o) => o.candidate?.designation?.name },
+  { key: 'employmentType', label: 'Employment Types', get: (o) => o.employmentType },
+];
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
@@ -38,6 +45,7 @@ export default function OfferLetterTab() {
   const toast = useToast();
   const [offers, setOffers] = useState<OfferRow[]>([]);
   const tabs = useStatusTabs(offers, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES });
+  const f = useTableFilters(tabs.filtered, OFFER_FILTERS);
   const [loading, setLoading] = useState(true);
   const [candidates, setCandidates] = useState<CandidateOption[]>([]);
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
@@ -147,10 +155,11 @@ export default function OfferLetterTab() {
       </div>
 
       <StatusFilterTabs tabs={tabs} className="mb-0" />
+      <div className="flex flex-wrap items-center gap-2">{f.controls}</div>
 
       <DataTable
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} offer letters.` : undefined}
         renderRowActions={(row) => (

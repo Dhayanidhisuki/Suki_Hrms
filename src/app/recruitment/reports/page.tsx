@@ -5,9 +5,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { DataTable, PageHeader, StatusBadge, statusTone, Tabs, useToast, type Column as TableColumn } from '@/components/ui';
-import { ReportChartCard, ReportBarChart, ReportDonutChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { ReportChartCard, ReportBulletChart, ReportDonutChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
+import { ReportLollipopChart, ReportPieChart, ReportRadialChart } from '@/components/ui/ReportVariety';
 
 const REPORT_TABS = [
   { key: 'pipeline', label: 'Applicant Pipeline' },
@@ -94,21 +97,25 @@ function groupLabel(row: Record<string, unknown>, key: string): string {
   return String(v);
 }
 
+/** Part-of-whole drawings; each falls back to a ranked list past 6 categories (a pie of 9 slices says nothing). */
+type PartKind = 'donut' | 'pie' | 'radial' | 'share';
+
 type ChartConfig =
-  | { type: 'bar'; groupBy: string; horizontal?: boolean }
-  | { type: 'avgBar'; groupBy: string; valueKey: string; horizontal?: boolean }
-  | { type: 'donut'; groupBy: string }
+  | { type: 'ranked'; groupBy: string }
+  | { type: 'avgLollipop'; groupBy: string; valueKey: string; unit: string }
+  | { type: 'avgBullet'; groupBy: string; valueKey: string }
+  | { type: 'part'; groupBy: string; kind: PartKind }
   | { type: 'grouped'; xKey: string; series: { key: string; name: string }[] };
 
 const CHART_CONFIG: Partial<Record<ReportKey, ChartConfig>> = {
-  pipeline: { type: 'bar', groupBy: 'status' },
-  'time-to-hire': { type: 'avgBar', groupBy: 'department', valueKey: 'daysToHire' },
-  'sla-breach': { type: 'bar', groupBy: 'stage', horizontal: true },
-  'offer-acceptance': { type: 'donut', groupBy: 'status' },
-  rejection: { type: 'donut', groupBy: 'reason' },
-  'interviewer-perf': { type: 'avgBar', groupBy: 'interviewer', valueKey: 'totalScore', horizontal: true },
-  joining: { type: 'donut', groupBy: 'joiningStatus' },
-  bgv: { type: 'donut', groupBy: 'status' },
+  pipeline: { type: 'ranked', groupBy: 'status' },
+  'time-to-hire': { type: 'avgLollipop', groupBy: 'department', valueKey: 'daysToHire', unit: 'days' },
+  'sla-breach': { type: 'part', groupBy: 'stage', kind: 'radial' },
+  'offer-acceptance': { type: 'part', groupBy: 'status', kind: 'donut' },
+  rejection: { type: 'part', groupBy: 'reason', kind: 'pie' },
+  'interviewer-perf': { type: 'avgBullet', groupBy: 'interviewer', valueKey: 'totalScore' },
+  joining: { type: 'part', groupBy: 'joiningStatus', kind: 'donut' },
+  bgv: { type: 'part', groupBy: 'status', kind: 'share' },
 };
 
 function formatValue(row: Record<string, unknown>, key: string): string {
@@ -124,6 +131,28 @@ function formatValue(row: Record<string, unknown>, key: string): string {
   }
   return String(v);
 }
+
+type DataRow = Record<string, unknown>;
+const pick = (r: DataRow, ...path: string[]): string => {
+  let v: unknown = r;
+  for (const k of path) v = v && typeof v === 'object' ? (v as DataRow)[k] : undefined;
+  return v === null || v === undefined ? '' : String(v);
+};
+const monthOf = (...paths: string[][]) => (r: DataRow) => monthKey(paths.map((p) => pick(r, ...p)).find(Boolean) ?? '');
+const monthDef = (...paths: string[][]): FilterDef<DataRow> => ({ key: 'month', label: 'Months', get: monthOf(...paths), format: formatMonthKey, sort: 'desc' });
+const valueDef = (key: string, label: string, ...path: string[]): FilterDef<DataRow> => ({ key, label, get: (r) => pick(r, ...path) });
+
+/** Dropdowns per report — each report returns its own record shape, so the dimensions differ. */
+const REPORT_FILTERS: Record<ReportKey, FilterDef<DataRow>[]> = {
+  pipeline: [monthDef(['createdAt']), valueDef('department', 'Departments', 'department', 'name'), valueDef('designation', 'Designations', 'designation', 'name'), valueDef('source', 'Sources', 'sourceChannel', 'channelName'), valueDef('stage', 'Stages', 'currentStatus', 'statusName')],
+  'time-to-hire': [monthDef(['joinedAt']), valueDef('department', 'Departments', 'department'), valueDef('designation', 'Designations', 'designation')],
+  'sla-breach': [valueDef('stage', 'Stages', 'stage')],
+  'offer-acceptance': [monthDef(['createdAt']), valueDef('status', 'Statuses', 'status')],
+  rejection: [monthDef(['rejectedAt']), valueDef('department', 'Departments', 'department'), valueDef('designation', 'Designations', 'designation')],
+  'interviewer-perf': [monthDef(['calculatedAt']), valueDef('interviewer', 'Interviewers', 'interviewer'), valueDef('result', 'Results', 'result'), valueDef('recommendation', 'Recommendations', 'recommendation')],
+  joining: [monthDef(['actualJoiningDate'], ['joiningDate'], ['createdAt']), valueDef('department', 'Departments', 'candidate', 'department', 'name'), valueDef('designation', 'Designations', 'candidate', 'designation', 'name')],
+  bgv: [monthDef(['performedAt'], ['createdAt']), valueDef('step', 'BGV Steps', 'bgvStep', 'stepName'), valueDef('status', 'Statuses', 'status')],
+};
 
 /** Report rows come back as arbitrary records — give each a stable id for DataTable. */
 type ReportRow = Record<string, unknown> & { id: number };
@@ -153,56 +182,92 @@ export default function RecruitmentReportsPage() {
     fetchData(activeReport);
   }, [activeReport, fetchData]);
 
+  // Dropdowns narrow the table, the chart and the record count together.
+  const f = useTableFilters(data, REPORT_FILTERS[activeReport]);
+  const rows = f.filtered;
+
   const columns = COLUMNS[activeReport];
   const chartConfig = CHART_CONFIG[activeReport];
 
-  const chart = useMemo(() => {
-    if (!chartConfig || data.length === 0) return null;
-    if (chartConfig.type === 'grouped') {
-      const xKey = chartConfig.xKey;
-      const labels = data.map((r) => groupLabel(r, xKey));
-      return (
-        <ReportGroupedBarChart
-          columns={labels}
-          series={chartConfig.series.map((s) => ({
-            name: s.name,
-            values: data.map((r) => Number(r[s.key]) || 0),
-          }))}
-        />
-      );
-    }
-    if (chartConfig.type === 'bar') {
+  // Plot height per drawing — a pie or dial wants more room than a ranked list.
+  const { chart, chartHeight } = useMemo<{ chart: ReactNode; chartHeight?: number }>(() => {
+    if (!chartConfig || rows.length === 0) return { chart: null };
+    const countBy = (key: string) => {
       const counts = new Map<string, number>();
-      for (const r of data) {
-        const label = groupLabel(r, chartConfig.groupBy);
+      for (const r of rows) {
+        const label = groupLabel(r, key);
         counts.set(label, (counts.get(label) ?? 0) + 1);
       }
-      const chartData = Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
-      return <ReportBarChart data={chartData} horizontal={chartConfig.horizontal} xKey="name" yKey="count" seriesName="Count" />;
-    }
-    if (chartConfig.type === 'avgBar') {
+      return Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
+    };
+    const averageBy = (key: string, valueKey: string) => {
       const sums = new Map<string, { total: number; n: number }>();
-      for (const r of data) {
-        const label = groupLabel(r, chartConfig.groupBy);
-        const v = Number(r[chartConfig.valueKey]) || 0;
+      for (const r of rows) {
+        const label = groupLabel(r, key);
+        const v = Number(r[valueKey]) || 0;
         const cur = sums.get(label) ?? { total: 0, n: 0 };
         cur.total += v; cur.n += 1;
         sums.set(label, cur);
       }
-      const chartData = Array.from(sums.entries()).map(([name, { total, n }]) => ({ name, avg: n ? total / n : 0 }));
-      return <ReportBarChart data={chartData} horizontal={chartConfig.horizontal} xKey="name" yKey="avg" seriesName="Average" />;
+      return Array.from(sums.entries()).map(([name, { total, n }]) => ({ name, avg: n ? total / n : 0 }));
+    };
+
+    if (chartConfig.type === 'grouped') {
+      const xKey = chartConfig.xKey;
+      const labels = rows.map((r) => groupLabel(r, xKey));
+      return {
+        chart: (
+          <ReportGroupedBarChart
+            columns={labels}
+            series={chartConfig.series.map((s) => ({
+              name: s.name,
+              values: rows.map((r) => Number(r[s.key]) || 0),
+            }))}
+          />
+        ),
+      };
     }
-    if (chartConfig.type === 'donut') {
-      const counts = new Map<string, number>();
-      for (const r of data) {
-        const label = groupLabel(r, chartConfig.groupBy);
-        counts.set(label, (counts.get(label) ?? 0) + 1);
-      }
-      const chartData = Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
-      return <ReportDonutChart data={chartData} centerSubtext="records" />;
+    if (chartConfig.type === 'ranked') {
+      return { chart: <ReportRankedList data={countBy(chartConfig.groupBy)} labelKey="name" valueKey="value" unit="record" /> };
     }
-    return null;
-  }, [chartConfig, data]);
+    if (chartConfig.type === 'avgLollipop') {
+      const unit = chartConfig.unit;
+      return {
+        chart: (
+          <ReportLollipopChart
+            data={averageBy(chartConfig.groupBy, chartConfig.valueKey)}
+            xKey="name"
+            yKey="avg"
+            seriesName="Average"
+            valueFormatter={(v) => `${Math.round(v * 10) / 10} ${unit}`}
+          />
+        ),
+      };
+    }
+    if (chartConfig.type === 'avgBullet') {
+      return {
+        chart: (
+          <ReportBulletChart
+            data={averageBy(chartConfig.groupBy, chartConfig.valueKey)}
+            xKey="name"
+            yKey="avg"
+            seriesName="Average"
+            trackName="Highest"
+            valueFormatter={(v) => String(Math.round(v * 10) / 10)}
+          />
+        ),
+      };
+    }
+    // part-of-whole
+    const chartData = countBy(chartConfig.groupBy);
+    if (chartData.length > 6) {
+      return { chart: <ReportRankedList data={chartData} labelKey="name" valueKey="value" unit="record" /> };
+    }
+    if (chartConfig.kind === 'pie') return { chart: <ReportPieChart data={chartData} centerText={`${rows.length} records`} />, chartHeight: 280 };
+    if (chartConfig.kind === 'radial') return { chart: <ReportRadialChart data={chartData} />, chartHeight: 280 };
+    if (chartConfig.kind === 'share') return { chart: <ReportShareBar data={chartData} labelKey="name" valueKey="value" /> };
+    return { chart: <ReportDonutChart data={chartData} centerSubtext="records" /> };
+  }, [chartConfig, rows]);
 
   const tableColumns: TableColumn<ReportRow>[] = columns.map((c) => ({
     key: c.key,
@@ -213,7 +278,7 @@ export default function RecruitmentReportsPage() {
       return STATUS_KEYS.has(c.key) ? <StatusBadge tone={statusTone(text)} dot>{text}</StatusBadge> : text;
     },
   }));
-  const tableData: ReportRow[] = data.map((row, i) => ({ ...row, id: i }));
+  const tableData: ReportRow[] = rows.map((row, i) => ({ ...row, id: i }));
 
   return (
     <div className="space-y-4">
@@ -224,8 +289,10 @@ export default function RecruitmentReportsPage() {
       />
 
       <div className="overflow-x-auto">
-        <Tabs<ReportKey> tabs={[...REPORT_TABS]} active={activeReport} onChange={setActiveReport} />
+        <Tabs<ReportKey> tabs={[...REPORT_TABS]} active={activeReport} onChange={(k) => { setActiveReport(k); f.reset(); }} />
       </div>
+
+      <div className="flex flex-wrap items-center gap-2">{f.controls}</div>
 
       <DataTable
         variant="card"
@@ -236,13 +303,13 @@ export default function RecruitmentReportsPage() {
       />
 
       {chart && (
-        <ReportChartCard title={REPORT_TABS.find((t) => t.key === activeReport)?.label ?? 'Chart'}>
+        <ReportChartCard title={REPORT_TABS.find((t) => t.key === activeReport)?.label ?? 'Chart'} height={chartHeight}>
           {chart}
         </ReportChartCard>
       )}
 
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-        Showing {data.length} record{data.length !== 1 ? 's' : ''}.
+        Showing {rows.length} record{rows.length !== 1 ? 's' : ''}{f.activeCount > 0 ? ` of ${data.length}` : ''}.
       </p>
     </div>
   );

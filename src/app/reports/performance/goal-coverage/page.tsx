@@ -18,6 +18,8 @@ import {
   type BadgeTone, type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Row {
   // DataTable keys rows by `id`; coverage is per employee, and an employee
@@ -153,9 +155,23 @@ export default function GoalCoverageReportPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void fetchData(); }, [fetchData]);
 
+  // Cycle / department / status / search above refetch. The missing dimensions
+  // slice the loaded rows: designation and manager from the row, employee type
+  // from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => [
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<Row>[])
+      : []),
+    { key: 'manager', label: 'Managers', get: (r) => r.reportingManager },
+  ], [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const exportExcel = () => {
-    if (rows.length === 0) return;
-    const sheet = rows.map((r) => ({
+    if (shownRows.length === 0) return;
+    const sheet = shownRows.map((r) => ({
       'Employee Code': r.employeeCode,
       'Employee Name': r.employeeName,
       Designation: r.designation ?? '',
@@ -247,7 +263,7 @@ export default function GoalCoverageReportPage() {
         eyebrow="Performance Reports"
         title="Goal Assignment Coverage"
         description="Who has goals for a cycle, who has accepted, and who has nothing yet. Counted against the employees eligible for that cycle."
-        actions={<Button variant="primary" onClick={exportExcel} disabled={rows.length === 0}>Export Excel</Button>}
+        actions={<Button variant="primary" onClick={exportExcel} disabled={shownRows.length === 0}>Export Excel</Button>}
       />
 
       {error && <Alert tone="danger" onDismiss={() => setError(null)}>{error}</Alert>}
@@ -314,7 +330,7 @@ export default function GoalCoverageReportPage() {
             </ReportChartCard>
           )}
 
-          <SectionCard title="Coverage" count={loading ? undefined : summary.shown} flush>
+          <SectionCard title="Coverage" count={loading ? undefined : tableFilters.activeCount > 0 ? shownRows.length : summary.shown} flush>
             {loading ? (
               <div className="flex justify-center p-8"><Spinner /></div>
             ) : (
@@ -322,7 +338,8 @@ export default function GoalCoverageReportPage() {
                 <DataTable
                   variant="card"
                   columns={columns}
-                  data={rows}
+                  data={shownRows}
+                  filters={tableFilters.controls}
                   loading={loading}
                   emptyMessage="No employees match these filters."
                 />

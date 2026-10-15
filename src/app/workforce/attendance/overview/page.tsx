@@ -22,6 +22,7 @@ import { SearchableSelect, useToast, StatusBadge, SummaryList, MiniBarChart, Tab
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import CompanyOverviewDashboard from './CompanyOverviewDashboard';
 
 interface EmployeeOption {
@@ -278,7 +279,7 @@ function CalendarView({ days, employeeId }: { days: DayRow[]; employeeId: number
   const leadingBlanks = Array.from({ length: firstWeekday }, (_, i) => `blank-${i}`);
 
   return (
-    <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+    <div className="card p-4">
       <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d}>{d}</div>)}
       </div>
@@ -326,7 +327,7 @@ function CalendarView({ days, employeeId }: { days: DayRow[]; employeeId: number
 
 function Stat({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
   return (
-    <div className="rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+    <div className="card px-4 py-3">
       <div className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </div>
@@ -367,6 +368,20 @@ function trailingMonths(year: number, month: number, count: number): { year: num
 }
 
 const now = new Date();
+
+/** Day-by-day exception flags for the individual view (table only — the calendar always shows the whole month). */
+const DAY_EXCEPTION_DEF: FilterDef<DayRow> = {
+  key: 'exceptions',
+  label: 'Exceptions',
+  options: [
+    { value: 'late', label: 'Late', test: (d) => d.lateMinutes > 0 },
+    { value: 'early', label: 'Early Out', test: (d) => d.earlyOutMinutes > 0 },
+    { value: 'lom', label: 'LOM', test: (d) => d.lomMinutes > 0 },
+    { value: 'ot', label: 'OT', test: (d) => d.otMinutesCalculated > 0 || d.otPayableMinutes > 0 },
+    { value: 'missing', label: 'Missing Punch', test: (d) => d.status === 'MissingPunch' || !d.inTime !== !d.outTime },
+  ],
+};
+const DAY_SHIFT_DEF: FilterDef<DayRow> = { key: 'shift', label: 'Shifts', get: (d) => d.shiftName };
 
 function OverviewInner() {
   const router = useRouter();
@@ -515,6 +530,14 @@ function OverviewInner() {
   }, [s]);
 
   const [dayView, setDayView] = useState<'table' | 'calendar'>('table');
+
+  // Table-only dropdowns. Shift is offered only when the month actually spans more than one (rotational roster).
+  const dayRows = useMemo(() => data?.days ?? [], [data]);
+  const dayFilterDefs = useMemo<FilterDef<DayRow>[]>(
+    () => (new Set(dayRows.map((d) => d.shiftName).filter(Boolean)).size > 1 ? [DAY_EXCEPTION_DEF, DAY_SHIFT_DEF] : [DAY_EXCEPTION_DEF]),
+    [dayRows],
+  );
+  const dayFilters = useTableFilters(dayRows, dayFilterDefs);
 
   // Company-wide dashboard vs one employee's month — the header's
   // Company-wide / Individual toggle. Picking an employee (picker here or a
@@ -723,7 +746,7 @@ function OverviewInner() {
             <StatusBadge tone="success" dot>No exceptions this month</StatusBadge>
           )}
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="card flex flex-wrap items-center gap-x-6 gap-y-1 px-5 py-3 text-sm">
             <div>
               <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {data.employee.name}
@@ -743,7 +766,7 @@ function OverviewInner() {
           </div>
 
           {/* Trend — this employee's last 6 months, so the current month reads as normal or as an outlier. */}
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="card p-4">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
               6-Month Trend
             </div>
@@ -804,12 +827,13 @@ function OverviewInner() {
               active={dayView}
               onChange={setDayView}
             />
+            {dayView === 'table' && <div className="flex flex-wrap items-center gap-2">{dayFilters.controls}</div>}
           </div>
 
           {dayView === 'calendar' ? (
             <CalendarView days={data.days} employeeId={data.employee.id} />
           ) : (
-          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="card overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr style={{ backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)' }}>
@@ -831,7 +855,7 @@ function OverviewInner() {
                     </td>
                   </tr>
                 ) : (
-                  data.days.map((d) => {
+                  dayFilters.filtered.map((d) => {
                     const upcoming = d.status === 'Upcoming';
                     const baseBg = rowTint(d.status) ?? 'transparent';
                     const flag = dayFlagLink(d);

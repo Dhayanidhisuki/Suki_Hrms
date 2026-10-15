@@ -12,6 +12,7 @@ import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Doc {
   id: number;
@@ -28,6 +29,11 @@ interface Doc {
 
 const DOC_TYPES = ['MATERIAL', 'ATTENDANCE_SHEET', 'CERTIFICATE', 'INVOICE', 'PO', 'POLICY', 'OTHER'];
 
+// Type + search already go to the API; Month slices the loaded list.
+const DOC_FILTERS: FilterDef<Doc>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.createdAt), format: formatMonthKey, sort: 'desc' },
+];
+
 export default function DocumentsPage() {
   const [rows, setRows] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +43,7 @@ export default function DocumentsPage() {
   const [refresh, setRefresh] = useState(0);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
+  const f = useTableFilters(rows, DOC_FILTERS);
   const fileRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [uploadType, setUploadType] = useState('MATERIAL');
@@ -192,7 +199,7 @@ export default function DocumentsPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={f.filtered}
         loading={loading}
         onDelete={(r) => setDeleteId(r.id)}
         emptyMessage="No documents uploaded yet."
@@ -200,14 +207,17 @@ export default function DocumentsPage() {
         onSearchChange={setSearch}
         searchPlaceholder="Search title…"
         filters={
-          <div className="w-48">
-            <SearchableSelect
-              value={docType}
-              options={DOC_TYPES.map((t) => ({ value: t, label: t.replace('_', ' ') }))}
-              onChange={(v) => setDocType(String(v))}
-              placeholder="All Types"
-            />
-          </div>
+          <>
+            <div className="w-48">
+              <SearchableSelect
+                value={docType}
+                options={DOC_TYPES.map((t) => ({ value: t, label: t.replace('_', ' ') }))}
+                onChange={(v) => setDocType(String(v))}
+                placeholder="All Types"
+              />
+            </div>
+            {f.controls}
+          </>
         }
       />
 

@@ -7,9 +7,12 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast } from '@/components/ui';
-import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ReportData {
   period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
@@ -21,6 +24,8 @@ interface ReportData {
     lopDays: number; absentDays?: number; payableToDate?: number; otMinutes: number; lateMinutes: number; earlyOutMinutes: number; status: string;
   }>;
 }
+
+type EmployeeRow = ReportData['employees'][number];
 
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   value: m,
@@ -64,6 +69,34 @@ export default function AttendanceSummaryReportPage() {
   }, [year, month, toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Per Employee table: rows carry only the employee code, so org dimensions
+  // come from the employee directory; status and the minute flags from the row.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<EmployeeRow>[]>(() => {
+    const org = (r: EmployeeRow) => directory.byCode.get(r.employeeCode);
+    return [
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<EmployeeRow>[])
+        : []),
+      { key: 'status', label: 'Statuses', get: (r) => r.status },
+      {
+        key: 'exceptions',
+        label: 'Exceptions',
+        options: [
+          { value: 'late', label: 'Late', test: (r) => r.lateMinutes > 0 },
+          { value: 'early', label: 'Early Out', test: (r) => r.earlyOutMinutes > 0 },
+          { value: 'ot', label: 'OT', test: (r) => r.otMinutes > 0 },
+          { value: 'lop', label: 'LOP', test: (r) => r.lopDays > 0 },
+        ],
+      },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(data?.employees ?? [], filterDefs);
   const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`); };
 
   const deptChartData = useMemo(
@@ -110,7 +143,7 @@ export default function AttendanceSummaryReportPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <ReportChartCard title="Headcount by Department" subtitle="Employees with attendance records this period">
-              <ReportBarChart data={deptChartData} xKey="name" yKey="count" seriesName="Employees" />
+              <ReportRankedList data={deptChartData} labelKey="name" valueKey="count" unit="employee" />
             </ReportChartCard>
             <ReportChartCard title="Days Composition" subtitle="Payable to date vs absent vs LOP person-days">
               <ReportDonutChart data={compositionData} centerSubtext="person-days" />
@@ -144,7 +177,10 @@ export default function AttendanceSummaryReportPage() {
               </tbody>
             </table>
           </SectionCard>
-          <SectionCard title="Per Employee" count={data.employees.length} flush>
+          <SectionCard title="Per Employee" count={tableFilters.filtered.length} flush>
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {tableFilters.controls}
+            </div>
             <div className="max-h-96 overflow-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -153,7 +189,7 @@ export default function AttendanceSummaryReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.employees.map((e, i) => (
+                  {tableFilters.filtered.map((e, i) => (
                     <tr key={i} style={rowStyle(i)}>
                       <Td>{e.employeeCode}</Td><Td>{e.name}</Td><Td right>{e.totalWorkingDays}</Td><Td right>{fmtNum(e.payableDays)}</Td>
                       <Td right danger>{fmtNum(e.lopDays)}</Td><Td right>{e.otMinutes}</Td><Td right>{e.lateMinutes}</Td>

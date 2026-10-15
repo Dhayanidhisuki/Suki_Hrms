@@ -13,9 +13,12 @@ import {
   Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard,
   Spinner, StatusBadge, useToast,
 } from '@/components/ui';
-import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard } from '@/components/ui/ReportCharts';
+import { ReportLollipopChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface DailyOtRow {
   date: string;
@@ -141,6 +144,28 @@ export default function OtReportPage() {
     void fetchData();
   }, [fetchData]);
 
+  // Department / designation / line status come from the row; employee type from
+  // the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<OtRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byCode.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType }] as FilterDef<OtRow>[])
+      : []),
+    {
+      key: 'otAllowed',
+      label: 'OT Eligibility',
+      options: [
+        { value: 'allowed', label: 'OT allowed', test: (r) => r.overtimeAllowed },
+        { value: 'notAllowed', label: 'OT not allowed', test: (r) => !r.overtimeAllowed },
+      ],
+    },
+    { key: 'lineStatus', label: 'Line Status', get: (r) => r.lineStatus },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
       const next = new Set(prev);
@@ -152,7 +177,7 @@ export default function OtReportPage() {
 
   const expandAll = () => {
     if (!data) return;
-    setExpandedRows(new Set(data.rows.filter((r) => r.dailyOtDays > 0).map((r) => r.id)));
+    setExpandedRows(new Set(shownRows.filter((r) => r.dailyOtDays > 0).map((r) => r.id)));
   };
 
   const collapseAll = () => {
@@ -263,13 +288,13 @@ export default function OtReportPage() {
           </KPIGrid>
 
           <ReportChartCard title="Top 10 OT Amount (Payroll)" height={280}>
-            <ReportBarChart data={topOtAmountChartData} horizontal xKey="name" yKey="amount" seriesName="Amount" valueFormatter={(n) => money(n)} />
+            <ReportLollipopChart data={topOtAmountChartData} xKey="name" yKey="amount" seriesName="Amount" valueFormatter={(n) => money(n)} axisFormatter={(n) => new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 }).format(n)} />
           </ReportChartCard>
 
           {/* Monthly Summary Table */}
           <SectionCard
             title="Per-Employee OT"
-            count={data.rows.length}
+            count={shownRows.length}
             actions={
               <>
                 <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
@@ -278,6 +303,9 @@ export default function OtReportPage() {
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {tableFilters.controls}
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -296,14 +324,14 @@ export default function OtReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 ? (
+                  {shownRows.length === 0 ? (
                     <tr>
                       <td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                        No employees found for this period.
+                        {data.rows.length === 0 ? 'No employees found for this period.' : 'No employees match the selected filters.'}
                       </td>
                     </tr>
                   ) : (
-                    data.rows.map((r, idx) => (
+                    shownRows.map((r, idx) => (
                       <Fragment key={r.id}>
                         <tr
                           className="transition-colors cursor-pointer"

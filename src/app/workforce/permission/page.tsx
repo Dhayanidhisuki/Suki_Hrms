@@ -10,10 +10,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Clock, CircleAlert, Timer } from 'lucide-react';
 import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, SearchableSelect, ConfirmDialog, useToast, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface UsageRow {
   id: number;
@@ -40,6 +42,16 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => ({
   label: new Date(2000, i, 1).toLocaleString('default', { month: 'long' }),
 }));
 
+const USAGE_DEF: FilterDef<UsageRow> = {
+  key: 'usage',
+  label: 'Usage',
+  options: [
+    { value: 'using', label: 'Using permission', test: (r) => r.usedHours > 0 },
+    { value: 'over', label: 'Over allowance', test: (r) => r.excessHours > 0 },
+    { value: 'pending', label: 'Awaiting approval', test: (r) => r.pendingHours > 0 },
+  ],
+};
+
 const hrs = (n: number) => `${Number(n).toFixed(2).replace(/\.00$/, '')}h`;
 
 export default function PermissionPolicyPage() {
@@ -56,6 +68,23 @@ export default function PermissionPolicyPage() {
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+
+  // Department is on the row already; Designation / Employee Type come from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<UsageRow>[]>(
+    () => [
+      { key: 'department', label: 'Departments', get: (r) => r.department },
+      ...(directory.byId.size > 0
+        ? ([
+            { key: 'designation', label: 'Designations', get: (r) => directory.byId.get(r.employeeId)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+          ] as FilterDef<UsageRow>[])
+        : []),
+      USAGE_DEF,
+    ],
+    [directory],
+  );
+  const dropdowns = useTableFilters(rows, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -181,11 +210,11 @@ export default function PermissionPolicyPage() {
               key={fmt}
               size="sm"
               variant="primary"
-              disabled={rows.length === 0}
+              disabled={dropdowns.filtered.length === 0}
               onClick={() =>
                 handleExport({
                   filename: `permission-usage_${year}-${String(month).padStart(2, '0')}`,
-                  data: rows.map((r) => ({
+                  data: dropdowns.filtered.map((r) => ({
                     'Employee Code': r.employeeCode, Employee: r.employeeName, Department: r.department ?? '',
                     Approved: r.approvedHours, Awaiting: r.pendingHours, Used: r.usedHours,
                     Remaining: r.remainingHours, 'Over Allowance': r.excessHours,
@@ -210,14 +239,15 @@ export default function PermissionPolicyPage() {
         </KPIGrid>
       )}
 
-      <SectionCard title="Employee Usage" count={loading ? undefined : rows.length} flush>
+      <SectionCard title="Employee Usage" count={loading ? undefined : dropdowns.filtered.length} flush>
         <DataTable
           variant="card"
           columns={columns}
-          data={rows}
+          data={dropdowns.filtered}
           loading={loading}
           zebra
-          emptyMessage="No active employees."
+          filters={dropdowns.controls}
+          emptyMessage={dropdowns.activeCount > 0 ? 'No employees match these filters.' : 'No active employees.'}
         />
       </SectionCard>
 

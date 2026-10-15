@@ -8,13 +8,17 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Button, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface ArrearRow {
   id: number;
-  employee: { oldEmployeeCode: string | null; firstName: string; lastName: string };
+  employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
+  salaryRevisionRequest?: { id: number; revisionType: string | null } | null;
   oldGross: string;
   revisedGross: string;
   arrearFromYear: number;
@@ -53,6 +57,7 @@ function monthLabel(year: number, month: number) {
 // Arrear lifecycle: CALCULATED (generated/recalculated) -> APPLIED (pushed into a payroll run).
 const ARREAR_STATUSES = ['CALCULATED', 'APPLIED'];
 const getArrearStatus = (r: ArrearRow) => r.status;
+const REVISION_TYPE_DEF: FilterDef<ArrearRow> = { key: 'revisionType', label: 'Revision Types', get: (r) => r.salaryRevisionRequest?.revisionType, format: (v) => v.replace(/_/g, ' ') };
 
 function ApplyModal({
   isOpen,
@@ -173,6 +178,9 @@ export default function SalaryArrearPage() {
   const [applyRow, setApplyRow] = useState<ArrearRow | null>(null);
 
   const tabs = useStatusTabs(records, getArrearStatus, { statuses: ARREAR_STATUSES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(() => [...orgFilterDefs<ArrearRow>(dir, (r) => dir.byId.get(r.employee.id)), REVISION_TYPE_DEF], [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -272,7 +280,8 @@ export default function SalaryArrearPage() {
           <DataTable
             variant="card"
             columns={columns}
-            data={tabs.filtered}
+            data={f.filtered}
+            filters={f.controls}
             loading={loading}
             emptyMessage={tabs.value ? `No ${tabs.value} arrears.` : 'No arrears — approve a retroactive salary revision to generate one.'}
           />

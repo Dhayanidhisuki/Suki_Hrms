@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface ChecklistItem {
   id: number;
@@ -45,6 +46,10 @@ const ACTIVE_STATUSES = ['ACTIVE', 'INACTIVE'];
 const ACTIVE_TONES = { inactive: 'neutral' } as const;
 const getChecklistStatus = (r: Checklist) => (r.isActive ? 'ACTIVE' : 'INACTIVE');
 
+const CHECKLIST_FILTERS: FilterDef<Checklist>[] = [
+  { key: 'type', label: 'Types', get: (r) => r.checklistType, format: (v) => TYPE_OPTIONS.find((o) => o.value === v)?.label ?? v },
+];
+
 export default function ChecklistsPage() {
   const [records, setRecords] = useState<Checklist[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,6 +61,7 @@ export default function ChecklistsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(records, getChecklistStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
+  const f = useTableFilters(tabs.filtered, CHECKLIST_FILTERS);
 
   useEffect(() => {
     let mounted = true;
@@ -149,8 +155,9 @@ export default function ChecklistsPage() {
         variant="card"
         clientPaging
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         emptyMessage={tabs.value ? `No ${tabs.value} checklists.` : 'No checklists found.'}
         onEdit={(r) => {
           setEditingId(r.id);

@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { Alert, Button, DataTable, PageHeader, SearchableSelect, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column } from '@/components/ui';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface AuditRow {
   id: number;
@@ -42,6 +43,12 @@ const ACTION_TONE: Record<string, BadgeTone> = {
   GRADE: 'info', PROMOTE: 'success', RESOLVE: 'success', VIEW: 'neutral',
 };
 
+// Entity type + record id already go to the API (limit 100); Action and Month slice what came back.
+const AUDIT_FILTERS: FilterDef<AuditRow>[] = [
+  { key: 'action', label: 'Actions', get: (r) => r.action, width: 'w-40' },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.createdAt), format: formatMonthKey, sort: 'desc' },
+];
+
 export default function AuditTrailPage() {
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,6 +56,7 @@ export default function AuditTrailPage() {
   const [entityType, setEntityType] = useState('TrainingSchedule');
   const [entityId, setEntityId] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
+  const f = useTableFilters(rows, AUDIT_FILTERS);
 
   const load = async () => {
     setLoading(true);
@@ -100,7 +108,7 @@ export default function AuditTrailPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={f.filtered}
         loading={loading}
         emptyMessage="No audit entries — pick an entity and search."
         filters={
@@ -123,6 +131,7 @@ export default function AuditTrailPage() {
             <Button variant="primary" size="sm" onClick={() => void load()} loading={loading}>
               Search
             </Button>
+            {f.controls}
           </>
         }
       />

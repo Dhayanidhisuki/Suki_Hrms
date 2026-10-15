@@ -16,6 +16,9 @@ import {
   type Column, type BadgeTone, RowAction,
 } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 
 interface Cycle { id: number; code: string; name: string; status: string; startDate: string; endDate: string }
@@ -124,6 +127,16 @@ export default function GoalAssignmentPage() {
   const [viewing, setViewing] = useState<AssignmentRow | null>(null);
 
   const tabs = useStatusTabs(rows, getAssignmentStatus, { statuses: ASSIGNMENT_STATUSES, labels: ASSIGNMENT_TAB_LABELS, tones: ASSIGNMENT_TAB_TONES });
+  // Cycle and department refetch from the server; designation / employee type / template slice the loaded rows.
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<AssignmentRow>[]>(
+    () => [
+      ...employeeOrgFilters<AssignmentRow>(dir, (r) => dir.byId.get(r.employeeId), ['designation', 'employeeType']),
+      { key: 'template', label: 'Templates', get: (r) => r.template?.name, width: 'w-48' },
+    ],
+    [dir],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   const fetchRows = useCallback(async () => {
     setLoading(true);
@@ -429,7 +442,7 @@ export default function GoalAssignmentPage() {
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           searchPlaceholder="Filter in this list…"
           filters={
             <>
@@ -449,6 +462,7 @@ export default function GoalAssignmentPage() {
                   placeholder="All departments"
                 />
               </div>
+              {f.controls}
             </>
           }
           emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} goal assignments` : 'No goal assignments yet. Use Assign Goals to copy a template onto employees.'}

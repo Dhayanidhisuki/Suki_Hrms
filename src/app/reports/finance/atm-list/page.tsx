@@ -10,6 +10,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -64,6 +66,31 @@ export default function AtmListPage() {
     if (runId) void load(Number(runId));
   }, [runId, load]);
 
+  // Bank from the row; org dimensions from the employee directory (rows carry only a code).
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<AtmRow>[]>(() => {
+    const org = (r: AtmRow) => directory.byCode.get(r.employeeCode);
+    return [
+      { key: 'bank', label: 'Banks', get: (r) => r.bankName },
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<AtmRow>[])
+        : []),
+      {
+        key: 'bankDetails',
+        label: 'Bank Details',
+        options: [
+          { value: 'missing', label: 'Missing bank details', test: (r) => r.missingBank },
+          { value: 'complete', label: 'Complete', test: (r) => !r.missingBank },
+        ],
+      },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+
   const columns = useMemo<Column<AtmRow>[]>(() => [
     { key: 'employeeCode', label: 'Emp. Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
     { key: 'accountNumber', label: 'Account No.', render: (r) => <span className="font-mono text-xs">{r.accountNumber ?? '—'}</span> },
@@ -114,7 +141,7 @@ export default function AtmListPage() {
             {loading ? (
               <div className="flex justify-center py-10"><Spinner /></div>
             ) : (
-              <DataTable columns={columns} data={rows} emptyMessage="No incentive amounts in this run — the ATM list covers OT, OT incentive and PMS incentive." />
+              <DataTable columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No incentive amounts in this run — the ATM list covers OT, OT incentive and PMS incentive." />
             )}
           </SectionCard>
         </>

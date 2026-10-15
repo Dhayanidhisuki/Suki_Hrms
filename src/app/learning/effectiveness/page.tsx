@@ -1,6 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
@@ -41,6 +44,18 @@ export default function EffectivenessPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Effectiveness>[]>(
+    () => [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.evaluationDate), format: formatMonthKey, sort: 'desc' },
+      { key: 'rating', label: 'Ratings', get: (r) => r.effectivenessRating },
+      { key: 'program', label: 'Programs', get: (r) => schedules.find((x) => x.id === r.trainingScheduleId)?.trainingProgram?.name, width: 'w-52' },
+      ...employeeOrgFilters<Effectiveness>(dir, (r) => dir.byId.get(r.employeeId), ['department', 'designation']),
+    ],
+    [dir, schedules],
+  );
+  const f = useTableFilters(records, filterDefs);
 
   const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
@@ -155,12 +170,13 @@ export default function EffectivenessPage() {
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <SectionCard title="Evaluations" count={loading ? undefined : records.length} flush>
+      <SectionCard title="Evaluations" count={loading ? undefined : f.filtered.length} flush>
         <DataTable
           variant="card"
           columns={columns}
-          data={records}
+          data={f.filtered}
           loading={loading}
+          filters={f.controls}
           onEdit={(r) => {
             setEditingId(r.id);
             setInitialValues({

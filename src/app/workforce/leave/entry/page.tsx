@@ -13,11 +13,13 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
 import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory, type EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface BulkRowResult {
   row: number;
@@ -228,6 +230,16 @@ function LeaveCalendarGrid({ rows }: { rows: CalendarRow[] }) {
 const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
 const LEAVE_TONES = { cancelled: 'neutral' } as const;
 const getApplicationStatus = (a: LeaveApplicationRow) => a.status;
+
+/** Department / Designation / Employee Type defs for rows that carry only an employee id (empty until the directory loads). */
+function orgFilterDefs<T extends { employeeId: number }>(dir: EmployeeDirectory): FilterDef<T>[] {
+  if (dir.byId.size === 0) return [];
+  return [
+    { key: 'department', label: 'Departments', get: (r) => dir.byId.get(r.employeeId)?.department },
+    { key: 'designation', label: 'Designations', get: (r) => dir.byId.get(r.employeeId)?.designation },
+    { key: 'employeeType', label: 'Employee Types', get: (r) => dir.byId.get(r.employeeId)?.employeeType },
+  ];
+}
 
 export default function LeaveEntryPage() {
   const toast = useToast();
@@ -580,6 +592,17 @@ export default function LeaveEntryPage() {
           ? searchedOverviewRows.filter((r) => r.compOffBalance > 0)
           : searchedOverviewRows;
 
+  // Dropdown filters: applications get Leave Type + org dims (the Month picker above already scopes them);
+  // the overview table gets the org dims. KPI tiles keep counting the unfiltered tab data.
+  const directory = useEmployeeDirectory();
+  const applicationFilterDefs = useMemo<FilterDef<LeaveApplicationRow>[]>(
+    () => [{ key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveMaster.name }, ...orgFilterDefs<LeaveApplicationRow>(directory)],
+    [directory],
+  );
+  const applicationFilters = useTableFilters(statusTabs.filtered, applicationFilterDefs);
+  const overviewFilterDefs = useMemo(() => orgFilterDefs<OverviewRow>(directory), [directory]);
+  const overviewDropdowns = useTableFilters(filteredOverviewRows, overviewFilterDefs);
+
   const loadBalances = useCallback(async (employeeId: number | '', year: number) => {
     if (!employeeId) {
       setBalances([]);
@@ -903,11 +926,12 @@ export default function LeaveEntryPage() {
           <DataTable
             variant="card"
             columns={columns}
-            data={statusTabs.filtered}
+            data={applicationFilters.filtered}
             loading={loading}
             zebra
-            emptyMessage={statusTabs.value ? `No ${statusTabs.value.replace(/_/g, ' ')} leave applications${monthFilter ? ' for this month' : ''}.` : monthFilter ? 'No leave applications for this month.' : 'No leave applications yet.'}
+            emptyMessage={applicationFilters.activeCount > 0 ? 'No leave applications match these filters.' : statusTabs.value ? `No ${statusTabs.value.replace(/_/g, ' ')} leave applications${monthFilter ? ' for this month' : ''}.` : monthFilter ? 'No leave applications for this month.' : 'No leave applications yet.'}
             filters={
+              <>
               <div className="flex items-center gap-2">
                 <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Month</label>
                 <select
@@ -936,6 +960,8 @@ export default function LeaveEntryPage() {
                   <Button variant="ghost" size="xs" onClick={() => setMonthFilterMonth('')}>Clear</Button>
                 )}
               </div>
+              {applicationFilters.controls}
+              </>
             }
             onEdit={(r) => setEditing(r)}
             renderRowActions={(r) => (
@@ -979,19 +1005,20 @@ export default function LeaveEntryPage() {
           <SectionCard
           title="All Employees — Leave Overview"
           description="Every active employee's current leave balance by type, comp-off balance, and days still pending approval, for one year. Click an employee to open their Entitlements."
-          count={overviewLoading ? undefined : filteredOverviewRows.length}
+          count={overviewLoading ? undefined : overviewDropdowns.filtered.length}
           flush
         >
           <DataTable
             variant="card"
             columns={overviewColumns}
-            data={filteredOverviewRows}
+            data={overviewDropdowns.filtered}
             loading={overviewLoading}
             zebra
             searchValue={overviewSearch}
             onSearchChange={setOverviewSearch}
             searchPlaceholder="Search employee..."
             filters={
+              <>
               <div className="flex items-center gap-2">
                 <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Year</label>
                 <input
@@ -1008,6 +1035,8 @@ export default function LeaveEntryPage() {
                   style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
                 />
               </div>
+              {overviewDropdowns.controls}
+              </>
             }
             onRowClick={(r) => openEntitlementsFor(r.employeeId)}
             renderRowActions={(r) => (

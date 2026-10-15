@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 
 interface TrainingNeed {
@@ -47,6 +48,8 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 // the selected status goes to the API as `status`.
 const NEED_STATUSES = ['DRAFT', 'SUBMITTED', 'PENDING', 'RETURNED', 'APPROVED', 'REJECTED', 'PLANNED', 'RESOLVED'];
 const getNeedStatus = (n: TrainingNeed) => n.status;
+// The API accepts `source`, `priority`, `tnaYear` and `programId`; all go server-side.
+const PRIORITY_OPTIONS = [{ value: 'LOW', label: 'Low' }, { value: 'MEDIUM', label: 'Medium' }, { value: 'HIGH', label: 'High' }];
 
 const fields: FieldDef[] = [
   { name: 'employeeId', label: 'Employee ID', type: 'number', required: true, placeholder: 'e.g. 101' },
@@ -104,6 +107,10 @@ const fields: FieldDef[] = [
   { name: 'managerRemarks', label: 'Manager Remarks', type: 'textarea' },
 ];
 
+const SOURCE_OPTIONS = (fields.find((f) => f.name === 'source')?.options ?? []).map((o) => ({ value: String(o.value), label: o.label }));
+const THIS_YEAR = new Date().getFullYear();
+const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => String(THIS_YEAR + 1 - i)).map((y) => ({ value: y, label: y }));
+
 export default function TrainingNeedsPage() {
   const [records, setRecords] = useState<TrainingNeed[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,6 +118,11 @@ export default function TrainingNeedsPage() {
   const [search, setSearch] = useState('');
   const tabs = useStatusTabs<TrainingNeed>([], getNeedStatus, { statuses: NEED_STATUSES, hideCounts: true });
   const statusFilter = tabs.value.toUpperCase();
+  const [priorityFilter, setPriorityFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [programFilter, setProgramFilter] = useState('');
+  const [yearFilter, setYearFilter] = useState('');
+  const [programs, setPrograms] = useState<{ value: string; label: string }[]>([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
@@ -121,12 +133,19 @@ export default function TrainingNeedsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   useEffect(() => {
+    fetch('/api/training-programs')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { id: number; name: string }[]) => setPrograms(Array.isArray(list) ? list.map((p) => ({ value: String(p.id), label: p.name })) : []))
+      .catch(() => setPrograms([]));
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     const load = async () => {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(statusFilter ? { status: statusFilter } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(statusFilter ? { status: statusFilter } : {}), ...(priorityFilter ? { priority: priorityFilter } : {}), ...(sourceFilter ? { source: sourceFilter } : {}), ...(programFilter ? { programId: programFilter } : {}), ...(yearFilter ? { tnaYear: yearFilter } : {}) });
         const res = await fetch(`/api/training-needs?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
@@ -143,7 +162,7 @@ export default function TrainingNeedsPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, search, statusFilter, refresh]);
+  }, [page, search, statusFilter, priorityFilter, sourceFilter, programFilter, yearFilter, refresh]);
 
   const handleAdd = () => {
     setEditingId(null);
@@ -279,6 +298,22 @@ export default function TrainingNeedsPage() {
         searchValue={search}
         searchPlaceholder="Search reason..."
         onSearchChange={(v) => { setSearch(v); setPage(1); }}
+        filters={
+          <>
+            <div className="w-44">
+              <SearchableSelect value={priorityFilter} options={[{ value: '', label: 'All Priorities' }, ...PRIORITY_OPTIONS]} onChange={(v) => { setPriorityFilter(String(v)); setPage(1); }} placeholder="All Priorities" />
+            </div>
+            <div className="w-52">
+              <SearchableSelect value={sourceFilter} options={[{ value: '', label: 'All Sources' }, ...SOURCE_OPTIONS]} onChange={(v) => { setSourceFilter(String(v)); setPage(1); }} placeholder="All Sources" />
+            </div>
+            <div className="w-52">
+              <SearchableSelect value={programFilter} options={[{ value: '', label: 'All Programs' }, ...programs]} onChange={(v) => { setProgramFilter(String(v)); setPage(1); }} placeholder="All Programs" />
+            </div>
+            <div className="w-36">
+              <SearchableSelect value={yearFilter} options={[{ value: '', label: 'All Years' }, ...YEAR_OPTIONS]} onChange={(v) => { setYearFilter(String(v)); setPage(1); }} placeholder="All Years" />
+            </div>
+          </>
+        }
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} training needs.` : 'No training needs yet.'}
       />
 

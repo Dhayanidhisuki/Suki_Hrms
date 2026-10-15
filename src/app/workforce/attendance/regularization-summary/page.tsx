@@ -6,10 +6,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { Clock, Fingerprint, Timer, ListChecks } from 'lucide-react';
 import { PageHeader, SectionCard, KPICard, KPIGrid, SummaryList, SearchableSelect, useToast } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface SummaryData {
   period: { year: number; month: number };
@@ -28,12 +30,45 @@ interface SummaryData {
   }>;
 }
 
+type EmployeeRow = SummaryData['employees'][number];
+
+const REQUEST_DEF: FilterDef<EmployeeRow> = {
+  key: 'requests',
+  label: 'Requests',
+  options: [
+    { value: 'pending-mispunch', label: 'Pending mispunch', test: (e) => e.mispunch.pending > 0 },
+    { value: 'pending-permission', label: 'Pending permission', test: (e) => e.permission.pending > 0 },
+    { value: 'pending-ot', label: 'Pending OT', test: (e) => e.ot.pending > 0 },
+    { value: 'perm-excess', label: 'Permission excess', test: (e) => e.permission.excessHours > 0 },
+    { value: 'ot', label: 'Has OT minutes', test: (e) => e.ot.otMinutes > 0 },
+  ],
+};
+
 export default function RegularizationSummaryPage() {
   const toast = useToast();
   const [data, setData] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [month, setMonth] = useState(new Date().getUTCMonth() + 1);
+
+  // Per-employee table: org dimensions come from the directory (rows carry only an employee id).
+  const directory = useEmployeeDirectory();
+  const hasDirectory = directory.byId.size > 0;
+  const employeeRows = useMemo(() => data?.employees ?? [], [data]);
+  const filterDefs = useMemo<FilterDef<EmployeeRow>[]>(
+    () => [
+      ...(hasDirectory
+        ? ([
+            { key: 'department', label: 'Departments', get: (e) => directory.byId.get(e.employeeId)?.department },
+            { key: 'designation', label: 'Designations', get: (e) => directory.byId.get(e.employeeId)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (e) => directory.byId.get(e.employeeId)?.employeeType },
+          ] as FilterDef<EmployeeRow>[])
+        : []),
+      REQUEST_DEF,
+    ],
+    [directory, hasDirectory],
+  );
+  const employeeFilters = useTableFilters(employeeRows, filterDefs);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -143,7 +178,8 @@ export default function RegularizationSummaryPage() {
 
           {/* Per-employee breakdown */}
           {data.employees.length > 0 && (
-            <SectionCard title="Per-Employee Breakdown" count={data.employees.length} flush>
+            <SectionCard title="Per-Employee Breakdown" count={employeeFilters.filtered.length} flush>
+              <div className="flex flex-wrap items-center gap-2 px-4 pt-3">{employeeFilters.controls}</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -158,7 +194,7 @@ export default function RegularizationSummaryPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.employees.map((e, i) => (
+                    {employeeFilters.filtered.map((e, i) => (
                       <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
@@ -169,6 +205,13 @@ export default function RegularizationSummaryPage() {
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: e.ot.otMinutes > 0 ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{e.ot.otMinutes}</td>
                       </tr>
                     ))}
+                    {employeeFilters.filtered.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
+                          No employees match these filters.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>

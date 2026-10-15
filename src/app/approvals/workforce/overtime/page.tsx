@@ -21,6 +21,9 @@
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
@@ -28,12 +31,24 @@ interface OtRow {
   id: number;
   otApprovalStatus?: string | null;
   otMinutesApproved?: number | null;
+  otSettlementType?: string | null;
   date: string;
   otMinutesCalculated: number;
   employee: { employeeCode: string; firstName: string; lastName: string };
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+// Department / Designation / Employee Type come from the employee directory;
+// Month comes from the OT day. The settlement choice (Paid OT / Comp-Off) is
+// only recorded once HR has decided, so it is a history-only filter.
+const otOrg = (dir: EmployeeDirectory, r: OtRow) => dir.byCode.get(r.employee.employeeCode);
+const OT_MONTH_FILTER: FilterDef<OtRow> = { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' };
+const OT_FILTERS: FilterDef<OtRow>[] = [OT_MONTH_FILTER];
+const OT_HISTORY_FILTERS: FilterDef<OtRow>[] = [
+  OT_MONTH_FILTER,
+  { key: 'settlement', label: 'Settlements', get: (r) => r.otSettlementType, format: (v) => (v === 'COMP_OFF' ? 'Comp-Off' : v === 'OT' ? 'Paid Overtime' : v) },
+];
 
 const histTone = (status: string | null | undefined): BadgeTone =>
   status === 'pending_hr' ? 'info' : status === 'cancelled' ? 'neutral' : statusTone(status);
@@ -153,6 +168,7 @@ function OtQueueSection({
   const [bulkSettlementType, setBulkSettlementType] = useState<'OT' | 'COMP_OFF'>('OT');
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
+  const f = useApprovalFilters(records, otOrg, OT_FILTERS);
 
   useEffect(() => {
     if (!loading) onCount?.(scope, records.length, records.reduce((a, r) => a + r.otMinutesCalculated, 0));
@@ -169,10 +185,14 @@ function OtQueueSection({
     });
   };
 
-  const allSelected = records.length > 0 && selectedIds.size === records.length;
+  // Selection only counts rows that are still visible after filtering, so a
+  // bulk action never touches a row the approver can't see.
+  const visibleSelectedIds = f.filtered.filter((r) => selectedIds.has(r.id)).map((r) => r.id);
+  const selectedCount = visibleSelectedIds.length;
+  const allSelected = f.filtered.length > 0 && selectedCount === f.filtered.length;
   const toggleSelectAll = () => {
     if (allSelected) setSelectedIds(new Set());
-    else setSelectedIds(new Set(records.map((r) => r.id)));
+    else setSelectedIds(new Set(f.filtered.map((r) => r.id)));
   };
 
   const handleApprove = async () => {
@@ -192,7 +212,7 @@ function OtQueueSection({
   };
 
   const handleBulkApprove = async () => {
-    const ids = Array.from(selectedIds);
+    const ids = visibleSelectedIds;
     if (ids.length === 0) return;
     setBulkApproveOpen(false);
     try {
@@ -215,7 +235,7 @@ function OtQueueSection({
   };
 
   const handleBulkReject = async (values: Record<string, string | number | boolean>) => {
-    const ids = Array.from(selectedIds);
+    const ids = visibleSelectedIds;
     if (ids.length === 0) return;
     try {
       const res = await fetch('/api/workforce/attendance/ot/bulk-reject', {
@@ -298,9 +318,9 @@ function OtQueueSection({
               <Checkbox checked={allSelected} onChange={toggleSelectAll} />
               Select all
             </label>
-            {selectedIds.size > 0 && (
+            {selectedCount > 0 && (
               <>
-                <StatusBadge tone="accent">{selectedIds.size} selected</StatusBadge>
+                <StatusBadge tone="accent">{selectedCount} selected</StatusBadge>
                 {scope === 'hr' && <SettlementPicker compact value={bulkSettlementType} onChange={setBulkSettlementType} />}
                 <Button variant="success" size="sm" onClick={() => setBulkApproveOpen(true)}>Approve selected</Button>
                 <Button variant="danger" size="sm" onClick={() => setBulkRejectOpen(true)}>Reject selected</Button>
@@ -310,11 +330,12 @@ function OtQueueSection({
         ) : undefined
       }
     >
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
       <DataTable
         columns={columns}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="Nothing pending here."
+        emptyMessage={f.activeCount > 0 ? 'No overtime matches the filters.' : 'Nothing pending here.'}
         variant="card"
         highlightKey={highlightKey}
         renderRowActions={(row) => (
@@ -330,11 +351,11 @@ function OtQueueSection({
 
       {/* Bulk approve confirmation */}
       <ConfirmDialog
-        title={`Bulk Approve ${selectedIds.size} OT Entries`}
+        title={`Bulk Approve ${selectedCount} OT Entries`}
         message={
           scope === 'hr'
-            ? `Settle ${selectedIds.size} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT.`
-            : `Forward ${selectedIds.size} selected OT entries to HR for final approval?`
+            ? `Settle ${selectedCount} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT.`
+            : `Forward ${selectedCount} selected OT entries to HR for final approval?`
         }
         confirmLabel="Approve All"
         isOpen={bulkApproveOpen}
@@ -417,7 +438,7 @@ function OtQueueSection({
 
       {/* Bulk reject */}
       <FormModal
-        title={`Bulk Reject ${selectedIds.size} OT Entries`}
+        title={`Bulk Reject ${selectedCount} OT Entries`}
         fields={rejectFields}
         initialValues={{}}
         isOpen={bulkRejectOpen}
@@ -448,6 +469,7 @@ const getOtStatus = (r: OtRow) => r.otApprovalStatus;
 function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const { records, loading, visible } = useOtQueue('actioned');
   const tabs = useStatusTabs(records, getOtStatus, { statuses: HIST_STATUSES, labels: HIST_LABEL, tones: HIST_TONES });
+  const f = useApprovalFilters(tabs.filtered, otOrg, OT_HISTORY_FILTERS);
   if (!visible) return null;
 
   const columns: Column<OtRow>[] = [
@@ -468,10 +490,11 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
       count={loading ? undefined : records.length}
       flush
     >
-      <div className="px-4 pt-3">
-        <StatusFilterTabs tabs={tabs} />
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
       </div>
-      <DataTable variant="card" columns={columns} data={tabs.filtered} loading={loading} emptyMessage={tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} overtime.` : 'You have not actioned any overtime yet.'} highlightKey={highlightKey} />
+      <DataTable variant="card" columns={columns} data={f.filtered} loading={loading} emptyMessage={f.activeCount > 0 ? 'No overtime matches the filters.' : tabs.value ? `No ${(HIST_LABEL[tabs.value] ?? tabs.value).toLowerCase()} overtime.` : 'You have not actioned any overtime yet.'} highlightKey={highlightKey} />
     </SectionCard>
   );
 }

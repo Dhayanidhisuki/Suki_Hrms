@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusPillTabs, useToast, type Column, type StatusPillItem } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Run { id: number; year: number; month: number; status: string }
 type View = 'employee' | 'headcount' | 'cost';
@@ -76,6 +77,16 @@ export default function ProjectCostReportPage() {
     if (runId) void Promise.resolve().then(() => load(runId, view));
   }, [runId, view, load]);
 
+  // Department / project exist on every view; category only on the employee-level one.
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => (r as EmployeeViewRow).department },
+    { key: 'project', label: 'Projects', get: (r) => (r as EmployeeViewRow).project },
+    ...(view === 'employee'
+      ? ([{ key: 'category', label: 'Categories', get: (r) => (r as EmployeeViewRow).category, format: (v) => (v === 'FAI' ? 'FAI' : 'Production') }] as FilterDef<Row>[])
+      : []),
+  ], [view]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+
   const employeeColumns = useMemo<Column<EmployeeViewRow>[]>(() => [
     { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
@@ -132,13 +143,13 @@ export default function ProjectCostReportPage() {
           </p>
         )}
         {view === 'employee' && (
-          <DataTable<EmployeeViewRow> columns={employeeColumns} data={rows as EmployeeViewRow[]} loading={loading} emptyMessage="No payable lines or allocations for this run" />
+          <DataTable<EmployeeViewRow> columns={employeeColumns} data={tableFilters.filtered as EmployeeViewRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No payable lines or allocations for this run" />
         )}
         {view === 'headcount' && (
-          <DataTable<HeadcountRow> columns={headcountColumns} data={rows as HeadcountRow[]} loading={loading} emptyMessage="No allocation data for this run" />
+          <DataTable<HeadcountRow> columns={headcountColumns} data={tableFilters.filtered as HeadcountRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No allocation data for this run" />
         )}
         {view === 'cost' && (
-          <DataTable<CostRow> columns={costColumns} data={rows as CostRow[]} loading={loading} emptyMessage="No allocation data for this run — set them up in Payroll → Project Allocations" />
+          <DataTable<CostRow> columns={costColumns} data={tableFilters.filtered as CostRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No allocation data for this run — set them up in Payroll → Project Allocations" />
         )}
       </SectionCard>
     </div>

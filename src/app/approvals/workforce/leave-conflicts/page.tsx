@@ -15,6 +15,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, ConfirmDialog, FormModal, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 interface ConflictRow {
   id: number;
@@ -50,6 +53,14 @@ const CONFLICT_STATUSES = ['pending', 'present', 'keep_leave'];
 const CONFLICT_LABELS = { pending: 'Pending HR decision', ...DECISION_LABEL };
 const CONFLICT_TONES = { keep_leave: 'default' } as const;
 const getConflictStatus = (r: ConflictRow) => r.leaveConflictDecision ?? 'pending';
+
+// Department / Designation / Employee Type come from the employee directory;
+// Leave Type and Month (of the leave day) come from the row.
+const conflictOrg = (dir: EmployeeDirectory, r: ConflictRow) => dir.byId.get(r.employee.id);
+const CONFLICT_FILTERS: FilterDef<ConflictRow>[] = [
+  { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveApplication?.leaveMaster.name },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+];
 
 const noteFields: FieldDef[] = [{ name: 'note', label: 'Note (optional)', type: 'textarea' }];
 
@@ -105,7 +116,7 @@ function leaveCell(r: ConflictRow) {
   return `${a.leaveMaster.name} #${a.id} (${kind}, ${new Date(a.fromDate).toLocaleDateString()} – ${new Date(a.toDate).toLocaleDateString()})`;
 }
 
-function PendingSection({ records, loading }: { records: ConflictRow[]; loading: boolean }) {
+function PendingSection({ records, loading, filtered }: { records: ConflictRow[]; loading: boolean; filtered: boolean }) {
   const toast = useToast();
   const [presentId, setPresentId] = useState<number | null>(null);
   const [keepId, setKeepId] = useState<number | null>(null);
@@ -162,7 +173,7 @@ function PendingSection({ records, loading }: { records: ConflictRow[]; loading:
         columns={columns}
         data={records}
         loading={loading}
-        emptyMessage="No punches on leave days awaiting a decision."
+        emptyMessage={filtered ? 'No punches on leave days match the filters.' : 'No punches on leave days awaiting a decision.'}
         renderRowActions={(row) =>
           actioned[row.id] ? (
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Done</span>
@@ -256,6 +267,8 @@ export default function LeaveConflictsPage() {
   const decided = useConflicts('decided');
   const allRows = useMemo(() => [...pending.records, ...decided.records], [pending.records, decided.records]);
   const tabs = useStatusTabs(allRows, getConflictStatus, { statuses: CONFLICT_STATUSES, labels: CONFLICT_LABELS, tones: CONFLICT_TONES, hideAll: true, initial: 'pending' });
+  // The Pending tab reads the pending list directly (so just-actioned rows stay put); the decided tabs read the tab's rows.
+  const f = useApprovalFilters(tabs.value === 'pending' ? pending.records : tabs.filtered, conflictOrg, CONFLICT_FILTERS);
 
   return (
     <div className="space-y-6">
@@ -264,13 +277,16 @@ export default function LeaveConflictsPage() {
       </h1>
       {pending.visible && decided.visible && (
         <div>
-          <StatusFilterTabs tabs={tabs} />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <StatusFilterTabs tabs={tabs} className="" />
+            {f.controls}
+          </div>
           {/* Kept mounted (just hidden) so rows actioned here keep showing their outcome when you flip tabs and back. */}
           <div hidden={tabs.value !== 'pending'}>
-            <PendingSection records={pending.records} loading={pending.loading} />
+            <PendingSection records={f.filtered} loading={pending.loading} filtered={f.activeCount > 0} />
           </div>
           {tabs.value !== 'pending' && (
-            <DecidedSection records={tabs.filtered} loading={decided.loading} emptyMessage={`Nothing marked "${CONFLICT_LABELS[tabs.value as keyof typeof CONFLICT_LABELS] ?? tabs.value}" yet.`} />
+            <DecidedSection records={f.filtered} loading={decided.loading} emptyMessage={f.activeCount > 0 ? 'Nothing matches the filters.' : `Nothing marked "${CONFLICT_LABELS[tabs.value as keyof typeof CONFLICT_LABELS] ?? tabs.value}" yet.`} />
           )}
         </div>
       )}

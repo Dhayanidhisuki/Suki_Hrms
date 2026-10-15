@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Button, Checkbox, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
@@ -57,6 +58,8 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 const NOMINATION_STATUSES = ['PENDING', 'NOMINATED', 'RETURNED', 'APPROVED', 'REJECTED', 'CANCELLED'];
 const NOMINATION_TONES = { cancelled: 'neutral' } as const;
 const getNominationStatus = (n: Nomination) => n.status;
+// The API accepts `reason` and `programId` (via the nomination's schedule); both go server-side.
+const REASON_OPTIONS = (fields.find((f) => f.name === 'reason')?.options ?? []).map((o) => ({ value: String(o.value), label: o.label }));
 
 export default function NominationsPage() {
   const [records, setRecords] = useState<Nomination[]>([]);
@@ -65,6 +68,9 @@ export default function NominationsPage() {
   const tabs = useStatusTabs<Nomination>([], getNominationStatus, { statuses: NOMINATION_STATUSES, tones: NOMINATION_TONES, initial: 'PENDING', hideCounts: true });
   const statusFilter = tabs.value.toUpperCase();
   const [myTeam, setMyTeam] = useState(false);
+  const [reasonFilter, setReasonFilter] = useState('');
+  const [programFilter, setProgramFilter] = useState('');
+  const [programs, setPrograms] = useState<{ value: string; label: string }[]>([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [refresh, setRefresh] = useState(0);
@@ -74,12 +80,19 @@ export default function NominationsPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   useEffect(() => {
+    fetch('/api/training-programs')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { id: number; name: string }[]) => setPrograms(Array.isArray(list) ? list.map((p) => ({ value: String(p.id), label: p.name })) : []))
+      .catch(() => setPrograms([]));
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     const load = async () => {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(statusFilter ? { status: statusFilter } : {}), ...(myTeam ? { myTeam: '1' } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: '20', ...(statusFilter ? { status: statusFilter } : {}), ...(myTeam ? { myTeam: '1' } : {}), ...(reasonFilter ? { reason: reasonFilter } : {}), ...(programFilter ? { programId: programFilter } : {}) });
         const res = await fetch(`/api/training-nominations?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json: ApiResponse = await res.json();
@@ -96,7 +109,7 @@ export default function NominationsPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, statusFilter, myTeam, refresh]);
+  }, [page, statusFilter, myTeam, reasonFilter, programFilter, refresh]);
 
   const handleAdd = () => {
     setInitialValues({ priority: 'MEDIUM', status: 'PENDING' });
@@ -235,6 +248,22 @@ export default function NominationsPage() {
         emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} nominations` : 'No nominations found'}
         filters={
           <>
+            <div className="w-52">
+              <SearchableSelect
+                value={programFilter}
+                options={[{ value: '', label: 'All Programs' }, ...programs]}
+                onChange={(v) => { setProgramFilter(String(v)); setPage(1); }}
+                placeholder="All Programs"
+              />
+            </div>
+            <div className="w-44">
+              <SearchableSelect
+                value={reasonFilter}
+                options={[{ value: '', label: 'All Reasons' }, ...REASON_OPTIONS]}
+                onChange={(v) => { setReasonFilter(String(v)); setPage(1); }}
+                placeholder="All Reasons"
+              />
+            </div>
             <Checkbox
               checked={myTeam}
               onChange={(c) => { setMyTeam(c); setPage(1); }}

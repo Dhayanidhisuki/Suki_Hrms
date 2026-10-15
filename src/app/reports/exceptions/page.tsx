@@ -7,9 +7,12 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, EmptyState, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
-import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -22,6 +25,8 @@ interface ReportData {
     employeeCode: string; name: string; exceptionType: string; details: string; severity: string;
   }>;
 }
+
+type ExceptionRow = ReportData['exceptions'][number];
 
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   value: m,
@@ -47,6 +52,24 @@ export default function ExceptionReportPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
   const handleExport = () => { downloadUrl(`/api/reports/exceptions?year=${year}&month=${month}&format=csv`); };
+
+  // Exception type / severity from the row; org dimensions from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<ExceptionRow>[]>(() => {
+    const org = (r: ExceptionRow) => directory.byCode.get(r.employeeCode);
+    return [
+      { key: 'type', label: 'Exception Types', get: (r) => r.exceptionType },
+      { key: 'severity', label: 'Severities', get: (r) => r.severity },
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<ExceptionRow>[])
+        : []),
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(data?.exceptions ?? [], filterDefs);
 
   const byTypeData = useMemo(() => {
     const counts = new Map<string, number>();
@@ -94,15 +117,19 @@ export default function ExceptionReportPage() {
           {data.exceptions.length > 0 && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <ReportChartCard title="Exceptions by Type">
-                <ReportBarChart data={byTypeData} horizontal xKey="name" yKey="count" seriesName="Count" />
+                <ReportRankedList data={byTypeData} labelKey="name" valueKey="count" unit="exception" />
               </ReportChartCard>
               <ReportChartCard title="Errors vs Warnings">
                 <ReportDonutChart data={severityData} centerSubtext="total" />
               </ReportChartCard>
             </div>
           )}
-          <SectionCard title="Exceptions" count={data.exceptions.length} flush={data.exceptions.length > 0}>
+          <SectionCard title="Exceptions" count={tableFilters.filtered.length} flush={data.exceptions.length > 0}>
             {data.exceptions.length > 0 ? (
+              <>
+              <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+                {tableFilters.controls}
+              </div>
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
@@ -114,7 +141,7 @@ export default function ExceptionReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.exceptions.map((e, i) => (
+                  {tableFilters.filtered.map((e, i) => (
                     <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
                       <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
                       <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
@@ -125,6 +152,7 @@ export default function ExceptionReportPage() {
                   ))}
                 </tbody>
               </table>
+              </>
             ) : (
               <EmptyState title="No exceptions found." compact />
             )}

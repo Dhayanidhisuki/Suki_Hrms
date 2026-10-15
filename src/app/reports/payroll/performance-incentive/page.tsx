@@ -17,8 +17,11 @@ import * as XLSX from 'xlsx';
 import {
   Alert, Button, Checkbox, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
 } from '@/components/ui';
-import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Row {
   employeeId: number;
@@ -125,10 +128,26 @@ export default function PerformanceIncentiveReportPage() {
     loadData();
   }, [loadData]);
 
-  const displayRows = useMemo(
+  const viewRows = useMemo(
     () => (view === 'employee' && employeeId !== '' ? rows.filter((r) => r.employeeId === employeeId) : rows),
     [view, employeeId, rows]
   );
+
+  // Dropdowns slice the Overall register. Department / designation / category /
+  // bank come from the row; employee type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<Row>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byId.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<Row>[])
+      : []),
+    { key: 'category', label: 'Categories', get: (r) => r.category },
+    { key: 'bank', label: 'Banks', get: (r) => r.bankName },
+  ], [directory]);
+  const tableFilters = useTableFilters(viewRows, filterDefs, { enabled: view === 'overall' });
+  const displayRows = tableFilters.filtered;
+  const visibleSelectedCount = useMemo(() => displayRows.filter((r) => selectedIds.has(r.employeeId)).length, [displayRows, selectedIds]);
 
   const total = displayRows.reduce((sum, r) => sum + r.finalAmount, 0);
 
@@ -144,14 +163,24 @@ export default function PerformanceIncentiveReportPage() {
   // Rows to actually export: the selection if any rows are checked,
   // otherwise everything currently displayed (view-filtered).
   const exportRows = useMemo(
-    () => (selectedIds.size > 0 ? displayRows.filter((r) => selectedIds.has(r.employeeId)) : displayRows),
+    () => {
+      const picked = displayRows.filter((r) => selectedIds.has(r.employeeId));
+      return picked.length > 0 ? picked : displayRows;
+    },
     [selectedIds, displayRows]
   );
 
+  // Select-all acts on the rows currently shown (a dropdown may hide some).
   const toggleAll = () => {
-    setSelectedIds((prev) =>
-      prev.size === displayRows.length ? new Set() : new Set(displayRows.map((r) => r.employeeId))
-    );
+    setSelectedIds((prev) => {
+      const allShown = displayRows.length > 0 && displayRows.every((r) => prev.has(r.employeeId));
+      const next = new Set(prev);
+      for (const r of displayRows) {
+        if (allShown) next.delete(r.employeeId);
+        else next.add(r.employeeId);
+      }
+      return next;
+    });
   };
   const toggleOne = (id: number) => {
     setSelectedIds((prev) => {
@@ -165,7 +194,7 @@ export default function PerformanceIncentiveReportPage() {
   const downloadPdf = () => {
     const qs = new URLSearchParams({ year: String(year), month: String(month), format: 'pdf' });
     if (view === 'employee' && employeeId !== '') qs.set('employeeId', String(employeeId));
-    else if (selectedIds.size > 0) qs.set('employeeIds', exportRows.map((r) => r.employeeId).join(','));
+    else if (visibleSelectedCount > 0) qs.set('employeeIds', exportRows.map((r) => r.employeeId).join(','));
     downloadUrl(`/api/reports/payroll/performance-incentive?${qs.toString()}`);
   };
 
@@ -181,7 +210,7 @@ export default function PerformanceIncentiveReportPage() {
     const ws = XLSX.utils.json_to_sheet(data);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Performance Incentive');
-    const scopeTag = view === 'employee' && employeeId !== '' ? `-emp${employeeId}` : selectedIds.size > 0 ? '-selected' : '';
+    const scopeTag = view === 'employee' && employeeId !== '' ? `-emp${employeeId}` : visibleSelectedCount > 0 ? '-selected' : '';
     XLSX.writeFile(wb, `performance-incentive-${year}-${String(month).padStart(2, '0')}${scopeTag}.xlsx`);
   };
 
@@ -193,8 +222,8 @@ export default function PerformanceIncentiveReportPage() {
         description="Computed PMS incentive per employee for the period — attendance- and ESI-adjusted, matching the PMS Incentives Register export."
         actions={
           <>
-            {selectedIds.size > 0 && (
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{selectedIds.size} selected</span>
+            {visibleSelectedCount > 0 && (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{visibleSelectedCount} selected</span>
             )}
             <Button variant="primary" size="sm" onClick={downloadExcel} disabled={exportRows.length === 0}>
               Download Excel
@@ -254,11 +283,16 @@ export default function PerformanceIncentiveReportPage() {
 
       {!loading && byDepartmentChartData.length > 0 && (
         <ReportChartCard title="PMS Net Incentive by Department">
-          <ReportBarChart data={byDepartmentChartData} xKey="name" yKey="amount" seriesName="Amount" />
+          <ReportRankedList data={byDepartmentChartData} labelKey="name" valueKey="amount" />
         </ReportChartCard>
       )}
 
       <SectionCard title="Register" count={loading ? undefined : displayRows.length} flush>
+        {view === 'overall' && (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+            {tableFilters.controls}
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="text-sm" style={{ minWidth: '2260px' }}>
             <thead>
@@ -266,7 +300,7 @@ export default function PerformanceIncentiveReportPage() {
                 {view === 'overall' && (
                   <th className="px-3 py-2 text-left">
                     <Checkbox
-                      checked={displayRows.length > 0 && selectedIds.size === displayRows.length}
+                      checked={displayRows.length > 0 && visibleSelectedCount === displayRows.length}
                       onChange={toggleAll}
                       aria-label="Select all"
                     />

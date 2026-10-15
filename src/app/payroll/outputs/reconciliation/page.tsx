@@ -5,9 +5,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PageHeader, SectionCard, SearchableSelect, StatusBadge, KPICard, KPIGrid, Alert, statusTone, useToast, type BadgeTone } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface ReconData {
   run: { id: number; year: number; month: number; status: string };
@@ -42,6 +45,9 @@ const TYPE_TONES: Record<string, BadgeTone> = {
   GROSS_MISMATCH: 'warning',
 };
 
+type Discrepancy = ReconData['discrepancies'][number];
+const TYPE_DEF: FilterDef<Discrepancy> = { key: 'type', label: 'Types', get: (d) => d.type, format: (v) => v.replace(/_/g, ' ') };
+
 export default function ReconciliationPage() {
   return (
     <Suspense fallback={<div className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>}>
@@ -59,6 +65,15 @@ function ReconciliationContent() {
   const [recon, setRecon] = useState<ReconData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Discrepancy rows carry the employee's old code only; org dimensions resolve through the directory by code.
+  const dir = useEmployeeDirectory();
+  const discrepancies = useMemo(() => recon?.discrepancies ?? [], [recon]);
+  const filterDefs = useMemo(
+    () => [TYPE_DEF, ...orgFilterDefs<Discrepancy>(dir, (d) => dir.byCode.get(d.employeeCode), ['department', 'designation'])],
+    [dir],
+  );
+  const f = useTableFilters(discrepancies, filterDefs);
 
   useEffect(() => {
     fetch('/api/payroll/runs')
@@ -150,6 +165,7 @@ function ReconciliationContent() {
           {/* Discrepancies */}
           {recon.discrepancies.length > 0 && (
             <SectionCard title="Discrepancies" count={recon.discrepancies.length} flush>
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2">{f.controls}</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -161,7 +177,7 @@ function ReconciliationContent() {
                     </tr>
                   </thead>
                   <tbody>
-                    {recon.discrepancies.map((d, i) => (
+                    {f.filtered.map((d, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{d.employeeCode}</td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{d.name}</td>

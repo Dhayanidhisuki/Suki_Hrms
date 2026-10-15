@@ -13,6 +13,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 const MODULES = [
   { value: 'leave', label: 'Leave' },
@@ -66,6 +68,10 @@ interface Row {
   hrRejectionReason: string | null;
 }
 
+// Department / Designation / Employee Type come from the employee directory. The module, status and
+// date range already refetch from the server, so they are not repeated as dropdowns.
+const historyOrg = (dir: EmployeeDirectory, r: Row) => (r.employeeCode ? dir.byCode.get(r.employeeCode) : undefined);
+
 const stamp = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
@@ -80,6 +86,7 @@ export default function ApprovalHistoryPage() {
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const f = useApprovalFilters(rows, historyOrg);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -153,7 +160,7 @@ export default function ApprovalHistoryPage() {
   ];
 
   const exportRows = () =>
-    rows.map((r) => ({
+    f.filtered.map((r) => ({
       Type: r.moduleLabel,
       'Employee Code': r.employeeCode,
       Employee: r.employeeName,
@@ -186,7 +193,7 @@ export default function ApprovalHistoryPage() {
                 variant="primary"
                 size="sm"
                 onClick={() => handleExport({ filename: 'approval-history', data: exportRows(), format: fmt, title: 'Approval History' })}
-                disabled={rows.length === 0}
+                disabled={f.filtered.length === 0}
               >
                 {fmt.toUpperCase()}
               </Button>
@@ -242,12 +249,14 @@ export default function ApprovalHistoryPage() {
             Clear filters
           </Button>
         </div>
+
+        {!loading && rows.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2">{f.controls}</div>}
       </div>
 
       {!loading && (
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Showing {rows.length} of {total}
-          {truncated && ' — narrow the filters to see the rest'}
+          Showing {f.filtered.length} of {total}
+          {truncated && ' — narrow the type, status or date filters to see the rest'}
         </p>
       )}
 
@@ -256,7 +265,7 @@ export default function ApprovalHistoryPage() {
       <DataTable
         variant="card"
         columns={columns}
-        data={rows}
+        data={f.filtered}
         loading={loading}
         rowKey={(r) => `${r.module}-${r.id}`}
         emptyMessage="No approval records match these filters."

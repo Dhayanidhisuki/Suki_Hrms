@@ -11,9 +11,12 @@ import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, useToast, type BadgeTone,
 } from '@/components/ui';
-import { ReportChartCard, ReportBarChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface DailyOtRow {
   id: number;
@@ -151,6 +154,30 @@ export default function AttendanceOtReportPage() {
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
+  // Department / designation come from the row; employee type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<OtRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byCode.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType }] as FilterDef<OtRow>[])
+      : []),
+    {
+      key: 'disposition',
+      label: 'OT Disposition',
+      options: [
+        { value: 'cash', label: 'Approved cash', test: (r) => r.approvedCashDays > 0 },
+        { value: 'compoff', label: 'Comp-off', test: (r) => r.compOffDays > 0 },
+        { value: 'pending', label: 'Pending approval', test: (r) => r.pendingDays > 0 },
+        { value: 'rejected', label: 'Rejected', test: (r) => r.rejectedDays > 0 },
+        { value: 'noworkflow', label: 'No workflow', test: (r) => r.noWorkflowDays > 0 },
+      ],
+    },
+    { key: 'line', label: 'Line Status', get: (r) => r.lineStatus },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
       const next = new Set(prev);
@@ -162,7 +189,7 @@ export default function AttendanceOtReportPage() {
 
   const expandAll = () => {
     if (!data) return;
-    setExpandedRows(new Set(data.rows.filter((r) => r.totalOtDays > 0).map((r) => r.id)));
+    setExpandedRows(new Set(shownRows.filter((r) => r.totalOtDays > 0).map((r) => r.id)));
   };
 
   const collapseAll = () => setExpandedRows(new Set());
@@ -263,14 +290,14 @@ export default function AttendanceOtReportPage() {
               <ReportDonutChart data={dispositionChartData} centerSubtext="days" />
             </ReportChartCard>
             <ReportChartCard title="Top 10 Payable OT Hours">
-              <ReportBarChart data={topOtChartData} horizontal xKey="name" yKey="hours" seriesName="Hours" />
+              <ReportRankedList data={topOtChartData} labelKey="name" valueKey="hours" unit="hour" />
             </ReportChartCard>
           </div>
 
           {/* Summary Table */}
           <SectionCard
             title="Per-Employee OT"
-            count={data.rows.length}
+            count={shownRows.length}
             actions={
               <>
                 <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
@@ -279,6 +306,9 @@ export default function AttendanceOtReportPage() {
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {tableFilters.controls}
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -301,9 +331,9 @@ export default function AttendanceOtReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 ? (
-                    <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No employees found for this period.</td></tr>
-                  ) : data.rows.map((r, idx) => (
+                  {shownRows.length === 0 ? (
+                    <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.rows.length === 0 ? 'No employees found for this period.' : 'No employees match the selected filters.'}</td></tr>
+                  ) : shownRows.map((r, idx) => (
                     <Fragment key={r.id}>
                       <tr
                         className="transition-colors cursor-pointer"

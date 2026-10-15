@@ -99,6 +99,8 @@ export default function MonthlyPlanPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [monthFilter, setMonthFilter] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
   const tabs = useStatusTabs<MonthlyPlan>([], getPlanStatus, { statuses: PLAN_STATUSES, tones: PLAN_TONES, initial: 'DRAFT', hideCounts: true });
   const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
@@ -135,6 +137,8 @@ export default function MonthlyPlanPage() {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
       if (year) params.set('year', year);
       if (status) params.set('status', status);
+      if (monthFilter) params.set('month', monthFilter);
+      if (deptFilter) params.set('departmentId', deptFilter);
       const res = await fetch(`/api/monthly-training-plans?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
@@ -145,7 +149,7 @@ export default function MonthlyPlanPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, year, status]);
+  }, [page, year, status, monthFilter, deptFilter]);
 
   useEffect(() => {
     const t = setTimeout(() => void fetchPlans(), 0);
@@ -311,6 +315,22 @@ export default function MonthlyPlanPage() {
               placeholder="Year"
               className="form-control w-28"
             />
+            <div className="w-40">
+              <SearchableSelect
+                value={monthFilter}
+                options={[{ value: '', label: 'All Months' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))]}
+                onChange={(v) => { setMonthFilter(String(v)); setPage(1); }}
+                placeholder="All Months"
+              />
+            </div>
+            <div className="w-52">
+              <SearchableSelect
+                value={deptFilter}
+                options={[{ value: '', label: 'All Departments' }, ...departments.map((d) => ({ value: String(d.id), label: d.name }))]}
+                onChange={(v) => { setDeptFilter(String(v)); setPage(1); }}
+                placeholder="All Departments"
+              />
+            </div>
           </>
         }
       />

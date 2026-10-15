@@ -11,6 +11,8 @@ import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, 
 import { exportCsv, downloadUrl } from '@/lib/downloadUrl';
 import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface BonusRow {
   id: number;
@@ -59,6 +61,25 @@ export default function BonusReportPage() {
     queueMicrotask(() => void load(acYear));
   }, [acYear, load]);
 
+  // Rows carry only the employee code, so org dimensions come from the directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<BonusRow>[]>(() => {
+    const org = (r: BonusRow) => directory.byCode.get(r.employee.oldEmployeeCode ?? '');
+    return [
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+          ] as FilterDef<BonusRow>[])
+        : []),
+      { key: 'eligibility', label: 'Eligibility', get: (r) => r.eligibilityStatus, format: (v) => v.replace(/_/g, ' ') },
+      { key: 'status', label: 'Statuses', get: (r) => r.status },
+    ];
+  }, [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const columns: Column<BonusRow>[] = useMemo(() => [
     { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employee.oldEmployeeCode ?? '—'}</span> },
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
@@ -70,7 +91,7 @@ export default function BonusReportPage() {
     { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={statusTone(r.status.toLowerCase())}>{r.status}</StatusBadge> },
   ], []);
 
-  const total = useMemo(() => rows.reduce((s, r) => s + (r.eligibilityStatus === 'ELIGIBLE' ? r.bonusAmount : 0), 0), [rows]);
+  const total = useMemo(() => shownRows.reduce((s, r) => s + (r.eligibilityStatus === 'ELIGIBLE' ? r.bonusAmount : 0), 0), [shownRows]);
 
   return (
     <div className="space-y-6">
@@ -85,7 +106,7 @@ export default function BonusReportPage() {
             <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/bonus/records?acYear=${acYear}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
               Earned Basic Sheet (KUN)
             </Button>
-            <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, ['Code', 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], rows.map((r) => [r.employee.oldEmployeeCode ?? '', `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
+            <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, ['Code', 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], shownRows.map((r) => [r.employee.oldEmployeeCode ?? '', `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
               Export CSV
             </Button>
           </div>
@@ -101,7 +122,7 @@ export default function BonusReportPage() {
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            <DataTable columns={columns} data={rows} emptyMessage="No bonus records for this accounting year — run the bonus batch under Payroll > Processing > Bonus." />
+            <DataTable columns={columns} data={shownRows} filters={tableFilters.controls} emptyMessage="No bonus records for this accounting year — run the bonus batch under Payroll > Processing > Bonus." />
             {rows.length > 0 && (
               <div className="mt-3 flex justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>Eligible bonus total: {inr(total)}</span>

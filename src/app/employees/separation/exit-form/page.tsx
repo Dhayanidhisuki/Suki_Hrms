@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Button,
@@ -26,6 +26,8 @@ import {
 import { FNF_CLEARANCE_CODES } from '@/lib/fnf/types';
 import { displayName } from '@/lib/displayName';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface EmployeeOption {
   id: number;
@@ -91,6 +93,23 @@ export default function ExitFormPage() {
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [separations, setSeparations] = useState<SeparationRow[]>([]);
   const tabs = useStatusTabs(separations, getClearanceStatus, { statuses: CLEARANCE_STATUSES, tones: CLEARANCE_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<SeparationRow>[]>(() => {
+    const org = (r: SeparationRow) => dir.byId.get(r.employeeId);
+    const defs: FilterDef<SeparationRow>[] = [
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.exitDate), format: formatMonthKey, sort: 'desc' },
+      { key: 'exitType', label: 'Exit Types', get: (r) => r.exitType, format: (v) => EXIT_TYPE_OPTIONS.find((o) => o.value === v)?.label ?? v },
+    ];
+    if (dir.byId.size > 0) {
+      defs.push(
+        { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+        { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+        { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+      );
+    }
+    return defs;
+  }, [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
   const [loading, setLoading] = useState(true);
 
   const [employeeId, setEmployeeId] = useState<number | ''>('');
@@ -329,10 +348,11 @@ export default function ExitFormPage() {
         <div className="px-4 pt-3">
           <StatusFilterTabs tabs={tabs} className="mb-0" />
         </div>
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-3">{f.controls}</div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No separations with ${tabs.value} clearance.` : 'No separations recorded yet.'}
         />

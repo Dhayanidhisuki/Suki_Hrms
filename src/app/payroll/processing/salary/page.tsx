@@ -19,6 +19,9 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } fro
 import Link from 'next/link';
 import { DataTable, PageHeader, StatusBadge, SectionCard, Button, Checkbox, KPICard, KPIGrid, Stepper, ConfirmDialog, OverlayModal, SearchableSelect, Alert, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
 
 interface LineComponent {
@@ -101,6 +104,7 @@ const LINE_STATUSES = ['OK', 'HOLD', 'PROCESSED'];
 const LINE_LABELS = { ok: 'Pending', hold: 'On Hold', processed: 'Processed' };
 const LINE_TONES = { ok: 'default', processed: 'success' } as const;
 const getLineStatus = (l: PayrollLine) => l.status;
+const HOLD_REASON_DEF: FilterDef<PayrollLine> = { key: 'holdReason', label: 'Hold Reasons', width: 'w-52', get: (l) => (l.status === 'HOLD' ? l.holdReason : null) };
 
 function EditableCell({
   line,
@@ -298,13 +302,13 @@ export default function PayrollSalaryPage() {
 
   // ── Bulk status change ─────────────────────────────────────────────
   const handleBulkStatus = async (status: 'OK' | 'HOLD' | 'PROCESSED', reason?: string) => {
-    if (!run || selectedIds.size === 0) return;
+    if (!run || visibleSelected.length === 0) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/payroll/runs/${run.id}/lines/bulk-status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lineIds: Array.from(selectedIds), status, holdReason: reason }),
+        body: JSON.stringify({ lineIds: visibleSelected, status, holdReason: reason }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Bulk update failed');
@@ -383,7 +387,7 @@ export default function PayrollSalaryPage() {
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.size === filteredLines.length) {
+    if (visibleSelected.length === filteredLines.length) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(filteredLines.map((l) => l.id)));
@@ -411,7 +415,16 @@ export default function PayrollSalaryPage() {
     return lines.filter((l) => `${l.employee.oldEmployeeCode ?? ''} ${l.employee.firstName} ${l.employee.lastName}`.toLowerCase().includes(q));
   }, [lines, search]);
   const tabs = useStatusTabs(searchedLines, getLineStatus, { statuses: LINE_STATUSES, labels: LINE_LABELS, tones: LINE_TONES });
-  const filteredLines = tabs.filtered;
+  const dir = useEmployeeDirectory();
+  const hasHoldReasons = useMemo(() => lines.some((l) => l.status === 'HOLD' && l.holdReason), [lines]);
+  const filterDefs = useMemo(
+    () => [...orgFilterDefs<PayrollLine>(dir, (l) => dir.byId.get(l.employeeId)), ...(hasHoldReasons ? [HOLD_REASON_DEF] : [])],
+    [dir, hasHoldReasons],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
+  const filteredLines = f.filtered;
+  // Bulk actions act only on selected rows that are still visible (search, tab and dropdowns can hide selected rows).
+  const visibleSelected = filteredLines.filter((l) => selectedIds.has(l.id)).map((l) => l.id);
 
   const stepperSteps = useMemo(() => {
     if (!run) return [];
@@ -463,7 +476,7 @@ export default function PayrollSalaryPage() {
       key: 'select',
       label: (
         <Checkbox
-          checked={filteredLines.length > 0 && selectedIds.size === filteredLines.length}
+          checked={filteredLines.length > 0 && visibleSelected.length === filteredLines.length}
           onChange={toggleSelectAll}
           aria-label="Select all"
         />
@@ -707,14 +720,14 @@ export default function PayrollSalaryPage() {
             </div>
 
             {/* Bulk actions for selected rows */}
-            {selectedIds.size > 0 && canEdit && (
+            {visibleSelected.length > 0 && canEdit && (
               <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
                 <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  {selectedIds.size} selected:
+                  {visibleSelected.length} selected:
                 </span>
                 <Button size="sm" disabled={busy} onClick={() => setConfirm({
                   title: 'Mark Complete',
-                  message: `Mark ${selectedIds.size} selected employee line(s) Complete?`,
+                  message: `Mark ${visibleSelected.length} selected employee line(s) Complete?`,
                   confirmLabel: 'Mark Complete',
                   run: () => handleBulkStatus('OK'),
                 })}>
@@ -725,7 +738,7 @@ export default function PayrollSalaryPage() {
                 </Button>
                 <Button size="sm" variant="success" disabled={busy} onClick={() => setConfirm({
                   title: 'Mark Processed',
-                  message: `Mark ${selectedIds.size} selected employee line(s) as Processed?`,
+                  message: `Mark ${visibleSelected.length} selected employee line(s) as Processed?`,
                   confirmLabel: 'Mark Processed',
                   run: () => handleBulkStatus('PROCESSED'),
                 })}>
@@ -793,9 +806,12 @@ export default function PayrollSalaryPage() {
           }) : undefined}
           filters={
             lines.length > 0 ? (
-              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                {filteredLines.length} of {lines.length} employees
-              </span>
+              <>
+                {f.controls}
+                <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {filteredLines.length} of {lines.length} employees
+                </span>
+              </>
             ) : undefined
           }
           emptyMessage={tabs.value ? `No ${LINE_LABELS[tabs.value as keyof typeof LINE_LABELS] ?? tabs.value} employees.` : 'No employees calculated yet — click Calculate.'}
@@ -816,7 +832,7 @@ export default function PayrollSalaryPage() {
       <OverlayModal
         open={holdDialogOpen}
         title="Put On Hold"
-        subtitle={`${selectedIds.size} employee(s) will be put on hold. Enter a reason:`}
+        subtitle={`${visibleSelected.length} employee(s) will be put on hold. Enter a reason:`}
         onClose={() => setHoldDialogOpen(false)}
         size="md"
         footer={

@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { DataTable, ConfirmDialog, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface OfferRow {
   id: number;
@@ -29,12 +30,18 @@ const OFFER_STATUSES = ['Sent', 'Accepted', 'Rejected', 'Expired', 'Closed'];
 const OFFER_TONES = { Sent: 'warning', Accepted: 'success', Rejected: 'danger', Expired: 'neutral', Closed: 'neutral' } as const;
 const getOfferStatus = (r: OfferRow) => r.status;
 
+// Offers go to candidates (no department on the row) — the planned joining month is the useful slice.
+const OFFER_FILTERS: FilterDef<OfferRow>[] = [
+  { key: 'month', label: 'Joining Months', get: (r) => monthKey(r.joiningDate), format: formatMonthKey, sort: 'desc' },
+];
+
 export default function OfferApprovalPage() {
   const [records, setRecords] = useState<OfferRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState<{ title: string; message: ReactNode; confirmLabel: string; run: () => Promise<void> } | null>(null);
   const toast = useToast();
   const tabs = useStatusTabs(records, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES, includeUnknown: false, initial: 'Sent' });
+  const f = useTableFilters(tabs.filtered, OFFER_FILTERS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -87,14 +94,17 @@ export default function OfferApprovalPage() {
         description="Offers awaiting candidate response and accepted offers pending HR confirmation (BRD §5.15)."
       />
 
-      <StatusFilterTabs tabs={tabs} className="mb-0" />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={tabs} className="mb-0" />
+        {f.controls}
+      </div>
 
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${tabs.value} offers.` : 'No offers pending review.'}
+        emptyMessage={f.activeCount > 0 ? 'No offers match the filters.' : tabs.value ? `No ${tabs.value} offers.` : 'No offers pending review.'}
         renderRowActions={(row) => (
           <>
             {row.status === 'Accepted' && (

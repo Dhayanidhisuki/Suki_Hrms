@@ -44,13 +44,16 @@ export default function JobPostingsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  // Server-side JD filter (the list API accepts `jdId`; Department / Designation it does not).
+  const [jdFilter, setJdFilter] = useState('');
+  const [jdOptions, setJdOptions] = useState<JdOption[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(status ? { status } : {}), ...(jdFilter ? { jdId: jdFilter } : {}) });
       const res = await fetch(`/api/recruitment/job-postings?${params}`);
       if (!res.ok) throw new Error('Failed to fetch job postings');
       const json = await res.json();
@@ -61,11 +64,18 @@ export default function JobPostingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, toast]);
+  }, [page, search, status, jdFilter, toast]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    fetch('/api/masters/jd-master?status=Active&limit=100')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((json: { data?: JdOption[] }) => setJdOptions(json.data ?? []))
+      .catch(() => setJdOptions([]));
+  }, []);
 
   const columns: Column<JobPosting>[] = [
     { key: 'title', label: 'Title', className: 'font-medium' },
@@ -103,6 +113,16 @@ export default function JobPostingsPage() {
           setPage(1);
         }}
         onPageChange={setPage}
+        filters={
+          <div className="min-w-[220px]">
+            <SearchableSelect
+              value={jdFilter}
+              options={[{ value: '', label: 'All Job Descriptions' }, ...jdOptions.map((j) => ({ value: String(j.id), label: `${j.jdCode} — ${j.title}` }))]}
+              onChange={(v) => { setJdFilter(String(v)); setPage(1); }}
+              placeholder="All Job Descriptions"
+            />
+          </div>
+        }
         onDelete={(row) => setDeleteId(row.id)}
         emptyMessage={status ? `No ${status} job postings.` : 'No job postings yet.'}
       />

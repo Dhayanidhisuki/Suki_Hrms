@@ -13,6 +13,7 @@ import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { DataTable, KPICard, KPIGrid, PageBreadcrumb, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 
 interface CompOffRow {
@@ -57,6 +58,11 @@ const COMPOFF_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'];
 const COMPOFF_PILL_TONES = { cancelled: 'neutral' } as const;
 const getCompOffTab = (r: { status: string }) => (r.status === 'pending_manager' || r.status === 'pending_hr' ? 'pending' : r.status);
 
+// Month of the comp-off day itself (the Comp-Off Date column).
+const COMPOFF_FILTER_DEFS: FilterDef<CompOffRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.requestedDate), format: formatMonthKey, sort: 'desc' },
+];
+
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—');
 
 function EssCompOffInner() {
@@ -67,6 +73,7 @@ function EssCompOffInner() {
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   const tabs = useStatusTabs(records, getCompOffTab, { statuses: COMPOFF_STATUSES, labels: STATUS_LABEL, tones: COMPOFF_PILL_TONES });
+  const f = useTableFilters(tabs.filtered, COMPOFF_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -126,11 +133,14 @@ function EssCompOffInner() {
       )}
 
       <div>
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} comp-off requests.` : 'No comp-off history yet.'}
           highlightKey={openId}

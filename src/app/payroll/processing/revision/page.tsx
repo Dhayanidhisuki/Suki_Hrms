@@ -8,9 +8,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface EmployeeOption {
   id: number;
@@ -59,6 +62,11 @@ function revisionTone(status: string): BadgeTone {
 const REVISION_STATUSES = ['DRAFT', 'SUBMITTED', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
 const REVISION_TONES = { draft: 'neutral', cancelled: 'neutral' } as const;
 const getRevisionStatus = (r: RevisionRow) => r.status;
+const REVISION_TYPE_LABELS: Record<string, string> = { ANNUAL_INCREMENT: 'Annual Increment', PROMOTION: 'Promotion', SPECIAL: 'Special' };
+const REVISION_EXTRA_FILTERS: FilterDef<RevisionRow>[] = [
+  { key: 'revisionType', label: 'Revision Types', get: (r) => r.revisionType, format: (v) => REVISION_TYPE_LABELS[v] ?? v },
+  { key: 'effectiveMonth', label: 'Effective Months', width: 'w-48', get: (r) => monthKey(r.effectiveFrom), format: formatMonthKey, sort: 'desc' },
+];
 
 function round(n: number) {
   return Math.round(n);
@@ -532,6 +540,9 @@ export default function SalaryRevisionPage() {
 
   // One fetch; the status pills filter locally (replaces the status select + re-fetch).
   const tabs = useStatusTabs(records, getRevisionStatus, { statuses: REVISION_STATUSES, tones: REVISION_TONES });
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo(() => [...orgFilterDefs<RevisionRow>(dir, (r) => dir.byId.get(r.employeeId)), ...REVISION_EXTRA_FILTERS], [dir]);
+  const f = useTableFilters(tabs.filtered, filterDefs);
 
   useEffect(() => {
     fetch('/api/employees?limit=200')
@@ -675,7 +686,8 @@ export default function SalaryRevisionPage() {
           <DataTable
             variant="card"
             columns={columns}
-            data={tabs.filtered}
+            data={f.filtered}
+            filters={f.controls}
             loading={loading}
             emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} salary revisions.` : 'No salary revisions yet.'}
           />

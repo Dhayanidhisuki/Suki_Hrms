@@ -15,6 +15,7 @@ import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import OtConversionPanel from '@/components/ess/OtConversionPanel';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { DataTable, FormModal, Button, PageBreadcrumb, StatusFilterTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface OTRequestRow {
@@ -41,6 +42,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const OT_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected'];
+const OT_FILTER_DEFS: FilterDef<OTRequestRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+];
 const getOtStatus = (r: { status: string }) => r.status;
 
 const hrs = (minutes: number) => `${(minutes / 60).toFixed(2).replace(/\.00$/, '')}h`;
@@ -54,6 +58,7 @@ function OTRequestsInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
   const tabs = useStatusTabs(records, getOtStatus, { statuses: OT_STATUSES, labels: STATUS_LABEL });
+  const f = useTableFilters(tabs.filtered, OT_FILTER_DEFS);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -147,11 +152,14 @@ function OTRequestsInner() {
           <Button variant="primary" onClick={() => setModalOpen(true)} disabled={!loading && !overtimeAllowed}>Submit Request</Button>
         </div>
 
-        <StatusFilterTabs tabs={tabs} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <StatusFilterTabs tabs={tabs} className="" />
+          {f.controls}
+        </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={tabs.filtered}
+          data={f.filtered}
           loading={loading}
           emptyMessage={tabs.value ? `No ${(STATUS_LABEL[tabs.value] ?? tabs.value).toLowerCase()} OT requests.` : 'No OT requests yet.'}
           highlightKey={openId}

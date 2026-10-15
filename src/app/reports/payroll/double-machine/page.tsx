@@ -14,9 +14,12 @@ import {
   Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, statusTone, useToast, type BadgeTone,
 } from '@/components/ui';
-import { ReportChartCard, ReportBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard } from '@/components/ui/ReportCharts';
+import { ReportLollipopChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface DmDailyRow {
   id: number;
@@ -126,6 +129,28 @@ export default function DoubleMachineReportPage() {
     void fetchData();
   }, [fetchData]);
 
+  // Department / designation / legacy status come from the row; employee type
+  // from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<DmRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    { key: 'designation', label: 'Designations', get: (r) => r.designation },
+    ...(directory.byCode.size > 0
+      ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType }] as FilterDef<DmRow>[])
+      : []),
+    {
+      key: 'match',
+      label: 'Reconciliation',
+      options: [
+        { value: 'match', label: 'Match', test: (r) => (r.totalApprovedIncentive > 0 || r.computedDmIncentive > 0) && r.sourceVsComputedMatch },
+        { value: 'mismatch', label: 'Mismatch', test: (r) => (r.totalApprovedIncentive > 0 || r.computedDmIncentive > 0) && !r.sourceVsComputedMatch },
+      ],
+    },
+    { key: 'legacyStatus', label: 'Legacy Status', get: (r) => r.legacyStatus },
+  ], [directory]);
+  const tableFilters = useTableFilters(data?.rows ?? [], filterDefs);
+  const shownRows = tableFilters.filtered;
+
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
       const next = new Set(prev);
@@ -137,7 +162,7 @@ export default function DoubleMachineReportPage() {
 
   const expandAll = () => {
     if (!data) return;
-    setExpandedRows(new Set(data.rows.filter((r) => r.totalEntries > 0).map((r) => r.id)));
+    setExpandedRows(new Set(shownRows.filter((r) => r.totalEntries > 0).map((r) => r.id)));
   };
 
   const collapseAll = () => {
@@ -209,13 +234,13 @@ export default function DoubleMachineReportPage() {
           </KPIGrid>
 
           <ReportChartCard title="Top 10 Computed DM Incentive (Payroll)" height={280}>
-            <ReportBarChart data={topIncentiveChartData} horizontal xKey="name" yKey="amount" seriesName="Amount" valueFormatter={(n) => money(n)} />
+            <ReportLollipopChart data={topIncentiveChartData} xKey="name" yKey="amount" seriesName="Amount" valueFormatter={(n) => money(n)} axisFormatter={(n) => new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 }).format(n)} />
           </ReportChartCard>
 
           {/* Monthly Summary Table */}
           <SectionCard
             title="Per-Employee Double Machine"
-            count={data.rows.length}
+            count={shownRows.length}
             actions={
               <>
                 <Button size="xs" variant="secondary" onClick={expandAll}>Expand All</Button>
@@ -224,6 +249,9 @@ export default function DoubleMachineReportPage() {
             }
             flush
           >
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+              {tableFilters.controls}
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -245,14 +273,14 @@ export default function DoubleMachineReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.length === 0 ? (
+                  {shownRows.length === 0 ? (
                     <tr>
                       <td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                        No double machine entries found for this period.
+                        {data.rows.length === 0 ? 'No double machine entries found for this period.' : 'No employees match the selected filters.'}
                       </td>
                     </tr>
                   ) : (
-                    data.rows.map((r, idx) => (
+                    shownRows.map((r, idx) => (
                       <Fragment key={r.id}>
                         <tr
                           className="transition-colors cursor-pointer"

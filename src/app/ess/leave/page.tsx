@@ -32,6 +32,7 @@ import {
 } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface LeaveType {
   id: number;
@@ -94,6 +95,11 @@ const STATUS_LABEL: Record<string, string> = {
 const LEAVE_STATUSES = ['pending_manager', 'pending_hr', 'approved', 'rejected', 'cancelled'];
 const LEAVE_PILL_TONES = { cancelled: 'neutral' } as const;
 const getLeaveStatus = (a: { status: string }) => a.status;
+
+// Month of the leave's start date — the page loads a whole year, so this narrows it.
+const LEAVE_FILTER_DEFS: FilterDef<LeaveApplicationRow>[] = [
+  { key: 'month', label: 'Months', get: (a) => monthKey(a.fromDate), format: formatMonthKey, sort: 'desc' },
+];
 
 const CANCELLABLE = new Set(['pending_manager', 'pending_hr', 'approved']);
 
@@ -280,7 +286,9 @@ function EssLeavePageInner() {
     () => (typeFilter === 'All' ? applications : applications.filter((a) => String(a.leaveMaster.id) === typeFilter)),
     [applications, typeFilter],
   );
-  const tabs = useStatusTabs(typeFilteredApplications, getLeaveStatus, { statuses: LEAVE_STATUSES, labels: STATUS_LABEL, tones: LEAVE_PILL_TONES });
+  // Month narrows next, so the status tab counts follow both.
+  const f = useTableFilters(typeFilteredApplications, LEAVE_FILTER_DEFS);
+  const tabs = useStatusTabs(f.filtered, getLeaveStatus, { statuses: LEAVE_STATUSES, labels: STATUS_LABEL, tones: LEAVE_PILL_TONES });
 
   // FormModal owns its own field state; these mirror just the fields the
   // preview panel needs, kept in sync via onFieldChange below.
@@ -513,6 +521,7 @@ function EssLeavePageInner() {
                   <option key={t.id} value={t.id}>{t.name}</option>
                 ))}
               </select>
+              {f.controls}
               <input
                 type="number"
                 value={year}

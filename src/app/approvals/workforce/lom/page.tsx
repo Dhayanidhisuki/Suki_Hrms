@@ -15,6 +15,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, SectionCard, Tabs, Button, Checkbox, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 interface LomRow {
   id: number;
@@ -30,6 +33,14 @@ interface LomRow {
 type LomStatus = 'pending' | 'approved' | 'rejected';
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
+
+// Department / Designation / Employee Type come from the employee directory;
+// Shift and Month come from the row.
+const lomOrg = (dir: EmployeeDirectory, r: LomRow) => dir.byCode.get(r.employee.employeeCode);
+const LOM_FILTERS: FilterDef<LomRow>[] = [
+  { key: 'shift', label: 'Shifts', get: (r) => r.shiftMaster?.code },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+];
 
 function formatMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -81,6 +92,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
+  const f = useApprovalFilters(records, lomOrg, LOM_FILTERS);
 
   useEffect(() => {
     if (!loading) onLoaded(status, records);
@@ -95,14 +107,18 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
     });
   };
 
-  const allSelected = records.length > 0 && selectedIds.size === records.length;
+  // Selection only counts rows that are still visible after filtering, so a
+  // bulk action never touches a row the approver can't see.
+  const visibleSelectedIds = f.filtered.filter((r) => selectedIds.has(r.id)).map((r) => r.id);
+  const selectedCount = visibleSelectedIds.length;
+  const allSelected = f.filtered.length > 0 && selectedCount === f.filtered.length;
   const toggleSelectAll = () => {
     if (allSelected) setSelectedIds(new Set());
-    else setSelectedIds(new Set(records.map((r) => r.id)));
+    else setSelectedIds(new Set(f.filtered.map((r) => r.id)));
   };
 
   const handleBulkApprove = async () => {
-    const ids = Array.from(selectedIds);
+    const ids = visibleSelectedIds;
     if (ids.length === 0) return;
     setBulkApproveOpen(false);
     try {
@@ -125,7 +141,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
   };
 
   const handleBulkReject = async (values: Record<string, string | number | boolean>) => {
-    const ids = Array.from(selectedIds);
+    const ids = visibleSelectedIds;
     if (ids.length === 0) return;
     try {
       const res = await fetch('/api/workforce/attendance/lom/bulk-reject', {
@@ -226,9 +242,9 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
               <Checkbox checked={allSelected} onChange={toggleSelectAll} />
               Select all
             </label>
-            {selectedIds.size > 0 && (
+            {selectedCount > 0 && (
               <>
-                <StatusBadge tone="accent">{selectedIds.size} selected</StatusBadge>
+                <StatusBadge tone="accent">{selectedCount} selected</StatusBadge>
                 <Button variant="success" size="sm" onClick={() => setBulkApproveOpen(true)}>Approve selected</Button>
                 <Button variant="danger" size="sm" onClick={() => setBulkRejectOpen(true)}>Reject selected</Button>
               </>
@@ -237,12 +253,13 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
         ) : undefined
       }
     >
+      {!loading && records.length > 0 && <div className="flex flex-wrap items-center gap-2 px-4 py-3">{f.controls}</div>}
       <DataTable
         variant="card"
         columns={columns}
-        data={records}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={`No ${status} LOM entries.`}
+        emptyMessage={f.activeCount > 0 ? 'No LOM entries match the filters.' : `No ${status} LOM entries.`}
         renderRowActions={status === 'pending' ? (row) => (
           <ApprovalActions
             onApprove={async () => {
@@ -256,8 +273,8 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
       />
 
       <ConfirmDialog
-        title={`Bulk Approve ${selectedIds.size} LOM Entries`}
-        message={`Approve ${selectedIds.size} LOM entries? Approved minutes (late + early-out minus shift grace) will be deducted in payroll.`}
+        title={`Bulk Approve ${selectedCount} LOM Entries`}
+        message={`Approve ${selectedCount} LOM entries? Approved minutes (late + early-out minus shift grace) will be deducted in payroll.`}
         confirmLabel="Approve All"
         isOpen={bulkApproveOpen}
         onConfirm={handleBulkApprove}
@@ -280,7 +297,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
       />
 
       <FormModal
-        title={`Bulk Reject ${selectedIds.size} LOM Entries`}
+        title={`Bulk Reject ${selectedCount} LOM Entries`}
         fields={rejectFields}
         initialValues={{}}
         isOpen={bulkRejectOpen}

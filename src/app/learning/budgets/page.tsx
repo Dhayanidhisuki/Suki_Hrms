@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusFilterTabs } from '@/components/ui';
 import type { Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface Budget {
   id: number;
@@ -35,6 +36,14 @@ export default function BudgetsPage() {
 
   const tabs = useStatusTabs(records, getBudgetStatus, { statuses: ACTIVE_STATUSES, tones: ACTIVE_TONES });
 
+  const filterDefs = useMemo<FilterDef<Budget>[]>(
+    () => [
+      { key: 'year', label: 'Years', get: (r) => r.year, sort: 'desc', width: 'w-36' },
+      { key: 'department', label: 'Departments', get: (r) => departments.find((d) => d.id === r.departmentId)?.name ?? 'All Departments', width: 'w-52' },
+    ],
+    [departments],
+  );
+  const f = useTableFilters(tabs.filtered, filterDefs);
   const deptName = (id: number | null) => departments.find((d) => d.id === id)?.name ?? 'All Departments';
   const money = (v: string | number) => `₹${Number(v).toLocaleString('en-IN')}`;
 
@@ -144,8 +153,9 @@ export default function BudgetsPage() {
         variant="card"
         clientPaging
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
+        filters={f.controls}
         emptyMessage={tabs.value ? `No ${tabs.value} budgets.` : 'No budgets found.'}
         onEdit={(r) => {
           setEditingId(r.id);

@@ -1,10 +1,12 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button, PageHeader } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 type LetterRow = {
   id: number;
@@ -102,6 +104,22 @@ function LetterIssuePageInner({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Issued-letter log filters. Every letter on this page is one type, so only Month plus (for
+  // employee letters) the employee's current Department / Designation are worth slicing on.
+  const dir = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<LetterRow>[]>(() => {
+    const defs: FilterDef<LetterRow>[] = [{ key: 'month', label: 'Months', get: (r) => monthKey(r.issuedDate), format: formatMonthKey, sort: 'desc' }];
+    if (ownerKind === 'EMPLOYEE' && dir.byId.size > 0) {
+      const org = (r: LetterRow) => (r.employeeId != null ? dir.byId.get(r.employeeId) : undefined);
+      defs.push(
+        { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
+        { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
+      );
+    }
+    return defs;
+  }, [dir, ownerKind]);
+  const f = useTableFilters(rows, filterDefs);
 
   // A link into this page (e.g. from the Increment list) can preselect the
   // person by id — fetched on its own since the debounced search below only
@@ -242,6 +260,7 @@ function LetterIssuePageInner({
           Generate and archive
         </Button>
       </div>
+      {rows.length > 1 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
@@ -252,7 +271,7 @@ function LetterIssuePageInner({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {f.filtered.map((r) => (
             <tr key={r.id}>
               <td className="py-2 font-medium">{r.referenceNo}</td>
               <td>{String(r.issuedDate).slice(0, 10)}</td>

@@ -19,7 +19,7 @@ export function runThemeTransition(apply: () => void, x?: number, y?: number) {
   if (typeof doc.startViewTransition !== 'function') {
     // No View Transitions — soften the swap with the colour fade instead.
     root.classList.add('theme-transition');
-    window.setTimeout(() => root.classList.remove('theme-transition'), 450);
+    window.setTimeout(() => root.classList.remove('theme-transition'), 550);
     apply();
     return;
   }

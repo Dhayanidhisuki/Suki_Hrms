@@ -10,6 +10,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, ApprovalActions, Button, ConfirmDialog, DataTable, FormModal, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 
 interface PendingLoan {
   id: number;
@@ -31,6 +34,14 @@ interface PendingLoan {
 // Only the approval-stage outcomes get tabs; active/closed loans (disbursed) are still counted under All.
 const APPROVAL_STATUSES = ['pending', 'approved', 'rejected'];
 const getLoanStatus = (l: PendingLoan) => l.status;
+
+// Department / Designation / Employee Type come from the employee directory;
+// Loan Type and Month (of the request) come from the row.
+const loanOrg = (dir: EmployeeDirectory, l: PendingLoan) => (l.employee.oldEmployeeCode ? dir.byCode.get(l.employee.oldEmployeeCode) : undefined);
+const LOAN_FILTERS: FilterDef<PendingLoan>[] = [
+  { key: 'loanType', label: 'Loan Types', get: (l) => l.loanType.name },
+  { key: 'month', label: 'Months', get: (l) => monthKey(l.createdAt), format: formatMonthKey, sort: 'desc' },
+];
 
 const inr = (v: string | number) => Number(v).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const fmtDate = (v: string) => new Date(v).toLocaleDateString('en-IN', { timeZone: 'UTC' });
@@ -73,6 +84,7 @@ export default function LoanApprovalPage() {
   const [rejectId, setRejectId] = useState<number | null>(null);
 
   const tabs = useStatusTabs(rows, getLoanStatus, { statuses: APPROVAL_STATUSES, initial: 'pending', includeUnknown: false });
+  const f = useApprovalFilters(tabs.filtered, loanOrg, LOAN_FILTERS);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -140,13 +152,16 @@ export default function LoanApprovalPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <div>
-      <StatusFilterTabs tabs={tabs} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <StatusFilterTabs tabs={tabs} className="" />
+        {f.controls}
+      </div>
       <DataTable
         variant="card"
         columns={columns}
-        data={tabs.filtered}
+        data={f.filtered}
         loading={loading}
-        emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} loan requests.` : 'No loan requests.'}
+        emptyMessage={f.activeCount > 0 ? 'No loan requests match the filters.' : tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} loan requests.` : 'No loan requests.'}
         onRowClick={(r) => setReviewId(r.id)}
         renderRowActions={(r) => r.status === 'pending' ? (
           <ApprovalActions onApprove={() => setApproveId(r.id)} onReject={() => setRejectId(r.id)} />

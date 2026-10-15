@@ -23,6 +23,9 @@ import {
 } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
+import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { useApprovalFilters } from './useApprovalFilters';
 
 interface InboxRow {
   id: number;
@@ -44,6 +47,13 @@ const FIELD_LABELS: Record<string, string> = {
   secondReportingManagerId: 'Second Reporting Manager',
 };
 
+// Department / Designation / Employee Type are the subject employee's current placement (from the directory);
+// Month is the change's effective date, falling back to when it was submitted.
+const lifecycleOrg = (dir: EmployeeDirectory, r: InboxRow) => (r.subjectEmpId ? dir.byId.get(r.subjectEmpId) : undefined);
+const LIFECYCLE_FILTERS: FilterDef<InboxRow>[] = [
+  { key: 'month', label: 'Months', get: (r) => monthKey(String((r.payload as Record<string, unknown> | null)?.effectiveFrom ?? '')) || monthKey(r.submittedAt), format: formatMonthKey, sort: 'desc' },
+];
+
 function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
   requestTypeCode: string;
   title: string;
@@ -59,6 +69,7 @@ function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
   const [rejectTarget, setRejectTarget] = useState<InboxRow | null>(null);
   const [returnTarget, setReturnTarget] = useState<InboxRow | null>(null);
   const [acting, setActing] = useState(false);
+  const f = useApprovalFilters(rows, lifecycleOrg, LIFECYCLE_FILTERS);
 
   const empName = useCallback(
     (id: number | null) => {
@@ -153,12 +164,15 @@ function LifecycleApprovalPageInner({ requestTypeCode, title, description }: {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable
-            columns={columns}
-            data={rows}
-            emptyMessage={`No ${title.toLowerCase()} requests waiting on you.`}
-            highlightKey={openId}
-          />
+          <>
+            {rows.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2">{f.controls}</div>}
+            <DataTable
+              columns={columns}
+              data={f.filtered}
+              emptyMessage={f.activeCount > 0 ? `No ${title.toLowerCase()} requests match the filters.` : `No ${title.toLowerCase()} requests waiting on you.`}
+              highlightKey={openId}
+            />
+          </>
         )}
       </SectionCard>
 

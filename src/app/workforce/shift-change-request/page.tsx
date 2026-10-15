@@ -12,6 +12,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, FormModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ShiftChangeRequestRow {
   id: number;
@@ -43,6 +45,13 @@ const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection R
 
 const REQUEST_STATUSES = ['pending', 'approved', 'rejected'];
 const getRequestStatus = (r: ShiftChangeRequestRow) => r.status;
+
+// Both queues: the requested shift and the month of the requested date. The approval queue lists other
+// employees, so it also gets the org dimensions (added from the employee directory below).
+const REQUEST_FILTERS: FilterDef<ShiftChangeRequestRow>[] = [
+  { key: 'shift', label: 'Requested Shifts', get: (r) => r.requestedShiftMaster.name },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.requestedDate), format: formatMonthKey, sort: 'desc' },
+];
 
 function useQueue(scope: 'my' | 'pending') {
   const toast = useToast();
@@ -78,6 +87,22 @@ export default function ShiftChangeRequestPage() {
   const myQueue = useQueue('my');
   const pendingQueue = useQueue('pending');
   const myTabs = useStatusTabs(myQueue.records, getRequestStatus, { statuses: REQUEST_STATUSES });
+  const myFilters = useTableFilters(myTabs.filtered, REQUEST_FILTERS);
+  const directory = useEmployeeDirectory();
+  const pendingFilterDefs = useMemo<FilterDef<ShiftChangeRequestRow>[]>(
+    () => [
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employee.employeeCode)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employee.employeeCode)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employee.employeeCode)?.employeeType },
+          ] as FilterDef<ShiftChangeRequestRow>[])
+        : []),
+      ...REQUEST_FILTERS,
+    ],
+    [directory],
+  );
+  const pendingFilters = useTableFilters(pendingQueue.records, pendingFilterDefs);
   const [shifts, setShifts] = useState<ShiftOption[]>([]);
   const [requestOpen, setRequestOpen] = useState(false);
   const [rejectId, setRejectId] = useState<number | null>(null);
@@ -234,12 +259,13 @@ export default function ShiftChangeRequestPage() {
       </KPIGrid>
 
       <SectionCard title="Pending My Approval" description="Requests where you are the current-stage approver." count={pendingQueue.loading ? undefined : kpi.toApprove} flush>
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-3 empty:hidden">{pendingFilters.controls}</div>
         <DataTable
           variant="card"
           columns={columns}
-          data={pendingQueue.records}
+          data={pendingFilters.filtered}
           loading={pendingQueue.loading}
-          emptyMessage="No requests pending your approval."
+          emptyMessage={pendingFilters.activeCount > 0 ? 'No requests match these filters.' : 'No requests pending your approval.'}
           renderRowActions={(row) => (
             row.status === 'pending' ? (
               <div className="inline-flex items-center gap-1.5">
@@ -252,15 +278,16 @@ export default function ShiftChangeRequestPage() {
       </SectionCard>
 
       <SectionCard title="My Requests" description="Requests you have raised, with their current approval stage." count={myQueue.loading ? undefined : myQueue.records.length} flush>
-        <div className="px-4 pt-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">
           <StatusFilterTabs tabs={myTabs} />
+          <div className="flex flex-wrap items-center gap-2">{myFilters.controls}</div>
         </div>
         <DataTable
           variant="card"
           columns={columns}
-          data={myTabs.filtered}
+          data={myFilters.filtered}
           loading={myQueue.loading}
-          emptyMessage={myTabs.value ? `No ${myTabs.value} shift change requests.` : "You haven't raised any shift change requests."}
+          emptyMessage={myFilters.activeCount > 0 ? 'No shift change requests match these filters.' : myTabs.value ? `No ${myTabs.value} shift change requests.` : "You haven't raised any shift change requests."}
         />
       </SectionCard>
 

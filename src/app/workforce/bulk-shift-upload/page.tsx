@@ -13,6 +13,8 @@ import Link from 'next/link';
 import { PageHeader, Alert, StatusBadge, SectionCard, StatusFilterTabs, Button, Stepper, KPICard, KPIGrid, EmptyState, ConfirmDialog, useToast } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Icon from '@/components/layout/NavIcons';
 
 interface UploadResult {
@@ -103,7 +105,25 @@ export default function BulkShiftUploadPage() {
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const visibleResults = resultTabs.filtered;
+  // Upload report rows carry an employee code, a date and a shift code: slice by shift and month from the row,
+  // and by Department / Designation / Employee Type via the employee directory (rows with an unknown code have none).
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<UploadResult>[]>(
+    () => [
+      ...(directory.byCode.size > 0
+        ? ([
+            { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employeeCode)?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employeeCode)?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType },
+          ] as FilterDef<UploadResult>[])
+        : []),
+      { key: 'shift', label: 'Shifts', get: (r) => r.shiftCode },
+      { key: 'month', label: 'Months', get: (r) => monthKey(r.date), format: formatMonthKey, sort: 'desc' },
+    ],
+    [directory],
+  );
+  const resultFilters = useTableFilters(resultTabs.filtered, filterDefs);
+  const visibleResults = resultFilters.filtered;
 
   const successRate = result && result.total > 0 ? Math.round((result.created / result.total) * 100) : 0;
 
@@ -227,8 +247,9 @@ export default function BulkShiftUploadPage() {
             count={visibleResults.length}
             flush
           >
-            <div className="px-4 pt-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3">
               <StatusFilterTabs tabs={resultTabs} />
+              <div className="flex flex-wrap items-center gap-2">{resultFilters.controls}</div>
             </div>
             {visibleResults.length === 0 ? (
               <EmptyState title="No rows to show" description={resultTabs.value === 'error' ? 'No rows failed — switch to "All" to review every row.' : undefined} compact />

@@ -11,7 +11,8 @@ import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard } f
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
-import { ReportChartCard, ReportLineChart, ReportBarChart, ReportDonutChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportLineChart, ReportBulletChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
 
 type Cell = string | number | null;
 interface ReportData { type: string; columns: string[]; rows: Cell[][] }
@@ -79,10 +80,11 @@ export default function TrainingReportsPage() {
     if (report.type === 'department-wise') {
       const di = idx('Department'), ni = idx('Nominations'), ai = idx('Approved');
       if (di < 0 || ni < 0) return null;
-      const columns = report.rows.map((r) => String(r[di] ?? ''));
-      const series = [{ name: 'Nominations', values: report.rows.map((r) => num(r[ni])) }];
-      if (ai >= 0) series.push({ name: 'Approved', values: report.rows.map((r) => num(r[ai])) });
-      return <ReportGroupedBarChart columns={columns} series={series} />;
+      // Approved can never exceed nominations, so it reads as a fill inside the nominations ceiling.
+      const data = report.rows.map((r) => ({ name: String(r[di] ?? ''), nominations: num(r[ni]), approved: ai >= 0 ? num(r[ai]) : num(r[ni]) }));
+      return ai >= 0
+        ? <ReportBulletChart data={data} xKey="name" yKey="approved" trackKey="nominations" seriesName="Approved" trackName="Nominations" />
+        : <ReportBulletChart data={data} xKey="name" yKey="nominations" seriesName="Nominations" />;
     }
     if (report.type === 'cost') {
       const pi = idx('Program'), ci = idx('Estimated Cost');
@@ -94,14 +96,14 @@ export default function TrainingReportsPage() {
         totals.set(program, (totals.get(program) ?? 0) + num(r[ci]));
       }
       const data = Array.from(totals.entries()).map(([name, count]) => ({ name, count }));
-      return <ReportBarChart data={data} horizontal xKey="name" yKey="count" seriesName="Estimated Cost" />;
+      return <ReportRankedList data={data} labelKey="name" valueKey="count" />;
     }
     if (report.type === 'budget') {
       const ui = idx('Utilized'), bi = idx('Balance');
       if (ui < 0 || bi < 0) return null;
       const utilized = report.rows.reduce((sum, r) => sum + num(r[ui]), 0);
       const balance = report.rows.reduce((sum, r) => sum + num(r[bi]), 0);
-      return <ReportDonutChart data={[{ name: 'Utilized', value: utilized }, { name: 'Balance', value: Math.max(balance, 0) }]} centerSubtext="allocated" />;
+      return <ReportShareBar data={[{ name: 'Utilized', value: utilized }, { name: 'Balance', value: Math.max(balance, 0) }]} labelKey="name" valueKey="value" />;
     }
     if (report.type === 'effectiveness') {
       const ri = idx('Rating');
@@ -112,6 +114,8 @@ export default function TrainingReportsPage() {
         counts.set(label, (counts.get(label) ?? 0) + 1);
       }
       const data = Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
+      // A donut only reads for a handful of ratings; a long tail goes to a ranked list.
+      if (data.length > 6) return <ReportRankedList data={data} labelKey="name" valueKey="value" unit="evaluation" />;
       return <ReportDonutChart data={data} centerSubtext="evaluations" />;
     }
     return null;

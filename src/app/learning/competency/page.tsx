@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge } from '@/components/ui';
+import { useState, useEffect, useMemo } from 'react';
+import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge } from '@/components/ui';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import type { Column, FieldDef } from '@/components/ui';
 
@@ -59,6 +60,9 @@ export default function CompetencyPage() {
 
   const { stats, refetch: refetchStats } = useModuleStats('competencies');
 
+  // `category` is accepted by GET /api/competencies, so it filters server-side; options come from the full list.
+  const [categoryFilter, setCategoryFilter] = useState('');
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
@@ -82,7 +86,7 @@ export default function CompetencyPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+        const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(categoryFilter ? { category: categoryFilter } : {}) });
         const [res, rRes, lRes, dRes, gRes, grRes, allCRes] = await Promise.all([
           fetch(`/api/competencies?${params}`),
           fetch('/api/competency-requirements?limit=200'),
@@ -114,7 +118,7 @@ export default function CompetencyPage() {
     };
     void load();
     return () => { mounted = false; };
-  }, [page, search, refresh]);
+  }, [page, search, categoryFilter, refresh]);
 
   const handleAdd = () => {
     setEditingId(null);
@@ -200,6 +204,21 @@ export default function CompetencyPage() {
     setRefresh((n) => n + 1);
   };
 
+  const categoryOptions = useMemo(
+    () => [...new Set(allCompetencies.map((c) => c.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((c) => ({ value: c, label: c })),
+    [allCompetencies],
+  );
+
+  const reqFilterDefs = useMemo<FilterDef<Requirement>[]>(
+    () => [
+      { key: 'department', label: 'Departments', get: (r) => departments.find((d) => d.id === r.departmentId)?.name, width: 'w-48' },
+      { key: 'designation', label: 'Designations', get: (r) => designations.find((d) => d.id === r.designationId)?.name, width: 'w-48' },
+      { key: 'grade', label: 'Grades', get: (r) => grades.find((g) => g.id === r.gradeId)?.name, width: 'w-40' },
+    ],
+    [departments, designations, grades],
+  );
+  const reqFilters = useTableFilters(requirements, reqFilterDefs);
+
   const reqColumns: Column<Requirement>[] = [
     { key: 'competencyId', label: 'Competency', render: (r) => r.competency?.name ?? allCompetencies.find((c) => c.id === r.competencyId)?.name ?? `#${r.competencyId}` },
     { key: 'departmentId', label: 'Department', render: (r) => departments.find((d) => d.id === r.departmentId)?.name ?? 'All' },
@@ -263,13 +282,23 @@ export default function CompetencyPage() {
           onEdit={handleEdit}
           onDelete={(row) => setDeleteId(row.id)}
           searchPlaceholder="Search by name, code or category..."
+          filters={
+            <div className="w-48">
+              <SearchableSelect
+                value={categoryFilter}
+                options={[{ value: '', label: 'All Categories' }, ...categoryOptions]}
+                onChange={(v) => { setCategoryFilter(String(v)); setPage(1); }}
+                placeholder="All Categories"
+              />
+            </div>
+          }
         />
       </SectionCard>
 
       <SectionCard
         title="Role Requirements"
         description="Which department/designation/grade needs which level — drives Skill Matrix gaps."
-        count={loading ? undefined : requirements.length}
+        count={loading ? undefined : reqFilters.filtered.length}
         flush
         actions={
           <Button
@@ -284,8 +313,9 @@ export default function CompetencyPage() {
         <DataTable
           variant="card"
           columns={reqColumns}
-          data={requirements}
+          data={reqFilters.filtered}
           loading={loading}
+          filters={reqFilters.controls}
           emptyMessage="No requirements yet — the Skill Matrix will be empty until you define which roles need which competencies."
           onEdit={(r) => {
             setEditReqId(r.id);

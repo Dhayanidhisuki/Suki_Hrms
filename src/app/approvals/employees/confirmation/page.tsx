@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
+import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
 interface PendingEmployee {
   id: number;
@@ -20,6 +21,15 @@ interface PendingEmployee {
   joinDate: string;
   probationEndDate: string;
 }
+
+// Rows already carry their org placement, so no directory lookup is needed.
+// Month is when probation ends — the date the confirmation decision is due.
+const CONFIRMATION_FILTERS: FilterDef<PendingEmployee>[] = [
+  { key: 'department', label: 'Departments', get: (r) => r.department?.name },
+  { key: 'designation', label: 'Designations', get: (r) => r.designation?.name },
+  { key: 'employeeType', label: 'Employee Types', get: (r) => r.employeeType?.name },
+  { key: 'month', label: 'Probation End', get: (r) => monthKey(r.probationEndDate), format: formatMonthKey, sort: 'desc' },
+];
 
 const recommendOptions = [
   { label: 'Recommend for Confirmation', value: 'recommend' },
@@ -51,6 +61,7 @@ export default function ConfirmationApprovalPage() {
   const [recommending, setRecommending] = useState(false);
   const [approving, setApproving] = useState(false);
   const [userRole, setUserRole] = useState<'manager' | 'hr' | 'unknown'>('unknown');
+  const f = useTableFilters(employees, CONFIRMATION_FILTERS);
 
   const fetchEmployees = useCallback(async () => {
     setLoading(true);
@@ -170,12 +181,13 @@ export default function ConfirmationApprovalPage() {
         description="Probation confirmation — two-stage: Manager recommendation, then HR approval."
       />
 
+      {!loading && employees.length > 0 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}
       <DataTable
         variant="card"
         columns={columns}
-        data={employees}
+        data={f.filtered}
         loading={loading}
-        emptyMessage="No pending confirmations."
+        emptyMessage={f.activeCount > 0 ? 'No confirmations match the filters.' : 'No pending confirmations.'}
         renderRowActions={(row) => (
           <>
             <button

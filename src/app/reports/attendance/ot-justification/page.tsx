@@ -9,6 +9,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface OtRow {
   id: number;
@@ -62,6 +64,27 @@ export default function OtJustificationPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Department from the row; designation / employee type from the employee directory.
+  const directory = useEmployeeDirectory();
+  const filterDefs = useMemo<FilterDef<OtRow>[]>(() => [
+    { key: 'department', label: 'Departments', get: (r) => r.department },
+    ...(directory.byCode.size > 0
+      ? ([
+          { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employeeCode)?.designation },
+          { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType },
+        ] as FilterDef<OtRow>[])
+      : []),
+    {
+      key: 'ot',
+      label: 'OT',
+      options: [
+        { value: 'worked', label: 'Worked OT', test: (r) => r.totalOtHours > 0 },
+        { value: 'none', label: 'No OT', test: (r) => !(r.totalOtHours > 0) },
+      ],
+    },
+  ], [directory]);
+  const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<OtRow>[]>(() => [
     { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
@@ -117,7 +140,7 @@ export default function OtJustificationPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No attendance data for this month." />
+          <DataTable columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No attendance data for this month." />
         )}
       </SectionCard>
 
