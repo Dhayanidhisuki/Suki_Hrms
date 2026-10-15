@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { APPROVAL_FLOWS, APPROVAL_FLOW_CODES } from '@/lib/approvalFlows';
-import { flowStatuses, pendingCount } from '@/lib/approvalFlowAccess';
+import { flowStatuses, pendingCount, pendingTracked } from '@/lib/approvalFlowAccess';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'masters.definition.view');
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
 
   const statuses = await flowStatuses(scope.companyId);
   const pending: Record<string, number> = {};
-  await Promise.all(APPROVAL_FLOWS.map(async (f) => { pending[f.code] = await pendingCount(scope.companyId, f.code); }));
+  await Promise.all(APPROVAL_FLOWS.filter((f) => pendingTracked(f.code)).map(async (f) => { pending[f.code] = await pendingCount(scope.companyId, f.code); }));
   return NextResponse.json({ statuses: Object.fromEntries(statuses), pending });
 }
 
