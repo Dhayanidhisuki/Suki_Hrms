@@ -1,7 +1,8 @@
 /**
  * Employees > Separation > No Due Form — the clearance checklist for a
  * separated employee: MANAGER | IT | FINANCE | HR checks, each PENDING →
- * CLEARED with an optional remark (POST /api/employees/[id]/exit/clearance).
+ * CLEARED with an optional remark (POST /api/employees/[id]/exit/clearance),
+ * and the No Due certificate as PDF (GET /api/employees/[id]/exit/no-due-pdf).
  * F&F is gated on all four being cleared, per the exit-interview model.
  */
 
@@ -13,6 +14,8 @@ import {
   Spinner, StatusBadge, useToast, type Column,
 } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { downloadUrl } from '@/lib/downloadUrl';
+import { Download } from 'lucide-react';
 
 interface Separation {
   id: number;
@@ -156,7 +159,18 @@ export default function NoDueFormPage() {
       </SectionCard>
 
       {empId && (
-        <SectionCard title="Clearance Checks">
+        <SectionCard
+          title="Clearance Checks"
+          actions={
+            checks.length > 0 && (
+              // The No Due / Clearance certificate — the company template when uploaded (Admin > Document Templates).
+              <Button size="sm" variant="secondary" onClick={() => downloadUrl(`/api/employees/${empId}/exit/no-due-pdf`)}>
+                <Download className="mr-1 inline h-3.5 w-3.5" />
+                Download No Due (PDF)
+              </Button>
+            )
+          }
+        >
           {loading ? (
             <div className="flex justify-center py-10"><Spinner /></div>
           ) : (
