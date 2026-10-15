@@ -41,6 +41,7 @@ export async function GET(request: NextRequest) {
       description: true,
       createdAt: true,
       layoutJson: true,
+      fieldsJson: true,
     },
   });
 
@@ -48,7 +49,8 @@ export async function GET(request: NextRequest) {
   const items = DOC_TEMPLATE_TYPES.map((t) => {
     const versions = rows
       .filter((r) => r.docType === t.code)
-      .map(({ layoutJson, ...r }) => ({ ...r, hasLayout: layoutJson != null }));
+      // hasFields = the template has its {{placeholders}} / marked fields (the Fields screen); the list stays light.
+      .map(({ layoutJson, fieldsJson, ...r }) => ({ ...r, hasLayout: layoutJson != null, hasFields: fieldsJson != null }));
     const active =
       versions.find(
         (r) => r.isActive && r.effectiveFrom <= now && (r.effectiveTo == null || r.effectiveTo >= now),
