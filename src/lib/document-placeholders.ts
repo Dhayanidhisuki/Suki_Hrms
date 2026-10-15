@@ -627,17 +627,26 @@ export async function fillTemplatePdf(
     }
   }
 
-  // Tables: sample rows are slots; extra rows continue on added pages.
+  // Tables: sample rows are slots; more rows are redrawn closer together inside the
+  // table box (fit) or, failing that, continue on added pages.
   const lineById = new Map(scan.lines.map((l) => [l.id, l]));
-  for (const f of fields) {
-    if (!f.table || !f.table.rows.length) continue;
-    let data: string[][] = [];
+  const tableData = (f: TemplateField): string[][] => {
     try {
       const parsed = JSON.parse(values[f.key] ?? '[]');
-      if (Array.isArray(parsed)) data = parsed.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : []));
+      return Array.isArray(parsed) ? parsed.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])) : [];
     } catch {
-      data = [];
+      return [];
     }
+  };
+  // Tables sharing one grid (earnings | deductions) share one row count.
+  const groupRows = new Map<string, number>();
+  for (const f of fields) {
+    if (!f.table?.rows.length || !f.table.fit) continue;
+    groupRows.set(f.table.fit.group, Math.max(groupRows.get(f.table.fit.group) ?? 0, f.table.rows.length, tableData(f).length));
+  }
+  for (const f of fields) {
+    if (!f.table || !f.table.rows.length) continue;
+    const data = tableData(f);
     const slots = f.table.rows;
     const cols = Math.max(...slots.map((r) => r.length));
     // Each column is styled after its first sample cell (size, weight, colour, x).
@@ -657,20 +666,63 @@ export async function fillTemplatePdf(
     const rowY = (r: number) => slots[r].map((id) => lineById.get(id)).find(Boolean)?.y;
     const pitch = slots.length > 1 && rowY(0) != null && rowY(1) != null ? rowY(0)! - rowY(1)! : (proto.find(Boolean)?.line.size ?? 11) * 2;
 
-    const drawCell = async (page: PDFPage, c: number, text: string, y: number, header = false) => {
+    const drawCell = async (page: PDFPage, c: number, text: string, y: number, header = false, sizeCap = Infinity) => {
       const p = proto[c];
       if (!p || !text) return;
       const font = await fontFor(header || p.line.glyphs[0].bold, p.line.glyphs[0].serif);
       const clean = printable(font, text);
       const right = f.table!.aligns?.[c] === 'right';
       const max = (right ? p.x1 : colRight(c)) - p.x0;
-      let size = p.line.size;
+      let size = Math.min(p.line.size, sizeCap);
       while (size > 5 && font.widthOfTextAtSize(clean, size) > Math.max(max, 20)) size -= 0.25;
       const w = font.widthOfTextAtSize(clean, size);
       page.drawText(clean, { x: right ? p.x1 - w : p.x0, y, size, font, color: header ? rgb(0.1, 0.1, 0.12) : toRgb(p.fg) });
     };
 
-    for (let r = 0; r < slots.length; r++) {
+    // Fit mode: more rows than the design has, and a known table box — redraw the rows
+    // inside the box at a smaller row height so the page stays exactly the template.
+    const fit = f.table.fit;
+    const fitRows = fit ? groupRows.get(fit.group) ?? 0 : 0;
+    const maxFit = fit ? fit.maxRows ?? Math.floor((fit.top - fit.bottom) / 9.5) : 0;
+    const fitted = !!fit && fitRows > slots.length && fitRows <= maxFit;
+    if (fitted && fit) {
+      const first = lineById.get(slots[0].find((id) => lineById.has(id)) ?? '');
+      const pg = doc.getPage(first?.page ?? 0);
+      const raster = scan.rasters[first?.page ?? 0];
+      const pageH = scan.pages[first?.page ?? 0].height;
+      const top = fit.top - 0.4;
+      const bottom = fit.bottom + 0.4;
+      const rowH = (fit.top - fit.bottom) / fitRows;
+      // Colours from the design: row backgrounds (1st / 2nd row) and the horizontal border.
+      const midX = (fit.cols[0] + fit.cols[1]) / 2;
+      const slotH = (fit.top - fit.bottom) / slots.length;
+      const bg1 = pixel(raster, pageH, midX, fit.top - slotH * 0.5);
+      const bg2 = pixel(raster, pageH, midX, fit.top - slotH * 1.5);
+      // The design's line colours: the darkest pixel around the first row border / first vertical border.
+      const darkest = (pts: [number, number][]) => pts.map(([x, y]) => pixel(raster, pageH, x, y)).sort((a, b) => a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]))[0];
+      const border = darkest([-1.5, -1, -0.5, 0, 0.5, 1, 1.5].map((d) => [midX, fit.top - slotH + d] as [number, number]));
+      const vBorder = darkest([-1.5, -1, -0.5, 0, 0.5, 1, 1.5].map((d) => [fit.cols[1] + d, fit.top - slotH * 0.5] as [number, number]));
+      // Cover the whole interior (old row lines and their stubs on the vertical borders too)…
+      for (let c = 0; c < fit.cols.length - 1; c++) {
+        for (let r = 0; r < fitRows; r++) {
+          const yTop = Math.min(top, fit.top - r * rowH);
+          const yBot = Math.max(bottom, fit.top - (r + 1) * rowH);
+          pg.drawRectangle({ x: fit.cols[c] - 0.6, y: yBot, width: fit.cols[c + 1] - fit.cols[c] + 1.2, height: yTop - yBot, color: toRgb(r % 2 === 0 ? bg1 : bg2) });
+        }
+      }
+      // …then redraw the vertical borders and the row lines at the new row height.
+      for (const x of fit.cols) pg.drawLine({ start: { x, y: bottom }, end: { x, y: top }, thickness: 0.9, color: toRgb(vBorder) });
+      for (let r = 1; r < fitRows; r++) {
+        const y = fit.top - r * rowH;
+        pg.drawLine({ start: { x: fit.cols[0], y }, end: { x: fit.cols[fit.cols.length - 1], y }, thickness: 0.8, color: toRgb(border) });
+      }
+      for (let r = 0; r < data.length; r++) {
+        const y = fit.top - (r + 0.5) * rowH - (rowH * 0.58) * 0.33;
+        for (let c = 0; c < cols; c++) await drawCell(pg, c, data[r]?.[c] ?? '', y, false, rowH * 0.58);
+      }
+    }
+
+    for (let r = 0; r < (fitted ? 0 : slots.length); r++) {
       const y = rowY(r);
       if (y == null) continue;
       const pageIndex = slots[r].map((id) => lineById.get(id)).find(Boolean)!.page;
@@ -688,7 +740,7 @@ export async function fillTemplatePdf(
     }
 
     // Rows that don't fit the design's sample rows: continuation pages.
-    const rest = data.slice(slots.length);
+    const rest = fitted ? [] : data.slice(slots.length);
     if (rest.length) {
       const first = proto.find(Boolean)!;
       const { width, height } = scan.pages[first.line.page];
