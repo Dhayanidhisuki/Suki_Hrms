@@ -53,13 +53,16 @@ interface RevisionRow {
   arrear: { id: number; status: string; netArrearTotal: string } | null;
 }
 
+const PENDING_REVISION_STATUSES = ['PENDING_MANAGER', 'PENDING_HR', 'PENDING_ADMIN', 'PENDING_APPROVER'];
+
 function revisionTone(status: string): BadgeTone {
   if (status === 'DRAFT' || status === 'CANCELLED') return 'neutral';
+  if (PENDING_REVISION_STATUSES.includes(status)) return 'warning';
   return statusTone(status);
 }
 
 // Revision lifecycle order (the full set the API can hold, including the multi-level PENDING_* states).
-const REVISION_STATUSES = ['DRAFT', 'PENDING_MANAGER', 'PENDING_HR', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
+const REVISION_STATUSES = ['DRAFT', 'PENDING_MANAGER', 'PENDING_HR', 'PENDING_ADMIN', 'PENDING_APPROVER', 'APPROVED', 'REJECTED', 'HOLD', 'CANCELLED'];
 const REVISION_TONES = { draft: 'neutral', cancelled: 'neutral' } as const;
 const getRevisionStatus = (r: RevisionRow) => r.status;
 const REVISION_TYPE_LABELS: Record<string, string> = { ANNUAL_INCREMENT: 'Annual Increment', PROMOTION: 'Promotion', SPECIAL: 'Special' };
@@ -637,7 +640,7 @@ export default function SalaryRevisionPage() {
               </Button>
             </>
           )}
-          {(r.status === 'PENDING_MANAGER' || r.status === 'PENDING_HR') && (
+          {PENDING_REVISION_STATUSES.includes(r.status) && (
             <>
               <Button size="xs" variant="ghost" style={{ color: 'var(--color-success)' }} onClick={() => setConfirm({ row: r, action: 'approve' })}>
                 Approve

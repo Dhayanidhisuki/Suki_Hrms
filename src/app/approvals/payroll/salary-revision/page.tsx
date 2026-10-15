@@ -1,7 +1,8 @@
 /**
  * Salary Revision Approval — approve salary revision requests.
- * Statuses: DRAFT → PENDING_MANAGER → PENDING_HR → APPROVED (also REJECTED, HOLD, CANCELLED)
- * Opens on the Pending tab; Approve/Reject are offered on PENDING_MANAGER / PENDING_HR rows — the API
+ * Statuses: DRAFT → PENDING_MANAGER → PENDING_HR (→ PENDING_ADMIN / PENDING_APPROVER when set on
+ * Masters > Approval Chain) → APPROVED (also REJECTED, HOLD, CANCELLED)
+ * Opens on the Pending tab; Approve/Reject are offered on every pending row — the API
  * checks the caller is that step's approver (Reporting Manager, HR, or Masters > Approval Chain).
  */
 
@@ -30,7 +31,7 @@ interface SalaryRevision {
 }
 
 // Pending = every state still waiting on a decision. Draft/Cancelled are only under All.
-const PENDING_STATUSES = ['PENDING_MANAGER', 'PENDING_HR'];
+const PENDING_STATUSES = ['PENDING_MANAGER', 'PENDING_HR', 'PENDING_ADMIN', 'PENDING_APPROVER'];
 const REVISION_TABS = ['pending', 'hold', 'approved', 'rejected'];
 const REVISION_TAB_TONES = { pending: 'warning', hold: 'warning', approved: 'success', rejected: 'danger' } as const;
 const getRevisionTab = (r: SalaryRevision) => (PENDING_STATUSES.includes(r.status) ? 'pending' : r.status);
@@ -149,7 +150,7 @@ export default function SalaryRevisionApprovalPage() {
     {
       key: 'status',
       label: 'Status',
-      render: (r) => <StatusBadge tone={r.status === 'DRAFT' || r.status === 'CANCELLED' ? 'neutral' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge>,
+      render: (r) => <StatusBadge tone={r.status === 'DRAFT' || r.status === 'CANCELLED' ? 'neutral' : PENDING_STATUSES.includes(r.status) ? 'warning' : statusTone(r.status)}>{r.status.replace(/_/g, ' ')}</StatusBadge>,
     },
   ];
 

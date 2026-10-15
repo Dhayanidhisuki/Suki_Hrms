@@ -61,7 +61,7 @@ const PENDING: Record<string, { model: string; where: Record<string, unknown> }[
   OT_CONVERSION: [{ model: 'otConversionRequest', where: { status: 'pending' } }],
   SHIFT_CHANGE: [{ model: 'shiftChangeRequest', where: { status: 'pending' } }],
   LOAN: [{ model: 'loan', where: { status: 'pending' } }],
-  SALARY_REVISION: [{ model: 'salaryRevisionRequest', where: { status: { in: ['PENDING_MANAGER', 'PENDING_HR', 'HOLD'] } } }],
+  SALARY_REVISION: [{ model: 'salaryRevisionRequest', where: { status: { in: ['PENDING_MANAGER', 'PENDING_HR', 'PENDING_ADMIN', 'PENDING_APPROVER', 'HOLD'] } } }],
   OTHER_INCENTIVE: [{ model: 'doubleMachineIncentive', where: { status: { in: ['submitted', 'hold'] } } }],
   PERFORMANCE_INCENTIVE: [{ model: 'pmsIncentive', where: { status: 'pending_admin' } }],
   VISITOR_PASS: [{ model: 'visitorGatePass', where: { status: 'PENDING_APPROVAL' } }],

@@ -11,7 +11,8 @@
  *     arrear. The arrear (if any) is included in the response so the UI
  *     can point straight to the Arrears page.
  * A revision submitted while approvers are set on Masters > Approval Chain
- * follows those approvers instead; the last one applies the revision.
+ * follows those approvers instead (e.g. Reporting Manager → HR → Company
+ * Admin); the last one applies the revision.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -23,7 +24,7 @@ import { calculateArrear } from '@/lib/arrearCalculation';
 import { logActivity } from '@/lib/activity-log';
 import { resolveOwnEmployeeId, isManagerOfAnyLevel } from '@/lib/reportingManager';
 import { decideChainApproval } from '@/lib/approvalChainEngine';
-import { REVISION_PENDING_STATUSES, revisionStatusFor } from '@/lib/salaryRevisionChain';
+import { REVISION_PENDING_STATUSES, revisionStatusForStage } from '@/lib/salaryRevisionChain';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const scope = getCompanyId(request);
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const updated = await prisma.salaryRevisionRequest.update({
       where: { id: record.id },
       data: {
-        status: revisionStatusFor(step.status),
+        status: await revisionStatusForStage(scope.companyId, step.stage),
         approvalStage: step.stage,
         managerActionByUserId: performedByUserId,
         managerActionAt: new Date(),
