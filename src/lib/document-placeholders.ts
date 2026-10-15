@@ -502,6 +502,46 @@ function tokensOf(line: TextLine, fields: TemplateField[]): Token[] {
  * Fill the template. `values` is keyed by field key; logo fields print `logo`
  * (left blank when there is none).
  */
+const expandCache = new Map<string, Uint8Array>();
+
+/**
+ * The template with its page cut in three and re-assembled: the part above the
+ * table stays, the part from the total row down moves `delta` points lower, and
+ * the footer (below `cut`, a blank band above it) stays where it is. The gap
+ * is where the extra table rows are drawn.
+ */
+async function expandTemplate(bytes: Uint8Array, fit: { top: number; bottom: number }, cut: number, delta: number): Promise<Uint8Array> {
+  const key = createHash('sha1').update(bytes).update(`|${fit.top}|${fit.bottom}|${cut}|${delta}`).digest('hex');
+  const cached = expandCache.get(key);
+  if (cached) return cached;
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const orig = doc.getPage(0);
+  const { width: W, height: H } = orig.getSize();
+  const above = await doc.embedPage(orig, { left: 0, bottom: fit.top, right: W, top: H });
+  const below = await doc.embedPage(orig, { left: 0, bottom: cut, right: W, top: fit.bottom });
+  const footer = await doc.embedPage(orig, { left: 0, bottom: 0, right: W, top: cut });
+  const page = doc.insertPage(1, [W, H]);
+  page.drawPage(below, { x: 0, y: cut - delta });
+  page.drawPage(above, { x: 0, y: fit.top });
+  page.drawPage(footer, { x: 0, y: 0 }); // last: it covers whatever the moved part reaches into
+  doc.removePage(0);
+  const out = await doc.save();
+  if (expandCache.size > 12) expandCache.delete(expandCache.keys().next().value!);
+  expandCache.set(key, out);
+  return out;
+}
+
+/** The original scan's lines / images moved down with the part of the page they sit on. */
+function movedScan(base: TemplateScan, rendered: TemplateScan, bottom: number, cut: number, delta: number): TemplateScan {
+  const moves = (y: number) => y < bottom && y > cut;
+  return {
+    pages: rendered.pages,
+    rasters: rendered.rasters,
+    lines: base.lines.map((l) => (moves(l.y) ? { ...l, y: l.y - delta } : l)),
+    images: base.images.map((i) => (moves(i.y) ? { ...i, y: i.y - delta } : i)),
+  };
+}
+
 export async function fillTemplatePdf(
   bytes: Uint8Array,
   fields: TemplateField[],
@@ -512,8 +552,44 @@ export async function fillTemplatePdf(
   /** Fixed metadata so identical data gives identical bytes (archive de-duplication). */
   meta?: { anchor?: Date | null; title?: string }
 ): Promise<Uint8Array> {
-  const scan = await scanTemplate(bytes);
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const scan0 = await scanTemplate(bytes);
+  let scan = scan0;
+  let work = bytes;
+
+  // Tables that share a grid share one row count; a table with more rows than the
+  // design has can grow the page (fit.grow) or be squeezed into its box (fit).
+  const tableData = (f: TemplateField): string[][] => {
+    try {
+      const parsed = JSON.parse(values[f.key] ?? '[]');
+      return Array.isArray(parsed) ? parsed.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])) : [];
+    } catch {
+      return [];
+    }
+  };
+  const groupRows = new Map<string, number>();
+  for (const f of fields) {
+    if (!f.table?.rows.length || !f.table.fit) continue;
+    groupRows.set(f.table.fit.group, Math.max(groupRows.get(f.table.fit.group) ?? 0, f.table.rows.length, tableData(f).length));
+  }
+  let expand: { group: string; delta: number; bottom: number } | null = null;
+  for (const f of fields) {
+    const fit = f.table?.fit;
+    if (!f.table || !fit?.grow || expand) continue;
+    const rows = groupRows.get(fit.group) ?? 0;
+    const delta = Math.round(((rows - f.table.rows.length) * (fit.top - fit.bottom)) / f.table.rows.length * 100) / 100;
+    if (delta > 0.5 && delta <= fit.grow.maxDelta) {
+      work = await expandTemplate(bytes, fit, fit.grow.cut, delta);
+      scan = movedScan(scan0, await scanTemplate(work), fit.bottom, fit.grow.cut, delta);
+      expand = { group: fit.group, delta, bottom: fit.bottom };
+    }
+  }
+  if (expand) {
+    // Fields below the table move with the page.
+    const e = expand;
+    const cut = fields.find((f) => f.table?.fit?.grow)!.table!.fit!.grow!.cut;
+    fields = fields.map((f) => (f.area && f.area.y < e.bottom && f.area.y > cut ? { ...f, area: { ...f.area, y: f.area.y - e.delta } } : f));
+  }
+  const doc = await PDFDocument.load(work, { ignoreEncryption: true });
   if (meta) stampDeterministicMetadata(doc, meta);
   const fontCache = new Map<string, PDFFont>();
   const fontFor = async (bold: boolean, serif: boolean) => {
@@ -630,20 +706,6 @@ export async function fillTemplatePdf(
   // Tables: sample rows are slots; more rows are redrawn closer together inside the
   // table box (fit) or, failing that, continue on added pages.
   const lineById = new Map(scan.lines.map((l) => [l.id, l]));
-  const tableData = (f: TemplateField): string[][] => {
-    try {
-      const parsed = JSON.parse(values[f.key] ?? '[]');
-      return Array.isArray(parsed) ? parsed.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])) : [];
-    } catch {
-      return [];
-    }
-  };
-  // Tables sharing one grid (earnings | deductions) share one row count.
-  const groupRows = new Map<string, number>();
-  for (const f of fields) {
-    if (!f.table?.rows.length || !f.table.fit) continue;
-    groupRows.set(f.table.fit.group, Math.max(groupRows.get(f.table.fit.group) ?? 0, f.table.rows.length, tableData(f).length));
-  }
   for (const f of fields) {
     if (!f.table || !f.table.rows.length) continue;
     const data = tableData(f);
@@ -653,8 +715,8 @@ export async function fillTemplatePdf(
     const proto = Array.from({ length: cols }, (_, c) => {
       const line = slots.map((r) => lineById.get(r[c] ?? '')).find(Boolean);
       if (!line) return null;
-      const r = scan.rasters[line.page];
-      const ph = scan.pages[line.page].height;
+      const r = scan0.rasters[line.page];
+      const ph = scan0.pages[line.page].height;
       const x0 = line.glyphs[0].x;
       const x1 = line.glyphs[line.glyphs.length - 1].end;
       return { line, x0, x1, fg: boxColours(r, ph, x0, x1, line.y - line.size * 0.32, line.y + line.size * 0.98).fg };
@@ -684,15 +746,19 @@ export async function fillTemplatePdf(
     const fit = f.table.fit;
     const fitRows = fit ? groupRows.get(fit.group) ?? 0 : 0;
     const maxFit = fit ? fit.maxRows ?? Math.floor((fit.top - fit.bottom) / 9.5) : 0;
-    const fitted = !!fit && fitRows > slots.length && fitRows <= maxFit;
+    const grown = !!fit && !!expand && expand.group === fit.group;
+    const fitted = !!fit && (grown || (fitRows > slots.length && fitRows <= maxFit));
     if (fitted && fit) {
       const first = lineById.get(slots[0].find((id) => lineById.has(id)) ?? '');
       const pg = doc.getPage(first?.page ?? 0);
-      const raster = scan.rasters[first?.page ?? 0];
-      const pageH = scan.pages[first?.page ?? 0].height;
+      // Colours come from the original design (the grown page is blank where the sample rows were).
+      const raster = scan0.rasters[first?.page ?? 0];
+      const pageH = scan0.pages[first?.page ?? 0].height;
+      // Grown: the box extends downward at the design's own row height; squeezed: rows share the box.
+      const boxBottom = grown ? fit.bottom - expand!.delta : fit.bottom;
       const top = fit.top - 0.4;
-      const bottom = fit.bottom + 0.4;
-      const rowH = (fit.top - fit.bottom) / fitRows;
+      const bottom = boxBottom + 0.4;
+      const rowH = (fit.top - boxBottom) / fitRows;
       // Colours from the design: row backgrounds (1st / 2nd row) and the horizontal border.
       const midX = (fit.cols[0] + fit.cols[1]) / 2;
       const slotH = (fit.top - fit.bottom) / slots.length;
@@ -718,7 +784,7 @@ export async function fillTemplatePdf(
       }
       for (let r = 0; r < data.length; r++) {
         const y = fit.top - (r + 0.5) * rowH - (rowH * 0.58) * 0.33;
-        for (let c = 0; c < cols; c++) await drawCell(pg, c, data[r]?.[c] ?? '', y, false, rowH * 0.58);
+        for (let c = 0; c < cols; c++) await drawCell(pg, c, data[r]?.[c] ?? '', y, false, grown ? Infinity : rowH * 0.58);
       }
     }
 
