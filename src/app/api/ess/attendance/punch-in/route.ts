@@ -13,6 +13,7 @@
  * validatePunchBody, not just by the ESS page's own camera/GPS flow).
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
@@ -52,36 +53,39 @@ export async function POST(request: NextRequest) {
   const today = utcMidnight(new Date());
   const now = new Date();
 
-  const existing = await prisma.attendanceSourceDay.findUnique({
-    where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
-  });
-  if (existing?.outTime) {
-    return NextResponse.json({ error: "You've already completed today's HRMS attendance punch." }, { status: 409 });
+  // Atomic: the (employeeId, date, source) unique constraint is the lock —
+  // a plain create() either wins outright or fails with P2002, so two
+  // concurrent punch-ins (double-tap, retried request, two tabs) can never
+  // both "win" the way a separate find-then-upsert could.
+  try {
+    await prisma.attendanceSourceDay.create({
+      data: {
+        employeeId,
+        date: today,
+        source: 'hrms',
+        inTime: now,
+        inLatitude: latitude,
+        inLongitude: longitude,
+        inPhoto: photo,
+        lastSeenAt: now,
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      const existing = await prisma.attendanceSourceDay.findUnique({
+        where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
+        select: { inTime: true, outTime: true },
+      });
+      const message = existing?.outTime
+        ? "You've already completed today's HRMS attendance punch."
+        : 'Already punched in today. Punch out first.';
+      return NextResponse.json(
+        { error: message, inTime: existing?.inTime ?? null, outTime: existing?.outTime ?? null },
+        { status: 409 }
+      );
+    }
+    throw err;
   }
-  if (existing?.inTime) {
-    return NextResponse.json({ error: 'Already punched in today. Punch out first.' }, { status: 409 });
-  }
-
-  await prisma.attendanceSourceDay.upsert({
-    where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
-    create: {
-      employeeId,
-      date: today,
-      source: 'hrms',
-      inTime: now,
-      inLatitude: latitude,
-      inLongitude: longitude,
-      inPhoto: photo,
-      lastSeenAt: now,
-    },
-    update: {
-      inTime: now,
-      inLatitude: latitude,
-      inLongitude: longitude,
-      inPhoto: photo,
-      lastSeenAt: now,
-    },
-  });
 
   const shiftConfig = await resolveEmployeeShiftConfig(employeeId);
   await reconcileAttendanceDay(prisma, employeeId, today, {

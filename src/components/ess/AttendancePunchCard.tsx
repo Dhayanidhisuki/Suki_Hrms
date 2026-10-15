@@ -49,20 +49,30 @@ type CameraMode = 'in' | 'out' | null;
 export default function AttendancePunchCard() {
   const toast = useToast();
   const [status, setStatus] = useState<Status>(null);
+  const [statusLoadError, setStatusLoadError] = useState(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Synchronous re-entrancy guard — `submitting` is React state (applied on
+  // the next render), so a second near-simultaneous call to handleCapture
+  // could otherwise read it as still false and fire a second request.
+  const submittingRef = useRef(false);
 
+  // Keeps the previous status on failure rather than silently resetting to
+  // "not punched in" — defaulting that way on a transient network error
+  // would let an already-punched-in employee see "Punch In" again and hit
+  // a guaranteed 409 on the next attempt.
   const fetchStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/ess/attendance/punch-status');
-      if (!res.ok) return;
+      if (!res.ok) { setStatusLoadError(true); return; }
       const json = await res.json();
       setStatus({ inTime: json.inTime, outTime: json.outTime });
+      setStatusLoadError(false);
     } catch {
-      // Silent — the card still renders with its buttons; a retry happens on next punch attempt.
+      setStatusLoadError(true);
     }
   }, []);
 
@@ -81,15 +91,14 @@ export default function AttendancePunchCard() {
 
   const handleCapture = async (photo: string) => {
     const mode = cameraMode;
-    if (!mode) return;
+    if (!mode || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError('');
     try {
       const gps = await captureGPS();
       if (!gps) {
         setError('Could not get your GPS location. Please enable Location in your browser settings and try again.');
-        setSubmitting(false);
-        setCameraMode(null);
         return;
       }
       const res = await fetch(`/api/ess/attendance/punch-${mode}`, {
@@ -99,20 +108,27 @@ export default function AttendancePunchCard() {
       });
       const json = await res.json();
       if (!res.ok) {
+        // Resync from the authoritative server state the error carries
+        // (see punch-in/punch-out route.ts) instead of leaving the old,
+        // now-stale `status` on screen — this is what previously produced
+        // a contradictory "ONGOING" timer next to "Already punched out".
+        if ('inTime' in json || 'outTime' in json) {
+          setStatus({ inTime: json.inTime ?? null, outTime: json.outTime ?? null });
+        } else {
+          await fetchStatus();
+        }
         setError(json.error ?? `Punch ${mode === 'in' ? 'in' : 'out'} failed.`);
-        setSubmitting(false);
-        setCameraMode(null);
         return;
       }
       toast.success(mode === 'in' ? 'Punched in successfully.' : 'Punched out successfully.');
-      setCameraMode(null);
       setNow(Date.now());
-      fetchStatus();
+      await fetchStatus();
     } catch {
       setError('An unexpected error occurred.');
-      setCameraMode(null);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
+      setCameraMode(null);
     }
   };
 
@@ -120,10 +136,8 @@ export default function AttendancePunchCard() {
   const punchedOut = Boolean(status?.outTime);
   const done = punchedIn && punchedOut;
 
-  const bigDigits = punchedIn
-    ? ongoing
-      ? fmtElapsed(status!.inTime as string, now)
-      : fmtElapsed(status!.inTime as string, new Date(status!.outTime as string).getTime())
+  const bigDigits = status?.inTime
+    ? fmtElapsed(status.inTime, status.outTime ? new Date(status.outTime).getTime() : now)
     : '00:00:00';
 
   const stateLabel = done ? 'COMPLETED' : ongoing ? 'ONGOING' : 'NOT PUNCHED IN';
@@ -169,12 +183,12 @@ export default function AttendancePunchCard() {
         </div>
 
         {!punchedIn && (
-          <Button variant="primary" onClick={() => setCameraMode('in')} className="w-full">
+          <Button variant="primary" disabled={submitting} onClick={() => setCameraMode('in')} className="w-full">
             <LogIn className="mr-2 h-4 w-4" /> Punch In
           </Button>
         )}
         {punchedIn && !punchedOut && (
-          <Button variant="danger" onClick={() => setCameraMode('out')} className="w-full">
+          <Button variant="danger" disabled={submitting} onClick={() => setCameraMode('out')} className="w-full">
             <LogOut className="mr-2 h-4 w-4" /> Punch Out
           </Button>
         )}
@@ -191,6 +205,15 @@ export default function AttendancePunchCard() {
 
         {error && (
           <p className="text-xs" style={{ color: 'var(--color-danger)' }}>{error}</p>
+        )}
+        {statusLoadError && !error && (
+          <button
+            onClick={() => fetchStatus()}
+            className="text-xs font-medium underline"
+            style={{ color: 'var(--color-danger)' }}
+          >
+            Couldn&apos;t load today&apos;s status — tap to retry
+          </button>
         )}
       </div>
 

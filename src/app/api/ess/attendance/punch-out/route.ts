@@ -46,18 +46,12 @@ export async function POST(request: NextRequest) {
   const today = utcMidnight(new Date());
   const now = new Date();
 
-  const existing = await prisma.attendanceSourceDay.findUnique({
-    where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
-  });
-  if (!existing?.inTime) {
-    return NextResponse.json({ error: 'Punch in first.' }, { status: 400 });
-  }
-  if (existing.outTime) {
-    return NextResponse.json({ error: 'Already punched out today.' }, { status: 409 });
-  }
-
-  await prisma.attendanceSourceDay.update({
-    where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
+  // Atomic: a single conditional updateMany (outTime: null in the WHERE)
+  // either claims the row or touches zero rows — two concurrent punch-outs
+  // can never both "win" and silently overwrite each other's photo/GPS the
+  // way a separate find-then-update could.
+  const result = await prisma.attendanceSourceDay.updateMany({
+    where: { employeeId, date: today, source: 'hrms', inTime: { not: null }, outTime: null },
     data: {
       outTime: now,
       outLatitude: latitude,
@@ -66,6 +60,23 @@ export async function POST(request: NextRequest) {
       lastSeenAt: now,
     },
   });
+
+  if (result.count === 0) {
+    const existing = await prisma.attendanceSourceDay.findUnique({
+      where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
+      select: { inTime: true, outTime: true },
+    });
+    if (!existing?.inTime) {
+      return NextResponse.json(
+        { error: 'Punch in first.', inTime: null, outTime: null },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json(
+      { error: 'Already punched out today.', inTime: existing.inTime, outTime: existing.outTime },
+      { status: 409 }
+    );
+  }
 
   const shiftConfig = await resolveEmployeeShiftConfig(employeeId);
   await reconcileAttendanceDay(prisma, employeeId, today, {
