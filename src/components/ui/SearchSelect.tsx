@@ -72,7 +72,8 @@ export function SearchSelect({
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [mounted, setMounted] = useState(false);
-  const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number; alignRight?: boolean } | null>(null);
+  const DROPDOWN_MAX_WIDTH = 320; // Approximate max-width of the dropdown
 
   const canShowList = open && !disabled && !selected && query.trim().length >= minQueryLength;
   const visible = canShowList;
@@ -89,7 +90,9 @@ export function SearchSelect({
     const el = fieldRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    setDropdownRect({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+    const spaceRight = window.innerWidth - rect.left;
+    const alignRight = spaceRight < DROPDOWN_MAX_WIDTH + 16 && rect.right > DROPDOWN_MAX_WIDTH;
+    setDropdownRect({ top: rect.bottom + 4, left: rect.left, width: rect.width, alignRight });
   }, []);
 
   useLayoutEffect(() => {
@@ -249,7 +252,14 @@ export function SearchSelect({
                 ref={listRef}
                 id={`${inputId}-listbox`}
                 role="listbox"
-                style={{ top: dropdownRect.top, left: dropdownRect.left, width: dropdownRect.width }}
+                style={{
+                  top: dropdownRect.top,
+                  ...(dropdownRect.alignRight
+                    ? { right: Math.max(8, window.innerWidth - dropdownRect.left - dropdownRect.width) }
+                    : { left: dropdownRect.left }
+                  ),
+                  width: dropdownRect.width
+                }}
                 className="fixed z-[1000] max-h-52 overflow-auto rounded-xl border border-[var(--border-main)] bg-[var(--bg-surface)] shadow-lg divide-y divide-[var(--border-main)]"
               >
                 {loading ? (
