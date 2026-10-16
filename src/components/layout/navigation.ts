@@ -625,8 +625,6 @@ export const navigation: NavModule[] = [
           // Punches that landed on approved leave days — HR decides present / keep leave.
           { label: "Leave Conflicts", short: "Conflicts", href: "/approvals/workforce/leave-conflicts", ready: true },
           { label: "Mispunch Approval", short: "Mispunch", href: "/approvals/workforce/mispunch", ready: true, managerQueue: true },
-          { label: "On-Duty Approval", short: "On-Duty", href: "/approvals/workforce/on-duty", ready: true, managerQueue: true },
-          { label: "WFH Approval", short: "WFH", href: "/approvals/workforce/wfh", ready: true, managerQueue: true },
           { label: "OT Approval", short: "Overtime", href: "/approvals/workforce/overtime", ready: true, managerQueue: true },
           // LOM is an HR determination, not an employee request — no manager stage.
           { label: "LOM Approval", short: "LOM", href: "/approvals/workforce/lom", ready: true },
@@ -697,15 +695,13 @@ export const navigation: NavModule[] = [
           { label: "Leave Management", short: "Leave", href: "/ess/leave", ready: true },
           { label: "Permission Requests", short: "Permission", href: "/ess/permission", ready: true },
           { label: "Mis-Punch Requests", short: "Mis-Punch", href: "/ess/mis-punch", ready: true },
-          { label: "On-Duty (OD)", short: "On-Duty", href: "/ess/on-duty", ready: true },
-          { label: "Work From Home", short: "WFH", href: "/ess/wfh", ready: true },
           { label: "Shift Change Request", short: "Shift Change", href: "/ess/shift-change", ready: true },
           { label: "Comp-Off Request", short: "Comp-Off", href: "/ess/comp-off", ready: true },
           { label: "OT Requests", short: "OT Request", href: "/ess/ot-request", ready: true },
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },
-          { label: "Site Visit Log", short: "Visit Log", href: "/ess/visit-log", ready: true, selfService: true },
+          { label: "Remote & Field Work", short: "Remote/Field", href: "/ess/remote-field", ready: true, selfService: true },
         ],
       },
       {
