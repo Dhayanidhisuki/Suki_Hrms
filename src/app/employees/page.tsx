@@ -27,6 +27,7 @@ import {
   type StatusPillItem,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { displayName } from '@/lib/displayName';
 
@@ -45,6 +46,7 @@ interface EmployeeListItem {
   firstName: string;
   middleName: string | null;
   lastName: string;
+  profilePhotoPath: string | null;
   status: string;
   isActive: boolean;
   company: { id: number; name: string } | null;
@@ -240,15 +242,18 @@ function EmployeeListPageInner() {
       label: 'Name',
       sortable: true,
       render: (row) => (
-        <span className="inline-flex items-center gap-2">
-          <Link href={`/employees/${row.id}`} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-            {displayName(row)}
-          </Link>
-          {!row.isActive && (
-            <StatusBadge tone="danger" size="xs">
-              Inactive
-            </StatusBadge>
-          )}
+        <span className="inline-flex items-center gap-3">
+          <EmployeeAvatar firstName={row.firstName} lastName={row.lastName} photoPath={row.profilePhotoPath} size={32} />
+          <span className="flex flex-col gap-0.5 min-w-0">
+            <Link href={`/employees/${row.id}`} className="font-medium hover:underline truncate" style={{ color: 'var(--primary)' }}>
+              {displayName(row)}
+            </Link>
+            {!row.isActive && (
+              <StatusBadge tone="danger" size="xs">
+                Inactive
+              </StatusBadge>
+            )}
+          </span>
         </span>
       ),
     },
