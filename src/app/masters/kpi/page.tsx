@@ -10,6 +10,7 @@
 
 'use client';
 
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -221,6 +222,7 @@ function KpiMasterInner() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs groupLabel="HR Masters" />
       <PageHeader
         eyebrow="Performance Masters"
         title="KPI Master"

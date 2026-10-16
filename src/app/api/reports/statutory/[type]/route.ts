@@ -42,7 +42,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if ('error' in scope) return scope.error;
 
   const { type } = await params;
-  const cfg = TYPE_FIELDS[type.toLowerCase()];
+  // 'esi-pf' is the FY-comparison pivot, which builds its own columns below.
+  const cfg = TYPE_FIELDS[type.toLowerCase()] ?? (type.toLowerCase() === 'esi-pf' ? TYPE_FIELDS.pf : undefined);
   if (!cfg) return NextResponse.json({ error: `Unknown statutory type '${type}' — expected pf | esi | lwf | tds` }, { status: 400 });
 
   const { searchParams } = new URL(request.url);

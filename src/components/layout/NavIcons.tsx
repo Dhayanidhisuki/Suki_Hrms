@@ -153,7 +153,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   video: Video,
   star: Star,
   filter: Filter,
-  export: Upload,
+  export: Download,
   "trend-up": TrendingUp,
   "trend-down": TrendingDown,
   info: Info,

@@ -109,7 +109,7 @@ export default function MultiSelect({
 
       {open && !disabled && (
         <div
-          className={`absolute z-20 w-full overflow-hidden rounded-xl border shadow-xl ${dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          className={`absolute z-[60] w-full overflow-hidden rounded-xl border shadow-xl ${dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}`}
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {

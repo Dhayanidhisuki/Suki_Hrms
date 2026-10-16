@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, IdCard, Users, VenetianMask } from 'lucide-react';
 import { Alert, PageHeader, SearchableSelect, Spinner } from '@/components/ui';
-import { ReportChartCard, ReportDonutChart, useAccentRamp } from '@/components/ui/ReportCharts';
+import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList, ReportShareBar, ReportTreemap } from '@/components/ui/ReportRanked';
 import { ModuleKpiRow } from '@/components/ui/ModuleKpiRow';
 
@@ -24,7 +24,9 @@ interface HeadcountReport {
   byGender: Array<{ gender: string; count: number }>;
 }
 
-/** Gender is a fixed set, so it gets fixed colours rather than the accent. */
+/** Gender is a fixed set, so it gets fixed colours rather than the accent — each slice and legend dot must be tellable apart. */
+const GENDER_COLORS: Record<string, string> = { female: '#ec4899', male: '#3b82f6', other: '#8b5cf6', unknown: '#94a3b8' };
+const genderColor = (g: string, i: number) => GENDER_COLORS[g.trim().toLowerCase()] ?? ['#14b8a6', '#f59e0b', '#64748b'][i % 3];
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -37,8 +39,6 @@ export default function HeadcountDashboardPage() {
   const [data, setData] = useState<HeadcountReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Gender slices are shades of the active theme colour, biggest slice darkest.
-  const genderShades = useAccentRamp(Math.max(data?.byGender.length ?? 0, 2));
 
   // Snapshot date = end of the selected month, but never in the future —
   // picking the current month still means "as of today".
@@ -173,7 +173,7 @@ export default function HeadcountDashboardPage() {
             data={[...byGender].sort((a, b) => b.count - a.count).map((g, i) => ({
               name: g.gender,
               value: g.count,
-              color: genderShades[i],
+              color: genderColor(g.gender, i),
             }))}
             centerSubtext="employees"
           />
