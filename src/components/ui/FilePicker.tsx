@@ -26,7 +26,7 @@ export default function FilePicker({
         className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm"
         style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground, #fff)' }}
       >
-        <Icon name="export" size={14} />
+        <Icon name="upload" size={14} />
         Choose file
       </span>
       <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>

@@ -249,7 +249,7 @@ export function SearchSelect({
                 ref={listRef}
                 id={`${inputId}-listbox`}
                 role="listbox"
-                style={{ top: dropdownRect.top, left: dropdownRect.left, width: dropdownRect.width }}
+                style={{ top: dropdownRect.top, left: Math.max(8, Math.min(dropdownRect.left, window.innerWidth - dropdownRect.width - 8)), width: dropdownRect.width }}
                 className="fixed z-[1000] max-h-52 overflow-auto rounded-xl border border-[var(--border-main)] bg-[var(--bg-surface)] shadow-lg divide-y divide-[var(--border-main)]"
               >
                 {loading ? (

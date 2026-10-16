@@ -5,7 +5,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DataTable, PageHeader, StatusBadge, statusTone, Tabs, useToast, type Column as TableColumn } from '@/components/ui';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { ReportChartCard, ReportBulletChart, ReportDonutChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
@@ -158,23 +159,43 @@ const REPORT_FILTERS: Record<ReportKey, FilterDef<DataRow>[]> = {
 type ReportRow = Record<string, unknown> & { id: number };
 
 export default function RecruitmentReportsPage() {
-  const [activeReport, setActiveReport] = useState<ReportKey>('pipeline');
+  // useSearchParams needs a Suspense boundary during prerender.
+  return (
+    <Suspense fallback={null}>
+      <RecruitmentReportsInner />
+    </Suspense>
+  );
+}
+
+function RecruitmentReportsInner() {
+  // The selected report lives in the URL (?report=rejection) so a tab can be opened or shared directly.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const requested = searchParams.get('report');
+  const activeReport: ReportKey = REPORT_TABS.some((t) => t.key === requested) ? (requested as ReportKey) : 'pipeline';
+  const setActiveReport = (k: ReportKey) => router.replace(`${pathname}?report=${k}`, { scroll: false });
+  const latest = useRef<ReportKey>(activeReport);
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
   const toast = useToast();
 
   const fetchData = useCallback(async (report: ReportKey) => {
+    latest.current = report;
     setLoading(true);
+    setData([]);
     try {
       const res = await fetch(`/api/recruitment/reports?type=${report}`);
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
       const json: { data: Record<string, unknown>[] } = await res.json();
+      if (latest.current !== report) return; // a newer tab was opened meanwhile
       setData(json.data);
     } catch (err) {
+      if (latest.current !== report) return;
       toast.error(err instanceof Error ? err.message : 'Unknown error');
       setData([]);
     } finally {
-      setLoading(false);
+      if (latest.current === report) setLoading(false);
     }
   }, [toast]);
 

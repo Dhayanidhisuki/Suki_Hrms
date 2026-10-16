@@ -88,6 +88,20 @@ function hourRange(byHour: Record<string, number>) {
   return Array.from({ length: hi - lo + 1 }, (_, i) => `${String(lo + i).padStart(2, '0')}:00`);
 }
 
+/** Gate photo, falling back to the letter avatar when there is none or it fails to load. */
+function VisitorAvatar({ name, photoUrl }: { name: string; photoUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (photoUrl && !failed) {
+    // eslint-disable-next-line @next/next/no-img-element -- gate photo from the uploads route
+    return <img src={photoUrl} alt="" onError={() => setFailed(true)} className="h-10 w-10 shrink-0 rounded-xl object-cover" />;
+  }
+  return (
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ backgroundColor: 'var(--primary)' }}>
+      {name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 export default function VisitorOverviewPage() {
   const toast = useToast();
   const [period, setPeriod] = useState<Period>('daily');
@@ -484,14 +498,7 @@ export default function VisitorOverviewPage() {
                           <tr key={r.id} className="cursor-pointer border-t hover:bg-[var(--bg-hover)]" style={{ borderColor: 'var(--border-main)' }} onClick={() => setSelected(r)}>
                             <td className="px-4 py-2.5">
                               <div className="flex items-center gap-3">
-                                {r.photoUrl ? (
-                                  // eslint-disable-next-line @next/next/no-img-element -- gate photo from the uploads route
-                                  <img src={r.photoUrl} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
-                                ) : (
-                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ backgroundColor: 'var(--primary)' }}>
-                                    {r.visitorName.charAt(0).toUpperCase()}
-                                  </span>
-                                )}
+                                <VisitorAvatar name={r.visitorName} photoUrl={r.photoUrl} />
                                 <div className="min-w-0">
                                   <p className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>{r.visitorName}{r.noOfPersons > 1 ? ` +${r.noOfPersons - 1}` : ''}</p>
                                   <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.mobileNo}{r.partyName ? ` · ${r.partyName}` : r.visitorType ? ` · ${titleCase(r.visitorType)}` : ''}</p>

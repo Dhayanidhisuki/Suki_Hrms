@@ -71,11 +71,11 @@ export default function PayrollStatusPage() {
             <div className="space-y-2">
               {runs.slice(0, 6).map((r) => (
                 <Link key={r.id} href={`/payroll/processing/salary?runId=${r.id}`}
-                  className="flex items-center justify-between rounded-lg border p-3 text-sm transition-colors hover:bg-[var(--bg-hover)]"
+                  className="grid grid-cols-[1fr_8rem_4.5rem] items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-[var(--bg-hover)]"
                   style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                   <span>{new Date(2000, r.month - 1, 1).toLocaleString('default', { month: 'long' })} {r.year}</span>
-                  <StatusBadge tone={statusTone(r.status)}>{r.status}</StatusBadge>
-                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{r._count.lines} emp</span>
+                  <span className="flex justify-start"><StatusBadge tone={statusTone(r.status)} className="min-w-[7rem] justify-center">{r.status}</StatusBadge></span>
+                  <span className="text-right text-xs" style={{ color: 'var(--text-muted)' }}>{r._count.lines} emp</span>
                 </Link>
               ))}
             </div>

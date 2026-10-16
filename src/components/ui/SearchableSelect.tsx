@@ -227,12 +227,16 @@ export default function SearchableSelect({
       {open && !disabled && anchor && typeof document !== 'undefined' && createPortal(
         <div
           ref={panelRef}
-          className="fixed z-[100] w-max max-w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border shadow-xl"
+          className="fixed z-[1000] w-max max-w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border shadow-xl"
           style={{
             backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border-main)',
             minWidth: anchor.width,
-            left: Math.max(8, Math.min(anchor.left, window.innerWidth - 360)),
+            // Near the right edge, align the panel's right side with the trigger's
+            // instead of letting it run off screen.
+            ...(anchor.left + Math.max(anchor.width, 352) > window.innerWidth - 8
+              ? { right: Math.max(8, window.innerWidth - (anchor.left + anchor.width)) }
+              : { left: Math.max(8, anchor.left) }),
             ...(dropUp ? { bottom: window.innerHeight - anchor.top + 4 } : { top: anchor.bottom + 4 }),
           }}
           onKeyDown={handleKeyDown}
