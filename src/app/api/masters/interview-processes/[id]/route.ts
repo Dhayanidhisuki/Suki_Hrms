@@ -14,7 +14,7 @@ const processLevelSchema = z.object({
   interviewTypeId: z.coerce.number().int().positive(),
   sequence: z.coerce.number().int().min(0),
   mandatory: z.boolean().default(true),
-  passScore: z.coerce.number().min(0).max(100).optional().nullable(),
+  weightage: z.coerce.number().min(0).max(100).default(0),
 });
 
 const updateProcessSchema = interviewProcessSchema.extend({
@@ -48,6 +48,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { levels, ...processData } = parsed.data;
   const processId = parseInt(id);
 
+  const total = levels.reduce((s, l) => s + l.weightage, 0);
+  if (levels.length && Math.round(total) !== 100) {
+    return NextResponse.json(
+      { error: `Round weightages must add up to 100% (currently ${Math.round(total)}%).` },
+      { status: 400 }
+    );
+  }
+
   // Sync child levels: delete removed, update existing, create new
   const existingLevels = await prisma.interviewProcessLevel.findMany({ where: { processId } });
   const incomingIds = new Set(levels.filter((l) => l.id).map((l) => l.id!));
@@ -68,7 +76,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             interviewTypeId: level.interviewTypeId,
             sequence: level.sequence,
             mandatory: level.mandatory,
-            passScore: level.passScore,
+            weightage: level.weightage,
+            passScore: 100 - level.weightage,
           },
         });
       } else {
@@ -79,7 +88,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             interviewTypeId: level.interviewTypeId,
             sequence: level.sequence,
             mandatory: level.mandatory,
-            passScore: level.passScore,
+            weightage: level.weightage,
+            passScore: 100 - level.weightage,
           },
         });
       }

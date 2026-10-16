@@ -21,7 +21,7 @@ const processLevelSchema = z.object({
   interviewTypeId: z.coerce.number().int().positive(),
   sequence: z.coerce.number().int().min(0),
   mandatory: z.boolean().default(true),
-  passScore: z.coerce.number().min(0).max(100).optional().nullable(),
+  weightage: z.coerce.number().min(0).max(100).default(0),
 });
 
 const createProcessSchema = interviewProcessSchema.extend({
@@ -71,10 +71,21 @@ export async function POST(request: NextRequest) {
   }
 
   const { levels, ...processData } = parsed.data;
+
+  const total = levels.reduce((s, l) => s + l.weightage, 0);
+  if (levels.length && Math.round(total) !== 100) {
+    return NextResponse.json(
+      { error: `Round weightages must add up to 100% (currently ${Math.round(total)}%).` },
+      { status: 400 }
+    );
+  }
+
   const record = await prisma.interviewProcess.create({
     data: {
       ...processData,
-      levels: { create: levels },
+      levels: {
+        create: levels.map((l) => ({ ...l, passScore: 100 - l.weightage })),
+      },
     },
     include: includeLevels,
   });

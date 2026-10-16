@@ -7291,6 +7291,7 @@ model InterviewProcessLevel {
   interviewTypeId  Int
   sequence         Int
   mandatory        Boolean  @default(true)
+  weightage        Decimal  @default(0) @db.Decimal(5, 2)
   passScore        Decimal? @db.Decimal(5, 2)
 
   process        InterviewProcess @relation(fields: [processId], references: [id], onDelete: Cascade)
