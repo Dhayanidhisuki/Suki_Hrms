@@ -20,6 +20,7 @@ interface ProcessLevel {
   interviewTypeId: number;
   sequence: number;
   mandatory: boolean;
+  weightage: number;
   passScore?: number | null;
   interviewLevel?: InterviewLevelOpt;
   interviewType?: InterviewTypeOpt;
@@ -126,7 +127,8 @@ export default function InterviewProcessPage() {
         interviewTypeId: l.interviewTypeId,
         sequence: l.sequence,
         mandatory: l.mandatory,
-        passScore: l.passScore ?? '',
+        weightage: l.weightage,
+        passScore: l.passScore ?? 100 - l.weightage,
       })) as unknown as FieldValue,
     });
     setFormOpen(true);
@@ -134,21 +136,26 @@ export default function InterviewProcessPage() {
 
   const submit = async (values: Record<string, string | number | boolean>) => {
     const rawLevels = (values.levels as unknown as RepeaterRow[]) ?? [];
+    const levels = rawLevels
+      .filter((l) => l.interviewLevelId && l.interviewTypeId)
+      .map((l) => ({
+        ...(l.id !== undefined ? { id: l.id } : {}),
+        interviewLevelId: Number(l.interviewLevelId),
+        interviewTypeId: Number(l.interviewTypeId),
+        sequence: Number(l.sequence || 1),
+        mandatory: Boolean(l.mandatory ?? true),
+        weightage: Number(l.weightage || 0),
+      }));
+    const totalWeightage = levels.reduce((s, l) => s + l.weightage, 0);
+    if (levels.length && Math.round(totalWeightage) !== 100) {
+      throw new Error(`Round weightages must add up to 100% (currently ${Math.round(totalWeightage)}%).`);
+    }
     const payload = {
       processName: String(values.processName).trim(),
       departmentId: Number(values.departmentId),
       designationId: Number(values.designationId),
       employmentType: values.employmentType || null,
-      levels: rawLevels
-        .filter((l) => l.interviewLevelId && l.interviewTypeId)
-        .map((l) => ({
-          ...(l.id !== undefined ? { id: l.id } : {}),
-          interviewLevelId: Number(l.interviewLevelId),
-          interviewTypeId: Number(l.interviewTypeId),
-          sequence: Number(l.sequence || 1),
-          mandatory: Boolean(l.mandatory ?? true),
-          passScore: l.passScore === '' || l.passScore === undefined ? null : Number(l.passScore),
-        })),
+      levels,
     };
     const url = editing ? `/api/masters/interview-processes/${editing.id}` : '/api/masters/interview-processes';
     const method = editing ? 'PUT' : 'POST';
@@ -165,6 +172,15 @@ export default function InterviewProcessPage() {
     const res = await fetch(`/api/masters/interview-processes/${id}`, { method: 'DELETE' });
     if (!res.ok) { toast.error('Delete failed'); return; }
     fetchData();
+  };
+
+  const onFieldChange = (name: string, value: string | number | boolean) => {
+    if (name !== 'levels') return;
+    const rows = (value as unknown as RepeaterRow[]).map((r) => ({
+      ...r,
+      passScore: r.weightage === '' || r.weightage === undefined ? '' : 100 - Number(r.weightage),
+    }));
+    return { levels: rows } as unknown as Record<string, string | number | boolean | undefined>;
   };
 
   const columns: Column<ProcessRow>[] = [
@@ -196,13 +212,15 @@ export default function InterviewProcessPage() {
       label: 'Interview Levels',
       type: 'repeater',
       span: 'full',
+      helpText: "Each round's Weightage % must add up to 100% across all rounds.",
       repeaterConfig: {
         addLabel: 'Add Level',
         columns: [
           { name: 'interviewLevelId', label: 'Level', type: 'select', required: true, options: interviewLevels.map((l) => ({ label: l.levelName, value: l.id })) },
           { name: 'interviewTypeId', label: 'Type', type: 'select', required: true, options: interviewTypes.map((t) => ({ label: t.typeName, value: t.id })) },
           { name: 'sequence', label: 'Seq', type: 'number', defaultValue: 1 },
-          { name: 'passScore', label: 'Pass %', type: 'number' },
+          { name: 'weightage', label: 'Weightage %', type: 'number', required: true },
+          { name: 'passScore', label: 'Pass %', type: 'number', disabled: true, helpText: '100 − Weightage' },
           { name: 'mandatory', label: 'Mandatory', type: 'checkbox', defaultValue: true, hidden: true },
         ],
       },
@@ -246,6 +264,7 @@ export default function InterviewProcessPage() {
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
         onSubmit={submit}
+        onFieldChange={onFieldChange}
         submitLabel={editing ? 'Update' : 'Create'}
         layout="two-column"
         size="lg"

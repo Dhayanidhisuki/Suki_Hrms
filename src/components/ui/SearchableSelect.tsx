@@ -53,9 +53,10 @@ export default function SearchableSelect({
   // Where the trigger sits in the viewport. The panel is portalled to <body>
   // and positioned from this, so a card/table with overflow-hidden (or a
   // sticky header stacked above it) can't clip or cover the options.
-  const [anchor, setAnchor] = useState<{ left: number; top: number; bottom: number; width: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ left: number; top: number; bottom: number; width: number; alignRight?: boolean } | null>(null);
 
   const PANEL_MAX_HEIGHT = 280; // search box (~48px) + list (max-h-56 = 224px), roughly
+  const PANEL_MAX_WIDTH = 352; // max-w-[min(22rem,calc(100vw-2rem))] = min(352, 100vw-32) ≈ 352px
 
   const selected = options.find((opt) => String(opt.value) === String(value));
   // A saved value that isn't in the (active-only) options list — e.g. the
@@ -97,7 +98,11 @@ export default function SearchableSelect({
     if (!open) return;
     const reposition = () => {
       const rect = containerRef.current?.getBoundingClientRect();
-      if (rect) setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width });
+      if (rect) {
+        const spaceRight = window.innerWidth - rect.left;
+        const alignRight = spaceRight < PANEL_MAX_WIDTH + 16 && rect.right > PANEL_MAX_WIDTH;
+        setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, alignRight });
+      }
     };
     window.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
@@ -121,7 +126,10 @@ export default function SearchableSelect({
     const rect = (containerRef.current ?? trigger).getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
     setDropUp(spaceBelow < PANEL_MAX_HEIGHT && rect.top > spaceBelow);
-    setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width });
+    // Calculate if dropdown should align right when near screen edge
+    const spaceRight = window.innerWidth - rect.left;
+    const alignRight = spaceRight < PANEL_MAX_WIDTH + 16 && rect.right > PANEL_MAX_WIDTH;
+    setAnchor({ left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, alignRight });
     setOpen(true);
   };
 
@@ -232,11 +240,10 @@ export default function SearchableSelect({
             backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border-main)',
             minWidth: anchor.width,
-            // Near the right edge, align the panel's right side with the trigger's
-            // instead of letting it run off screen.
-            ...(anchor.left + Math.max(anchor.width, 352) > window.innerWidth - 8
-              ? { right: Math.max(8, window.innerWidth - (anchor.left + anchor.width)) }
-              : { left: Math.max(8, anchor.left) }),
+            ...(anchor.alignRight
+              ? { right: Math.max(8, window.innerWidth - anchor.left - anchor.width) }
+              : { left: Math.max(8, anchor.left) }
+            ),
             ...(dropUp ? { bottom: window.innerHeight - anchor.top + 4 } : { top: anchor.bottom + 4 }),
           }}
           onKeyDown={handleKeyDown}

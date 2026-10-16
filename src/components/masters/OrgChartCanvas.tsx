@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Visual org chart — the hierarchy drawn as connected cards on a dark canvas,
+ * Visual org chart — the hierarchy drawn as connected cards on a canvas,
  * rather than as the indented list the tree view gives.
  *
  * Layout is a plain tidy-tree pass done in one render: measure each subtree's
@@ -10,9 +10,9 @@
  * tree, so the whole layout is ~40 lines and costs one pass per render, which
  * beats pulling in a dependency that would also have to be themed.
  *
- * The canvas stays dark in both light and dark app themes. That is a choice,
- * not an oversight: it is a focus surface like a diagramming tool, and the
- * connector lines need to sit on a consistent background to stay legible.
+ * Uses the app's design tokens (var(--bg-card), var(--border-main), etc.) so
+ * it follows light/dark theme like every other page instead of staying a
+ * fixed dark surface.
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -48,13 +48,13 @@ interface Placed {
  * department is always the same colour across sessions.
  */
 const CHIP_COLORS = [
-  { bg: 'rgba(56,189,248,0.16)', fg: '#7dd3fc' }, // sky
-  { bg: 'rgba(52,211,153,0.16)', fg: '#6ee7b7' }, // emerald
-  { bg: 'rgba(251,191,36,0.16)', fg: '#fcd34d' }, // amber
-  { bg: 'rgba(167,139,250,0.16)', fg: '#c4b5fd' }, // violet
-  { bg: 'rgba(244,114,182,0.16)', fg: '#f9a8d4' }, // pink
-  { bg: 'rgba(248,113,113,0.16)', fg: '#fca5a5' }, // red
-  { bg: 'rgba(129,140,248,0.16)', fg: '#a5b4fc' }, // indigo
+  { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' }, // sky
+  { bg: 'rgba(16,185,129,0.12)', fg: '#047857' }, // emerald
+  { bg: 'rgba(245,158,11,0.14)', fg: '#b45309' }, // amber
+  { bg: 'rgba(139,92,246,0.12)', fg: '#6d28d9' }, // violet
+  { bg: 'rgba(236,72,153,0.12)', fg: '#be185d' }, // pink
+  { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' }, // red
+  { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' }, // indigo
 ];
 
 function chipColor(label: string) {
@@ -175,8 +175,9 @@ export default function OrgChartCanvas({
     try {
       node.style.transform = 'none';
       const html2canvas = (await import('html2canvas')).default;
+      const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--bg-subtle').trim() || '#f8fafc';
       const canvas = await html2canvas(node, {
-        backgroundColor: '#0f0f11',
+        backgroundColor: bgColor,
         scale: 2,
         width,
         height,
@@ -212,36 +213,38 @@ export default function OrgChartCanvas({
       {/* Canvas chrome */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
-        style={{ backgroundColor: '#18181b', color: '#a1a1aa', borderBottom: '1px solid #27272a' }}
+        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-main)' }}
       >
         <div className="flex items-center gap-2">
-          <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: '#4ade80' }} />
-          <span style={{ color: '#e4e4e7' }}>Live Hierarchy Canvas</span>
-          <span style={{ color: '#3f3f46' }}>|</span>
+          <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-success)' }} />
+          <span style={{ color: 'var(--text-primary)' }}>Live Hierarchy Canvas</span>
+          <span style={{ color: 'var(--border-main)' }}>|</span>
           <span>{depth} Depth Level{depth === 1 ? '' : 's'}</span>
-          <span style={{ color: '#3f3f46' }}>|</span>
+          <span style={{ color: 'var(--border-main)' }}>|</span>
           <span>{count} Node{count === 1 ? '' : 's'} Rendered</span>
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline">
-            Hold <kbd className="rounded px-1 py-0.5" style={{ backgroundColor: '#27272a', color: '#d4d4d8' }}>shift</kbd> + scroll to pan
+            Hold <kbd className="rounded px-1 py-0.5" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>shift</kbd> + scroll to pan
           </span>
-          <div className="flex items-center gap-0.5 rounded-lg" style={{ backgroundColor: '#27272a' }}>
+          <div className="flex items-center gap-0.5 rounded-lg border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }}>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.1) * 10) / 10))}
               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-l-lg hover:opacity-70"
+              style={{ color: 'var(--text-primary)' }}
               aria-label="Zoom out"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
-            <span className="w-12 text-center tabular-nums" style={{ color: '#e4e4e7' }}>
+            <span className="w-12 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
               className="flex h-7 w-7 cursor-pointer items-center justify-center hover:opacity-70"
+              style={{ color: 'var(--text-primary)' }}
               aria-label="Zoom in"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -250,6 +253,7 @@ export default function OrgChartCanvas({
               type="button"
               onClick={fit}
               className="flex h-7 cursor-pointer items-center gap-1 rounded-r-lg px-2 hover:opacity-70"
+              style={{ color: 'var(--text-primary)' }}
               aria-label="Fit to width"
             >
               <Maximize2 className="h-3.5 w-3.5" />
@@ -260,8 +264,8 @@ export default function OrgChartCanvas({
             type="button"
             onClick={handleDownload}
             disabled={downloading || count === 0}
-            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ backgroundColor: '#27272a', color: '#e4e4e7' }}
+            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' }}
             aria-label="Download chart as PNG"
           >
             <Download className="h-3.5 w-3.5" />
@@ -274,10 +278,10 @@ export default function OrgChartCanvas({
       <div
         ref={viewportRef}
         className="relative overflow-auto"
-        style={{ backgroundColor: '#0f0f11', height: 'min(70vh, 720px)' }}
+        style={{ backgroundColor: 'var(--bg-subtle)', height: 'min(70vh, 720px)' }}
       >
         {count === 0 ? (
-          <div className="flex h-full items-center justify-center text-sm" style={{ color: '#71717a' }}>
+          <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>
             No hierarchy to display for the current filters.
           </div>
         ) : (
@@ -298,7 +302,7 @@ export default function OrgChartCanvas({
                 position: 'absolute',
                 top: 24,
                 left: 24,
-                backgroundColor: '#0f0f11',
+                backgroundColor: 'var(--bg-subtle)',
               }}
             >
               {/* Connectors first, so cards paint over the line ends. */}
@@ -320,7 +324,7 @@ export default function OrgChartCanvas({
                         key={`${p.node.id}-${c.node.id}`}
                         d={`M ${startX} ${startY} V ${midY} H ${endX} V ${endY}`}
                         fill="none"
-                        stroke="#3f3f46"
+                        stroke="var(--border-main)"
                         strokeWidth={1.5}
                       />
                     );
@@ -337,28 +341,28 @@ export default function OrgChartCanvas({
                 return (
                   <div
                     key={node.id}
-                    className="absolute rounded-xl border p-3"
+                    className="absolute rounded-xl border p-3 shadow-sm"
                     style={{
                       left: p.x,
                       top: p.y,
                       width: NODE_W,
                       height: NODE_H,
-                      backgroundColor: '#1c1c1f',
-                      borderColor: '#2e2e33',
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-main)',
                     }}
                   >
                     <div className="flex items-start gap-2.5">
                       <div
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold"
-                        style={{ backgroundColor: '#3f3f46', color: '#e4e4e7' }}
+                        style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
                       >
                         {initials(node.firstName, node.lastName)}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-semibold" style={{ color: '#fafafa' }}>
+                        <p className="truncate text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
                           {node.firstName} {node.lastName}
                         </p>
-                        <p className="truncate text-[11px]" style={{ color: '#a1a1aa' }}>
+                        <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
                           {node.designation ?? node.employeeCode}
                         </p>
                       </div>
@@ -367,7 +371,7 @@ export default function OrgChartCanvas({
                           type="button"
                           onClick={() => onNodeAction(node)}
                           className="shrink-0 cursor-pointer rounded-full px-1.5 text-[13px] leading-none hover:opacity-70"
-                          style={{ color: '#7dd3fc' }}
+                          style={{ color: 'var(--primary)' }}
                           title={`Edit ${node.firstName} ${node.lastName}`}
                           aria-label={`Edit ${node.firstName} ${node.lastName}`}
                         >
@@ -390,7 +394,7 @@ export default function OrgChartCanvas({
                           type="button"
                           onClick={() => onToggle(node.id)}
                           className="ml-auto flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] tabular-nums hover:opacity-70"
-                          style={{ backgroundColor: '#27272a', color: '#d4d4d8' }}
+                          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
                           title={isCollapsed ? `Show ${kids} direct report${kids === 1 ? '' : 's'}` : 'Hide direct reports'}
                         >
                           {kids}
