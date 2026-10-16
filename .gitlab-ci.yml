@@ -38,14 +38,15 @@
 # To run a database task WITHOUT shipping code, start a pipeline with
 # OPS_ONLY=1: you get the manual ops jobs and nothing else.
 #
-# TWO DEPLOYMENTS, ONE CODE BASE (added 2026-09-28)
-# -------------------------------------------------
-# This project is deployed twice on 202-vm, from the same image:
+# SEVERAL DEPLOYMENTS, ONE CODE BASE (added 2026-09-28)
+# ------------------------------------------------------
+# This project is deployed four times on 202-vm, from the same image:
 #
 #   DEPLOY_TARGET  deployment  vhost                 host stack    registry path
 #   suki-hrms      Suki HRMS   hrms.sukierp.com      suki-hrms     .../app:latest
 #   kun-hrms       Kun HRMS    kunhrms.sukierp.com   kun-hrms      .../kun-app:latest
 #   hrmsdemo       HRMS demo   hrmsdemo.sukierp.com  hrmsdemo      .../hrmsdemo-app:latest
+#   acehrms        ACE HRMS    acehrms.sukierp.com   acehrms       .../acehrms-app:latest
 #
 # Each host deploy agent watches only its own registry path, so which tag this
 # pipeline moves IS the choice of what gets deployed. Pick it on Run pipeline:
@@ -54,13 +55,15 @@
 #   suki-hrms       deploy to Suki HRMS only
 #   kun-hrms        deploy to Kun HRMS only
 #   hrmsdemo        deploy to the HRMS demo only (added 2026-10-06)
-#   both            deploy to Suki HRMS and Kun HRMS (not the demo)
-#   all             deploy to all three
+#   acehrms         deploy to ACE HRMS only (ACE Electricals, added 2026-10-16)
+#   both            deploy to Suki HRMS and Kun HRMS (not the demo, not ACE)
+#   all             deploy to all four
 #
 # The same variable picks whose ops jobs appear on an OPS_ONLY=1 pipeline.
 # Kun HRMS's ops jobs are named `kun-hrms:<task>`; the broker routes on that
 # prefix to the kun-hrms stack (/etc/stack-ops/kun-hrms.conf, JOB_PREFIX).
 # The demo's are `hrmsdemo:<task>` (/etc/stack-ops/hrmsdemo.conf).
+# ACE HRMS's are `acehrms:<task>` (/etc/stack-ops/acehrms.conf).
 
 .deploy_rules: &deploy_rules
   - if: $CI_PIPELINE_SOURCE == "web"
@@ -83,12 +86,13 @@ variables:
       built, published or deployed). 0 = normal build pipeline.
   DEPLOY_TARGET:
     value: "none"
-    options: ["none", "suki-hrms", "kun-hrms", "hrmsdemo", "both", "all"]
+    options: ["none", "suki-hrms", "kun-hrms", "hrmsdemo", "acehrms", "both", "all"]
     description: >-
       Which deployment this pipeline updates. none = build and scan only,
       deploy nothing. suki-hrms = hrms.sukierp.com. kun-hrms =
-      kunhrms.sukierp.com. hrmsdemo = hrmsdemo.sukierp.com. both = Suki HRMS
-      and Kun HRMS. all = all three. Deploys only from the default branch.
+      kunhrms.sukierp.com. hrmsdemo = hrmsdemo.sukierp.com. acehrms =
+      acehrms.sukierp.com. both = Suki HRMS and Kun HRMS. all = all four.
+      Deploys only from the default branch.
       With OPS_ONLY=1 it picks whose database/ops jobs are offered.
   REGISTRY: registry.sukierp.com
   # Registry paths are lowercase; the GitLab namespace (RoshiniV) is not.
@@ -145,8 +149,8 @@ build:
       # tag is always pushed; it deploys nothing on its own.
       TAGS="$IMAGE_BASE/app:$CI_COMMIT_SHORT_SHA"
       case "${DEPLOY_TARGET:-none}" in
-        none|suki-hrms|kun-hrms|hrmsdemo|both|all) ;;
-        *) echo "FAIL: DEPLOY_TARGET='$DEPLOY_TARGET' -- use none, suki-hrms, kun-hrms, hrmsdemo, both or all"; exit 1 ;;
+        none|suki-hrms|kun-hrms|hrmsdemo|acehrms|both|all) ;;
+        *) echo "FAIL: DEPLOY_TARGET='$DEPLOY_TARGET' -- use none, suki-hrms, kun-hrms, hrmsdemo, acehrms, both or all"; exit 1 ;;
       esac
       if [ "${DEPLOY_TARGET:-none}" != "none" ]; then
         if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] \
@@ -159,6 +163,7 @@ build:
         case "$DEPLOY_TARGET" in suki-hrms|both|all) TAGS="$TAGS,$IMAGE_BASE/app:latest" ;; esac
         case "$DEPLOY_TARGET" in kun-hrms|both|all)  TAGS="$TAGS,$IMAGE_BASE/kun-app:latest" ;; esac
         case "$DEPLOY_TARGET" in hrmsdemo|all)       TAGS="$TAGS,$IMAGE_BASE/hrmsdemo-app:latest" ;; esac
+        case "$DEPLOY_TARGET" in acehrms|all)        TAGS="$TAGS,$IMAGE_BASE/acehrms-app:latest" ;; esac
         echo "DEPLOY_TARGET=$DEPLOY_TARGET -- publishing: $TAGS"
       else
         echo "DEPLOY_TARGET=none -- publishing the SHA tag only; nothing will deploy"
@@ -353,7 +358,8 @@ gitleaks:
 # that deployment's :latest (i.e. DEPLOY_TARGET named it, on the default
 # branch). The job NAME is what the broker routes on: `deploy:verify` asks the
 # suki-hrms stack, `kun-hrms:deploy:verify` the kun-hrms stack,
-# `hrmsdemo:deploy:verify` the hrmsdemo stack.
+# `hrmsdemo:deploy:verify` the hrmsdemo stack, `acehrms:deploy:verify` the
+# acehrms stack.
 "deploy:verify":
   <<: *deploy_verify
   variables:
@@ -386,6 +392,17 @@ gitleaks:
     - if: $OPS_ONLY == "1"
       when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && ($DEPLOY_TARGET == "hrmsdemo" || $DEPLOY_TARGET == "all")
+
+"acehrms:deploy:verify":
+  <<: *deploy_verify
+  variables:
+    STACK: acehrms
+    DEPLOY_WAIT_SECONDS: "900"
+    HEALTH_EXPECT: "200"
+  rules:
+    - if: $OPS_ONLY == "1"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && ($DEPLOY_TARGET == "acehrms" || $DEPLOY_TARGET == "all")
 
 # ---------------------------------------------------------------------------
 # OPS -- database, seed and rollback jobs, in the pipeline where developers
@@ -442,6 +459,20 @@ gitleaks:
   - if: $OPS_ONLY != "1"
     when: never
   - if: $DEPLOY_TARGET != "hrmsdemo" && $DEPLOY_TARGET != "all"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "schedule"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "web"
+    when: manual
+  - if: $CI_PIPELINE_SOURCE == "api"
+    when: manual
+  - if: $CI_PIPELINE_SOURCE == "trigger"
+    when: manual
+
+.acehrms_ops_rules: &acehrms_ops_rules
+  - if: $OPS_ONLY != "1"
+    when: never
+  - if: $DEPLOY_TARGET != "acehrms" && $DEPLOY_TARGET != "all"
     when: never
   - if: $CI_PIPELINE_SOURCE == "schedule"
     when: never
@@ -565,3 +596,27 @@ gitleaks:
 "hrmsdemo:rollback": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:admin:reset": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:shift:assign-default-general": { <<: *hrmsdemo_ops_request }
+
+# --- ACE HRMS (ACE Electricals, added 2026-10-16). The same table again,
+#     against the acehrms stack and its own database (acehrms on the 202 host
+#     SQL Server). Offered when OPS_ONLY=1 and DEPLOY_TARGET is acehrms or all.
+#     The broker strips the `acehrms:` prefix and looks the rest up in
+#     /etc/stack-ops/acehrms.tasks.
+.acehrms_ops_request: &acehrms_ops_request
+  <<: *ops_request
+  rules: *acehrms_ops_rules
+
+"acehrms:status": { <<: *acehrms_ops_request }
+"acehrms:prisma:status": { <<: *acehrms_ops_request }
+"acehrms:prisma:generate": { <<: *acehrms_ops_request }
+"acehrms:prisma:migrate-deploy": { <<: *acehrms_ops_request }
+"acehrms:seed:company-and-org": { <<: *acehrms_ops_request }
+"acehrms:seed:salary-components": { <<: *acehrms_ops_request }
+"acehrms:seed:arrear-components": { <<: *acehrms_ops_request }
+"acehrms:seed:bonus-component": { <<: *acehrms_ops_request }
+"acehrms:seed:employee-permissions": { <<: *acehrms_ops_request }
+"acehrms:seed:gratuity-permissions": { <<: *acehrms_ops_request }
+"acehrms:grant:mispunch-permissions": { <<: *acehrms_ops_request }
+"acehrms:rollback": { <<: *acehrms_ops_request }
+"acehrms:admin:reset": { <<: *acehrms_ops_request }
+"acehrms:shift:assign-default-general": { <<: *acehrms_ops_request }
