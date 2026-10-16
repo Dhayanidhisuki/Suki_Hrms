@@ -131,6 +131,27 @@ export default function OfferLetterTab() {
     }
   };
 
+  const handleEdit = (row: OfferRow) => {
+    if (row.status === 'Draft') {
+      // Allow editing draft offers
+      toast.info('Edit functionality for offers coming soon');
+    } else {
+      toast.info(`Cannot edit ${row.status} offers`);
+    }
+  };
+
+  const handleDelete = (row: OfferRow) => {
+    if (row.status === 'Draft') {
+      if (confirm(`Delete offer ${row.offerNo}?`)) {
+        fetch(`/api/recruitment/offer-letters/${row.id}`, { method: 'DELETE' })
+          .then(() => { toast.success('Offer deleted'); fetchOffers(); })
+          .catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to delete'));
+      }
+    } else {
+      toast.info(`Cannot delete ${row.status} offers`);
+    }
+  };
+
   const columns: Column<OfferRow>[] = [
     { key: 'offerNo', label: 'Offer No', className: 'font-medium' },
     { key: 'candidate', label: 'Candidate', render: (row) => `${row.candidate?.firstName} ${row.candidate?.lastName}` },
@@ -162,6 +183,8 @@ export default function OfferLetterTab() {
         data={f.filtered}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} offer letters.` : undefined}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
         renderRowActions={(row) => (
           <div className="flex gap-1">
             {row.status === 'Generated' && (

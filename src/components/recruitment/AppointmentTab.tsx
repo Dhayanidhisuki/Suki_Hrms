@@ -105,6 +105,26 @@ export default function AppointmentTab() {
     }
   };
 
+  const handleEdit = (row: ApptRow) => {
+    if (row.status === 'Draft') {
+      toast.info('Edit functionality for appointment orders coming soon');
+    } else {
+      toast.info(`Cannot edit ${row.status} appointment orders`);
+    }
+  };
+
+  const handleDelete = (row: ApptRow) => {
+    if (row.status === 'Draft') {
+      if (confirm(`Delete appointment order ${row.apptNo}?`)) {
+        fetch(`/api/recruitment/appointment-orders/${row.id}`, { method: 'DELETE' })
+          .then(() => { toast.success('Appointment order deleted'); fetchRecords(); })
+          .catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to delete'));
+      }
+    } else {
+      toast.info(`Cannot delete ${row.status} appointment orders`);
+    }
+  };
+
   const columns: Column<ApptRow>[] = [
     { key: 'apptNo', label: 'Appt No', className: 'font-medium' },
     { key: 'candidate', label: 'Candidate', render: (row) => `${row.candidate?.firstName} ${row.candidate?.lastName}` },
@@ -135,6 +155,8 @@ export default function AppointmentTab() {
         data={f.filtered}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} appointment orders.` : undefined}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
         renderRowActions={(row) => (
           <div className="flex gap-1">
             {row.status === 'Draft' && (
