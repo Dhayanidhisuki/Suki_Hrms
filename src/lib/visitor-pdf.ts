@@ -8,6 +8,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
 import type { VisitorGatePass, Employee, Company } from '@prisma/client';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 type PassWithIncludes = VisitorGatePass & {
   company: Pick<Company, 'name'>;
@@ -41,7 +42,47 @@ async function embedQrPng(doc: PDFDocument, token: string, size: number): Promis
   return doc.embedPng(png);
 }
 
+/** Pass data keyed by document-template field source, plus the QR image. */
+async function passTemplateData(pass: PassWithIncludes) {
+  const host = `${pass.personToMeet?.firstName ?? ''} ${pass.personToMeet?.lastName ?? ''}`.trim();
+  const hostCode = pass.personToMeet?.oldEmployeeCode ?? pass.personToMeet?.employeeCode ?? '';
+  const qr = await QRCode.toBuffer(pass.qrToken, { width: 360, margin: 1 });
+  return {
+    values: {
+      'pass.no': pass.gatePassNo,
+      'pass.type': pass.passType === 'GATE_PASS' ? 'GATE PASS' : 'WORK PERMIT',
+      'pass.status': pass.status,
+      'pass.date': formatDate(pass.visitDate),
+      'pass.validFrom': formatDateTime(pass.validFrom),
+      'pass.validTo': formatDateTime(pass.validTo),
+      'pass.visitorName': pass.visitorName,
+      'pass.mobile': `${pass.mobilePrefix ?? ''} ${pass.mobileNo ?? ''}`.trim(),
+      'pass.visitorType': pass.visitorTypeValue ?? '—',
+      'pass.party': pass.partyName ?? '—',
+      'pass.email': pass.email ?? '—',
+      'pass.address': pass.address ?? '—',
+      'pass.purpose': pass.purposeValue ?? '—',
+      'pass.host': hostCode ? `${host} (${hostCode})` : host,
+      'pass.persons': String(pass.noOfPersons ?? ''),
+      'pass.plannedIn': pass.plannedInTime ?? '—',
+      'pass.plannedOut': pass.plannedOutTime ?? '—',
+      'pass.food': pass.foodRequired ? 'YES' : 'NO',
+      'pass.foodCategory': pass.foodCategory ?? '—',
+      'pass.foodType': pass.foodType ?? '—',
+      'pass.gadgets': pass.gadgets ?? '—',
+      'pass.checkIn': formatDateTime(pass.checkInTime),
+      'pass.checkOut': formatDateTime(pass.checkOutTime),
+      'pass.qrToken': pass.qrToken,
+    },
+    images: { 'pass.qr': { bytes: new Uint8Array(qr), type: 'png' as const } },
+  };
+}
+
 export async function generateVisitorPassPdf(pass: PassWithIncludes): Promise<Uint8Array> {
+  // The company's own visitor pass design with fields (Admin → Document Templates), filled.
+  const t = await passTemplateData(pass);
+  const filled = await fillDocumentTemplate(pass.companyId, 'VISITOR_PASS', t.values, { images: t.images, meta: { title: `Visitor pass ${pass.gatePassNo}` } });
+  if (filled) return filled;
   const doc = await PDFDocument.create();
   const page = doc.addPage([420, 595]); // A5-ish badge
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -162,6 +203,9 @@ export async function generateVisitorMiniPassPdf(pass: PassWithIncludes): Promis
 }
 
 export async function generateGatePassPdf(pass: PassWithIncludes): Promise<Uint8Array> {
+  const t = await passTemplateData(pass);
+  const filled = await fillDocumentTemplate(pass.companyId, 'GATE_PASS', t.values, { images: t.images, meta: { title: `Gate pass ${pass.gatePassNo}` } });
+  if (filled) return filled;
   const doc = await PDFDocument.create();
   const page = doc.addPage([595, 842]); // A4
   const font = await doc.embedFont(StandardFonts.Helvetica);

@@ -12,6 +12,22 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
+import ApplyLoanOnBehalfModal, { fetchOnBehalfOptions, type OnBehalfOptions } from '@/components/loans/ApplyLoanOnBehalfModal';
+
+/** A loan this login raised for someone else (GET /api/payroll/loans/on-behalf?view=raised). */
+interface RaisedLoan {
+  id: number;
+  code: string;
+  status: string;
+  principal: string;
+  installmentAmount: string;
+  tenureMonths: number;
+  createdAt: string;
+  rejectionReason: string | null;
+  employee: string;
+  loanType: string;
+  raisedBy: string;
+}
 
 interface LoanType {
   id: number;
@@ -74,6 +90,26 @@ export default function EssLoansPage() {
   const [submitting, setSubmitting] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const toast = useToast();
+  // "Apply for team member": who this login may apply for (hidden when nobody).
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [onBehalf, setOnBehalf] = useState<OnBehalfOptions | null>(null);
+  // Own loans someone else raised, and loans this login raised for others.
+  const [raisedBy, setRaisedBy] = useState<Record<number, string>>({});
+  const [raised, setRaised] = useState<RaisedLoan[]>([]);
+  const loadOnBehalf = useCallback(async () => {
+    const [opts, forMe, mine] = await Promise.all([
+      fetchOnBehalfOptions(),
+      fetch('/api/payroll/loans/on-behalf?view=for-me').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/payroll/loans/on-behalf?view=raised').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    setOnBehalf(opts);
+    setRaisedBy(forMe?.raisedBy ?? {});
+    setRaised(mine?.data ?? []);
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-then-set on mount
+    void loadOnBehalf();
+  }, [loadOnBehalf]);
   const tabs = useStatusTabs(loans, getLoanStatus, { statuses: LOAN_STATUSES, tones: LOAN_PILL_TONES });
   const f = useTableFilters(tabs.filtered, LOAN_FILTER_DEFS);
 
@@ -164,6 +200,12 @@ export default function EssLoansPage() {
         description="Apply for a loan or advance, then track its status, outstanding balance and repayment schedule."
         actions={
           <>
+            {/* Team leads (their team) and HR / admin (anyone) can apply for someone else. */}
+            {onBehalf?.employees.length ? (
+              <Button variant="secondary" size="sm" onClick={() => setApplyOpen(true)}>
+                Apply for team member
+              </Button>
+            ) : null}
             <Button
               variant="primary"
               size="sm"
@@ -197,6 +239,8 @@ export default function EssLoansPage() {
           </>
         }
       />
+
+      <ApplyLoanOnBehalfModal open={applyOpen} onClose={() => setApplyOpen(false)} onCreated={() => void loadOnBehalf()} options={onBehalf} />
 
       {loading ? (
         <div className="flex justify-center py-10">
@@ -258,6 +302,40 @@ export default function EssLoansPage() {
             </form>
           </SectionCard>
 
+          {raised.length > 0 && (
+            <SectionCard title="Loans I raised for others" count={raised.length} flush>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      {['Code', 'Employee', 'Type', 'Amount', 'EMI', 'Raised on', 'Raised by', 'Status'].map((h) => (
+                        <th key={h} className={`px-4 py-2.5 text-xs font-medium ${h === 'Amount' || h === 'EMI' ? 'text-right' : 'text-left'}`} style={{ color: 'var(--text-secondary)' }}>
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {raised.map((r, idx) => (
+                      <tr key={r.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
+                        <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{r.code}</td>
+                        <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{r.employee}</td>
+                        <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{r.loanType}</td>
+                        <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.principal)}</td>
+                        <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.installmentAmount)}</td>
+                        <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{new Date(r.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                        <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{r.raisedBy}</td>
+                        <td className="px-4 py-2" title={r.rejectionReason ?? undefined}>
+                          <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</StatusBadge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
+          )}
+
           <SectionCard title="My Applications &amp; Loans" count={loans.length} flush>
             <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
               <StatusFilterTabs tabs={tabs} className="" />
@@ -286,7 +364,10 @@ export default function EssLoansPage() {
                     return (
                       <Fragment key={l.id}>
                         <tr style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
-                          <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{l.code}</td>
+                          <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>
+                            {l.code}
+                            {raisedBy[l.id] && <div className="text-[11px] font-normal" style={{ color: 'var(--text-muted)' }}>Raised by {raisedBy[l.id]}</div>}
+                          </td>
                           <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{l.loanType.name}</td>
                           <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(l.principal)}</td>
                           <td className="px-4 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{l.tenureMonths} mo</td>

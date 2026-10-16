@@ -6,7 +6,9 @@
  * glance which documents run on its own uploaded layout vs the built-in
  * default. Uploads are versioned: a new upload is vN+1, never an overwrite,
  * so a re-issued document can reproduce the template it was generated on.
- * Preview streams the stored PDF into a modal.
+ * Preview streams the stored PDF into a modal. Fields lists what was read
+ * from an upload ({{placeholders}}, marked sample text, the logo) and where
+ * each value comes from; HR letters are filled from it.
  */
 
 'use client';
@@ -15,6 +17,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   DataTable,
+  KPICard,
+  KPIGrid,
   OverlayModal,
   PageHeader,
   StatusBadge,
@@ -27,6 +31,8 @@ import {
 import FilePicker from '@/components/ui/FilePicker';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import TemplateLayoutEditor from '@/components/admin/TemplateLayoutEditor';
+import TemplateFieldsEditor from '@/components/admin/TemplateFieldsEditor';
+import CompanyLogoCard from '@/components/admin/CompanyLogoCard';
 import { LAYOUT_FIELDS } from '@/lib/document-template-layout';
 import { Eye, Upload } from 'lucide-react';
 
@@ -43,6 +49,8 @@ interface TemplateVersion {
   description: string | null;
   createdAt: string;
   hasLayout: boolean;
+  /** The upload's fields have been read / set (Fields screen) — the document is filled from them. */
+  hasFields?: boolean;
 }
 
 interface TemplateItem {
@@ -90,6 +98,7 @@ export default function DocumentTemplatesPage() {
   const [uploading, setUploading] = useState(false);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [layoutFor, setLayoutFor] = useState<TemplateVersion | null>(null);
+  const [fieldsFor, setFieldsFor] = useState<TemplateVersion | null>(null);
 
   // No setLoading(true) before the first await — a synchronous setState inside
   // an effect-traced call trips react-hooks/set-state-in-effect, and the
@@ -122,6 +131,23 @@ export default function DocumentTemplatesPage() {
   const tabs = useStatusTabs(inGroup, getTemplateState, { statuses: TEMPLATE_STATUSES, labels: TEMPLATE_LABELS, tones: TEMPLATE_TONES, includeUnknown: false });
   const rows = tabs.filtered;
 
+  // Headline counts across every document type (all groups).
+  const kpi = useMemo(() => {
+    const by = (state: string) => items.filter((i) => getTemplateState(i) === state).length;
+    const inGroup = (g: TemplateItem['group']) => items.filter((i) => i.group === g).length;
+    return {
+      total: items.length,
+      custom: by('custom'),
+      builtIn: by('built_in'),
+      inactive: by('uploaded_inactive'),
+      groups: `Payroll ${inGroup('PAYROLL')} · Letters ${inGroup('LETTERS')} · Passes & reports ${inGroup('PASSES_REPORTS')}`,
+    };
+  }, [items]);
+  const showState = (state: string) => {
+    setGroup('ALL');
+    tabs.setValue(state);
+  };
+
   const upload = async () => {
     if (!uploadFor || !file) return;
     setUploading(true);
@@ -136,6 +162,8 @@ export default function DocumentTemplatesPage() {
       toast.success(`${uploadFor.label}: uploaded as version ${uploadFor.versions.length + 1}`);
       // A flat/image PDF has no fields to fill — go straight to placing the value boxes.
       if (created?.id && LAYOUT_FIELDS[uploadFor.code] && !created.hasFormFields) setLayoutFor({ ...created, hasLayout: false });
+      // Letters are filled from their fields — show what was read from the upload.
+      else if (created?.id) setFieldsFor({ ...created, hasLayout: false });
       setUploadFor(null);
       setFile(null);
       setDescription('');
@@ -237,6 +265,33 @@ export default function DocumentTemplatesPage() {
         description="Upload your company's PDF layout for each generated document. Payslips, letters and passes are drawn on top of the uploaded skeleton; types with no upload keep the built-in layout."
       />
 
+      <KPIGrid columns={4}>
+        <KPICard label="Document types" value={String(kpi.total)} subtitle={kpi.groups} tone="info" />
+        <KPICard
+          label="Using your design"
+          value={String(kpi.custom)}
+          subtitle="An uploaded template is active"
+          tone="success"
+          action={{ label: 'Show', onClick: () => showState('custom') }}
+        />
+        <KPICard
+          label="Built-in layout"
+          value={String(kpi.builtIn)}
+          subtitle="Nothing uploaded yet"
+          tone="accent"
+          action={{ label: 'Show', onClick: () => showState('built_in') }}
+        />
+        <KPICard
+          label="Uploaded · inactive"
+          value={String(kpi.inactive)}
+          subtitle="Versions on file, none active"
+          tone="warning"
+          action={{ label: 'Show', onClick: () => showState('uploaded_inactive') }}
+        />
+      </KPIGrid>
+
+      <CompanyLogoCard />
+
       <DataTable<TemplateItem>
         variant="card"
         columns={columns}
@@ -299,11 +354,16 @@ export default function DocumentTemplatesPage() {
                   ) : (
                     <StatusBadge tone="neutral">Inactive</StatusBadge>
                   )}
-                  {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && (
+                  {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && !v.hasFields && (
                     <StatusBadge tone={v.hasLayout ? 'success' : 'warning'}>{v.hasLayout ? 'Layout set' : 'No layout'}</StatusBadge>
                   )}
                   <div className="flex items-center gap-1">
-                    {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && (
+                    {(row.group === 'LETTERS' || v.hasFields) && (
+                      <Button size="xs" variant="ghost" onClick={() => setFieldsFor(v)}>
+                        Fields
+                      </Button>
+                    )}
+                    {LAYOUT_FIELDS[v.docType] && !v.hasFormFields && !v.hasFields && (
                       <Button size="xs" variant="ghost" onClick={() => setLayoutFor(v)}>
                         Set layout
                       </Button>
@@ -381,6 +441,13 @@ export default function DocumentTemplatesPage() {
         isActive={layoutFor?.isActive ?? false}
         onClose={() => setLayoutFor(null)}
         onSaved={() => void load()}
+      />
+
+      <TemplateFieldsEditor
+        key={fieldsFor?.id ?? 'closed-fields'}
+        versionId={fieldsFor?.id ?? null}
+        fileName={fieldsFor?.fileName ?? ''}
+        onClose={() => setFieldsFor(null)}
       />
 
       {/* PDF preview modal */}

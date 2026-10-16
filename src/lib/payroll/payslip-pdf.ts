@@ -20,6 +20,9 @@ import { amountInWordsInr } from '@/lib/fnf/amount-in-words';
 import { getPayslipData, type PayslipData as ReportPayslipData } from '@/lib/payslipReport';
 import { fillTemplateFormFields, hasTemplateFormFields, loadTemplateWithLayout } from '@/lib/document-templates';
 import { expandLayout } from '@/lib/document-template-layout';
+import { fillDocumentTemplate } from '@/lib/document-template-fill';
+import { computeLomMinutes } from '@/lib/attendanceCalc';
+import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
 
 const BLACK = rgb(0.15, 0.15, 0.15);
 const MUTED = rgb(0.28, 0.28, 0.28);
@@ -218,7 +221,103 @@ function payslipTemplateValues(data: PayslipData): Record<string, string> {
   return values;
 }
 
+/** "2026-01-08" → "08-01-2026"; anything else as is. */
+const dmy = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('-') : iso ?? '');
+
+/**
+ * Loss-of-minutes the pay run deducted for this employee and month — the same
+ * rule payroll applies (src/lib/payrollCalculation.ts): approved LOM minutes
+ * when the month has any, otherwise late + early-out minutes per day after
+ * grace, the daily cap and approved permissions. Payroll stores only the ₹
+ * amount, so the payslip derives the minutes it printed from the same data.
+ */
+async function lomMinutesFor(d: PayslipData): Promise<number> {
+  try {
+    const start = new Date(Date.UTC(d.year, d.month - 1, 1));
+    const end = new Date(Date.UTC(d.year, d.month, 1));
+    const approved = await prisma.dailyAttendance.findMany({
+      where: { employeeId: d.employeeId, date: { gte: start, lt: end }, lomApprovalStatus: 'approved', lomApprovedMinutes: { gt: 0 } },
+      select: { lomApprovedMinutes: true },
+    });
+    if (approved.length > 0) return approved.reduce((sum, r) => sum + (r.lomApprovedMinutes ?? 0), 0);
+
+    const cfg = await prisma.lomConfig.findUnique({ where: { companyId: d.companyId } });
+    const lite = cfg ? { graceMinutesExempt: cfg.graceMinutesExempt, dailyLomCap: cfg.dailyLomCap } : null;
+    const days = await prisma.dailyAttendance.findMany({
+      where: { employeeId: d.employeeId, date: { gte: start, lt: end }, NOT: { lomApprovalStatus: 'rejected' } },
+      include: { shiftMaster: { select: { startTime: true, endTime: true, graceMinutes: true } } },
+    });
+    const excused = await getApprovedPermissionMinutes([d.employeeId], start, end);
+    let minutes = 0;
+    for (const day of days) {
+      minutes += computeLomMinutes(Number(day.lateMinutes ?? 0), Number(day.earlyOutMinutes ?? 0), day.shiftMaster, lite, excusedMinutesFor(excused, d.employeeId, day.date));
+    }
+    return minutes;
+  } catch {
+    return 0;
+  }
+}
+
+/** Payslip data keyed by document-template field source (document-placeholder-sources.ts). */
+function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, string> {
+  const monthName = new Date(Date.UTC(d.year, d.month - 1, 1)).toLocaleString('en-IN', { month: 'long', timeZone: 'UTC' }).toUpperCase();
+  const periodEnd = new Date(Date.UTC(d.year, d.month, 0));
+  const lom = d.deductions.find((x) => /loss of min|\blom\b/i.test(x.name));
+  // Leave in Credit has two cells: every leave type with its balance, split between them
+  // ("CL 6" | "EL 12"; with more types each cell carries several: "CL 6, SL 4" | "EL 12, CO 1").
+  const days = (n: number) => String(Math.round(n * 100) / 100);
+  const balances = d.leaveBalances.map((b) => `${b.label} ${days(b.days)}`);
+  const half = Math.ceil(balances.length / 2);
+  const leaveCells = [balances.slice(0, half).join(', '), balances.slice(half).join(', ')];
+  return {
+    'payslip.month': `${monthName} ${d.year}`,
+    'payslip.title': `PAYSLIP FOR THE MONTH OF ${monthName} ${d.year}`,
+    // The pay period's last day, not today — the same payslip must stay byte-identical.
+    'payslip.generated': periodEnd.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    'person.name': d.employeeName,
+    'person.code': d.employeeCode,
+    'person.department': d.department ?? '',
+    'person.designation': d.designation ?? '',
+    'payslip.uan': d.uanNumber ?? '-',
+    'payslip.esi': d.esiNumber ?? '-',
+    'payslip.pf': d.pfNumber ?? '-',
+    'payslip.nodw': String(d.totalWorkingDays),
+    'payslip.nopl': String(d.payableDays),
+    'payslip.noph': '-',
+    'payslip.lop': String(d.lopDays),
+    // Minutes lost (what the header cell means) — the ₹ deduction stays in the deductions table.
+    'payslip.lom': lom ? String(lomMinutes) : '0',
+    'payslip.doj': dmy(d.dateOfJoining),
+    'payslip.father': d.fatherName ?? '-',
+    'payslip.bankAccount': d.bankAccountNo ?? '-',
+    'payslip.bankName': d.bankName ?? '-',
+    // Sum of the Fixed (Rs) column — the salary structure. d.fixedGross is what payroll
+    // stored after loss-of-pay, i.e. the earned amount, not the structure.
+    'payslip.fixedTotal': money(d.earnings.reduce((sum, e) => sum + (e.actual ?? 0), 0)),
+    'payslip.grossTotal': money(d.grossEarnings),
+    'payslip.dedTotal': money(d.totalDeductions),
+    'payslip.net': `Rs. ${money(d.netSalary)}`,
+    'payslip.netWords': amountInWordsInr(d.netSalary),
+    'payslip.leave1': leaveCells[0] || '-',
+    'payslip.leave2': leaveCells[1] || '',
+  };
+}
+
 export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array> {
+  // The company's own payslip design with fields (Admin → Document Templates),
+  // filled; null = none uploaded → the layouts below.
+  const filled = await fillDocumentTemplate(data.companyId, 'PAYSLIP', payslipSourceValues(data, await lomMinutesFor(data)), {
+    tables: {
+      'payslip.earnings': data.earnings.map((e) => [e.name, e.actual === null ? '' : money(e.actual), money(e.amount)]),
+      'payslip.deductions': data.deductions.map((x) => [x.name, money(x.amount)]),
+    },
+    meta: {
+      anchor: new Date(Date.UTC(data.year, data.month - 1, 1)),
+      title: `Payslip ${data.employeeCode} ${data.year}-${String(data.month).padStart(2, '0')}`,
+    },
+  });
+  if (filled) return filled;
+
   // Company-uploaded skeleton (Admin → Document Templates): the uploaded PDF
   // supplies the header branding + footer/sign-off band, and we draw only the
   // data regions on top. Anything that goes wrong with the upload falls back

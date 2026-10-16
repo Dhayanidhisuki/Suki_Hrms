@@ -17,6 +17,8 @@ export type KunAmtRow = {
 };
 
 export type KunFnfStatement = {
+  /** Set by the loader — picks the company's uploaded statement template. */
+  companyId?: number;
   companyName: string;
   companyAddress: string;
   logoSrc: string;
@@ -237,6 +239,7 @@ export async function loadKunFnfStatement(settlementId: number): Promise<KunFnfS
     companyName: profile?.name ?? s.company.name,
     companyAddress: profile?.address ?? '',
     logoSrc: KUN_LOGO_PUBLIC,
+    companyId: s.companyId,
     title: `Full & Final Settlement_${fy.start}-${fy.end}`,
     employeeName: `${s.employee.firstName} ${s.employee.lastName}`.trim().toUpperCase(),
     employeeCode: s.employee.oldEmployeeCode ?? '',

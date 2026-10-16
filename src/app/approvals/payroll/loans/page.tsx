@@ -3,6 +3,8 @@
  * employee from ESS > My Loans). Opens on the Pending tab; open a row to
  * review the terms and repayment schedule, then approve or reject. Approved
  * and rejected requests stay viewable on their own tabs (read-only).
+ * "Apply Loan" raises a request for an employee — a reporting manager for
+ * their team, HR / admin for anyone (optionally approving it right away).
  */
 
 'use client';
@@ -13,6 +15,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import ApplyLoanOnBehalfModal, { fetchOnBehalfOptions, type OnBehalfOptions } from '@/components/loans/ApplyLoanOnBehalfModal';
 
 interface PendingLoan {
   id: number;
@@ -86,6 +89,15 @@ export default function LoanApprovalPage() {
   const tabs = useStatusTabs(rows, getLoanStatus, { statuses: APPROVAL_STATUSES, initial: 'pending', includeUnknown: false });
   const f = useApprovalFilters(tabs.filtered, loanOrg, LOAN_FILTERS);
 
+  // "Apply Loan": who this login may apply for (hidden when nobody).
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [onBehalf, setOnBehalf] = useState<OnBehalfOptions | null>(null);
+  // Loans someone raised on the employee's behalf → who raised them.
+  const [raisedBy, setRaisedBy] = useState<Record<number, string>>({});
+  useEffect(() => {
+    void fetchOnBehalfOptions().then(setOnBehalf);
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -94,6 +106,8 @@ export default function LoanApprovalPage() {
       if (!res.ok) throw new Error(json?.error ?? 'Failed to load loan requests');
       setRows(json.data ?? []);
       setError(null);
+      const ann = await fetch('/api/payroll/loans/on-behalf?view=annotations').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      setRaisedBy(ann?.raisedBy ?? {});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load loan requests');
     } finally {
@@ -129,7 +143,16 @@ export default function LoanApprovalPage() {
 
   const columns: Column<PendingLoan>[] = [
     { key: 'code', label: 'Request', className: 'font-medium' },
-    { key: 'employee', label: 'Employee', render: (r) => [r.employee.oldEmployeeCode, fullName(r)].filter(Boolean).join(' — ') },
+    {
+      key: 'employee',
+      label: 'Employee',
+      render: (r) => (
+        <div>
+          <div>{[r.employee.oldEmployeeCode, fullName(r)].filter(Boolean).join(' — ')}</div>
+          {raisedBy[r.id] && <div className="text-[11px] text-[var(--text-muted)]">Raised by {raisedBy[r.id]}</div>}
+        </div>
+      ),
+    },
     { key: 'loanType', label: 'Type', render: (r) => r.loanType.name },
     { key: 'principal', label: 'Amount', numeric: true, render: (r) => inr(r.principal), numericValue: (r) => Number(r.principal) },
     { key: 'installmentAmount', label: 'EMI', numeric: true, render: (r) => inr(r.installmentAmount), numericValue: (r) => Number(r.installmentAmount) },
@@ -147,7 +170,16 @@ export default function LoanApprovalPage() {
         eyebrow="Approvals"
         title="Loan Approval"
         description="Review pending loan and advance requests. Approved loans are disbursed from Payroll > Loans."
+        actions={
+          onBehalf?.employees.length ? (
+            <Button variant="primary" onClick={() => setApplyOpen(true)}>
+              Apply Loan
+            </Button>
+          ) : undefined
+        }
       />
+
+      <ApplyLoanOnBehalfModal open={applyOpen} onClose={() => setApplyOpen(false)} onCreated={() => void load()} options={onBehalf} />
 
       {error && <Alert tone="danger">{error}</Alert>}
 

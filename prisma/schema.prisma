@@ -244,6 +244,8 @@ model Company {
   pincode      String? @db.NVarChar(10)
   phone        String? @db.NVarChar(30)
   email        String? @db.NVarChar(120)
+  // Printed wherever a document template has {{Company Logo}} (Admin > Document Templates)
+  logoFilePath String? @db.NVarChar(500)
   // Statutory payslip/Form-25B header — printed address and factory
   // registration number (e.g. "TVR-09353"). Complements the structured
   // addressLine* fields used on letterheads.
@@ -381,6 +383,8 @@ model DocumentTemplateFile {
   // Admin-drawn value cells for flat/image PDFs (src/lib/document-template-layout.ts);
   // null = no layout saved yet.
   layoutJson       String?   @db.NVarChar(Max)
+  // {{Placeholder}}s read from this upload and the source of each (src/lib/document-placeholder-sources.ts)
+  fieldsJson       String?   @db.NVarChar(Max)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -6320,6 +6324,8 @@ model GeneratedHrLetter {
   issuedDate         DateTime @db.Date
   purpose            String?  @db.NVarChar(200)
   bodySnapshot       String   @db.NVarChar(Max)
+  // Values the letter was issued with, after HR / admin edits ({{placeholder}} templates)
+  valuesJson         String?  @db.NVarChar(Max)
   platformDocumentId Int?
   issuedByUserId     Int?
   createdAt          DateTime @default(now())
