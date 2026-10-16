@@ -6,8 +6,10 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, Tabs, useToast, type Column } from '@/components/ui';
+import OtComparisonTab from '@/components/reports/OtComparisonTab';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -36,7 +38,21 @@ const CODE_COLORS: Record<string, string> = {
 };
 
 export default function OtJustificationPage() {
+  // useSearchParams needs a Suspense boundary during prerender.
+  return (
+    <Suspense fallback={null}>
+      <OtJustificationInner />
+    </Suspense>
+  );
+}
+
+function OtJustificationInner() {
   const toast = useToast();
+  // The tab lives in the URL (?tab=comparison) so "OT Comparison" can link straight to it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tab: 'justification' | 'comparison' = searchParams.get('tab') === 'comparison' ? 'comparison' : 'justification';
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [rows, setRows] = useState<OtRow[]>([]);
@@ -129,13 +145,25 @@ export default function OtJustificationPage() {
               <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
             </div>
             <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
-            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
-              Export CSV
-            </Button>
+            {tab === 'justification' && (
+              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
+                Export CSV
+              </Button>
+            )}
           </>
         }
       />
 
+      <Tabs
+        tabs={[{ key: 'justification', label: 'OT Justification' }, { key: 'comparison', label: 'OT Comparison' }]}
+        active={tab}
+        onChange={(k) => router.replace(k === 'comparison' ? `${pathname}?tab=comparison` : pathname, { scroll: false })}
+      />
+
+      {tab === 'comparison' ? (
+        <OtComparisonTab year={year} month={month} />
+      ) : (
+      <>
       <SectionCard title={`OT Justification — ${MONTH_OPTIONS[month - 1]?.label} ${year}`}>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
@@ -148,6 +176,8 @@ export default function OtJustificationPage() {
         <SectionCard title="Department Consolidation">
           <DataTable columns={deptColumns} data={deptSummary} />
         </SectionCard>
+      )}
+      </>
       )}
     </div>
   );
