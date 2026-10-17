@@ -10,6 +10,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { projectSchema } from '@/lib/validations/employee-master';
 import { audit } from '@/lib/platform/audit/service';
+import { liveAssignmentWhere } from '@/lib/project-assignments';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -29,12 +30,19 @@ export async function GET(request: NextRequest) {
   };
 
   const [rows, total] = await Promise.all([
-    prisma.project.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: { code: 'asc' } }),
+    prisma.project.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { code: 'asc' },
+      // Employees assigned today or later — drives the "Assigned" column on Masters → Projects.
+      include: { _count: { select: { assignments: { where: liveAssignmentWhere() } } } },
+    }),
     prisma.project.count({ where }),
   ]);
 
   return NextResponse.json({
-    data: rows.map((r) => ({ ...r, description: null })),
+    data: rows.map(({ _count, ...r }) => ({ ...r, description: null, assignedCount: _count.assignments })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
 }

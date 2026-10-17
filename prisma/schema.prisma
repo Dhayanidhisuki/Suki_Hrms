@@ -324,6 +324,7 @@ model Company {
   leaveTypeMasters           LeaveTypeMaster[]
   yearlyLeaveCalendar        YearlyLeaveCalendar[]
   projects                   Project[]
+  projectAssignments         ProjectAssignment[]
   payableGls                 CompanyPayableGl[]
   departmentBudgets          DepartmentBudget[]
   whatsAppConfig             WhatsAppConfig?
@@ -1250,6 +1251,7 @@ model Employee {
   designationLevelApprover   DesignationLevel[]           @relation("DesigLevelApprover")
   internshipMentor           Internship[]                 @relation("InternshipMentor")
   projectAllocations         EmployeeProjectAllocation[]
+  projectAssignments         ProjectAssignment[]
   siteVisitLogs              SiteVisitLog[]
 
   @@unique([companyId, employeeCode])
@@ -8998,6 +9000,7 @@ model Project {
 
   company     Company                     @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   allocations EmployeeProjectAllocation[]
+  assignments ProjectAssignment[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -9024,6 +9027,33 @@ model EmployeeProjectAllocation {
   @@unique([employeeId, projectId, year, month, category])
   @@index([projectId, year, month])
   @@map("EmployeeProjectAllocation")
+}
+
+// Effective-dated employee <-> project assignment entered from Masters > Projects
+// ("Assign" on a project row) or the employee profile's Projects tab. Separate
+// from EmployeeProjectAllocation, which is Payroll's month-wise cost split.
+// An employee's overlapping assignments may not exceed 100% - enforced in the API.
+model ProjectAssignment {
+  id                  Int       @id @default(autoincrement())
+  companyId           Int
+  projectId           Int
+  employeeId          Int
+  contributionPercent Decimal   @db.Decimal(5, 2)
+  effectiveFrom       DateTime  @db.Date
+  effectiveTo         DateTime? @db.Date
+  batchName           String?   @db.NVarChar(100)
+  remarks             String?   @db.NVarChar(500)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, effectiveFrom])
+  @@index([employeeId, effectiveFrom])
+  @@index([companyId])
+  @@map("ProjectAssignment")
 }
 
 // Finance > Salary JV (COPY-TABLE): company-level credit-side ledger accounts

@@ -603,6 +603,31 @@ export function buildAssetFields(assetMasters: OptionList): FieldDef[] {
   ];
 }
 
+/**
+ * Employee profile → Projects tab. The project select is the only field that
+ * differs from the master-side form (which picks the employee instead); the
+ * four detail fields are shared via ASSIGNMENT_DETAIL_FIELDS.
+ */
+export function buildProjectAssignmentFields(
+  projects: Array<{ id: number; name: string; code?: string; isActive?: boolean }>,
+  detailFields: FieldDef[]
+): FieldDef[] {
+  return [
+    {
+      name: 'projectId',
+      label: 'Project',
+      type: 'select',
+      required: true,
+      typeToSearch: true,
+      span: 'full',
+      options: projects
+        .filter((p) => p.isActive !== false)
+        .map((p) => ({ label: p.code ? `${p.code} — ${p.name}` : p.name, value: p.id })),
+    },
+    ...detailFields,
+  ];
+}
+
 export function buildExitFields(): FieldDef[] {
   return [
     {

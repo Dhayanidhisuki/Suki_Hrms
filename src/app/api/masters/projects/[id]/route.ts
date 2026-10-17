@@ -1,7 +1,8 @@
 /**
  * GET / PUT / DELETE (soft) /api/masters/projects/[id] — company-scoped.
  * Deactivation / deletion is blocked while the project has any employee
- * allocation rows (project-cost history must stay resolvable).
+ * allocation rows (project-cost history must stay resolvable) or any current /
+ * future ProjectAssignment.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -10,6 +11,7 @@ import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { projectSchema } from '@/lib/validations/employee-master';
 import { audit } from '@/lib/platform/audit/service';
+import { liveAssignmentWhere } from '@/lib/project-assignments';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -49,6 +51,8 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
   if (!data.isActive && existing.isActive) {
     const used = await prisma.employeeProjectAllocation.count({ where: { projectId: recordId } });
     if (used > 0) return NextResponse.json({ error: `Cannot deactivate: ${used} employee allocation(s) reference this project` }, { status: 409 });
+    const assigned = await prisma.projectAssignment.count({ where: { projectId: recordId, ...liveAssignmentWhere() } });
+    if (assigned > 0) return NextResponse.json({ error: `Cannot deactivate: ${assigned} employee(s) are currently assigned to this project` }, { status: 409 });
   }
 
   const record = await prisma.project.update({
@@ -81,6 +85,8 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
 
   const used = await prisma.employeeProjectAllocation.count({ where: { projectId: recordId } });
   if (used > 0) return NextResponse.json({ error: `Cannot delete: ${used} employee allocation(s) reference this project` }, { status: 409 });
+  const assigned = await prisma.projectAssignment.count({ where: { projectId: recordId, ...liveAssignmentWhere() } });
+  if (assigned > 0) return NextResponse.json({ error: `Cannot delete: ${assigned} employee(s) are currently assigned to this project` }, { status: 409 });
 
   await prisma.project.update({ where: { id: recordId }, data: { deletedAt: new Date(), isActive: false } });
   await audit({
