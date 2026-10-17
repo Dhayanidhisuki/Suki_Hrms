@@ -926,8 +926,8 @@ function OverviewInner() {
                           )}
                           {!upcoming && (
                             <Link
-                              href={`/workforce/attendance/daily?date=${d.date}`}
-                              title={data.monthStatus === 'FROZEN' ? 'Month is frozen — view only' : 'Open in Daily Attendance'}
+                              href={`/workforce/attendance/daily?date=${d.date}&employeeId=${data.employee.id}`}
+                              title={data.monthStatus === 'FROZEN' ? 'Month is frozen — view only' : `Edit ${data.employee.name}'s attendance for this day`}
                               className="text-sm"
                               style={{ color: data.monthStatus === 'FROZEN' ? '#9ca3af' : 'var(--primary)' }}
                             >
