@@ -9,6 +9,7 @@ import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } 
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import LetterPdfActions from './LetterPdfActions';
 
 interface TemplateOption { id: number; templateName: string; }
 
@@ -16,6 +17,8 @@ interface OfferRow {
   id: number;
   offerNo: string;
   status: string;
+  /** Download link of the rendered letter in the Document Module; null until generated. */
+  generatedPdfUrl: string | null;
   proposedSalary: number;
   joiningDate: string | null;
   employmentType: string | null;
@@ -59,6 +62,7 @@ export default function OfferLetterTab() {
     employmentType: 'Full-time', probationMonths: '6', remarks: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState<number | null>(null);
 
   const fetchOffers = useCallback(async () => {
     setLoading(true);
@@ -113,11 +117,32 @@ export default function OfferLetterTab() {
       if (!res.ok) throw new Error(json.error ?? 'Failed to generate');
       setFormOpen(false);
       setForm({ candidateId: '', offerTemplateId: '', proposedSalary: '', joiningDate: '', employmentType: 'Full-time', probationMonths: '6', remarks: '' });
+      if (json.pdfError) {
+        toast.error(`Offer ${json.offerNo} generated, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
+      } else {
+        toast.success(`Offer ${json.offerNo} generated — PDF filed against the candidate.`);
+      }
       fetchOffers();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to generate');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  /** Render (or re-render) the letter PDF from the OFFER_LETTER document template. */
+  const generatePdf = async (id: number) => {
+    setPdfBusy(id);
+    try {
+      const res = await fetch(`/api/recruitment/offer-letters/${id}/pdf`, { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'PDF generation failed');
+      toast.success(`PDF ready — ${json.referenceNo}`);
+      await fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'PDF generation failed');
+    } finally {
+      setPdfBusy(null);
     }
   };
 
@@ -190,7 +215,14 @@ export default function OfferLetterTab() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         renderRowActions={(row) => (
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
+            <LetterPdfActions
+              pdfUrl={row.generatedPdfUrl}
+              title={`Offer Letter ${row.offerNo}`}
+              onGenerate={() => generatePdf(row.id)}
+              generating={pdfBusy === row.id}
+              canGenerate={row.status !== 'Draft' && row.status !== 'Pending Offer'}
+            />
             {row.status === 'Generated' && (
               <button onClick={() => updateStatus(row.id, 'Sent')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Send</button>
             )}

@@ -8,9 +8,10 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { canAccessDocument, getDocument, readDocumentBytes } from '@/lib/platform/document/service';
 import { documentErrorResponse, parseId, resolveDocumentContext } from '@/lib/platform/document/http';
 
-function contentDisposition(fileName: string): string {
+/** `?inline=1` shows the file in the browser (PDF preview) instead of saving it. */
+function contentDisposition(fileName: string, inline: boolean): string {
   const ascii = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+  return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       headers: {
         'Content-Type': view.mimeType,
         'Content-Length': String(bytes.length),
-        'Content-Disposition': contentDisposition(view.originalFileName),
+        'Content-Disposition': contentDisposition(view.originalFileName, request.nextUrl.searchParams.get('inline') === '1'),
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
       },

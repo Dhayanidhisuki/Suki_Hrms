@@ -271,7 +271,10 @@ export async function issueHrLetter(input: {
   companyId: number;
   letterType: LetterType;
   employeeId?: number | null;
+  /** Legacy applicant register (RecruitmentApplicant) — owner of a CANDIDATE letter. */
   applicantId?: number | null;
+  /** Recruitment pipeline Candidate — owner of a CANDIDATE letter (offer / appointment). */
+  candidateId?: number | null;
   fields: LetterFields;
   actor: PlatformActor;
   purpose?: string | null;
@@ -281,10 +284,16 @@ export async function issueHrLetter(input: {
    * company logo for this one letter.
    */
   templateEdits?: { values?: Record<string, string>; logo?: LogoInput | null };
+  /**
+   * Use this reference instead of allocating one — the recruitment offer /
+   * appointment rows already carry their own HRM/OFL / KAPLHR/Appt number,
+   * and the letter must print and file under the same number.
+   */
+  referenceNo?: string;
 }): Promise<{ id: number; referenceNo: string; platformDocumentId: number | null; pdf: Uint8Array }> {
   const spec = SPECS[input.letterType];
   const year = (input.fields.effectiveDate ?? new Date()).getUTCFullYear();
-  const referenceNo = await allocateLetterRef(input.companyId, input.letterType, year);
+  const referenceNo = input.referenceNo ?? (await allocateLetterRef(input.companyId, input.letterType, year));
 
   // Company identity always comes from the record being issued against, so a
   // caller cannot accidentally print another company's letterhead.
@@ -320,7 +329,7 @@ export async function issueHrLetter(input: {
   const bytes = Buffer.from(pdf);
 
   const ownerEntityType = spec.owner;
-  const ownerEntityId = ownerEntityType === 'CANDIDATE' ? input.applicantId : input.employeeId;
+  const ownerEntityId = ownerEntityType === 'CANDIDATE' ? (input.applicantId ?? input.candidateId) : input.employeeId;
   if (!ownerEntityId) {
     throw new Error(`${input.letterType} requires a ${ownerEntityType.toLowerCase()} id`);
   }
@@ -346,6 +355,12 @@ export async function issueHrLetter(input: {
     bytes,
     actor: { ...input.actor, source: 'system' },
   });
+
+  // A caller-supplied reference re-issues the same letter (regenerate after a
+  // template change); the register keeps one row per reference.
+  if (input.referenceNo) {
+    await prisma.generatedHrLetter.deleteMany({ where: { companyId: input.companyId, referenceNo } });
+  }
 
   const row = await prisma.generatedHrLetter.create({
     data: {

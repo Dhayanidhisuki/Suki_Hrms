@@ -20,6 +20,7 @@ import { prisma } from '@/lib/prisma';
 import { offerLetterCreateSchema } from '@/lib/validations/recruitment';
 import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -109,5 +110,16 @@ export async function POST(request: NextRequest) {
     remarks: parsed.data.remarks ?? null,
   });
 
-  return NextResponse.json(record, { status: 201 });
+  // Render the letter from the company's OFFER_LETTER document template and
+  // file it against the candidate. A render failure must not undo the offer:
+  // the row stays Generated and the tab offers "Generate PDF" to retry.
+  let generatedPdfUrl: string | null = null;
+  let pdfError: string | null = null;
+  try {
+    generatedPdfUrl = (await renderOfferLetterPdf(record.id, request)).pdfUrl;
+  } catch (err) {
+    pdfError = err instanceof Error ? err.message : 'PDF generation failed';
+  }
+
+  return NextResponse.json({ ...record, generatedPdfUrl, pdfError }, { status: 201 });
 }
