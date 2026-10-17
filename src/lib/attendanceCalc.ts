@@ -28,6 +28,23 @@ export interface LomConfigLite {
 }
 
 /**
+ * A day with in + out punches is Present from this many worked minutes,
+ * Half day below it (but above zero), Absent at zero. Shared by biometric
+ * conversion (persisting the status) and the Daily Attendance edit modal
+ * (suggesting it live as HR keys the times), so the two never disagree.
+ * The 7-hour figure is a documented guess pending the client's real policy.
+ */
+export const HALF_DAY_THRESHOLD_MINUTES = 7 * 60;
+
+export type PunchDerivedStatus = 'Present' | 'HalfDay' | 'Absent';
+
+/** Status a complete in/out pair implies from its worked minutes. */
+export function deriveAttendanceStatus(workingMinutes: number): PunchDerivedStatus {
+  if (workingMinutes >= HALF_DAY_THRESHOLD_MINUTES) return 'Present';
+  return workingMinutes > 0 ? 'HalfDay' : 'Absent';
+}
+
+/**
  * Parse "HH:mm" into minutes from midnight.
  */
 export function parseShiftTime(t: string): number {
