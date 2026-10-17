@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { otPlanSchema } from '@/lib/validations/master';
+import { nextSequentialCode } from '@/lib/master-code';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -44,8 +45,10 @@ export async function POST(request: NextRequest) {
   const parsed = otPlanSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const existing = await prisma.oTPlan.findUnique({ where: { code: parsed.data.code } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  // Code is server-generated (OTP001…) — whatever the client sent is ignored.
+  // Scans every row, deleted included, since code stays unique after a soft delete.
+  const existingCodes = await prisma.oTPlan.findMany({ select: { code: true } });
+  const code = nextSequentialCode(existingCodes.map((c) => c.code), 'OTP');
 
   // OTPlan is a global master (no companyId) but its Pay Component is a
   // company-scoped SalaryComponent — confirm it belongs to the caller's
@@ -58,6 +61,6 @@ export async function POST(request: NextRequest) {
     if (!owned) return NextResponse.json({ error: 'Pay Component not found in this company' }, { status: 400 });
   }
 
-  const record = await prisma.oTPlan.create({ data: parsed.data, include: { payComponent: { select: { id: true, name: true } } } });
+  const record = await prisma.oTPlan.create({ data: { ...parsed.data, code }, include: { payComponent: { select: { id: true, name: true } } } });
   return NextResponse.json(record, { status: 201 });
 }

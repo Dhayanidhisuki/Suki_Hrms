@@ -689,7 +689,7 @@ model OTPlan {
   name                   String    @db.NVarChar(100)
   otRateMultiplier       Decimal   @db.Decimal(5, 2) // e.g. 1.50, 2.00
   applicableAfterMinutes Int       @default(0) // OT kicks in after N minutes
-  maxOtHoursPerDay       Int? // NULL = no cap
+  maxOtHoursPerDay       Float? // NULL = no cap; whole or decimal hours (2.5) — migration 20261017150000
   // KUN BRD review (2026-09-10): which SalaryComponent the calculated OT
   // amount is credited to on the payslip (e.g. "OT Pay"). OTPlan itself is
   // a global master (no companyId), unlike SalaryComponent — the API
