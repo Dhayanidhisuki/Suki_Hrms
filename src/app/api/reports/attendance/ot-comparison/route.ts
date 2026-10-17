@@ -12,6 +12,7 @@
  * - Required mandays per month = days in the month less Sundays.
  * - Mandays worked = Present + OOD + CO (a half day counts 0.5).
  * - Paid = Present + OOD + CO + CL + EL + other leave + WO/holiday.
+ * - Missing-punch days are shown in their own column; they count in neither mandays worked nor paid until the punch is corrected.
  * - OT hours = approved OT minutes; "contract" = employee type name contains "contract".
  */
 
@@ -90,10 +91,10 @@ export async function GET(request: NextRequest) {
   }
 
   type Agg = {
-    present: number; ood: number; co: number; cl: number; el: number; wo: number; lop: number; other: number;
+    present: number; ood: number; co: number; cl: number; el: number; wo: number; lop: number; mp: number; other: number;
     onrollOt: number; contractOt: number;
   };
-  const blank = (): Agg => ({ present: 0, ood: 0, co: 0, cl: 0, el: 0, wo: 0, lop: 0, other: 0, onrollOt: 0, contractOt: 0 });
+  const blank = (): Agg => ({ present: 0, ood: 0, co: 0, cl: 0, el: 0, wo: 0, lop: 0, mp: 0, other: 0, onrollOt: 0, contractOt: 0 });
   const agg = new Map<number, Agg>();
   for (const d of days) {
     const info = empInfo.get(d.employeeId);
@@ -105,6 +106,7 @@ export async function GET(request: NextRequest) {
     else if (s === 'onduty') a.ood += 1;
     else if (s === 'weeklyoff' || s === 'holiday') a.wo += 1;
     else if (s === 'lop' || s === 'absent') a.lop += 1;
+    else if (s === 'missingpunch') a.mp += 1;
     else if (s === 'leave') {
       const b = leaveOn.get(d.employeeId)?.get(dayKey(new Date(d.date))) ?? 'other';
       a[b] += 1;
@@ -134,6 +136,7 @@ export async function GET(request: NextRequest) {
       el: a.el,
       wo: a.wo,
       lop: a.lop,
+      mp: a.mp,
       paid: round(a.present + a.ood + a.co + a.cl + a.el + a.other + a.wo, 1),
       overallOtHrs: round(a.onrollOt + a.contractOt),
       onrollOtHrs: round(a.onrollOt),
@@ -150,7 +153,7 @@ export async function GET(request: NextRequest) {
 
   const sum = (k: keyof (typeof rows)[number]) => round(rows.reduce((s, r) => s + (r[k] as number), 0), 2);
   const totals = {
-    present: sum('present'), ood: sum('ood'), co: sum('co'), cl: sum('cl'), el: sum('el'), wo: sum('wo'), lop: sum('lop'), paid: sum('paid'),
+    present: sum('present'), ood: sum('ood'), co: sum('co'), cl: sum('cl'), el: sum('el'), wo: sum('wo'), lop: sum('lop'), mp: sum('mp'), paid: sum('paid'),
     overallOtHrs: sum('overallOtHrs'), onrollOtHrs: sum('onrollOtHrs'), contractOtHrs: sum('contractOtHrs'),
     mandaysWorked: sum('mandaysWorked'), availableManpower: sum('availableManpower'), requiredManpower: sum('requiredManpower'),
     requiredMandaysPerMonth: rows.length * requiredMandaysPerMonth, totalMandaysRequired: sum('totalMandaysRequired'),
@@ -182,12 +185,12 @@ export async function GET(request: NextRequest) {
   };
 
   if (format === 'csv') {
-    const head = ['Sl.No', 'Department', 'Present', 'OOD', 'CO', 'CL', 'EL', 'WO', 'LOP', 'Paid', 'Overall OT Hrs', 'Onroll OT Hrs', 'Contract OT Hrs',
+    const head = ['Sl.No', 'Department', 'Present', 'OOD', 'CO', 'CL', 'EL', 'WO', 'LOP', 'Missing Punch', 'Paid', 'Overall OT Hrs', 'Onroll OT Hrs', 'Contract OT Hrs',
       'Mandays Worked', 'Available Manpower', 'Required Manpower', 'Required Mandays Per Month', 'Total Mandays Required', 'Shortage of Manpower', 'Shortage of Mandays'];
     const q = (v: string | number) => (typeof v === 'string' && /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : String(v));
-    const body = rows.map((r) => [r.slNo, r.department, r.present, r.ood, r.co, r.cl, r.el, r.wo, r.lop, r.paid, r.overallOtHrs, r.onrollOtHrs, r.contractOtHrs,
+    const body = rows.map((r) => [r.slNo, r.department, r.present, r.ood, r.co, r.cl, r.el, r.wo, r.lop, r.mp, r.paid, r.overallOtHrs, r.onrollOtHrs, r.contractOtHrs,
       r.mandaysWorked, r.availableManpower, r.requiredManpower, r.requiredMandaysPerMonth, r.totalMandaysRequired, r.shortageManpower, r.shortageMandays]);
-    const grand = ['', 'Grand Total', totals.present, totals.ood, totals.co, totals.cl, totals.el, totals.wo, totals.lop, totals.paid, totals.overallOtHrs, totals.onrollOtHrs,
+    const grand = ['', 'Grand Total', totals.present, totals.ood, totals.co, totals.cl, totals.el, totals.wo, totals.lop, totals.mp, totals.paid, totals.overallOtHrs, totals.onrollOtHrs,
       totals.contractOtHrs, totals.mandaysWorked, totals.availableManpower, totals.requiredManpower, totals.requiredMandaysPerMonth, totals.totalMandaysRequired,
       totals.shortageManpower, totals.shortageMandays];
     return new NextResponse([head, ...body, grand].map((r) => r.map(q).join(',')).join('\n'), {

@@ -17,7 +17,7 @@ interface CompRow {
   id: number;
   slNo: number;
   department: string;
-  present: number; ood: number; co: number; cl: number; el: number; wo: number; lop: number; paid: number;
+  present: number; ood: number; co: number; cl: number; el: number; wo: number; lop: number; mp: number; paid: number;
   overallOtHrs: number; onrollOtHrs: number; contractOtHrs: number;
   mandaysWorked: number; availableManpower: number; requiredManpower: number;
   requiredMandaysPerMonth: number; totalMandaysRequired: number; shortageManpower: number; shortageMandays: number;
@@ -37,6 +37,10 @@ interface Analysis {
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// Same colours as the attendance codes on the OT Justification tab.
+const COL_COLOR: Partial<Record<keyof CompRow, string>> = {
+  present: '#16a34a', ood: '#2563eb', co: '#0891b2', cl: '#ea580c', el: '#4f46e5', wo: '#64748b', lop: '#dc2626', mp: '#d97706',
+};
 const fmt = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 export default function OtComparisonTab({ year, month }: { year: number; month: number }) {
@@ -74,13 +78,17 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
     label,
     numeric: true,
     numericValue: (r) => r[key] as number,
-    render: (r) => fmt(r[key] as number),
+    render: (r) => {
+      const c = COL_COLOR[key];
+      const v = r[key] as number;
+      return c && v > 0 ? <span className="font-semibold" style={{ color: c }}>{fmt(v)}</span> : fmt(v);
+    },
   });
 
   const columns = useMemo<Column<CompRow>[]>(() => [
     { key: 'slNo', label: 'Sl.No', numeric: true, numericValue: (r) => r.slNo },
     { key: 'department', label: 'Department', sortable: true },
-    num('present', 'Present'), num('ood', 'OOD'), num('co', 'CO'), num('cl', 'CL'), num('el', 'EL'), num('wo', 'WO'), num('lop', 'LOP'), num('paid', 'Paid'),
+    num('present', 'Present'), num('ood', 'OOD'), num('co', 'CO'), num('cl', 'CL'), num('el', 'EL'), num('wo', 'WO'), num('lop', 'LOP'), num('mp', 'Missing Punch'), num('paid', 'Paid'),
     num('overallOtHrs', 'Overall OT Hrs'), num('onrollOtHrs', 'Onroll OT Hrs'), num('contractOtHrs', 'Contract OT Hrs'),
     num('mandaysWorked', 'Mandays Worked'), num('availableManpower', 'Available Manpower'), num('requiredManpower', 'Required Manpower'),
     num('requiredMandaysPerMonth', 'Required Mandays / Month'), num('totalMandaysRequired', 'Total Mandays Required'),
@@ -98,7 +106,7 @@ export default function OtComparisonTab({ year, month }: { year: number; month: 
     <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t px-4 py-3 text-xs font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
       <span>Grand Total</span>
       <span>Present {fmt(totals.present)}</span><span>OOD {fmt(totals.ood)}</span><span>CO {fmt(totals.co)}</span><span>CL {fmt(totals.cl)}</span>
-      <span>EL {fmt(totals.el)}</span><span>WO {fmt(totals.wo)}</span><span>LOP {fmt(totals.lop)}</span><span>Paid {fmt(totals.paid)}</span>
+      <span>EL {fmt(totals.el)}</span><span>WO {fmt(totals.wo)}</span><span>LOP {fmt(totals.lop)}</span><span>Missing punch {fmt(totals.mp)}</span><span>Paid {fmt(totals.paid)}</span>
       <span>OT {fmt(totals.overallOtHrs)} h (Onroll {fmt(totals.onrollOtHrs)} · Contract {fmt(totals.contractOtHrs)})</span>
       <span>Mandays worked {fmt(totals.mandaysWorked)}</span><span>Available {fmt(totals.availableManpower)}</span><span>Required {fmt(totals.requiredManpower)}</span>
       <span>Mandays required {fmt(totals.totalMandaysRequired)}</span><span>Shortage {fmt(totals.shortageManpower)} / {fmt(totals.shortageMandays)} mandays</span>
