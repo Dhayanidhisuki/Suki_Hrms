@@ -279,10 +279,16 @@ export default function DailyAttendancePage() {
   const [date, setDate] = useState(todayIso());
 
   // ?date=YYYY-MM-DD deep-links a specific day (the Attendance Overview page
-  // links here per row). Read once on mount, client-side only.
+  // links here per row); ?employeeId= narrows the table to that person and
+  // opens their row for editing once the day's records arrive. Read once on
+  // mount, client-side only.
+  const deepLinkEmployeeRef = useRef<number | null>(null);
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('date');
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('date');
     if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) setDate(q);
+    const emp = Number(params.get('employeeId'));
+    if (emp > 0) deepLinkEmployeeRef.current = emp;
   }, []);
 
   // Wall-clock minutes now, for "as of" and the at-work vs missing-out split.
@@ -995,6 +1001,20 @@ export default function DailyAttendancePage() {
     setSearch('');
     tableFilters.reset();
   };
+  // Deep link from Attendance Overview: once this day's rows are in, filter to
+  // the linked employee and open their edit form. Guarded on the row's date so
+  // a slower "today" response can't open the wrong day.
+  useEffect(() => {
+    const emp = deepLinkEmployeeRef.current;
+    if (!emp || loading) return;
+    const row = records.find((r) => r.employeeId === emp && r.date.slice(0, 10) === date);
+    if (!row) return;
+    deepLinkEmployeeRef.current = null;
+    setSearch(row.employee.employeeCode);
+    handleEdit(row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot per deep link
+  }, [records, loading, date]);
+
   const filtering = !!statusFilter || !!search.trim() || tableFilters.activeCount > 0;
 
   const legendButton = (key: string, label: string, count: number, color?: string) => {
