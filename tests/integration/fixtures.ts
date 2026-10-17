@@ -158,6 +158,7 @@ export async function deleteTestEmployee(id: number | undefined | null): Promise
   // after it recurred across three separate test runs).
   await prisma.dailyAttendanceHistory.deleteMany({ where: { employeeId: id } });
   await prisma.employeeProjectAllocation.deleteMany({ where: { employeeId: id } });
+  await prisma.projectAssignment.deleteMany({ where: { employeeId: id } });
   // Same NoAction-fkey cleanup for the per-source attendance rows the
   // app/biometric merge writes (DailyAttendance isn't the only child).
   await prisma.attendanceSourceDay.deleteMany({ where: { employeeId: id } });

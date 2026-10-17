@@ -128,6 +128,9 @@ interface SimpleMasterPageProps {
   subtitle?: ReactNode;
   /** Override the default soft-delete confirm copy. */
   deleteDialog?: { title: string; message: string; confirmLabel?: string };
+  /** Bump to make the table refetch — for a caller-owned side panel that
+   * changes something the rows display (e.g. per-project assignment counts). */
+  refreshKey?: number;
   /**
    * Columns for the "Export" CSV button — `value` reads straight off the
    * loaded row, no rendering, since a CSV cell can't hold the JSX a table
@@ -164,6 +167,7 @@ export default function SimpleMasterPage({
   embedded = false,
   extraFields = [],
   extraColumns = [],
+  refreshKey,
   extraInitialValues,
   autoCode = false,
   kpis,
@@ -265,7 +269,7 @@ export default function SimpleMasterPage({
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, refreshKey]);
 
   const handleAdd = () => {
     setEditingId(null);

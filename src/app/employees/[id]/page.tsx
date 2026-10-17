@@ -15,6 +15,13 @@ import { Button, Checkbox, Field, DataTable, FormModal, ConfirmDialog, StatusBad
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import RepeatableListTab from '@/components/employees/RepeatableListTab';
+import {
+  ASSIGNMENT_DETAIL_FIELDS,
+  ASSIGNMENT_STATUS_LABEL,
+  ASSIGNMENT_STATUS_TONE,
+  formatPercent,
+  type ProjectAssignmentRow,
+} from '@/components/masters/ProjectAssignmentsPanel';
 import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
 import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
@@ -32,6 +39,7 @@ import {
   buildSkillFields,
   buildPassportFields,
   buildAssetFields,
+  buildProjectAssignmentFields,
   buildKycFields,
   fetchAllMaster,
   fetchEmployeeRefs,
@@ -71,7 +79,7 @@ interface TrainingHistoryRow {
  */
 type TabKey =
   | 'basic' | 'personal' | 'job_profile' | 'salary' | 'education'
-  | 'passport' | 'dependents' | 'assets' | 'skills' | 'kyc' | 'documents' | 'kra' | 'activity' | 'benefits' | 'training';
+  | 'passport' | 'dependents' | 'assets' | 'projects' | 'skills' | 'kyc' | 'documents' | 'kra' | 'activity' | 'benefits' | 'training';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'basic', label: 'Basic Details' },
@@ -83,6 +91,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'dependents', label: 'Dependents' },
   { key: 'benefits', label: 'Benefits' },
   { key: 'assets', label: 'Assets' },
+  { key: 'projects', label: 'Projects' },
   { key: 'skills', label: 'Skill Matrix' },
   { key: 'training', label: 'Training' },
   { key: 'kyc', label: 'KYC & Statutory' },
@@ -2435,6 +2444,7 @@ export default function EmployeeProfilePage() {
   const [shiftRotationPlans, setShiftRotationPlans] = useState<OptionList>([]);
   const [reportingManagers, setReportingManagers] = useState<EmployeeRef[]>([]);
   const [assetMasters, setAssetMasters] = useState<OptionList>([]);
+  const [projectMasters, setProjectMasters] = useState<OptionList>([]);
 
   useEffect(() => {
     if (!activeTabDirty) return;
@@ -2490,8 +2500,9 @@ export default function EmployeeProfilePage() {
       fetchEmployeeRefs(Number(employeeId)),
       fetchAllMaster('asset-masters'),
       fetchAllMaster('sub-categories'),
+      fetchAllMaster('projects'),
     ]).then(
-      ([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, assetM, subCat]) => {
+      ([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, assetM, subCat, projectM]) => {
         setCompanies(co);
         setDepartments(dept);
         setSubDepartments(subDept);
@@ -2506,6 +2517,7 @@ export default function EmployeeProfilePage() {
         setReportingManagers(mgrs);
         setAssetMasters(assetM);
         setSubCategories(subCat);
+        setProjectMasters(projectM);
       }
     );
   }, [fetchHeader, employeeId]);
@@ -2937,6 +2949,52 @@ export default function EmployeeProfilePage() {
                 ) : (
                   <span style={{ color: 'var(--primary)' }}>Active</span>
                 ),
+            },
+          ]}
+        />
+      )}
+      {activeTab === 'projects' && (
+        <RepeatableListTab<ProjectAssignmentRow>
+          apiBasePath={`/api/employees/${employeeId}/projects`}
+          title="Projects"
+          icon={<SectionIcon.Briefcase />}
+          addLabel="+ Assign to Project"
+          fields={buildProjectAssignmentFields(projectMasters, ASSIGNMENT_DETAIL_FIELDS)}
+          emptyMessage="Not assigned to any project yet. Assignments can also be made from Masters → Projects."
+          rowLabel={(r) => `${r.projectName} (${formatPercent(r.contributionPercent)})`}
+          deleteConfirmMessage="The assignment is removed from this profile and from the project in Masters. This cannot be undone."
+          toFormValues={(r) => ({
+            projectId: r.projectId,
+            contributionPercent: r.contributionPercent,
+            batchName: r.batchName ?? '',
+            effectiveFrom: r.effectiveFrom,
+            effectiveTo: r.effectiveTo ?? '',
+            remarks: r.remarks ?? '',
+          })}
+          columns={[
+            {
+              key: 'project',
+              label: 'Project',
+              render: (r) => (
+                <div className="min-w-0">
+                  <p className="font-medium" style={{ color: 'var(--text-primary)' }}>{r.projectName}</p>
+                  <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{r.projectCode}</p>
+                </div>
+              ),
+            },
+            { key: 'clientName', label: 'Client', render: (r) => r.clientName ?? '—' },
+            { key: 'batchName', label: 'Batch', render: (r) => r.batchName ?? '—' },
+            { key: 'contributionPercent', label: 'Contribution', numeric: true, render: (r) => formatPercent(r.contributionPercent) },
+            { key: 'effectiveFrom', label: 'From' },
+            { key: 'effectiveTo', label: 'To', render: (r) => r.effectiveTo ?? '—' },
+            {
+              key: 'status',
+              label: 'Status',
+              render: (r) => (
+                <StatusBadge tone={ASSIGNMENT_STATUS_TONE[r.status]} dot size="xs">
+                  {ASSIGNMENT_STATUS_LABEL[r.status]}
+                </StatusBadge>
+              ),
             },
           ]}
         />
