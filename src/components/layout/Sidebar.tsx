@@ -192,6 +192,31 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     };
   }, [me?.hasHrAccess, me?.isManager]);
 
+  // Unread chat messages → badge on ESS > Chat, for every login (not only HR / managers).
+  useEffect(() => {
+    if (!me) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/chat/unread");
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (cancelled) return;
+        setPendingCounts((prev) => ({ ...prev, "/ess/chat": json?.total ?? 0 }));
+      } catch {
+        // Badge just stays at its last known value.
+      }
+    };
+    load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, COUNTS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [me]);
+
   // ⌘K focuses module search, expanding the rail first if it is collapsed.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

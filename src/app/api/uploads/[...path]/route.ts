@@ -11,6 +11,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { readStoredFile } from '@/lib/file-storage';
+import { getChatActor, loadAccessibleGroup } from '@/lib/chat';
+
+/**
+ * Chat attachments (uploads/chat/<groupId>/…): any member of that chat may
+ * open them, nobody else — plain employees chat too, so no employee.view here.
+ */
+async function checkChatAttachment(request: NextRequest, groupId: number) {
+  const r = await getChatActor(request);
+  if ('error' in r) return r.error;
+  const hit = await loadAccessibleGroup(r.actor, groupId);
+  return hit ? null : NextResponse.json({ error: 'File not found' }, { status: 404 });
+}
 
 const CONTENT_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -34,7 +46,9 @@ export async function GET(
   // every other upload here.
   const permErr = relativePath.startsWith('visitors/')
     ? await checkVisitorPermission(request, 'view')
-    : await checkEmployeePermission(request);
+    : relativePath.startsWith('chat/')
+      ? await checkChatAttachment(request, Number(segments[1]))
+      : await checkEmployeePermission(request);
   if (permErr) return permErr;
   const ext = `.${relativePath.split('.').pop()?.toLowerCase() ?? ''}`;
   const contentType = CONTENT_TYPES[ext];

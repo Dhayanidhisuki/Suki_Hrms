@@ -172,7 +172,9 @@ export const benefitRateSchema = z.object({
   companyId: z.number().int().positive(),
   code: z.string().min(1).max(20),
   name: z.string().min(1).max(100),
-  employeeTypeId: z.number().int().positive(),
+  // Optional: a component with no employee type applies to every type; who
+  // actually gets it is decided by enrolment on the employee record.
+  employeeTypeId: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().int().positive().nullish()),
   salaryComponentId: z.number().int().positive().optional().nullable(),
   // MONTHLY = flat amount; PER_UNIT = costPerUnit × monthlyUnits (amount is
   // recomputed server-side); PETROL_KM = km-based via PetrolAllowanceEntry,

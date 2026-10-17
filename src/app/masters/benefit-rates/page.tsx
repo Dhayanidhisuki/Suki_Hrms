@@ -1,7 +1,9 @@
 /**
- * Benefit Components — standalone monthly-amount per Employee Type.
- * Admin creates benefit components (e.g. Canteen Token, Petrol Allowance)
- * directly here; employees are enrolled on their profile or during creation.
+ * Benefit Components — standalone monthly-amount benefits open to every
+ * Employee Type. Admin creates benefit components (e.g. Canteen Token,
+ * Petrol Allowance) here; the employees who actually get one are enrolled
+ * during employee creation or on their profile. (Rows created before
+ * 2026-10-17 may still carry a legacy Employee Type — shown in the table.)
  */
 
 'use client';
@@ -14,7 +16,7 @@ interface BenefitComponent {
   companyId: number;
   code: string;
   name: string;
-  employeeTypeId: number;
+  employeeTypeId: number | null;
   salaryComponentId: number | null;
   calcMode: 'MONTHLY' | 'PER_UNIT' | 'PETROL_KM';
   costPerUnit: number | null;
@@ -46,16 +48,12 @@ export default function BenefitRatesPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [companyOptions, setCompanyOptions] = useState<FieldOption[]>([]);
-  const [employeeTypeOptions, setEmployeeTypeOptions] = useState<FieldOption[]>([]);
   const [salaryComponentOptions, setSalaryComponentOptions] = useState<FieldOption[]>([]);
 
   useEffect(() => {
     fetch('/api/masters/companies?limit=100')
       .then((r) => r.json())
       .then((json: { data: { id: number; name: string }[] }) => setCompanyOptions(json.data.map((c) => ({ label: c.name, value: c.id }))));
-    fetch('/api/masters/employee-types?limit=100')
-      .then((r) => r.json())
-      .then((json: { data: { id: number; name: string }[] }) => setEmployeeTypeOptions(json.data.map((t) => ({ label: t.name, value: t.id }))));
     fetch('/api/masters/salary-components?limit=500')
       .then((r) => r.json())
       .then((json: { data: { id: number; code: string; name: string; type: string }[] }) =>
@@ -67,7 +65,6 @@ export default function BenefitRatesPage() {
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: companyOptions },
     { name: 'code', label: 'Benefit Code', type: 'text', required: true, placeholder: 'e.g. CANTEEN' },
     { name: 'name', label: 'Benefit Name', type: 'text', required: true, placeholder: 'e.g. Canteen Token' },
-    { name: 'employeeTypeId', label: 'Employee Type', type: 'select', required: true, options: employeeTypeOptions },
     {
       name: 'calcMode',
       label: 'Calculation Mode',
@@ -122,7 +119,6 @@ export default function BenefitRatesPage() {
       companyId: row.companyId,
       code: row.code,
       name: row.name,
-      employeeTypeId: row.employeeTypeId,
       salaryComponentId: row.salaryComponentId ?? '',
       calcMode: row.calcMode,
       costPerUnit: row.costPerUnit ?? '',
@@ -161,7 +157,7 @@ export default function BenefitRatesPage() {
     { key: 'company', label: 'Company', render: (row) => row.company?.name ?? '—' },
     { key: 'code', label: 'Code', className: 'font-medium' },
     { key: 'name', label: 'Benefit Name' },
-    { key: 'employeeType', label: 'Employee Type', render: (row) => row.employeeType?.name ?? '—' },
+    { key: 'employeeType', label: 'Applies To', render: (row) => row.employeeType?.name ?? 'All employee types' },
     {
       key: 'calcMode',
       label: 'Mode',
@@ -217,8 +213,8 @@ export default function BenefitRatesPage() {
             Benefit Components
           </h1>
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-            Create benefit components (e.g. Canteen Token, Petrol Allowance) with a monthly amount per Employee Type.
-            Employees are enrolled on their profile or during creation.
+            Create benefit components (e.g. Canteen Token, Petrol Allowance) with a monthly amount. Any employee type
+            can use a benefit — eligible employees are enrolled during employee creation or on their profile.
           </p>
         </div>
         <button

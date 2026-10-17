@@ -116,7 +116,8 @@ export async function GET(request: NextRequest) {
   const [components, enrolled, requests] = await Promise.all([
     employeeTypeId
       ? prisma.benefitRateByEmployeeType.findMany({
-          where: { companyId: caller.companyId, isActive: true, employeeTypeId },
+          // Components for the employee's own type, plus those open to every type.
+          where: { companyId: caller.companyId, isActive: true, OR: [{ employeeTypeId }, { employeeTypeId: null }] },
           select: {
             id: true,
             code: true,
@@ -195,7 +196,7 @@ export async function POST(request: NextRequest) {
   if (!employeeTypeId) {
     return NextResponse.json({ error: 'Your employee type is not on record — contact HR' }, { status: 422 });
   }
-  if (component.employeeTypeId !== employeeTypeId) {
+  if (component.employeeTypeId !== null && component.employeeTypeId !== employeeTypeId) {
     return NextResponse.json({ error: `${component.name} is not available for your employee type` }, { status: 422 });
   }
 

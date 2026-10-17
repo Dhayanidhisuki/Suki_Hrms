@@ -679,6 +679,7 @@ export const navigation: NavModule[] = [
           { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
           { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
           { label: "Announcements", href: "/ess/announcements", ready: true },
+          { label: "Chat", href: "/ess/chat", ready: true },
         ],
       },
     ],
