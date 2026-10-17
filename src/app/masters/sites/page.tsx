@@ -44,15 +44,6 @@ interface ApiResponse {
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
-interface Unit {
-  id: number;
-  code: string;
-  name: string;
-  address: string | null;
-  state: string | null;
-  companyId: number;
-}
-
 export default function SitesPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Site[]>([]);
@@ -68,7 +59,6 @@ export default function SitesPage() {
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [companyOptions, setCompanyOptions] = useState<FieldOption[]>([]);
-  const [unitOptions, setUnitOptions] = useState<FieldOption[]>([]);
   const [auth, setAuth] = useState<AuthMe | null>(null);
 
   useEffect(() => {
@@ -84,17 +74,6 @@ export default function SitesPage() {
           .then((json: { data: { id: number; name: string }[] }) =>
             setCompanyOptions(json.data.map((c) => ({ label: c.name, value: c.id })))
           );
-        if (me.isSuperAdmin) {
-          fetch('/api/masters/units?limit=500')
-            .then(async (r) => (r.ok ? r.json() : { data: [] }))
-            .then((json: { data: Unit[] }) => setUnitOptions(json.data.map((u) => ({ label: u.name, value: u.name }))));
-        } else if (me.companyId) {
-          fetch('/api/masters/units?limit=500')
-            .then(async (r) => (r.ok ? r.json() : { data: [] }))
-            .then((json: { data: Unit[] }) =>
-              setUnitOptions(json.data.filter((u) => u.companyId === me.companyId).map((u) => ({ label: u.name, value: u.name })))
-            );
-        }
       });
   }, []);
 
@@ -106,10 +85,10 @@ export default function SitesPage() {
     if (editingId) {
       list.push({ name: 'code', label: 'Site Code', type: 'text', disabled: true, helpText: 'Generated automatically' });
     }
+    // A site can belong to any client / location, not only our own Branch /
+    // Unit list — so the name is typed freely for Add and Edit alike.
     list.push(
-      editingId
-        ? { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Chennai — Block A' }
-        : { name: 'name', label: 'Name', type: 'select', required: true, options: unitOptions, helpText: 'Select from the Branch / Unit list' },
+      { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. DYNAMIC PRODUCTS or Chennai — Block A' },
       { name: 'address', label: 'Address', type: 'textarea', placeholder: 'Optional' },
       { name: 'city', label: 'City', type: 'text', placeholder: 'Optional' },
       { name: 'state', label: 'State', type: 'text', placeholder: 'Optional' },
@@ -120,7 +99,7 @@ export default function SitesPage() {
       { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true }
     );
     return list;
-  }, [auth, companyOptions, unitOptions, editingId]);
+  }, [auth, companyOptions, editingId]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
