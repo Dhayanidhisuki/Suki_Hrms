@@ -31,8 +31,9 @@ export async function PUT(
   const parsed = otPlanSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
-  const existing = await prisma.oTPlan.findFirst({ where: { code: parsed.data.code, NOT: { id: parseInt(id), deletedAt: null } } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  // Code is server-generated and never changes after creation — drop whatever the client sent.
+  const data = { ...parsed.data };
+  delete data.code;
 
   if (parsed.data.payComponentId) {
     const owned = await prisma.salaryComponent.findFirst({
@@ -44,7 +45,7 @@ export async function PUT(
 
   const record = await prisma.oTPlan.update({
     where: { id: parseInt(id) },
-    data: parsed.data,
+    data,
     include: { payComponent: { select: { id: true, name: true } } },
   });
   return NextResponse.json(record);

@@ -223,7 +223,8 @@ export const shiftMasterSchema = z.object({
 // ─── Pattern C: OTPlan (code + name + OT rate fields) ────────────────────────
 
 export const otPlanSchema = z.object({
-  code: z.string().min(1).max(20),
+  // Server-generated (OTP001…) — ignored if the client sends one.
+  code: z.string().max(20).optional(),
   name: z.string().min(1).max(100),
   otRateMultiplier: z.coerce.number().positive().max(10),
   otCalculationBasis: z.enum(['GROSS', 'BASIC', 'BASIC_DA', 'BASIC_DA_HRA', 'FIXED']).default('GROSS'),
@@ -232,7 +233,8 @@ export const otPlanSchema = z.object({
   // size (e.g. 60 → the top of the hour), not N minutes from shift-end —
   // see OTPlan.roundingSlabMinutes in schema.prisma. NULL = no rounding.
   roundingSlabMinutes: optionalNumber(z.coerce.number().int().positive()),
-  maxOtHoursPerDay: z.number().int().positive().optional().nullable(),
+  // Whole or decimal hours (2 or 2.5); NULL = no cap.
+  maxOtHoursPerDay: z.coerce.number().positive().max(24).optional().nullable(),
   // KUN BRD review (2026-09-10): which SalaryComponent the calculated OT
   // amount pays through.
   payComponentId: optionalNumber(z.coerce.number().int().positive()),
