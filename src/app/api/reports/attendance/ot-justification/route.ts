@@ -12,6 +12,24 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
+/**
+ * Short day codes shown in the grid (the page colours and explains them):
+ * P present · HD half day · OD on duty · WO weekly off · H holiday · LOP loss
+ * of pay · A absent · MP missing punch · CL / EL / CO / L leave (casual,
+ * earned, comp-off, other) · PM permission.
+ */
+const STATUS_CODE: Record<string, string> = {
+  present: 'P', halfday: 'HD', onduty: 'OD', weeklyoff: 'WO', holiday: 'H', lop: 'LOP', absent: 'A', missingpunch: 'MP', permission: 'PM',
+};
+
+function leaveCode(code: string, name: string): string {
+  const c = code.toUpperCase();
+  if (/^CL/.test(c) || /casual/i.test(name)) return 'CL';
+  if (/^(EL|PL)/.test(c) || /earned|privilege/i.test(name)) return 'EL';
+  if (/^CO/.test(c) || /comp/i.test(name)) return 'CO';
+  return 'L';
+}
+
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export async function GET(request: NextRequest) {
@@ -30,7 +48,7 @@ export async function GET(request: NextRequest) {
   const end = new Date(Date.UTC(year, month, 0));
   const dayCount = end.getUTCDate();
 
-  const [days, employees] = await Promise.all([
+  const [days, employees, leaves] = await Promise.all([
     prisma.dailyAttendance.findMany({
       where: { employee: { companyId: scope.companyId, deletedAt: null }, date: { gte: start, lte: end } },
       select: { employeeId: true, date: true, status: true, otMinutesApproved: true },
@@ -43,13 +61,28 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { employeeCode: 'asc' },
     }),
+    prisma.leaveApplication.findMany({
+      where: { companyId: scope.companyId, status: 'approved', fromDate: { lte: end }, toDate: { gte: start } },
+      select: { employeeId: true, fromDate: true, toDate: true, leaveMaster: { select: { code: true, name: true } } },
+    }),
   ]);
+
+  // employeeId → yyyy-mm-dd → leave code, so a 'Leave' day shows CL / EL / CO instead of a bare status.
+  const leaveOn = new Map<number, Map<string, string>>();
+  for (const l of leaves) {
+    const code = leaveCode(l.leaveMaster.code, l.leaveMaster.name);
+    const m = leaveOn.get(l.employeeId) ?? new Map<string, string>();
+    for (let t = Math.max(+l.fromDate, +start); t <= Math.min(+l.toDate, +end); t += 86_400_000) m.set(new Date(t).toISOString().slice(0, 10), code);
+    leaveOn.set(l.employeeId, m);
+  }
 
   // employeeId → day → { code, otHours }
   const byEmp = new Map<number, Map<number, { code: string; otHours: number }>>();
   for (const d of days) {
     const m = byEmp.get(d.employeeId) ?? new Map<number, { code: string; otHours: number }>();
-    m.set(new Date(d.date).getUTCDate(), { code: d.status, otHours: (d.otMinutesApproved ?? 0) / 60 });
+    const st = d.status.toLowerCase();
+    const code = st === 'leave' ? leaveOn.get(d.employeeId)?.get(new Date(d.date).toISOString().slice(0, 10)) ?? 'L' : STATUS_CODE[st] ?? d.status.slice(0, 2).toUpperCase();
+    m.set(new Date(d.date).getUTCDate(), { code, otHours: (d.otMinutesApproved ?? 0) / 60 });
     byEmp.set(d.employeeId, m);
   }
 
@@ -67,8 +100,10 @@ export async function GET(request: NextRequest) {
       department: e.jobInfos[0]?.department?.name ?? null,
       dayCells,
       totalOtHours: Math.round(otHours * 100) / 100,
-      presentDays: dayCells.filter((c) => c.code === 'present' || c.code === 'onduty').length,
-      lopDays: dayCells.filter((c) => c.code === 'lop' || c.code === 'absent').length,
+      presentDays: dayCells.reduce((n, c) => n + (c.code === 'P' || c.code === 'OD' ? 1 : c.code === 'HD' ? 0.5 : 0), 0),
+      lopDays: dayCells.filter((c) => c.code === 'LOP' || c.code === 'A').length,
+      weekOffDays: dayCells.filter((c) => c.code === 'WO' || c.code === 'H').length,
+      leaveDays: dayCells.filter((c) => c.code === 'CL' || c.code === 'EL' || c.code === 'CO' || c.code === 'L').length,
     };
   });
 
@@ -84,11 +119,11 @@ export async function GET(request: NextRequest) {
   }));
 
   if (format === 'csv') {
-    const head = ['Emp. Code', 'Employee', 'Department', ...Array.from({ length: dayCount }, (_, i) => `${i + 1}`), 'OT Hrs', 'P', 'LOP'];
+    const head = ['Emp. Code', 'Employee', 'Department', ...Array.from({ length: dayCount }, (_, i) => `${i + 1}`), 'OT Hrs', 'P', 'LOP', 'WO/H', 'Leave'];
     const body = rows.map((r) => [
       r.employeeCode, r.employeeName, r.department ?? '',
       ...r.dayCells.map((c) => (c.code ? (c.otHours ? `${c.code}(${c.otHours.toFixed(1)})` : c.code) : '')),
-      r.totalOtHours, r.presentDays, r.lopDays,
+      r.totalOtHours, r.presentDays, r.lopDays, r.weekOffDays, r.leaveDays,
     ]);
     return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {
       headers: {
