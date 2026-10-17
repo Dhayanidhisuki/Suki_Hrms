@@ -8,6 +8,7 @@
 
 'use client';
 
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -227,6 +228,7 @@ export default function KraMasterPage() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs groupLabel="HR Masters" />
       <PageHeader
         eyebrow="Performance Masters"
         title="KRA Master"

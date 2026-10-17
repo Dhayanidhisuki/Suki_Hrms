@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// OT Justification Comparison (day-grid + OT hours) is the canonical report.
+// OT Comparison is the second tab of the OT Justification page.
 export default function Page() {
-  redirect('/reports/attendance/ot-justification');
+  redirect('/reports/attendance/ot-justification?tab=comparison');
 }

@@ -324,7 +324,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     (!item.requiredRole || me?.roleCode === item.requiredRole || me?.isSuperAdmin) &&
     !(item.hiddenForRole && me?.roleCode === item.hiddenForRole);
 
-  const isLeafActive = (href: string) =>
+  const matchesPath = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
   const isModuleActive = (mod: NavModule) =>
@@ -335,6 +335,24 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   // The module holding the current route opens by default until the user picks another.
   const activeModule = visibleNavigation.find(isModuleActive)?.href ?? null;
   const expandedModule = openModule ?? activeModule;
+
+  // Only ONE leaf is highlighted: the most specific href that matches the
+  // current route (so /employees doesn't stay lit on /employees/activity),
+  // preferring the module that holds the route when two items share an href.
+  const activeLeafKey = (() => {
+    let best: { key: string; len: number; inModule: boolean } | null = null;
+    for (const mod of visibleNavigation) {
+      for (const group of mod.groups) {
+        for (const leaf of group.items) {
+          if (!canSeeLeaf(leaf) || !matchesPath(leaf.href)) continue;
+          const cand = { key: leaf.href + leaf.label, len: leaf.href.length, inModule: mod.href === activeModule };
+          if (!best || cand.len > best.len || (cand.len === best.len && cand.inModule && !best.inModule)) best = cand;
+        }
+      }
+    }
+    return best?.key ?? null;
+  })();
+  const isLeafActive = (item: NavLeaf) => item.href + item.label === activeLeafKey;
 
   // The exact set of leaf hrefs this login actually sees in the rail —
   // NOT just which modules, since a module can appear with only some of
@@ -400,7 +418,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   );
 
   const renderLeaf = (item: NavLeaf) => {
-    const active = isLeafActive(item.href);
+    const active = isLeafActive(item);
     const pending = pendingCounts[item.href] ?? 0;
     return (
       <Link

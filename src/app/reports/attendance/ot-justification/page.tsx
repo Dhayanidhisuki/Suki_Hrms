@@ -6,8 +6,10 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, Tabs, useToast, type Column } from '@/components/ui';
+import OtComparisonTab from '@/components/reports/OtComparisonTab';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -21,6 +23,8 @@ interface OtRow {
   totalOtHours: number;
   presentDays: number;
   lopDays: number;
+  weekOffDays: number;
+  leaveDays: number;
 }
 
 interface DeptRow { id: number; department: string; employees: number; otHours: number }
@@ -30,13 +34,53 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
 }));
 
-const CODE_COLORS: Record<string, string> = {
-  present: 'var(--color-success-text)', onduty: 'var(--color-success-text)',
-  lop: 'var(--color-danger-text)', absent: 'var(--color-danger-text)',
+/** One colour per attendance code, used in the grid cells and the legend. */
+const CODE_STYLE: Record<string, { color: string; label: string }> = {
+  P: { color: '#16a34a', label: 'Present' },
+  HD: { color: '#0d9488', label: 'Half day' },
+  OD: { color: '#2563eb', label: 'On duty (OOD)' },
+  WO: { color: '#64748b', label: 'Weekly off' },
+  H: { color: '#9333ea', label: 'Holiday' },
+  LOP: { color: '#dc2626', label: 'Loss of pay' },
+  A: { color: '#b91c1c', label: 'Absent' },
+  MP: { color: '#d97706', label: 'Missing punch' },
+  CL: { color: '#ea580c', label: 'Casual leave' },
+  EL: { color: '#4f46e5', label: 'Earned leave' },
+  CO: { color: '#0891b2', label: 'Comp-off' },
+  L: { color: '#db2777', label: 'Other leave' },
+  PM: { color: '#0284c7', label: 'Permission' },
 };
 
+function CodeChip({ code, ot, title }: { code: string; ot?: boolean; title?: string }) {
+  const c = CODE_STYLE[code]?.color ?? '#64748b';
+  return (
+    <span
+      title={title ?? CODE_STYLE[code]?.label ?? code}
+      className="inline-flex min-w-[1.6rem] items-center justify-center rounded px-1 py-0.5 text-[10px] font-bold leading-none"
+      style={{ backgroundColor: `${c}22`, color: c, outline: ot ? `1.5px solid ${c}` : undefined }}
+    >
+      {code}
+      {ot ? '*' : ''}
+    </span>
+  );
+}
+
 export default function OtJustificationPage() {
+  // useSearchParams needs a Suspense boundary during prerender.
+  return (
+    <Suspense fallback={null}>
+      <OtJustificationInner />
+    </Suspense>
+  );
+}
+
+function OtJustificationInner() {
   const toast = useToast();
+  // The tab lives in the URL (?tab=comparison) so "OT Comparison" can link straight to it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tab: 'justification' | 'comparison' = searchParams.get('tab') === 'comparison' ? 'comparison' : 'justification';
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [rows, setRows] = useState<OtRow[]>([]);
@@ -96,19 +140,15 @@ export default function OtJustificationPage() {
       render: (r: OtRow) => {
         const cell = r.dayCells[i];
         if (!cell?.code) return <span style={{ color: 'var(--text-muted)' }}>·</span>;
-        return (
-          <span
-            title={cell.otHours ? `${cell.code} — ${cell.otHours.toFixed(1)} OT hrs` : cell.code}
-            style={{ color: CODE_COLORS[cell.code] ?? 'var(--text-secondary)', fontSize: 10, fontWeight: cell.otHours ? 700 : 400 }}
-          >
-            {cell.code.slice(0, 2).toUpperCase()}{cell.otHours ? '*' : ''}
-          </span>
-        );
+        const name = CODE_STYLE[cell.code]?.label ?? cell.code;
+        return <CodeChip code={cell.code} ot={!!cell.otHours} title={cell.otHours ? `${name} — ${cell.otHours.toFixed(1)} OT hrs` : name} />;
       },
     })),
     { key: 'totalOtHours', label: 'OT Hrs', numeric: true, numericValue: (r) => r.totalOtHours, render: (r) => <span className="font-semibold">{r.totalOtHours}</span> },
     { key: 'presentDays', label: 'P', numeric: true, numericValue: (r) => r.presentDays },
     { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (r) => r.lopDays },
+    { key: 'weekOffDays', label: 'WO/H', numeric: true, numericValue: (r) => r.weekOffDays },
+    { key: 'leaveDays', label: 'Leave', numeric: true, numericValue: (r) => r.leaveDays },
   ], [dayCount]);
 
   const deptColumns = useMemo<Column<DeptRow>[]>(() => [
@@ -129,14 +169,34 @@ export default function OtJustificationPage() {
               <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
             </div>
             <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
-            <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
-              Export CSV
-            </Button>
+            {tab === 'justification' && (
+              <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
+                Export CSV
+              </Button>
+            )}
           </>
         }
       />
 
+      <Tabs
+        tabs={[{ key: 'justification', label: 'OT Justification' }, { key: 'comparison', label: 'OT Comparison' }]}
+        active={tab}
+        onChange={(k) => router.replace(k === 'comparison' ? `${pathname}?tab=comparison` : pathname, { scroll: false })}
+      />
+
+      {tab === 'comparison' ? (
+        <OtComparisonTab year={year} month={month} />
+      ) : (
+      <>
       <SectionCard title={`OT Justification — ${MONTH_OPTIONS[month - 1]?.label} ${year}`}>
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+          {Object.entries(CODE_STYLE).map(([code, v]) => (
+            <span key={code} className="inline-flex items-center gap-1.5">
+              <CodeChip code={code} /> {v.label}
+            </span>
+          ))}
+          <span className="inline-flex items-center gap-1.5"><CodeChip code="P" ot /> day with approved OT</span>
+        </div>
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
@@ -148,6 +208,8 @@ export default function OtJustificationPage() {
         <SectionCard title="Department Consolidation">
           <DataTable columns={deptColumns} data={deptSummary} />
         </SectionCard>
+      )}
+      </>
       )}
     </div>
   );

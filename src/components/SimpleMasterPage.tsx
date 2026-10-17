@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Boxes, CircleCheck } from 'lucide-react';
 import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, Button, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
@@ -63,6 +64,8 @@ const NO_SERVER_COUNTS: Record<string, number> = {};
 
 interface SimpleMasterPageProps {
   title: string;
+  /** Sidebar group whose pages are shown as a tab strip above the header (e.g. 'Interview Config'). */
+  groupTabs?: string;
   apiPath: string;
   /** Which masters permission group this table belongs to (org/statutory/shift/dropdown/definition — see src/lib/rbac-masters.ts's PATH_TO_GROUP, keyed by apiPath). Gates Add/Edit/Delete: an HR Viewer role (view-only in this group) never sees them. */
   mastersGroup: MasterGroup;
@@ -143,6 +146,7 @@ interface SimpleMasterPageProps {
 
 export default function SimpleMasterPage({
   title,
+  groupTabs,
   apiPath,
   mastersGroup,
   addLabel,
@@ -349,6 +353,7 @@ export default function SimpleMasterPage({
 
   return (
     <div className="space-y-4">
+      {groupTabs && !embedded && <MasterGroupTabs groupLabel={groupTabs} />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           {embedded ? (

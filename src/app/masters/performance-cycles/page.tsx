@@ -12,6 +12,7 @@
 
 'use client';
 
+import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Button, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge,
@@ -155,6 +156,7 @@ export default function PerformanceCyclesPage() {
 
   return (
     <div className="space-y-4">
+      <MasterGroupTabs groupLabel="HR Masters" />
       <PageHeader
         eyebrow="Performance Masters"
         title="Performance Cycles"
