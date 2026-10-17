@@ -11,7 +11,10 @@ import { LETTER_TYPES, type LetterFields } from './generate-letter';
 export const letterInputSchema = z.object({
   letterType: z.enum(LETTER_TYPES),
   employeeId: z.coerce.number().int().positive().optional(),
+  /** Legacy applicant register (RecruitmentApplicant). */
   applicantId: z.coerce.number().int().positive().optional(),
+  /** Recruitment pipeline candidate (Candidate) — offer / appointment letters. */
+  candidateId: z.coerce.number().int().positive().optional(),
   purpose: z.string().trim().max(200).optional(),
   ctcText: z.string().trim().max(120).optional(),
   previousCtcText: z.string().trim().max(120).optional(),
@@ -71,8 +74,20 @@ export async function buildLetterFields(
     if (!app) return { ok: false, status: 404, error: 'Applicant not found' };
     personName = `${app.firstName} ${app.lastName}`.trim();
     joinDate = joinDate ?? app.joiningDate ?? app.availableJoinDate ?? undefined;
+  } else if (input.candidateId) {
+    // Pipeline candidates are not company-scoped in the schema; the caller's
+    // company is the issuing company (letterhead, numbering, document store).
+    const cand = await prisma.candidate.findFirst({
+      where: { id: input.candidateId, deletedAt: null },
+      include: { department: { select: { name: true } }, designation: { select: { name: true } } },
+    });
+    if (!cand) return { ok: false, status: 404, error: 'Candidate not found' };
+    personName = `${cand.title ? `${cand.title} ` : ''}${cand.firstName} ${cand.lastName}`.trim();
+    employeeCode = cand.applicationNo;
+    designation = cand.designation?.name ?? undefined;
+    department = cand.department?.name ?? undefined;
   } else {
-    return { ok: false, status: 400, error: 'employeeId or applicantId is required' };
+    return { ok: false, status: 400, error: 'employeeId, applicantId or candidateId is required' };
   }
 
   return {

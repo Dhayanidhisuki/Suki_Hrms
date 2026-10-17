@@ -1,6 +1,15 @@
 /**
- * Offer Letter API — list, create (with template render + auto offer number),
- * status update (Draft → Generated → Sent → Accepted/Rejected/Expired) (BRD §5.15).
+ * Offer Letter API — list, generate (BRD §5.15).
+ *
+ * Lifecycle of one OfferLetter row per selection:
+ *   Draft (final-selection proposal) → Pending Offer (approved via the
+ *   Recruitment Approval Matrix) → Generated (this POST) → Sent → Accepted /
+ *   Rejected / Expired.
+ *
+ * POST upgrades the candidate's approved proposal ('Pending Offer') to
+ * 'Generated' — it does not create a second offer row — and refuses while
+ * the proposal is still awaiting approval or was never made. The candidate
+ * moves to OFFER_GENERATED; "Sent" is a separate step (the [id] PATCH).
  *
  * GET  /api/recruitment/offer-letters?candidateId=
  * POST /api/recruitment/offer-letters
@@ -8,8 +17,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { offerLetterCreateSchema, offerLetterStatusSchema } from '@/lib/validations/recruitment';
-import { allocateOfferNo, renderTemplate } from '@/lib/recruitment/offer-sequence';
+import { offerLetterCreateSchema } from '@/lib/validations/recruitment';
+import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { renderOfferLetterPdf } from '@/lib/recruitment/letter-pdf';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -39,43 +50,76 @@ export async function POST(request: NextRequest) {
 
   const candidate = await prisma.candidate.findFirst({
     where: { id: parsed.data.candidateId, deletedAt: null },
-    include: { department: true, designation: true },
+    include: { currentStatus: { select: { statusCode: true, statusName: true } } },
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
-  const offerNo = await allocateOfferNo();
+  // Approval gate — the latest proposal decides.
+  const latest = await prisma.offerLetter.findFirst({
+    where: { candidateId: candidate.id },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!latest) {
+    return NextResponse.json(
+      { error: 'No final selection on file — propose the selection (Offer & Joining → Final Selection) and get it approved before generating the offer.' },
+      { status: 409 },
+    );
+  }
+  if (latest.status === 'Draft') {
+    return NextResponse.json(
+      { error: `Final selection ${latest.offerNo} is awaiting approval (Approvals → Final Selection). The offer can be generated once it is approved.` },
+      { status: 409 },
+    );
+  }
+  if (['Sent', 'Accepted', 'Closed'].includes(latest.status)) {
+    return NextResponse.json(
+      { error: `Offer ${latest.offerNo} is already ${latest.status}. Track it on the Offer Letter tab.` },
+      { status: 409 },
+    );
+  }
 
-  const record = await prisma.offerLetter.create({
+  // Pending Offer (approved), Generated (re-generate), Rejected / Expired
+  // (revise) all upgrade the same row. A declined/expired offer gets a fresh
+  // offer number so the letter history stays distinct.
+  const reissue = latest.status === 'Rejected' || latest.status === 'Expired';
+  const offerNo = reissue ? await allocateOfferNo() : latest.offerNo;
+
+  const record = await prisma.offerLetter.update({
+    where: { id: latest.id },
     data: {
-      candidateId: parsed.data.candidateId,
       offerNo,
-      offerTemplateId: parsed.data.offerTemplateId ?? null,
+      offerTemplateId: parsed.data.offerTemplateId ?? latest.offerTemplateId,
       status: 'Generated',
       proposedSalary: parsed.data.proposedSalary,
+      ctc: parsed.data.proposedSalary,
       joiningDate: parsed.data.joiningDate,
       employmentType: parsed.data.employmentType,
-      reportingManagerId: parsed.data.reportingManagerId ?? null,
-      locationId: parsed.data.locationId ?? null,
+      reportingManagerId: parsed.data.reportingManagerId ?? latest.reportingManagerId,
+      locationId: parsed.data.locationId ?? latest.locationId,
       probationMonths: parsed.data.probationMonths,
-      remarks: parsed.data.remarks ?? null,
+      remarks: parsed.data.remarks ?? latest.remarks,
+      sentAt: null,
+      acceptedAt: null,
+      expiredAt: null,
     },
     include,
   });
 
-  // Update candidate status to OFFER_SENT (or OFFER_DRAFT)
-  const offerStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'OFFER_SENT' } });
-  if (offerStatus) {
-    await prisma.$transaction([
-      prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: offerStatus.id } }),
-      prisma.candidateActivityLog.create({
-        data: {
-          candidateId: candidate.id,
-          action: `Offer letter generated — ${offerNo}`,
-          toStatus: 'OFFER_SENT',
-        },
-      }),
-    ]);
+  await setCandidateStatus(candidate.id, 'OFFER_GENERATED', {
+    action: `${reissue ? 'Revised offer' : 'Offer letter'} generated — ${offerNo}`,
+    remarks: parsed.data.remarks ?? null,
+  });
+
+  // Render the letter from the company's OFFER_LETTER document template and
+  // file it against the candidate. A render failure must not undo the offer:
+  // the row stays Generated and the tab offers "Generate PDF" to retry.
+  let generatedPdfUrl: string | null = null;
+  let pdfError: string | null = null;
+  try {
+    generatedPdfUrl = (await renderOfferLetterPdf(record.id, request)).pdfUrl;
+  } catch (err) {
+    pdfError = err instanceof Error ? err.message : 'PDF generation failed';
   }
 
-  return NextResponse.json(record, { status: 201 });
+  return NextResponse.json({ ...record, generatedPdfUrl, pdfError }, { status: 201 });
 }

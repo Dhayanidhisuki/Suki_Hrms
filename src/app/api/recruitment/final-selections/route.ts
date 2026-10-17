@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { finalSelectionSchema } from '@/lib/validations/recruitment';
 import { allocateOfferNo } from '@/lib/recruitment/offer-sequence';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, department: { select: { id: true, name: true } }, designation: { select: { id: true, name: true } } } },
@@ -56,13 +57,30 @@ export async function POST(request: NextRequest) {
     orderBy: { departmentId: 'desc' },
   });
 
+  // One open proposal per candidate — a second "Propose" while one is still
+  // Draft / Pending Offer would leave two live offers.
+  const open = await prisma.offerLetter.findFirst({
+    where: { candidateId: candidate.id, status: { in: ['Draft', 'Pending Offer', 'Generated', 'Sent'] } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (open) {
+    return NextResponse.json(
+      { error: `${candidate.firstName} ${candidate.lastName} already has an open proposal/offer (${open.offerNo}, ${open.status}).` },
+      { status: 409 },
+    );
+  }
+
   const offerNo = await allocateOfferNo();
+
+  // No matrix row for this department → nothing to route to, so the
+  // proposal is auto-approved and goes straight to "Pending Offer".
+  const autoApproved = !approvalMatrix;
 
   const record = await prisma.offerLetter.create({
     data: {
       candidateId: parsed.data.candidateId,
       offerNo,
-      status: 'Draft',
+      status: autoApproved ? 'Pending Offer' : 'Draft',
       proposedSalary: parsed.data.proposedSalary,
       joiningDate: parsed.data.joiningDate,
       employmentType: parsed.data.employmentType,
@@ -72,25 +90,13 @@ export async function POST(request: NextRequest) {
     include,
   });
 
-  // Update candidate status to FINAL_APPROVAL
-  const finalStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'FINAL_APPROVAL' } });
-  if (finalStatus) {
-    const fromStatus = candidate.currentStatusId
-      ? (await prisma.recruitmentStatus.findUnique({ where: { id: candidate.currentStatusId } }))?.statusCode ?? null
-      : null;
-    await prisma.$transaction([
-      prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: finalStatus.id } }),
-      prisma.candidateActivityLog.create({
-        data: {
-          candidateId: candidate.id,
-          action: `Final selection proposed — ${parsed.data.employmentType}, ${parsed.data.proposedSalary}`,
-          fromStatus,
-          toStatus: 'FINAL_APPROVAL',
-          remarks: parsed.data.remarks ?? null,
-        },
-      }),
-    ]);
-  }
+  await setCandidateStatus(candidate.id, 'FINAL_APPROVAL', {
+    action: `Final selection proposed — ${parsed.data.employmentType}, ${parsed.data.proposedSalary}${autoApproved ? ' (auto-approved, no approval matrix)' : ` (routed: ${approvalMatrix.process})`}`,
+    remarks: parsed.data.remarks ?? null,
+  });
 
-  return NextResponse.json({ ...record, approvalMatrix: approvalMatrix ? { id: approvalMatrix.id, process: approvalMatrix.process } : null }, { status: 201 });
+  return NextResponse.json(
+    { ...record, approvalMatrix: approvalMatrix ? { id: approvalMatrix.id, process: approvalMatrix.process } : null, autoApproved },
+    { status: 201 },
+  );
 }

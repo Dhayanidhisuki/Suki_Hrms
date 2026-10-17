@@ -8,14 +8,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import LetterPdfActions from './LetterPdfActions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface TemplateOption { id: number; templateName: string; }
 
 interface OfferRow {
   id: number;
   offerNo: string;
   status: string;
+  /** Download link of the rendered letter in the Document Module; null until generated. */
+  generatedPdfUrl: string | null;
   proposedSalary: number;
   joiningDate: string | null;
   employmentType: string | null;
@@ -47,40 +50,45 @@ export default function OfferLetterTab() {
   const tabs = useStatusTabs(offers, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES });
   const f = useTableFilters(tabs.filtered, OFFER_FILTERS);
   const [loading, setLoading] = useState(true);
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Hand-off from the pipeline grid: ?candidateId= opens the generate form
+  // with the candidate preselected — unless they already have an offer, in
+  // which case the list (which shows its status) is what HR came for.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
-    candidateId: '', offerTemplateId: '', proposedSalary: '', joiningDate: '',
+    candidateId: preselect, offerTemplateId: '', proposedSalary: '', joiningDate: '',
     employmentType: 'Full-time', probationMonths: '6', remarks: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState<number | null>(null);
 
   const fetchOffers = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/recruitment/offer-letters?limit=50');
       const json = await res.json();
-      setOffers(json.data ?? []);
+      const list: OfferRow[] = json.data ?? [];
+      setOffers(list);
+      return list;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to fetch');
+      return [];
     } finally {
       setLoading(false);
     }
   }, [toast]);
 
   useEffect(() => {
-    fetchOffers();
-    Promise.all([
-      fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()),
-      fetch('/api/masters/offer-templates?limit=50').then((r) => r.json()),
-    ]).then(([cands, tpls]) => {
-      setCandidates(cands?.data ?? []);
-      setTemplates(tpls?.data ?? []);
+    fetchOffers().then((list) => {
+      if (preselect && !list.some((o) => String(o.candidate?.id) === preselect)) setFormOpen(true);
     });
-  }, [fetchOffers]);
+    fetch('/api/masters/offer-templates?limit=50')
+      .then((r) => r.json())
+      .then((tpls) => setTemplates(tpls?.data ?? []));
+  }, [fetchOffers, preselect]);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const templateOptions = templates.map((t) => ({ label: t.templateName, value: t.id }));
 
   const submit = async () => {
@@ -109,11 +117,32 @@ export default function OfferLetterTab() {
       if (!res.ok) throw new Error(json.error ?? 'Failed to generate');
       setFormOpen(false);
       setForm({ candidateId: '', offerTemplateId: '', proposedSalary: '', joiningDate: '', employmentType: 'Full-time', probationMonths: '6', remarks: '' });
+      if (json.pdfError) {
+        toast.error(`Offer ${json.offerNo} generated, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
+      } else {
+        toast.success(`Offer ${json.offerNo} generated — PDF filed against the candidate.`);
+      }
       fetchOffers();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to generate');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  /** Render (or re-render) the letter PDF from the OFFER_LETTER document template. */
+  const generatePdf = async (id: number) => {
+    setPdfBusy(id);
+    try {
+      const res = await fetch(`/api/recruitment/offer-letters/${id}/pdf`, { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'PDF generation failed');
+      toast.success(`PDF ready — ${json.referenceNo}`);
+      await fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'PDF generation failed');
+    } finally {
+      setPdfBusy(null);
     }
   };
 
@@ -186,7 +215,14 @@ export default function OfferLetterTab() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         renderRowActions={(row) => (
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
+            <LetterPdfActions
+              pdfUrl={row.generatedPdfUrl}
+              title={`Offer Letter ${row.offerNo}`}
+              onGenerate={() => generatePdf(row.id)}
+              generating={pdfBusy === row.id}
+              canGenerate={row.status !== 'Draft' && row.status !== 'Pending Offer'}
+            />
             {row.status === 'Generated' && (
               <button onClick={() => updateStatus(row.id, 'Sent')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Send</button>
             )}

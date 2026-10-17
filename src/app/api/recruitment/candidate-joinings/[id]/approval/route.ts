@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { joiningApprovalSchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 export async function POST(
   request: NextRequest,
@@ -46,15 +47,13 @@ export async function POST(
     }),
   ]);
 
-  // If approved, update candidate status to JOINING_APPROVED
+  // Approved → JOINING_APPROVED (next step: convert to employee).
+  // Rejected / Hold leave the stage alone; the joining row carries the outcome.
   if (parsed.data.action === 'Approved') {
-    const approvedStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'JOINING_APPROVED' } });
-    if (approvedStatus) {
-      await prisma.candidate.update({
-        where: { id: joining.candidateId },
-        data: { currentStatusId: approvedStatus.id },
-      });
-    }
+    await setCandidateStatus(joining.candidateId, 'JOINING_APPROVED', {
+      action: 'Joining approved',
+      remarks: parsed.data.remarks ?? null,
+    });
   }
 
   return NextResponse.json({ message: `Joining ${parsed.data.action}`, joining: record[0] });

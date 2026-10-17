@@ -286,6 +286,7 @@ model Company {
   permissionPolicy           PermissionPolicy?
   holidayMasters             HolidayMaster[]
   benefitRates               BenefitRateByEmployeeType[]
+  benefitRequests            BenefitRequest[]
   visitorGatePasses          VisitorGatePass[]
   gnrRecords                 GateNumberRegister[]
   grossSplitRules            GrossSplitRule[]
@@ -1049,6 +1050,7 @@ model User {
   candidateActivities    CandidateActivityLog[]  @relation("ActivityPerformedBy")
   offersCreated          OfferLetter[]           @relation("OfferCreatedBy")
   communicationsCreated  CommunicationLog[]      @relation("CommCreatedBy")
+  benefitRequestsDecided BenefitRequest[]        @relation("BenefitRequestDecidedBy")
 
   @@index([roleId])
   @@index([companyId])
@@ -1228,6 +1230,7 @@ model Employee {
   doubleMachineEntries       DoubleMachineEntry[]
   canteenTokens              CanteenToken[]
   petrolAllowanceEntries     PetrolAllowanceEntry[]
+  benefitRequests            BenefitRequest[]
   manualArrears              ManualArrear[]
   announcementReads          AnnouncementRead[]
   onDutyRequests             OnDutyRequest[]
@@ -2114,6 +2117,7 @@ model BenefitRateByEmployeeType {
   employeeType     EmployeeType      @relation(fields: [employeeTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   salaryComponent  SalaryComponent?  @relation(fields: [salaryComponentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   employeeBenefits EmployeeBenefit[]
+  benefitRequests  BenefitRequest[]
 
   @@unique([companyId, code])
   @@map("BenefitRateByEmployeeType")
@@ -2134,6 +2138,36 @@ model EmployeeBenefit {
   @@index([employeeId])
   @@index([benefitRateId])
   @@map("EmployeeBenefit")
+}
+
+// Employee-raised benefit enrolment request (ESS → My Benefits → "Request a
+// benefit"). HR decides it on Approvals → Benefit Requests (flow
+// BENEFIT_REQUEST). Approval creates / re-activates the EmployeeBenefit row
+// in the same transaction; rejection only records the remarks. One PENDING
+// request per (employee, benefitRate) at a time — enforced in the route.
+model BenefitRequest {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  employeeId      Int
+  benefitRateId   Int
+  reason          String    @db.NVarChar(500)
+  status          String    @default("PENDING") @db.NVarChar(20) // PENDING | APPROVED | REJECTED
+  requestedAt     DateTime  @default(now())
+  decidedAt       DateTime?
+  decidedByUserId Int?
+  decisionRemarks String?   @db.NVarChar(500)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  company     Company                   @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee    Employee                  @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  benefitRate BenefitRateByEmployeeType @relation(fields: [benefitRateId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decidedBy   User?                     @relation("BenefitRequestDecidedBy", fields: [decidedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([companyId, status])
+  @@index([employeeId])
+  @@index([benefitRateId])
+  @@map("BenefitRequest")
 }
 
 // PMS Incentive — BRD: monthly % entered jointly (50% company contribution,

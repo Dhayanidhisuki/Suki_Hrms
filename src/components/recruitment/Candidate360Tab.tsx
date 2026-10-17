@@ -7,9 +7,13 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useToast } from '@/components/ui';
+import { ArrowRight, PauseCircle, XCircle } from 'lucide-react';
+import { StatusBadge, Stepper, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import { STAGE_STEPS, completedStageKeys, isTerminalCode, nextStepFor, stageGroupFor } from './pipelineSteps';
+import { useStageActions } from './useStageActions';
 
 interface Candidate360 {
   id: number;
@@ -46,7 +50,7 @@ interface Candidate360 {
 }
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
-interface StatusOption { id: number; statusCode: string; statusName: string; color: string | null; }
+interface StatusOption { id: number; statusCode: string; statusName: string; color: string | null; stageCategory?: string; }
 
 const SUB_TABS = ['Overview', 'Personal', 'Application', 'Call', 'Interview', 'Evaluation', 'Documents', 'Offer', 'Joining', 'Activity'] as const;
 type SubTab = (typeof SUB_TABS)[number];
@@ -116,6 +120,11 @@ function Candidate360Inner() {
     }
   };
 
+  // Reject / Hold quick actions — same prompt + status POST as the pipeline grid.
+  const { reject, hold } = useStageActions(statuses, (_id, status) => {
+    setData((d) => d ? { ...d, currentStatus: { ...status, color: status.color ?? null, stageCategory: status.stageCategory ?? d.currentStatus?.stageCategory ?? '' } } : d);
+  });
+
   if (!selectedId) {
     return (
       <div className="max-w-xl space-y-4">
@@ -139,6 +148,13 @@ function Candidate360Inner() {
   if (!data) return null;
 
   const s = data.currentStatus;
+  const group = stageGroupFor(s?.statusCode, s?.stageCategory);
+  const terminal = isTerminalCode(s?.statusCode);
+  const done = s?.statusCode === 'EMPLOYEE_CREATED';
+  const next = nextStepFor(s?.statusCode, data.id, {
+    hasPendingInterview: (data.interviewSchedules ?? []).some((i) => i.status === 'Pending' || i.status === 'Scheduled'),
+    latestOfferStatus: data.offerLetters?.[0]?.status ?? null,
+  });
 
   return (
     <div className="space-y-4">
@@ -173,18 +189,74 @@ function Candidate360Inner() {
               {data.sourceChannel ? ` · ${data.sourceChannel.channelName}` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          {/* Next step + quick actions (BRD §5.18 header action buttons) */}
+          <div className="flex flex-wrap items-center gap-2">
+            {next && (
+              <div className="flex flex-col items-end">
+                <Link
+                  href={next.primary.href}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+                  style={{ backgroundColor: 'var(--primary)' }}
+                >
+                  {next.primary.label}
+                  <ArrowRight size={14} />
+                </Link>
+                {next.secondary && (
+                  <Link href={next.secondary.href} className="mt-1 text-[11px] hover:underline" style={{ color: 'var(--text-muted)' }}>
+                    or {next.secondary.label.toLowerCase()}
+                  </Link>
+                )}
+              </div>
+            )}
+            {!terminal && !done && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => hold(data)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition hover:bg-[var(--bg-hover)]"
+                  style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
+                >
+                  <PauseCircle size={14} /> Hold
+                </button>
+                <button
+                  type="button"
+                  onClick={() => reject(data)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition hover:bg-[var(--color-danger-bg)]"
+                  style={{ borderColor: 'var(--border-main)', color: 'var(--color-danger)' }}
+                >
+                  <XCircle size={14} /> Reject
+                </button>
+              </>
+            )}
             <select
-              className="rounded-lg border px-3 py-1.5 text-sm"
+              className="rounded-lg border px-3 py-2 text-sm"
               style={inputStyle}
               value={s?.id ?? ''}
-              onChange={(e) => updateStatus(Number(e.target.value))}
+              onChange={(e) => { if (e.target.value) updateStatus(Number(e.target.value)); }}
               disabled={statusUpdating}
+              aria-label="Change stage manually"
+              title="Change stage manually"
             >
-              <option value="">Set status...</option>
+              <option value="">Change stage…</option>
               {statuses.map((st) => <option key={st.id} value={st.id}>{st.statusName}</option>)}
             </select>
           </div>
+        </div>
+
+        {/* Pipeline position */}
+        <div className="mt-4 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
+          {terminal ? (
+            <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+              <StatusBadge tone="neutral" dot>{s?.statusName ?? 'Closed'}</StatusBadge>
+              <span>This candidate is out of the active pipeline. Use “Change stage” to reopen.</span>
+            </div>
+          ) : (
+            <Stepper
+              steps={STAGE_STEPS.map((g) => ({ key: g.key, label: g.label, short: g.short }))}
+              activeKey={group.key}
+              completedKeys={done ? STAGE_STEPS.map((g) => g.key) : completedStageKeys(group.key)}
+            />
+          )}
         </div>
       </div>
 

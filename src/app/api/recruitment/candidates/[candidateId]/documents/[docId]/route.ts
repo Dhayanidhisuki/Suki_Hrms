@@ -3,11 +3,16 @@
  *
  * PATCH /api/recruitment/candidates/:candidateId/documents/:docId
  *   { status: 'Verified' | 'Rejected' | 'Re-upload', remarks?: string }
+ *
+ * Stage effect: once every uploaded document is Verified the candidate moves
+ * DOCUMENT_VERIFICATION → DOCUMENTS_VERIFIED (ready for final selection); a
+ * later Rejected / Re-upload drops them back to DOCUMENT_VERIFICATION.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateDocumentVerifySchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 export async function PATCH(
   request: NextRequest,
@@ -51,6 +56,27 @@ export async function PATCH(
       remarks: parsed.data.remarks ?? null,
     },
   });
+
+  // Stage effect — only while the candidate is in the verification stage.
+  const candidate = await prisma.candidate.findUnique({
+    where: { id: cid },
+    select: { currentStatus: { select: { statusCode: true } } },
+  });
+  const code = candidate?.currentStatus?.statusCode;
+  if (code === 'DOCUMENT_VERIFICATION' || code === 'DOCUMENTS_VERIFIED') {
+    const docs = await prisma.candidateDocument.findMany({ where: { candidateId: cid }, select: { status: true } });
+    const allVerified = docs.length > 0 && docs.every((d) => d.status === 'Verified');
+    if (allVerified && code === 'DOCUMENT_VERIFICATION') {
+      await setCandidateStatus(cid, 'DOCUMENTS_VERIFIED', {
+        action: `All ${docs.length} document${docs.length === 1 ? '' : 's'} verified`,
+      });
+    } else if (!allVerified && code === 'DOCUMENTS_VERIFIED') {
+      await setCandidateStatus(cid, 'DOCUMENT_VERIFICATION', {
+        action: `Document ${parsed.data.status} — verification reopened`,
+        remarks: parsed.data.remarks ?? null,
+      });
+    }
+  }
 
   return NextResponse.json(record);
 }

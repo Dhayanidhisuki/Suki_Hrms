@@ -8,14 +8,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import LetterPdfActions from './LetterPdfActions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
-interface OfferOption { id: number; offerNo: string; candidate: { firstName: string; lastName: string } }
+interface OfferOption { id: number; offerNo: string; status?: string; candidate: { id?: number; firstName: string; lastName: string } }
 
 interface ApptRow {
   id: number;
   apptNo: string;
   status: string;
+  /** Download link of the rendered order in the Document Module; null until generated. */
+  generatedPdfUrl: string | null;
   candidate: { id: number; firstName: string; lastName: string; department?: { name: string } | null; designation?: { name: string } | null };
   offerLetter: { id: number; offerNo: string } | null;
   sentAt: string | null;
@@ -40,11 +43,15 @@ export default function AppointmentTab() {
   const tabs = useStatusTabs(records, getApptStatus, { statuses: APPT_STATUSES, tones: APPT_TONES });
   const f = useTableFilters(tabs.filtered, APPT_FILTERS);
   const [loading, setLoading] = useState(true);
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Hand-off from the pipeline grid: ?candidateId= opens the form with the
+  // candidate (and their accepted offer, when there is one) preselected.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [offers, setOffers] = useState<OfferOption[]>([]);
-  const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState({ candidateId: '', offerLetterId: '' });
+  const [formOpen, setFormOpen] = useState(Boolean(preselect));
+  const [form, setForm] = useState({ candidateId: preselect, offerLetterId: '' });
   const [submitting, setSubmitting] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState<number | null>(null);
 
   const fetchRecords = useCallback(async () => {
     setLoading(true);
@@ -61,11 +68,19 @@ export default function AppointmentTab() {
 
   useEffect(() => {
     fetchRecords();
-    fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
-    fetch('/api/recruitment/offer-letters?limit=50').then((r) => r.json()).then((j) => setOffers(j.data ?? []));
-  }, [fetchRecords]);
+    fetch('/api/recruitment/offer-letters?limit=50')
+      .then((r) => r.json())
+      .then((j) => {
+        const list: OfferOption[] = j.data ?? [];
+        setOffers(list);
+        if (preselect) {
+          const mine = list.filter((o) => String(o.candidate?.id) === preselect);
+          const pick = mine.find((o) => o.status === 'Accepted') ?? mine[0];
+          if (pick) setForm((f) => (f.offerLetterId ? f : { ...f, offerLetterId: String(pick.id) }));
+        }
+      });
+  }, [fetchRecords, preselect]);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const offerOptions = offers.filter((o) => o.candidate).map((o) => ({ label: `${o.offerNo} — ${o.candidate.firstName} ${o.candidate.lastName}`, value: o.id }));
 
   const submit = async () => {
@@ -83,11 +98,32 @@ export default function AppointmentTab() {
       if (!res.ok) throw new Error(json.error ?? 'Failed to generate');
       setFormOpen(false);
       setForm({ candidateId: '', offerLetterId: '' });
+      if (json.pdfError) {
+        toast.error(`Appointment ${json.apptNo} created, but the PDF failed: ${json.pdfError}. Use “Generate PDF” on the row to retry.`);
+      } else {
+        toast.success(`Appointment ${json.apptNo} created — PDF filed against the candidate.`);
+      }
       fetchRecords();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to generate');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  /** Render (or re-render) the order PDF from the APPOINTMENT_LETTER document template. */
+  const generatePdf = async (id: number) => {
+    setPdfBusy(id);
+    try {
+      const res = await fetch(`/api/recruitment/appointment-orders/${id}/pdf`, { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'PDF generation failed');
+      toast.success(`PDF ready — ${json.referenceNo}`);
+      await fetchRecords();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'PDF generation failed');
+    } finally {
+      setPdfBusy(null);
     }
   };
 
@@ -158,7 +194,13 @@ export default function AppointmentTab() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         renderRowActions={(row) => (
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
+            <LetterPdfActions
+              pdfUrl={row.generatedPdfUrl}
+              title={`Appointment Order ${row.apptNo}`}
+              onGenerate={() => generatePdf(row.id)}
+              generating={pdfBusy === row.id}
+            />
             {row.status === 'Draft' && (
               <button onClick={() => updateStatus(row.id, 'Sent')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Send</button>
             )}

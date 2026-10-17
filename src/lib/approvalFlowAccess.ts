@@ -61,6 +61,7 @@ const PENDING: Record<string, { model: string; where: Record<string, unknown>; u
   COMP_OFF: [{ model: 'compOffRequest', where: { status: 'pending' } }],
   OT_CONVERSION: [{ model: 'otConversionRequest', where: { status: 'pending' } }],
   SHIFT_CHANGE: [{ model: 'shiftChangeRequest', where: { status: 'pending' } }],
+  BENEFIT_REQUEST: [{ model: 'benefitRequest', where: { status: 'PENDING' } }],
   LOAN: [{ model: 'loan', where: { status: 'pending' } }],
   SALARY_REVISION: [{ model: 'salaryRevisionRequest', where: { status: { in: ['PENDING_MANAGER', 'PENDING_HR', 'PENDING_ADMIN', 'PENDING_APPROVER', 'HOLD'] } } }],
   OTHER_INCENTIVE: [{ model: 'doubleMachineIncentive', where: { status: { in: ['submitted', 'hold'] } } }],

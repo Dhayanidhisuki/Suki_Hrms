@@ -6,6 +6,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { appointmentOrderCreateSchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { renderAppointmentOrderPdf } from '@/lib/recruitment/letter-pdf';
 
 const APPT_SEQ_KEY = 'appointment-order';
 
@@ -75,20 +77,19 @@ export async function POST(request: NextRequest) {
     include,
   });
 
-  // Update candidate status to APPOINTMENT_DRAFT
-  const apptStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'APPOINTMENT_DRAFT' } });
-  if (apptStatus) {
-    await prisma.$transaction([
-      prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: apptStatus.id } }),
-      prisma.candidateActivityLog.create({
-        data: {
-          candidateId: candidate.id,
-          action: `Appointment order created — ${apptNo}`,
-          toStatus: 'APPOINTMENT_DRAFT',
-        },
-      }),
-    ]);
+  await setCandidateStatus(candidate.id, 'APPOINTMENT_DRAFT', {
+    action: `Appointment order created — ${apptNo}`,
+  });
+
+  // Render from the company's APPOINTMENT_LETTER document template. A render
+  // failure leaves the Draft in place; the tab offers "Generate PDF" to retry.
+  let generatedPdfUrl: string | null = null;
+  let pdfError: string | null = null;
+  try {
+    generatedPdfUrl = (await renderAppointmentOrderPdf(record.id, request)).pdfUrl;
+  } catch (err) {
+    pdfError = err instanceof Error ? err.message : 'PDF generation failed';
   }
 
-  return NextResponse.json(record, { status: 201 });
+  return NextResponse.json({ ...record, generatedPdfUrl, pdfError }, { status: 201 });
 }

@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { Camera, ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
 import { DataTable, FormModal, KPICard, OverlayModal, StatusBadge, PageHeader, Button, SearchableSelect, useToast, attendanceStatusTone, leaveStatusTone, toneColors, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
-import { computeAttendanceMetrics } from '@/lib/attendanceCalc';
+import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendanceCalc';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
@@ -22,6 +22,12 @@ const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
  * one marks it a manual override — the server then saves it verbatim instead
  * of recomputing it. */
 const METRIC_FIELDS = ['workingMinutes', 'lateMinutes', 'earlyOutMinutes', 'otMinutesCalculated'] as const;
+
+/** Statuses the punches themselves decide — the edit modal keeps these in
+ * step with the in/out times as HR keys them (a completed pair can't stay
+ * "Missing punch"; 3 worked hours is a half day, not Present). Every other
+ * status (On duty, Leave, Weekly off, …) is HR's call and is left alone. */
+const PUNCH_DERIVED_STATUSES = new Set(['Present', 'HalfDay', 'Absent', 'MissingPunch']);
 
 interface EmployeeOption {
   id: number;
@@ -309,6 +315,9 @@ export default function DailyAttendancePage() {
   // Minute fields the user typed into directly — saved verbatim, and they
   // opt out of the in/out-triggered recalc. Reset per modal open.
   const [manualFields, setManualFields] = useState<Set<string>>(new Set());
+  // True once HR picks a status by hand in the open modal — from then on a
+  // time edit must not overwrite their choice with the derived one.
+  const statusTouchedRef = useRef(false);
 
   const [whyRow, setWhyRow] = useState<AttendanceRow | null>(null);
   const [whyLoading, setWhyLoading] = useState(false);
@@ -505,10 +514,13 @@ export default function DailyAttendancePage() {
   ];
 
   /**
-   * Live metric recalc for the form: editing In/Out/Shift recomputes the
-   * four minute fields with the same helper the server uses — except fields
+   * Live recalc for the form: editing In/Out/Shift recomputes the four
+   * minute fields with the same helper the server uses — except fields
    * flagged manual, which keep the typed value. Typing into a metric field
-   * flags it manual.
+   * flags it manual. The Status follows the punches too, while it's one the
+   * punches decide (see PUNCH_DERIVED_STATUSES) and HR hasn't picked one by
+   * hand: both punches → Present / Half day / Absent by worked minutes
+   * (same threshold as biometric sync), one punch → Missing punch.
    */
   const handleAttendanceFieldChange = useCallback(
     (
@@ -516,33 +528,50 @@ export default function DailyAttendancePage() {
       _value: string | number | boolean,
       values: Record<string, string | number | boolean | undefined>
     ) => {
+      if (name === 'status') {
+        statusTouchedRef.current = true;
+        return;
+      }
       if ((METRIC_FIELDS as readonly string[]).includes(name)) {
         setManualFields((prev) => new Set(prev).add(name));
         return;
       }
       if (name !== 'inTime' && name !== 'outTime' && name !== 'shiftMasterId') return;
+      const autoStatus = !statusTouchedRef.current && PUNCH_DERIVED_STATUSES.has(String(values.status ?? ''));
       const sm = shiftMasters.find((s) => s.id === Number(values.shiftMasterId));
       const inT = values.inTime ? String(values.inTime) : '';
       const outT = values.outTime ? String(values.outTime) : '';
-      if (!inT || !outT) return;
+      if (!inT || !outT) {
+        // One punch without the other is a missing punch, whatever the day
+        // read before. Neither punch says nothing — HR may be marking a
+        // punch-less Present/Absent on purpose.
+        return autoStatus && (inT || outT) ? { status: 'MissingPunch' } : undefined;
+      }
+      const patch: Record<string, number | string> = {};
       if (!sm) {
         // No shift to measure late/early/OT against — but working minutes
         // (out - in, overnight-aware) still compute.
-        if (manualFields.has('workingMinutes')) return;
-        const [ih, im] = inT.split(':').map(Number);
-        const [oh, om] = outT.split(':').map(Number);
-        let w = oh * 60 + om - (ih * 60 + im);
-        if (w < 0) w += 24 * 60;
-        return { workingMinutes: Math.max(0, w) };
+        if (!manualFields.has('workingMinutes')) {
+          const [ih, im] = inT.split(':').map(Number);
+          const [oh, om] = outT.split(':').map(Number);
+          let w = oh * 60 + om - (ih * 60 + im);
+          if (w < 0) w += 24 * 60;
+          patch.workingMinutes = Math.max(0, w);
+        }
+      } else {
+        const computed = computeAttendanceMetrics(
+          `${date}T${inT}:00.000Z`,
+          `${date}T${outT}:00.000Z`,
+          { startTime: sm.startTime, endTime: sm.endTime, graceMinutes: sm.graceMinutes }
+        );
+        for (const k of METRIC_FIELDS) if (!manualFields.has(k)) patch[k] = computed[k];
       }
-      const computed = computeAttendanceMetrics(
-        `${date}T${inT}:00.000Z`,
-        `${date}T${outT}:00.000Z`,
-        { startTime: sm.startTime, endTime: sm.endTime, graceMinutes: sm.graceMinutes }
-      );
-      const patch: Record<string, number> = {};
-      for (const k of METRIC_FIELDS) if (!manualFields.has(k)) patch[k] = computed[k];
-      return patch;
+      if (autoStatus) {
+        // A hand-typed Working Minutes is authoritative for the status too.
+        const worked = patch.workingMinutes ?? values.workingMinutes;
+        patch.status = deriveAttendanceStatus(Number(worked) || 0);
+      }
+      return Object.keys(patch).length ? patch : undefined;
     },
     [shiftMasters, date, manualFields]
   );
@@ -550,6 +579,7 @@ export default function DailyAttendancePage() {
   const handleAdd = () => {
     setEditingRow(null);
     setManualFields(new Set());
+    statusTouchedRef.current = false;
     setInitialValues({ date, status: 'Present', workingMinutes: 0, lateMinutes: 0, earlyOutMinutes: 0, otMinutesCalculated: 0 });
     setModalOpen(true);
   };
@@ -565,6 +595,7 @@ export default function DailyAttendancePage() {
     // the next save instead of silently persisting.
     const isManualRow = !!row.metricsManual;
     setManualFields(isManualRow ? new Set(METRIC_FIELDS) : new Set());
+    statusTouchedRef.current = false;
     const fresh =
       !isManualRow && inT && outT && sm
         ? computeAttendanceMetrics(
@@ -573,12 +604,18 @@ export default function DailyAttendancePage() {
             { startTime: sm.startTime, endTime: sm.endTime, graceMinutes: sm.graceMinutes }
           )
         : null;
+    // A stored "Missing punch" that in fact has both punches (an out-punch
+    // added without the status being updated) can't be right — open it on
+    // the status those punches imply, so the next save heals it.
+    const workedMinutes = fresh?.workingMinutes ?? row.workingMinutes;
+    const healedStatus =
+      row.status === 'MissingPunch' && inT && outT ? deriveAttendanceStatus(workedMinutes) : row.status;
     setInitialValues({
       employeeId: row.employeeId,
       shiftMasterId: row.shiftMaster?.id ?? '',
       // 'NoRecord' isn't a real pickable status (see STATUS_OPTIONS) — default
       // a placeholder row to 'Present' same as a brand-new mark.
-      status: row.status === 'NoRecord' ? 'Present' : row.status,
+      status: healedStatus === 'NoRecord' ? 'Present' : healedStatus,
       inTime: inT,
       outTime: outT,
       workingMinutes: fresh?.workingMinutes ?? row.workingMinutes,

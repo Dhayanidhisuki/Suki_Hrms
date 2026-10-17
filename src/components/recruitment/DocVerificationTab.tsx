@@ -6,8 +6,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface DocTypeOption { id: number; documentName: string; documentCode: string; }
 
 interface DocRow {
@@ -23,9 +23,11 @@ interface DocRow {
 
 export default function DocVerificationTab() {
   const toast = useToast();
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Preselected when the pipeline grid hands off with ?candidateId=.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [docTypes, setDocTypes] = useState<DocTypeOption[]>([]);
-  const [selectedCandidate, setSelectedCandidate] = useState('');
+  const [selectedCandidate, setSelectedCandidate] = useState(preselect);
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -36,13 +38,9 @@ export default function DocVerificationTab() {
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    Promise.all([
-      fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()),
-      fetch('/api/masters/document-types?limit=50').then((r) => r.json()),
-    ]).then(([cands, dtypes]) => {
-      setCandidates(cands?.data ?? []);
-      setDocTypes(dtypes?.data ?? []);
-    });
+    fetch('/api/masters/document-types?limit=50')
+      .then((r) => r.json())
+      .then((dtypes) => setDocTypes(dtypes?.data ?? []));
   }, []);
 
   const fetchDocs = useCallback(async () => {
@@ -61,7 +59,6 @@ export default function DocVerificationTab() {
 
   useEffect(() => { fetchDocs(); }, [fetchDocs]);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const docTypeOptions = docTypes.map((d) => ({ label: `${d.documentCode} — ${d.documentName}`, value: d.id }));
 
   const upload = async () => {

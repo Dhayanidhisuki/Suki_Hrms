@@ -53,9 +53,11 @@ import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
 import type { BiometricAttendanceImport } from '@prisma/client';
 import { getFreeHoursPerMonthForEmployee } from './permissionPolicy';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
-import { parseShiftTime } from './attendanceCalc';
+import { parseShiftTime, HALF_DAY_THRESHOLD_MINUTES } from './attendanceCalc';
 
-const HALF_DAY_THRESHOLD_HOURS = 7; // documented guess — see plan; only used when no in/out punch exists
+// Shared with the Daily Attendance edit modal's live status suggestion —
+// one threshold, so a hand-corrected day lands on the same status a sync would.
+const HALF_DAY_THRESHOLD_HOURS = HALF_DAY_THRESHOLD_MINUTES / 60;
 const FALLBACK_STANDARD_SHIFT_MINUTES = 8 * 60; // used only when the employee has no shift assigned at all
 
 interface ShiftInfo {

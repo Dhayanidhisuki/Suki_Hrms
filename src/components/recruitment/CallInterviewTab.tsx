@@ -4,11 +4,10 @@
 
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Checkbox, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
-
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; mobile: string; }
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
@@ -26,8 +25,10 @@ const OUTCOMES = [
 
 export default function CallInterviewTab() {
   const toast = useToast();
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
-  const [selectedCandidate, setSelectedCandidate] = useState('');
+  // Preselected when the pipeline grid hands off with ?candidateId=.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
+  const [selectedCandidate, setSelectedCandidate] = useState(preselect);
   const [form, setForm] = useState({
     callDate: new Date().toISOString().slice(0, 10),
     callTime: '',
@@ -40,21 +41,6 @@ export default function CallInterviewTab() {
     nextAction: '',
   });
   const [submitting, setSubmitting] = useState(false);
-
-  const fetchCandidates = useCallback(async (search: string) => {
-    const params = new URLSearchParams({ limit: '20' });
-    if (search) params.set('search', search);
-    const res = await fetch(`/api/recruitment/candidates?${params}`);
-    const json = await res.json();
-    setCandidates(json.data ?? []);
-  }, []);
-
-  useEffect(() => { fetchCandidates(''); }, [fetchCandidates]);
-
-  const candidateOptions = candidates.map((c) => ({
-    label: `${c.applicationNo} — ${c.firstName} ${c.lastName} (${c.mobile})`,
-    value: c.id,
-  }));
 
   const submit = async () => {
     if (!selectedCandidate) { toast.error('Select a candidate'); return; }

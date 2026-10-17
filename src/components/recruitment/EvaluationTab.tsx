@@ -10,6 +10,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import { useCandidateIdParam } from './useCandidateOptions';
 
 interface CriteriaItem {
   criteriaId: number;
@@ -44,7 +45,7 @@ interface EvalData {
   summary: { result: string; weightedScore: number; recommendation: string; strengths: string; weaknesses: string; finalRemarks: string } | null;
 }
 
-interface ScheduleOption { id: number; candidate: { firstName: string; lastName: string }; interviewLevel: { levelName: string }; scheduledDate: string }
+interface ScheduleOption { id: number; candidate: { firstName: string; lastName: string }; interviewLevel: { levelName: string }; scheduledDate: string; status?: string; evaluationSummary?: { result: string } | null }
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
@@ -62,6 +63,9 @@ function EvaluationInner() {
   const searchParams = useSearchParams();
   const toast = useToast();
   const scheduleIdParam = searchParams.get('scheduleId') ?? '';
+  // Hand-off from the pipeline grid: ?candidateId= narrows the picker to that
+  // candidate's interviews and auto-selects the latest one still unscored.
+  const candidateIdParam = useCandidateIdParam();
 
   const [scheduleId, setScheduleId] = useState(scheduleIdParam);
   const [schedules, setSchedules] = useState<ScheduleOption[]>([]);
@@ -77,8 +81,19 @@ function EvaluationInner() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetch('/api/recruitment/interview-schedules?limit=50').then((r) => r.json()).then((j) => setSchedules(j.data ?? []));
-  }, []);
+    const params = new URLSearchParams({ limit: '50' });
+    if (candidateIdParam) params.set('candidateId', candidateIdParam);
+    fetch(`/api/recruitment/interview-schedules?${params}`)
+      .then((r) => r.json())
+      .then((j) => {
+        const list: ScheduleOption[] = j.data ?? [];
+        setSchedules(list);
+        if (candidateIdParam && !scheduleIdParam && list.length) {
+          const pending = list.find((s) => !s.evaluationSummary && s.status !== 'Cancelled');
+          setScheduleId(String((pending ?? list[0]).id));
+        }
+      });
+  }, [candidateIdParam, scheduleIdParam]);
 
   const fetchData = async (id: string) => {
     if (!id) { setData(null); return; }
@@ -130,7 +145,11 @@ function EvaluationInner() {
       weighted += (score / c.maxScore) * weight;
       totalWeight += weight;
     }
-    const normalized = totalWeight > 0 ? (weighted / totalWeight) * 100 : 0;
+    // No weightages configured → plain average, matching the API's fallback.
+    const normalized =
+      totalWeight > 0
+        ? (weighted / totalWeight) * 100
+        : (data.criteria.reduce((sum, c) => sum + (scores[c.criteriaId] ?? 0) / (c.maxScore || 1), 0) / data.criteria.length) * 100;
     const passing = data.criteria[0]?.passingScore ?? 70;
     const result = normalized >= passing ? 'Pass' : 'Fail';
     return { weighted: normalized, passing, result };
@@ -173,7 +192,7 @@ function EvaluationInner() {
   };
 
   const scheduleOptions = schedules.map((s) => ({
-    label: `#${s.id} — ${s.candidate?.firstName} ${s.candidate?.lastName} (${s.interviewLevel?.levelName ?? ''}, ${new Date(s.scheduledDate).toLocaleDateString()})`,
+    label: `#${s.id} — ${s.candidate?.firstName} ${s.candidate?.lastName} (${s.interviewLevel?.levelName ?? ''}, ${new Date(s.scheduledDate).toLocaleDateString()})${s.evaluationSummary ? ` · ${s.evaluationSummary.result}` : ''}`,
     value: s.id,
   }));
 
@@ -182,6 +201,11 @@ function EvaluationInner() {
       <div className="max-w-md">
         <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Select Interview Schedule</label>
         <SearchableSelect value={scheduleId} options={scheduleOptions} onChange={(v) => setScheduleId(String(v))} placeholder="Search by candidate or schedule..." />
+        {candidateIdParam && schedules.length === 0 && (
+          <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+            No interview is scheduled for this candidate yet — schedule one first.
+          </p>
+        )}
       </div>
 
       {loading && <div className="p-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading scorecard...</div>}

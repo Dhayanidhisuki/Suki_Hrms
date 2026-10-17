@@ -1,14 +1,17 @@
 /**
  * Employee Self Service — My Benefits. Self-service: always the logged-in
- * user's own benefit enrolments, resolved server-side. Read-only — HR owns
- * enrolment, and the company-wide view lives on /workforce/benefits.
+ * user's own benefit enrolments, resolved server-side. HR owns enrolment —
+ * the employee asks for a component with "Request a benefit" and HR decides
+ * it on Approvals → Benefit Requests; approval enrols them. The company-wide
+ * view lives on /workforce/benefits.
  */
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus } from 'lucide-react';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
-import { KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
+import { Button, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface MyBenefit {
   id: number;
@@ -42,6 +45,44 @@ interface PetrolState {
   entries: PetrolEntry[];
 }
 
+interface RequestableComponent {
+  id: number;
+  code: string;
+  name: string;
+  amount: number;
+  calcMode: 'MONTHLY' | 'PER_UNIT' | 'PETROL_KM';
+  costPerUnit: number | null;
+  unitLabel: string | null;
+  employeeType: string | null;
+  /** A request for this component is already waiting with HR. */
+  pending: boolean;
+}
+
+interface BenefitRequestRow {
+  id: number;
+  benefitRateId: number;
+  code: string;
+  name: string;
+  amount: number;
+  calcMode: 'MONTHLY' | 'PER_UNIT' | 'PETROL_KM';
+  costPerUnit: number | null;
+  unitLabel: string | null;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  requestedAt: string;
+  decidedAt: string | null;
+  decisionRemarks: string | null;
+}
+
+interface RequestsState {
+  hasEmployeeType: boolean;
+  components: RequestableComponent[];
+  requests: BenefitRequestRow[];
+}
+
+const REQUEST_TONE: Record<string, BadgeTone> = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger' };
+const REQUEST_LABEL: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected' };
+
 const NO_ENTRIES: PetrolEntry[] = [];
 const PETROL_FILTER_DEFS: FilterDef<PetrolEntry>[] = [
   { key: 'month', label: 'Months', get: (e) => monthKey(e.travelDate), format: formatMonthKey, sort: 'desc' },
@@ -52,10 +93,34 @@ const PETROL_FILTER_DEFS: FilterDef<PetrolEntry>[] = [
 const money = (v: number) =>
   v.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 
+/** "₹1,500/mo", "₹120 / litre" or "Per KM" — the same wording as the enrolled cards. */
+const rateLabel = (b: { calcMode: string; amount: number; costPerUnit: number | null; unitLabel: string | null }) =>
+  b.calcMode === 'PER_UNIT'
+    ? `${money(b.costPerUnit ?? 0)} / ${b.unitLabel ?? 'unit'}`
+    : b.calcMode === 'PETROL_KM'
+      ? 'Per KM'
+      : `${money(b.amount)}/mo`;
+
+const whenDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
 export default function EssBenefitsPage() {
   const [benefits, setBenefits] = useState<MyBenefit[]>([]);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+
+  const [requests, setRequests] = useState<RequestsState | null>(null);
+  const [requestOpen, setRequestOpen] = useState(false);
+
+  const fetchRequests = useCallback(async () => {
+    try {
+      const res = await fetch('/api/workforce/my-benefits/requests');
+      if (!res.ok) return; // the request section is optional — stay silent if it fails
+      setRequests(await res.json());
+    } catch {
+      /* optional section */
+    }
+  }, []);
 
   const [petrol, setPetrol] = useState<PetrolState | null>(null);
   const [vehicleType, setVehicleType] = useState<'BIKE' | 'CAR'>('BIKE');
@@ -63,7 +128,7 @@ export default function EssBenefitsPage() {
   const [km, setKm] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchPetrol = async () => {
+  const fetchPetrol = useCallback(async () => {
     try {
       const res = await fetch('/api/workforce/my-benefits/petrol');
       if (!res.ok) return; // petrol section is optional — stay silent if it fails
@@ -71,30 +136,118 @@ export default function EssBenefitsPage() {
     } catch {
       /* optional section */
     }
-  };
+  }, []);
 
-  useEffect(() => {
-    const fetchBenefits = async () => {
-      setLoading(true);
-      try {
-        const res = await fetch('/api/workforce/my-benefits');
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error ?? 'Failed to load benefits');
-        }
-        const json: { data: MyBenefit[] } = await res.json();
-        setBenefits(json.data ?? []);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Failed to load benefits');
-      } finally {
-        setLoading(false);
+  const fetchBenefits = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/workforce/my-benefits');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error ?? 'Failed to load benefits');
       }
-    };
-    fetchBenefits();
-    fetchPetrol();
+      const json: { data: MyBenefit[] } = await res.json();
+      setBenefits(json.data ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load benefits');
+    } finally {
+      setLoading(false);
+    }
   }, [toast]);
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void fetchBenefits();
+      void fetchPetrol();
+      void fetchRequests();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [fetchBenefits, fetchPetrol, fetchRequests]);
+
   const petrolFilters = useTableFilters(petrol?.entries ?? NO_ENTRIES, PETROL_FILTER_DEFS);
+
+  // ── Request a benefit ──────────────────────────────────────────────────
+  const requestable = useMemo(() => requests?.components ?? [], [requests]);
+  const canRequest = requestable.some((c) => !c.pending);
+  const requestFields = useMemo<FieldDef[]>(
+    () => [
+      {
+        name: 'benefitRateId',
+        label: 'Benefit component',
+        type: 'select',
+        required: true,
+        span: 'full',
+        options: requestable.map((c) => ({
+          value: c.id,
+          label: `${c.name} (${c.code}) — ${rateLabel(c)}${c.pending ? ' · request pending' : ''}`,
+        })),
+        helpText: 'Only components set for your employee type that you are not already enrolled in.',
+      },
+      {
+        name: 'reason',
+        label: 'Reason',
+        type: 'textarea',
+        required: true,
+        maxLength: 500,
+        placeholder: 'Why do you need this benefit?',
+      },
+    ],
+    [requestable],
+  );
+
+  const submitRequest = async (values: Record<string, string | number | boolean>) => {
+    const benefitRateId = Number(values.benefitRateId);
+    const picked = requestable.find((c) => c.id === benefitRateId);
+    if (picked?.pending) throw new Error(`Your request for ${picked.name} is still pending with HR`);
+    const res = await fetch('/api/workforce/my-benefits/requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ benefitRateId, reason: String(values.reason ?? '').trim() }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error ?? 'Failed to submit request');
+    toast.success(`Request sent to HR — ${picked?.name ?? 'benefit'} is pending approval`);
+    await fetchRequests();
+  };
+
+  const requestColumns: Column<BenefitRequestRow>[] = [
+    {
+      key: 'name',
+      label: 'Component',
+      render: (r) => (
+        <div className="leading-tight">
+          <div className="font-medium" style={{ color: 'var(--text-primary)' }}>{r.name}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.code} · {rateLabel(r)}</div>
+        </div>
+      ),
+    },
+    { key: 'requestedAt', label: 'Requested', render: (r) => <span className="tabular-nums">{whenDate(r.requestedAt)}</span> },
+    { key: 'reason', label: 'Reason', className: 'min-w-[18rem]', render: (r) => <span className="line-clamp-2 block w-72 whitespace-normal" title={r.reason}>{r.reason}</span> },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => (
+        <StatusBadge tone={REQUEST_TONE[r.status] ?? 'neutral'} dot>{REQUEST_LABEL[r.status] ?? r.status}</StatusBadge>
+      ),
+    },
+    {
+      key: 'decision',
+      label: 'HR decision',
+      render: (r) =>
+        r.status === 'PENDING' ? (
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Awaiting HR</span>
+        ) : (
+          <div className="leading-tight">
+            <div className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{whenDate(r.decidedAt)}</div>
+            {r.decisionRemarks ? (
+              <div className="text-xs" style={{ color: r.status === 'REJECTED' ? 'var(--color-danger)' : 'var(--text-muted)' }}>“{r.decisionRemarks}”</div>
+            ) : (
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{r.status === 'APPROVED' ? 'Enrolled' : '—'}</div>
+            )}
+          </div>
+        ),
+    },
+  ];
 
   const rateForVehicle = petrol?.benefit
     ? vehicleType === 'CAR'
@@ -137,7 +290,29 @@ export default function EssBenefitsPage() {
       <PageHeader
         eyebrow="Self Service"
         title="My Benefits"
-        description="The benefit components you are currently enrolled in. Enrolment is managed by HR."
+        description="The benefit components you are currently enrolled in. Ask HR for another with “Request a benefit” — approval enrols you."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            disabled={!requests || !canRequest}
+            title={
+              !requests
+                ? undefined
+                : !requests.hasEmployeeType
+                  ? 'Your employee type is not on record — contact HR'
+                  : requestable.length === 0
+                    ? 'You are enrolled in every component available for your employee type'
+                    : !canRequest
+                      ? 'Your requests for the remaining components are pending with HR'
+                      : undefined
+            }
+            onClick={() => setRequestOpen(true)}
+          >
+            Request a benefit
+          </Button>
+        }
       />
 
       {loading ? (
@@ -149,7 +324,8 @@ export default function EssBenefitsPage() {
           className="card p-6 text-center text-sm"
           style={{ color: 'var(--text-muted)' }}
         >
-          You are not enrolled in any benefits yet. Contact HR if you think this is wrong.
+          You are not enrolled in any benefits yet.{' '}
+          {canRequest ? 'Use “Request a benefit” to ask HR for one.' : 'Contact HR if you think this is wrong.'}
         </div>
       ) : (
         <>
@@ -213,6 +389,32 @@ export default function EssBenefitsPage() {
           </div>
         </>
       )}
+
+      {requests && (requests.requests.length > 0 || requestable.length > 0) && (
+        <SectionCard
+          title="My Benefit Requests"
+          description="Components you have asked HR for. An approved request enrols you; a rejection shows HR's remark."
+          count={requests.requests.length || undefined}
+          flush
+        >
+          <DataTable
+            variant="card"
+            columns={requestColumns}
+            data={requests.requests}
+            emptyMessage="You have not requested any benefit yet."
+          />
+        </SectionCard>
+      )}
+
+      <FormModal
+        title="Request a benefit"
+        fields={requestFields}
+        initialValues={{}}
+        isOpen={requestOpen}
+        onClose={() => setRequestOpen(false)}
+        onSubmit={submitRequest}
+        submitLabel="Send to HR"
+      />
 
       {petrol?.eligible && (
         <SectionCard title="Petrol Expense" description="Claim fuel allowance for work travel — approved entries are paid via the PETROL salary component.">

@@ -5,11 +5,10 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface ChecklistItem {
   id: number;
   status: string;
@@ -38,10 +37,11 @@ export default function JoiningTab() {
 }
 
 function JoiningInner() {
-  const searchParams = useSearchParams();
   const toast = useToast();
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
-  const [selectedCandidate, setSelectedCandidate] = useState(searchParams.get('candidateId') ?? '');
+  // Preselected when the pipeline grid hands off with ?candidateId=.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
+  const [selectedCandidate, setSelectedCandidate] = useState(preselect);
   const [joinings, setJoinings] = useState<JoiningRow[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -52,12 +52,6 @@ function JoiningInner() {
   const [companyId, setCompanyId] = useState('1');
   const [employeeCode, setEmployeeCode] = useState('');
   const [pushing, setPushing] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
-  }, []);
-
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
 
   const fetchJoinings = useCallback(async () => {
     if (!selectedCandidate) { setJoinings([]); setChecklist([]); return; }
