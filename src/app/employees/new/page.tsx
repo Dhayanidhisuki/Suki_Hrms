@@ -101,6 +101,7 @@ export default function NewEmployeePage() {
   const [designations, setDesignations] = useState<OptionList>([]);
   const [employeeTypes, setEmployeeTypes] = useState<OptionList>([]);
   const [categories, setCategories] = useState<OptionList>([]);
+  const [subCategories, setSubCategories] = useState<OptionList>([]);
   const [grades, setGrades] = useState<OptionList>([]);
   const [levels, setLevels] = useState<OptionList>([]);
   const [units, setUnits] = useState<OptionList>([]);
@@ -127,7 +128,8 @@ export default function NewEmployeePage() {
       fetchAllMaster('shift-masters'),
       fetchAllMaster('shift-rotation-plans'),
       fetchEmployeeRefs(),
-    ]).then(([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs]) => {
+      fetchAllMaster('sub-categories'),
+    ]).then(([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, subCat]) => {
       setCompanies(co);
       setDepartments(dept);
       setSubDepartments(subDept);
@@ -140,6 +142,7 @@ export default function NewEmployeePage() {
       setShiftMasters(shiftM);
       setShiftRotationPlans(shiftR);
       setReportingManagers(mgrs);
+      setSubCategories(subCat);
 
       // Default to the only company when there's exactly one (common case).
       if (co.length === 1) {
@@ -193,12 +196,12 @@ export default function NewEmployeePage() {
       buildBasicFields(
         {
           companies, units, departments, subDepartments, designations,
-          employeeTypes, categories, grades, levels, shiftMasters, shiftRotationPlans,
+          employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans,
           reportingManagers,
         },
         values
       ),
-    [companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels, shiftMasters, shiftRotationPlans, reportingManagers, values]
+    [companies, units, departments, subDepartments, designations, employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans, reportingManagers, values]
   );
 
   const fieldsByStep: FieldDef[][] = useMemo(

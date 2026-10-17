@@ -72,16 +72,9 @@ export const siteSchema = z.object({
 // Code is server-generated for these two (ET001.../CAT001...) — the admin
 // never types it, so it's optional on the wire and ignored if sent.
 export const employeeTypeSchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
-export const categorySchema = simpleMasterSchema.extend({
-  code: z.string().max(20).optional(),
-  // Sub-category names maintained with the category (Masters > Categories).
-  subCategories: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
-});
-// Sub-category under a Category (migration 20261017120000). Code is server-generated (SUB001…).
-export const subCategorySchema = simpleMasterSchema.extend({
-  code: z.string().max(20).optional(),
-  categoryId: z.coerce.number().int().positive(),
-});
+export const categorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
+// Sub Category — independent simple master (migration 20261017120000). Code is server-generated (SUB001…).
+export const subCategorySchema = simpleMasterSchema.extend({ code: z.string().max(20).optional() });
 // Grade is defined under a Designation (migration 000022).
 // Code is server-generated (GRD001…) like employee-types/categories.
 export const gradeSchema = simpleMasterSchema.extend({
