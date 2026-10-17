@@ -53,6 +53,7 @@ export default function CostCentresPage() {
         mastersGroup="org"
         addLabel="Add Cost Centre"
         codeLabel="CC Code"
+        nameLabel="Cost Centre Name"
         extraFields={extraFields}
         filterColumns={FILTER_COLUMNS}
         extraColumns={[
