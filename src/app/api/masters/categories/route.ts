@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { categorySchema } from '@/lib/validations/master';
 import { nextSequentialCode } from '@/lib/master-code';
+import { SUB_CATEGORIES, uniqueNames } from '@/lib/sub-categories';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
   };
 
   const [data, total] = await Promise.all([
-    prisma.category.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: { createdAt: 'desc' } }),
+    prisma.category.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: { createdAt: 'desc' }, include: { subCategories: SUB_CATEGORIES } }),
     prisma.category.count({ where }),
   ]);
 
@@ -42,6 +43,10 @@ export async function POST(request: NextRequest) {
   const existing = await prisma.category.findMany({ select: { code: true } });
   const code = nextSequentialCode(existing.map((c) => c.code), 'CAT');
 
-  const record = await prisma.category.create({ data: { ...parsed.data, code } });
+  const { subCategories, ...fields } = parsed.data;
+  const record = await prisma.category.create({
+    data: { ...fields, code, subCategories: { create: uniqueNames(subCategories).map((name) => ({ name })) } },
+    include: { subCategories: SUB_CATEGORIES },
+  });
   return NextResponse.json(record, { status: 201 });
 }

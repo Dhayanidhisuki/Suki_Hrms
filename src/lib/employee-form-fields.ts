@@ -7,7 +7,34 @@
 
 import type { FieldDef } from '@/components/ui';
 
-export type OptionList = { id: number; name: string; gradeId?: number | null }[];
+export type OptionList = {
+  id: number;
+  name: string;
+  gradeId?: number | null;
+  /** Category rows carry their sub-categories (Masters > Categories) for the Subcategory dropdown. */
+  subCategories?: { id: number; name: string }[];
+}[];
+
+/**
+ * Sub-categories are maintained under a Category. With a category chosen,
+ * offer that category's list; with none chosen, every category's list. The
+ * employee's current value stays selectable even when it is no longer (or
+ * never was) in the master — older records hold free-typed text.
+ */
+export function subCategoryOptions(
+  categories: OptionList,
+  categoryId: string | number | boolean | undefined,
+  current: string | number | boolean | undefined
+): { label: string; value: string }[] {
+  const id = categoryId === undefined || categoryId === '' ? undefined : Number(categoryId);
+  const source = id ? categories.filter((c) => c.id === id) : categories;
+  const names = new Map<string, string>();
+  for (const c of source) for (const sub of c.subCategories ?? []) names.set(sub.name.toLowerCase(), sub.name);
+  const options = [...names.values()].sort((a, b) => a.localeCompare(b)).map((name) => ({ label: name, value: name }));
+  const cur = typeof current === 'string' ? current.trim() : '';
+  if (cur && !names.has(cur.toLowerCase())) options.push({ label: cur + ' (not in master)', value: cur });
+  return options;
+}
 
 /**
  * Levels belong to a Grade (Level.gradeId). Given the grade currently chosen
@@ -94,6 +121,8 @@ export function buildBasicFields(
 ): FieldDef[] {
   const levelOptions = toOptions(levelsForGrade(opts.levels, values?.gradeId));
   const gradeChosen = values?.gradeId !== undefined && values?.gradeId !== '';
+  const subCategoryOpts = subCategoryOptions(opts.categories, values?.categoryId, values?.subCategory);
+  const categoryChosen = values?.categoryId !== undefined && values?.categoryId !== '';
   return [
     {
       name: 'title',
@@ -125,7 +154,13 @@ export function buildBasicFields(
     { name: 'designationId', label: 'Designation', type: 'select', required: true, options: toOptions(opts.designations) },
     { name: 'employeeTypeId', label: 'Employee Type', type: 'select', required: true, options: toOptions(opts.employeeTypes) },
     { name: 'categoryId', label: 'Category', type: 'select', options: toOptions(opts.categories) },
-    { name: 'subCategory', label: 'Subcategory', type: 'text' },
+    {
+      name: 'subCategory',
+      label: 'Subcategory',
+      type: 'select',
+      options: subCategoryOpts,
+      helpText: categoryChosen ? 'Sub-categories under the selected Category.' : 'Choose a Category to narrow the list — maintained on Masters > Categories.',
+    },
     { name: 'gradeId', label: 'Grade', type: 'select', options: toOptions(opts.grades) },
     {
       name: 'levelId',
@@ -355,6 +390,10 @@ export function applyEmployeeFieldChange(
   // Level belongs to Grade — changing the grade invalidates the chosen level.
   if (name === 'gradeId' && String(value) !== String(values.gradeId ?? '')) {
     next.levelId = undefined;
+  }
+  // Subcategory belongs to Category — changing the category clears it.
+  if (name === 'categoryId' && String(value) !== String(values.categoryId ?? '')) {
+    next.subCategory = undefined;
   }
 
   if (name === 'joinDate' || name === 'probationPeriodMonths') {
