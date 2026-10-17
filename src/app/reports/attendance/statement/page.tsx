@@ -196,7 +196,7 @@ export default function AttendanceStatementReportPage() {
               />
             </div>
             <div className="w-24">
-              <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" />
+              <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control" />
             </div>
             <Button variant="primary" onClick={handleExport}>Export CSV</Button>
           </>

@@ -259,7 +259,7 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Number of Persons</label>
-                <input type="number" min={1} className={inputCls} style={base} value={v.noOfPersons} onChange={(e) => set('noOfPersons', e.target.value)} />
+                <input type="number" step="any" min={1} className={inputCls} style={base} value={v.noOfPersons} onChange={(e) => set('noOfPersons', e.target.value)} />
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Planned Check-In Time <span className="text-red-500">*</span></label>
@@ -279,7 +279,7 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
           {isPermit && (
             <div>
               <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Number of Persons</label>
-              <input type="number" min={1} className={inputCls} style={base} value={v.noOfPersons} onChange={(e) => set('noOfPersons', e.target.value)} />
+              <input type="number" step="any" min={1} className={inputCls} style={base} value={v.noOfPersons} onChange={(e) => set('noOfPersons', e.target.value)} />
             </div>
           )}
         </div>

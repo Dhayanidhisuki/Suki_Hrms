@@ -181,7 +181,7 @@ export default function ProfessionalTaxReportPage() {
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Financial Year</label>
             <div className="w-28">
               <input
-                type="number"
+                type="number" step="any"
                 value={financialYear}
                 onChange={(e) => setFinancialYear(Number(e.target.value))}
                 className="form-control"

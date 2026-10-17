@@ -281,8 +281,8 @@ function GratuityFields({ data, onSave, saving }: { /* eslint-disable @typescrip
           <div key={i} className="grid grid-cols-5 gap-2 mb-2">
             <input className={inputClass} style={inputStyle} placeholder="Name" value={n.nomineeName} onChange={(e) => updateNominee(i, 'nomineeName', e.target.value)} />
             <input className={inputClass} style={inputStyle} placeholder="Relationship" value={n.relationship} onChange={(e) => updateNominee(i, 'relationship', e.target.value)} />
-            <input type="number" className={inputClass} style={inputStyle} placeholder="Age" value={n.age ?? ''} onChange={(e) => updateNominee(i, 'age', e.target.value ? Number(e.target.value) : null)} />
-            <input type="number" className={inputClass} style={inputStyle} placeholder="Proportion %" value={n.proportion ?? ''} onChange={(e) => updateNominee(i, 'proportion', e.target.value ? Number(e.target.value) : null)} />
+            <input type="number" step="any" className={inputClass} style={inputStyle} placeholder="Age" value={n.age ?? ''} onChange={(e) => updateNominee(i, 'age', e.target.value ? Number(e.target.value) : null)} />
+            <input type="number" step="any" className={inputClass} style={inputStyle} placeholder="Proportion %" value={n.proportion ?? ''} onChange={(e) => updateNominee(i, 'proportion', e.target.value ? Number(e.target.value) : null)} />
             <button onClick={() => removeNominee(i)} className="text-xs text-red-600 px-2">Remove</button>
           </div>
         ))}
@@ -327,8 +327,8 @@ function PfFields({ data, onSave, saving }: { /* eslint-disable @typescript-esli
           <div key={i} className="grid grid-cols-5 gap-2 mb-2">
             <input className={inputClass} style={inputStyle} placeholder="Name" value={n.nomineeName} onChange={(e) => updateNominee(i, 'nomineeName', e.target.value)} />
             <input className={inputClass} style={inputStyle} placeholder="Relationship" value={n.relationship} onChange={(e) => updateNominee(i, 'relationship', e.target.value)} />
-            <input type="number" className={inputClass} style={inputStyle} placeholder="Age" value={n.age ?? ''} onChange={(e) => updateNominee(i, 'age', e.target.value ? Number(e.target.value) : null)} />
-            <input type="number" className={inputClass} style={inputStyle} placeholder="Proportion %" value={n.proportion ?? ''} onChange={(e) => updateNominee(i, 'proportion', e.target.value ? Number(e.target.value) : null)} />
+            <input type="number" step="any" className={inputClass} style={inputStyle} placeholder="Age" value={n.age ?? ''} onChange={(e) => updateNominee(i, 'age', e.target.value ? Number(e.target.value) : null)} />
+            <input type="number" step="any" className={inputClass} style={inputStyle} placeholder="Proportion %" value={n.proportion ?? ''} onChange={(e) => updateNominee(i, 'proportion', e.target.value ? Number(e.target.value) : null)} />
             <button onClick={() => removeNominee(i)} className="text-xs text-red-600 px-2">Remove</button>
           </div>
         ))}

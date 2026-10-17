@@ -704,8 +704,8 @@ model OTPlan {
   weekdayFactor          Decimal   @default(1) @db.Decimal(5, 2)
   weeklyOffFactor        Decimal   @default(1.5) @db.Decimal(5, 2)
   holidayFactor          Decimal   @default(2) @db.Decimal(5, 2)
-  maxOtHoursPerWeek      Int? // NULL = no weekly cap
-  maxOtHoursPerMonth     Int? // NULL = no monthly cap
+  maxOtHoursPerWeek      Float? // NULL = no weekly cap
+  maxOtHoursPerMonth     Float? // NULL = no monthly cap
   // COMP_OFF | PAYMENT | CHOICE — whether OT on weekly-off/holiday credits
   // comp-off balance, pays out, or lets the employee choose at approval.
   weeklyOffSettlement    String    @default("PAYMENT") @db.NVarChar(20)
@@ -3268,7 +3268,7 @@ model PayrollDisplayConfig {
 model CompOffPolicy {
   id                   Int      @id @default(autoincrement())
   companyId            Int      @unique
-  minQualifyingHours   Int      @default(4) // minimum OT hours to earn 1 comp-off
+  minQualifyingHours   Float      @default(4) // minimum OT hours to earn 1 comp-off
   qualifyingDayTypes   String   @default("WEEKLY_OFF,HOLIDAY") @db.NVarChar(100)
   requiresApproval     Boolean  @default(true)
   expiryMonths         Int      @default(3) // comp-off expires after N months
@@ -4534,7 +4534,7 @@ model LeaveEncashmentConfig {
   calculationBasis  String   @default("GROSS") @db.NVarChar(20) // GROSS | BASIC | BASIC_DA
   denominator       Int      @default(26) // 26 or 30
   minServiceMonths  Int      @default(0) // 0 = no minimum
-  maxEncashableDays Int      @default(45) // cap on days encashable per year
+  maxEncashableDays Float      @default(45) // cap on days encashable per year
   includeEarnedOnly Boolean  @default(true) // encash earned leaves only, not accrued
   prorateByLop      Boolean  @default(false) // reduce encashment by LOP days
   isActive          Boolean  @default(true)
@@ -5098,10 +5098,10 @@ model AttendancePolicy {
   lateGraceMinutes     Int      @default(0) // grace before marking late
   earlyOutGraceMinutes Int      @default(0) // grace before marking early out
   // Half-day rules
-  halfDayMinHours      Int? // null = no half-day rule; e.g. 4 = <4h = half day
-  halfDayMaxHours      Int? // e.g. 8 = >=8h = full day
+  halfDayMinHours      Float? // null = no half-day rule; e.g. 4 = <4h = half day
+  halfDayMaxHours      Float? // e.g. 8 = >=8h = full day
   // Minimum hours for full present
-  minFullDayHours      Int      @default(8)
+  minFullDayHours      Float      @default(8)
   // Auto-absent if no punch
   autoAbsentIfNoPunch  Boolean  @default(false)
   createdAt            DateTime @default(now())
@@ -7938,7 +7938,7 @@ model Trainer {
   expertise       String?   @db.NVarChar(300)
   certifications  String?   @db.NVarChar(500)
   rating          Decimal?  @db.Decimal(3, 1)
-  experienceYears Int?
+  experienceYears Float?
   isActive        Boolean   @default(true)
   deletedAt       DateTime?
   createdAt       DateTime  @default(now())
@@ -8433,7 +8433,7 @@ model QuestionBankGroup {
   companyId   Int
   name        String    @db.NVarChar(200)
   description String?   @db.NVarChar(500)
-  passMark       Int?      // percentage
+  passMark       Float?      // percentage
   durationMinutes Int?
   randomQuestions Boolean @default(false)
   negativeMarking Boolean @default(false)
@@ -8492,7 +8492,7 @@ model Assessment {
   title               String    @db.NVarChar(200)
   description         String?   @db.NVarChar(500)
   assessmentType      String    @default("POST") @db.NVarChar(20) // PRE | POST | PERIODIC | CERTIFICATION
-  passingScore        Int       @default(70) // percentage
+  passingScore        Float       @default(70) // percentage
   durationMinutes     Int?
   maxAttempts         Int       @default(1)
   questionIds         String?   @db.NVarChar(Max) // JSON array of QuestionBank ids
@@ -8547,12 +8547,12 @@ model TrainingEffectiveness {
   companyId           Int
   trainingScheduleId  Int
   employeeId          Int
-  preScore            Int?      // percentage
-  postScore           Int?      // percentage
+  preScore            Float?      // percentage
+  postScore           Float?      // percentage
   scoreImprovement    Int?      // postScore - preScore
   // Kirkpatrick 4 levels (BRD §27)
   level1Reaction      Int?      // 1-5 rating (satisfaction)
-  level2Learning      Int?      // percentage (knowledge gain)
+  level2Learning      Float?      // percentage (knowledge gain)
   level3Behavior       Int?      // 1-5 rating (behavior change, post-training eval)
   level4Results       Int?      // 1-5 rating (business impact)
   effectivenessRating  String?  @db.NVarChar(20) // EXCELLENT | GOOD | AVERAGE | POOR
@@ -8592,7 +8592,7 @@ model TrainingPolicy {
   id                        Int       @id @default(autoincrement())
   companyId                 Int
   name                      String    @db.NVarChar(200)
-  minAttendancePercent      Int?      // minimum attendance % required to count a training completed
+  minAttendancePercent      Float?      // minimum attendance % required to count a training completed
   assessmentRequired        Boolean   @default(false)
   feedbackRequired          Boolean   @default(true)
   nominationCutoffDays      Int?      // days before schedule when nomination closes
@@ -8613,7 +8613,7 @@ model TrainingPolicy {
   // §13: policy rule fields.
   reimbursementRules        String?   @db.NVarChar(500) // % / caps for cost reimbursement
   cancellationRules         String?   @db.NVarChar(500) // penalties / notice rules
-  minTrainingHoursPerYear   Int?      // minimum hours each employee must complete per year
+  minTrainingHoursPerYear   Float?      // minimum hours each employee must complete per year
   employeeObligations       String?   @db.NVarChar(500) // bond / service agreement notes
   // §13: remaining policy rule text blocks (free-text rules, all optional).
   eligibilityRules          String?   @db.NVarChar(500) // who is eligible for which training

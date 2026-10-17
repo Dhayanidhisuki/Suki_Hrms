@@ -184,8 +184,8 @@ export default function DocumentsPage() {
               placeholder="Type"
             />
           </div>
-          <input ref={schedRef} placeholder="Schedule ID" type="number" className="form-control w-28" />
-          <input ref={progRef} placeholder="Program ID" type="number" className="form-control w-28" />
+          <input ref={schedRef} placeholder="Schedule ID" type="number" step="any" className="form-control w-28" />
+          <input ref={progRef} placeholder="Program ID" type="number" step="any" className="form-control w-28" />
           <input ref={rolesRef} placeholder="Restrict to roles (CSV, blank = all)" title="e.g. HR Manager,Employee — only these roles can view/download" className="form-control w-56" />
           <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,.zip" className="text-sm" style={{ color: 'var(--text-muted)' }} />
           <Button variant="primary" onClick={upload} loading={uploading}>

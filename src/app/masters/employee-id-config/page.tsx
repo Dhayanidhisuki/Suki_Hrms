@@ -82,13 +82,13 @@ export default function EmployeeIdConfigPage() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Sequence Length</label>
-              <input type="number" min={1} max={10} className={inputClass} style={inputStyle} value={config.sequenceLength} onChange={(e) => setConfig({ ...config, sequenceLength: Number(e.target.value) })} />
+              <input type="number" step="any" min={1} max={10} className={inputClass} style={inputStyle} value={config.sequenceLength} onChange={(e) => setConfig({ ...config, sequenceLength: Number(e.target.value) })} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Start Number</label>
-              <input type="number" min={0} className={inputClass} style={inputStyle} value={config.startNumber} onChange={(e) => setConfig({ ...config, startNumber: Number(e.target.value) })} />
+              <input type="number" step="any" min={0} className={inputClass} style={inputStyle} value={config.startNumber} onChange={(e) => setConfig({ ...config, startNumber: Number(e.target.value) })} />
             </div>
           </div>
           <div className="space-y-2">

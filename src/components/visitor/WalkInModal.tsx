@@ -164,7 +164,7 @@ export default function WalkInModal({ isOpen, onClose, onCreated, me }: Props) {
           )}
           <div>
             <label className={labelCls} style={lab}>Persons</label>
-            <input type="number" min={1} className={inputCls} style={base} value={v.noOfPersons} onChange={(e) => set('noOfPersons', e.target.value)} />
+            <input type="number" step="any" min={1} className={inputCls} style={base} value={v.noOfPersons} onChange={(e) => set('noOfPersons', e.target.value)} />
           </div>
 
           <div className="sm:col-span-2">

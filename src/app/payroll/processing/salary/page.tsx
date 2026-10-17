@@ -137,7 +137,7 @@ function EditableCell({
   if (editing) {
     return (
       <input
-        type="number"
+        type="number" step="any"
         autoFocus
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -585,7 +585,7 @@ export default function PayrollSalaryPage() {
       </select>
       <span className="h-5 w-px" style={{ backgroundColor: 'var(--border-main)' }} aria-hidden />
       <input
-        type="number"
+        type="number" step="any"
         value={year}
         onChange={(e) => setYear(Number(e.target.value))}
         className="w-20 bg-transparent px-3 py-2 text-sm tabular-nums focus:outline-none"

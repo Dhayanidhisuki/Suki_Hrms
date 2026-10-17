@@ -284,7 +284,8 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           min={def.min}
           max={def.max}
           maxLength={def.maxLength}
-          step={def.step}
+          // Number inputs take whole or decimal values unless a field asks for a specific step — the server decides what is valid.
+          step={def.step ?? (def.type === 'number' ? 'any' : undefined)}
           className={inputClass}
           style={baseStyle}
         />

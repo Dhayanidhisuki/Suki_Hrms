@@ -392,7 +392,7 @@ export default function VisitorDirectoryPage() {
           ].map((f) => (
             <div key={f.label}>
               <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{f.label}{f.unit ? ` (${f.unit})` : ''}</label>
-              <input type="number" min={0} value={f.value} onChange={(e) => f.set(e.target.value)}
+              <input type="number" step="any" min={0} value={f.value} onChange={(e) => f.set(e.target.value)}
                 className={inputCls} style={inputStyle} />
               <p className="mt-0.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>{f.help}</p>
             </div>

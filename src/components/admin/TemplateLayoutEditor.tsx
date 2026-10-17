@@ -348,7 +348,7 @@ export default function TemplateLayoutEditor({ versionId, fileName, isActive, on
                 <label className="text-[10px] text-[var(--text-muted)]">
                   Rows
                   <input
-                    type="number"
+                    type="number" step="any"
                     min={1}
                     max={40}
                     value={table.count}

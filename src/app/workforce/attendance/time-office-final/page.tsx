@@ -157,7 +157,7 @@ export default function TimeOfficeFinalPage() {
         actions={
           <div className="flex gap-2 items-end">
             <input
-              type="number"
+              type="number" step="any"
               value={year}
               onChange={(e) => setYear(parseInt(e.target.value))}
               aria-label="Year"

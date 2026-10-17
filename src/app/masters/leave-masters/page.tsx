@@ -277,7 +277,7 @@ export default function LeaveMastersPage() {
       >
         <div className="flex items-center gap-2">
           <input
-            type="number"
+            type="number" step="any"
             value={accrualYear}
             onChange={(e) => setAccrualYear(Number(e.target.value))}
             className="w-28 rounded-lg border px-3 py-2 text-sm"

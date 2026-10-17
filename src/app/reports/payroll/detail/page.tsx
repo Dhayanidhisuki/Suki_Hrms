@@ -215,7 +215,7 @@ export default function PayrollDetailReportPage() {
               />
             </div>
             <input
-              type="number"
+              type="number" step="any"
               value={year}
               onChange={(e) => setYear(Number(e.target.value))}
               className="form-control w-24"

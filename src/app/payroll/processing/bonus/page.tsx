@@ -511,7 +511,7 @@ export default function BonusPage() {
         actions={
           <>
             <input
-              type="number"
+              type="number" step="any"
               value={acYear}
               onChange={(e) => setAcYear(Number(e.target.value))}
               className="w-24 rounded-lg border px-3 py-2 text-sm"

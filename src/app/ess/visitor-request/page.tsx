@@ -454,7 +454,7 @@ export default function VisitorPassRequestPage() {
                   Number of Persons
                 </label>
                 <input
-                  type="number"
+                  type="number" step="any"
                   min="1"
                   value={formData.noOfPersons}
                   onChange={(e) => setFormData({ ...formData, noOfPersons: parseInt(e.target.value) })}

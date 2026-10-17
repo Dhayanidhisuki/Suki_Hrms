@@ -242,8 +242,8 @@ export const otPlanSchema = z.object({
   weekdayFactor: z.coerce.number().min(0).max(10).default(1),
   weeklyOffFactor: z.coerce.number().min(0).max(10).default(1.5),
   holidayFactor: z.coerce.number().min(0).max(10).default(2),
-  maxOtHoursPerWeek: optionalNumber(z.coerce.number().int().positive()),
-  maxOtHoursPerMonth: optionalNumber(z.coerce.number().int().positive()),
+  maxOtHoursPerWeek: optionalNumber(z.coerce.number().positive()),
+  maxOtHoursPerMonth: optionalNumber(z.coerce.number().positive()),
   weeklyOffSettlement: z.enum(['COMP_OFF', 'PAYMENT', 'CHOICE']).default('PAYMENT'),
   description: z.string().max(500).optional().nullable(),
   isActive: z.boolean().default(true),
@@ -548,7 +548,7 @@ export const payrollDisplayConfigSchema = z.object({
 // ─── Time Office Config (Phase 2B) ───────────────────────────────────────────
 
 export const compOffPolicySchema = z.object({
-  minQualifyingHours: z.coerce.number().int().min(0).default(4),
+  minQualifyingHours: z.coerce.number().min(0).default(4),
   qualifyingDayTypes: z.string().max(100).default('WEEKLY_OFF,HOLIDAY'),
   requiresApproval: z.boolean().default(true),
   expiryMonths: z.coerce.number().int().min(0).default(3),
@@ -639,7 +639,7 @@ export const leaveEncashmentConfigSchema = z.object({
   calculationBasis: z.enum(['GROSS', 'BASIC', 'BASIC_DA']).default('GROSS'),
   denominator: z.coerce.number().int().min(1).max(31).default(26),
   minServiceMonths: z.coerce.number().int().min(0).default(0),
-  maxEncashableDays: z.coerce.number().int().min(0).default(45),
+  maxEncashableDays: z.coerce.number().min(0).default(45),
   includeEarnedOnly: z.boolean().default(true),
   prorateByLop: z.boolean().default(false),
   isActive: z.boolean().default(true),
