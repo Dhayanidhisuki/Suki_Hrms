@@ -36,6 +36,7 @@ export default function CategoriesPage() {
           apiPath="/api/masters/categories"
           mastersGroup="org"
           autoCode
+          quickToggleActive
         />
       ) : (
         <SimpleMasterPage
@@ -48,6 +49,7 @@ export default function CategoriesPage() {
           apiPath="/api/masters/sub-categories"
           mastersGroup="org"
           autoCode
+          quickToggleActive
         />
       )}
     </div>

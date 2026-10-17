@@ -7,7 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { Boxes, CircleCheck } from 'lucide-react';
+import { Boxes, CircleCheck, Eye, EyeOff } from 'lucide-react';
 import { DataTable, FormModal, ConfirmDialog, useToast, StatusPillTabs, Button, type Column, type FieldDef, type FieldValue, KPICard, KPIGrid, type KPITone } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useColumnFilters, type FilterColumn } from '@/components/MasterFilterColumns';
@@ -145,6 +145,13 @@ interface SimpleMasterPageProps {
    * hidden in the server-paged fallback. Omit for none.
    */
   filterColumns?: FilterColumn[];
+  /**
+   * Adds an eye button to each row's Actions that flips the record between
+   * Active and Inactive in one click, without opening the edit form. The
+   * update is sent through the same PUT as the form (name, description,
+   * extraInitialValues and transformPayload included).
+   */
+  quickToggleActive?: boolean;
 }
 
 export default function SimpleMasterPage({
@@ -175,6 +182,7 @@ export default function SimpleMasterPage({
   deleteDialog,
   exportColumns,
   filterColumns,
+  quickToggleActive = false,
 }: SimpleMasterPageProps) {
   const [records, setRecords] = useState<SimpleMaster[]>([]);
   const [loading, setLoading] = useState(true);
@@ -298,6 +306,29 @@ export default function SimpleMasterPage({
     fetchData();
     if (statsModule) void refetchStats();
     toast.success(editingId ? 'Updated successfully.' : 'Created successfully.');
+  };
+
+  // Eye button: Active ⇄ Inactive without the form. Same payload shape the
+  // form sends, so a master with a required parent field still validates.
+  const handleToggleActive = async (row: SimpleMaster) => {
+    if (!canEdit) return;
+    const base: Record<string, unknown> = {
+      code: row.code,
+      name: row.name,
+      description: row.description || null,
+      ...(extraInitialValues ? extraInitialValues(row) : {}),
+      isActive: !row.isActive,
+    };
+    const payload = transformPayload ? transformPayload(base) : base;
+    const res = await fetch(`${apiPath}/${row.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast.error(err.error ?? 'Could not change the status');
+      return;
+    }
+    toast.success(row.isActive ? `${row.name} is now inactive` : `${row.name} is now active`);
+    fetchData();
+    if (statsModule) void refetchStats();
   };
 
   const handleDelete = async (id: number) => {
@@ -465,6 +496,22 @@ export default function SimpleMasterPage({
           setPage(1);
         }}
         onPageChange={setPage}
+        renderRowActions={
+          canEdit && quickToggleActive
+            ? (row) => (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleActive(row)}
+                  title={row.isActive ? 'Make inactive' : 'Make active'}
+                  aria-label={row.isActive ? 'Make inactive' : 'Make active'}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{ color: row.isActive ? 'var(--color-success)' : 'var(--text-muted)' }}
+                >
+                  {row.isActive ? <Eye size={15} strokeWidth={2} /> : <EyeOff size={15} strokeWidth={2} />}
+                </button>
+              )
+            : undefined
+        }
         onEdit={canEdit ? handleEdit : undefined}
         onDelete={canEdit ? (row) => setDeleteId(row.id) : undefined}
         clientPaging={fitsOnOnePage === true}
