@@ -255,7 +255,7 @@ export default function OfferLetterTab() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Proposed Salary (CTC) *</label>
-                  <input type="number" className={inputClass} style={inputStyle} value={form.proposedSalary} onChange={(e) => setForm({ ...form, proposedSalary: e.target.value })} />
+                  <input type="number" step="any" className={inputClass} style={inputStyle} value={form.proposedSalary} onChange={(e) => setForm({ ...form, proposedSalary: e.target.value })} />
                 </div>
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Joining Date *</label>
@@ -273,7 +273,7 @@ export default function OfferLetterTab() {
                 </div>
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Probation (months)</label>
-                  <input type="number" className={inputClass} style={inputStyle} value={form.probationMonths} onChange={(e) => setForm({ ...form, probationMonths: e.target.value })} />
+                  <input type="number" step="any" className={inputClass} style={inputStyle} value={form.probationMonths} onChange={(e) => setForm({ ...form, probationMonths: e.target.value })} />
                 </div>
               </div>
               <div>

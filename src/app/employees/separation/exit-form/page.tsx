@@ -316,15 +316,15 @@ export default function ExitFormPage() {
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Notice period (days)</FieldLabel>
-            <input type="number" min={0} value={noticePeriodDays} onChange={(e) => setNoticePeriodDays(e.target.value)} className="form-control" />
+            <input type="number" step="any" min={0} value={noticePeriodDays} onChange={(e) => setNoticePeriodDays(e.target.value)} className="form-control" />
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Notice served (days)</FieldLabel>
-            <input type="number" min={0} value={noticeServedDays} onChange={(e) => setNoticeServedDays(e.target.value)} className="form-control" />
+            <input type="number" step="any" min={0} value={noticeServedDays} onChange={(e) => setNoticeServedDays(e.target.value)} className="form-control" />
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Notice waived (days)</FieldLabel>
-            <input type="number" min={0} value={noticeWaivedDays} onChange={(e) => setNoticeWaivedDays(e.target.value)} className="form-control" />
+            <input type="number" step="any" min={0} value={noticeWaivedDays} onChange={(e) => setNoticeWaivedDays(e.target.value)} className="form-control" />
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Approved last working day</FieldLabel>

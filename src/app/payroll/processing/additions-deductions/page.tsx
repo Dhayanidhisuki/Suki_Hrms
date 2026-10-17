@@ -310,7 +310,7 @@ function AdditionsDeductionsContent() {
                     <div>
                       <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Amount</label>
                       <input
-                        type="number"
+                        type="number" step="any"
                         min={0}
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}

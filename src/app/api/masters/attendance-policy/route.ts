@@ -15,9 +15,9 @@ const upsertSchema = z.object({
   breakDeductible: z.boolean().default(false),
   lateGraceMinutes: z.coerce.number().int().min(0).default(0),
   earlyOutGraceMinutes: z.coerce.number().int().min(0).default(0),
-  halfDayMinHours: z.coerce.number().int().min(0).optional().nullable(),
-  halfDayMaxHours: z.coerce.number().int().min(0).optional().nullable(),
-  minFullDayHours: z.coerce.number().int().min(1).default(8),
+  halfDayMinHours: z.coerce.number().min(0).optional().nullable(),
+  halfDayMaxHours: z.coerce.number().min(0).optional().nullable(),
+  minFullDayHours: z.coerce.number().min(1).default(8),
   autoAbsentIfNoPunch: z.boolean().default(false),
 });
 

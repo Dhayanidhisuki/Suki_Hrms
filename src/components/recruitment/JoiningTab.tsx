@@ -278,7 +278,7 @@ function JoiningInner() {
               </p>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Company ID *</label>
-                <input type="number" className={inputClass} style={inputStyle} value={companyId} onChange={(e) => setCompanyId(e.target.value)} />
+                <input type="number" step="any" className={inputClass} style={inputStyle} value={companyId} onChange={(e) => setCompanyId(e.target.value)} />
               </div>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee Code (leave blank for auto)</label>

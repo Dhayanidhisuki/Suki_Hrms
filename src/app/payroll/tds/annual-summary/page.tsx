@@ -87,7 +87,7 @@ export default function TdsAnnualSummaryPage() {
           <div>
             <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Employee ID</label>
             <input
-              type="number"
+              type="number" step="any"
               value={employeeId}
               onChange={(e) => setEmployeeId(e.target.value)}
               placeholder="e.g. 1"
@@ -98,7 +98,7 @@ export default function TdsAnnualSummaryPage() {
           <div>
             <label className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Financial Year</label>
             <input
-              type="number"
+              type="number" step="any"
               value={financialYear}
               onChange={(e) => setFinancialYear(parseInt(e.target.value))}
               className="mt-1 w-24 rounded-lg border px-3 py-2 text-sm"

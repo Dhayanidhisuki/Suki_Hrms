@@ -275,7 +275,7 @@ export default function EssLoansPage() {
                 />
                 <input
                   className="form-control"
-                  type="number"
+                  type="number" step="any"
                   min="1"
                   placeholder="No. of months"
                   value={form.tenureMonths}

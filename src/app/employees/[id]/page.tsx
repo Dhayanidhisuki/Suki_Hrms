@@ -771,7 +771,7 @@ function EmployeeCtcComponentsSection({ employeeId, onChange }: { employeeId: st
           />
         </div>
         <input
-          type="number"
+          type="number" step="any"
           placeholder="Amount / month"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
@@ -1300,7 +1300,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
             </div>
             <div>
               <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Fixed Gross *</label>
-              <input type="number" min={0} value={grossSalary} onChange={(e) => handleGrossChange(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: grossMismatch ? 'var(--color-warning)' : 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+              <input type="number" step="any" min={0} value={grossSalary} onChange={(e) => handleGrossChange(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: grossMismatch ? 'var(--color-warning)' : 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
               {compRows.length > 0 && (
                 <p className="mt-1 text-xs" style={{ color: grossMismatch ? 'var(--color-warning)' : 'var(--text-secondary)' }}>
                   Computed from components: <span className="font-semibold tabular-nums">{computedGross}</span>
@@ -1322,12 +1322,12 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
             </div>
             <div>
               <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Actual Gross</label>
-              <input type="number" value={actualGross} disabled className="mt-1 w-full rounded-lg border px-3 py-2 text-sm cursor-not-allowed font-semibold" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }} />
+              <input type="number" step="any" value={actualGross} disabled className="mt-1 w-full rounded-lg border px-3 py-2 text-sm cursor-not-allowed font-semibold" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }} />
               <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Fixed Gross + Additional Gross (sum of + Add Component earnings).</p>
             </div>
             <div>
               <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Net Salary</label>
-              <input type="number" min={0} value={netSalary} onChange={(e) => setNetSalary(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+              <input type="number" step="any" min={0} value={netSalary} onChange={(e) => setNetSalary(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
               <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Auto-calculated as Gross − deduction components; editable if it needs overriding.</p>
             </div>
             <div>
@@ -1378,7 +1378,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                   />
                 </div>
                 <input
-                  type="number"
+                  type="number" step="any"
                   min={0}
                   placeholder="Amount"
                   value={row.amount}
@@ -1472,7 +1472,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                           <td className="py-1.5 text-right tabular-nums" style={{ color: o.excluded ? 'var(--text-secondary)' : 'var(--text-primary)', textDecoration: o.excluded ? 'line-through' : undefined }}>
                             {editingDeductionCode === o.code ? (
                               <input
-                                type="number"
+                                type="number" step="any"
                                 autoFocus
                                 value={editingDeductionAmount}
                                 onChange={(e) => setEditingDeductionAmount(e.target.value)}

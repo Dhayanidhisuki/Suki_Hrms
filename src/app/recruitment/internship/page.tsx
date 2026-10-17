@@ -408,7 +408,7 @@ function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSa
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Stipend (₹)</label>
-            <input type="number" className="form-control" value={stipend} onChange={(e) => setStipend(e.target.value)} />
+            <input type="number" step="any" className="form-control" value={stipend} onChange={(e) => setStipend(e.target.value)} />
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Policy</label>

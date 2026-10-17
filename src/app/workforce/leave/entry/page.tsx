@@ -1022,7 +1022,7 @@ export default function LeaveEntryPage() {
               <div className="flex items-center gap-2">
                 <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Year</label>
                 <input
-                  type="number"
+                  type="number" step="any"
                   value={overviewYear}
                   min={2000}
                   max={2100}
@@ -1094,7 +1094,7 @@ export default function LeaveEntryPage() {
               <div>
                 <label className="mb-1 block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Year</label>
                 <input
-                  type="number"
+                  type="number" step="any"
                   value={entYear}
                   min={2000}
                   max={2100}

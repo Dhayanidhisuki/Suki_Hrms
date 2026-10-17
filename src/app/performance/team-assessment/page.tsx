@@ -215,12 +215,12 @@ export default function TeamAssessmentPage() {
                       {stageFor(opening) === 'MANAGER_ASSESSMENT' && (
                         <label className="block text-xs">
                           <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Actual (override)</span>
-                          <input type="number" className="form-control" value={draft[kpi.id]?.actualValue ?? ''} onChange={(e) => setDraft((p) => ({ ...p, [kpi.id]: { ...p[kpi.id], actualValue: e.target.value } }))} />
+                          <input type="number" step="any" className="form-control" value={draft[kpi.id]?.actualValue ?? ''} onChange={(e) => setDraft((p) => ({ ...p, [kpi.id]: { ...p[kpi.id], actualValue: e.target.value } }))} />
                         </label>
                       )}
                       <label className="block text-xs">
                         <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>{stageFor(opening) === 'REVIEWER_ASSESSMENT' ? 'Reviewer rating (1-5)' : 'Manager rating (1-5)'}</span>
-                        <input type="number" min={1} max={5} className="form-control" value={draft[kpi.id]?.rating ?? ''} onChange={(e) => setDraft((p) => ({ ...p, [kpi.id]: { ...p[kpi.id], rating: e.target.value } }))} />
+                        <input type="number" step="any" min={1} max={5} className="form-control" value={draft[kpi.id]?.rating ?? ''} onChange={(e) => setDraft((p) => ({ ...p, [kpi.id]: { ...p[kpi.id], rating: e.target.value } }))} />
                       </label>
                       <label className="block text-xs">
                         <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Comment</span>

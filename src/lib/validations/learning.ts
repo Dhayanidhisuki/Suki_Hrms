@@ -233,7 +233,7 @@ export const trainingFeedbackSchema = z.object({
 export const questionBankGroupSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(500).nullable().optional(),
-  passMark: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  passMark: z.coerce.number().min(0).max(100).nullable().optional(),
   durationMinutes: z.coerce.number().int().positive().nullable().optional(),
   randomQuestions: z.boolean().default(false),
   negativeMarking: z.boolean().default(false),
@@ -269,7 +269,7 @@ export const assessmentSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(500).nullable().optional(),
   assessmentType: z.enum(['PRE', 'POST', 'PERIODIC', 'CERTIFICATION']).default('POST'),
-  passingScore: z.coerce.number().int().min(0).max(100).default(70),
+  passingScore: z.coerce.number().min(0).max(100).default(70),
   durationMinutes: z.coerce.number().int().positive().nullable().optional(),
   maxAttempts: z.coerce.number().int().min(1).max(10).default(1),
   questionIds: z.string().nullable().optional(), // JSON array
@@ -289,10 +289,10 @@ export const assessmentAttemptSchema = z.object({
 export const trainingEffectivenessSchema = z.object({
   trainingScheduleId: z.coerce.number().int().positive(),
   employeeId: z.coerce.number().int().positive(),
-  preScore: z.coerce.number().int().min(0).max(100).nullable().optional(),
-  postScore: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  preScore: z.coerce.number().min(0).max(100).nullable().optional(),
+  postScore: z.coerce.number().min(0).max(100).nullable().optional(),
   level1Reaction: z.coerce.number().int().min(1).max(5).nullable().optional(),
-  level2Learning: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  level2Learning: z.coerce.number().min(0).max(100).nullable().optional(),
   level3Behavior: z.coerce.number().int().min(1).max(5).nullable().optional(),
   level4Results: z.coerce.number().int().min(1).max(5).nullable().optional(),
   effectivenessRating: z.string().max(20).nullable().optional(),
@@ -347,7 +347,7 @@ export const trainerSchema = z.object({
   expertise: z.string().max(300).nullable().optional(),
   certifications: z.string().max(500).nullable().optional(),
   rating: z.coerce.number().min(0).max(5).nullable().optional(),
-  experienceYears: z.coerce.number().int().nonnegative().nullable().optional(),
+  experienceYears: z.coerce.number().nonnegative().nullable().optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -365,7 +365,7 @@ export const trainingVenueSchema = z.object({
 
 export const trainingPolicySchema = z.object({
   name: z.string().min(1).max(200),
-  minAttendancePercent: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  minAttendancePercent: z.coerce.number().min(0).max(100).nullable().optional(),
   assessmentRequired: z.boolean().default(false),
   feedbackRequired: z.boolean().default(true),
   nominationCutoffDays: z.coerce.number().int().nonnegative().nullable().optional(),
@@ -383,7 +383,7 @@ export const trainingPolicySchema = z.object({
   remarks: z.string().max(500).nullable().optional(),
   reimbursementRules: z.string().max(500).nullable().optional(),
   cancellationRules: z.string().max(500).nullable().optional(),
-  minTrainingHoursPerYear: z.coerce.number().int().nonnegative().nullable().optional(),
+  minTrainingHoursPerYear: z.coerce.number().nonnegative().nullable().optional(),
   employeeObligations: z.string().max(500).nullable().optional(),
   // §13 remaining policy rule texts.
   eligibilityRules: z.string().max(500).nullable().optional(),

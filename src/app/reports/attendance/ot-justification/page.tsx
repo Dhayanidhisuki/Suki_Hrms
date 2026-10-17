@@ -168,7 +168,7 @@ function OtJustificationInner() {
             <div className="w-40">
               <SearchableSelect value={month} options={MONTH_OPTIONS} onChange={(v) => setMonth(Number(v))} placeholder="Month" />
             </div>
-            <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
+            <input type="number" step="any" value={year} onChange={(e) => setYear(Number(e.target.value))} className="form-control w-24" aria-label="Year" />
             {tab === 'justification' && (
               <Button variant="primary" size="sm" onClick={() => downloadUrl(`/api/reports/attendance/ot-justification?year=${year}&month=${month}&format=csv`)}>
                 Export CSV

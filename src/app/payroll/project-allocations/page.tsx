@@ -254,7 +254,7 @@ export default function ProjectAllocationsPage() {
         <label className="text-sm">
           <span className="block text-[var(--text-muted)]">Year</span>
           <input
-            type="number" className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
+            type="number" step="any" className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5"
             value={year} onChange={(e) => { setYear(Number(e.target.value)); setPage(1); }}
           />
         </label>

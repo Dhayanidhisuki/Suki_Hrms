@@ -382,7 +382,7 @@ export default function GatePassFormModal({
               <div>
                 <label className={labelClass}>No of Persons *</label>
                 <input
-                  type="number"
+                  type="number" step="any"
                   min={1}
                   value={(values.noOfPersons as number | undefined) ?? 1}
                   onChange={(e) => handleChange('noOfPersons', e.target.value === '' ? 1 : Number(e.target.value))}

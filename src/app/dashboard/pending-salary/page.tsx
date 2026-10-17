@@ -371,7 +371,7 @@ export default function PendingSalaryPage() {
         title="Pending Salary"
         description="Payroll runs with employee lines still on hold — finalize attendance or recalculate to clear them."
         actions={
-          <input type="number" value={year} min={2020} max={2030}
+          <input type="number" step="any" value={year} min={2020} max={2030}
             onChange={(e) => setYear(Number(e.target.value))}
             className="form-control w-24"
             aria-label="Year" />

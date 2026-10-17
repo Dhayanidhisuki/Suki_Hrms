@@ -707,7 +707,7 @@ export default function TrainingCalendarPage() {
                   />
                 </div>
                 <div className="w-28">
-                  <input type="number" value={costForm.amount} onChange={(e) => setCostForm((f) => ({ ...f, amount: e.target.value }))} placeholder="Amount" className="form-control" />
+                  <input type="number" step="any" value={costForm.amount} onChange={(e) => setCostForm((f) => ({ ...f, amount: e.target.value }))} placeholder="Amount" className="form-control" />
                 </div>
                 <div className="min-w-32 flex-1">
                   <input type="text" value={costForm.description} onChange={(e) => setCostForm((f) => ({ ...f, description: e.target.value }))} placeholder="Description" className="form-control" />

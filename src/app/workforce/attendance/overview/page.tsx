@@ -674,7 +674,7 @@ function OverviewInner() {
                 />
               </div>
               <input
-                type="number"
+                type="number" step="any"
                 value={year}
                 onChange={(e) => setYear(Number(e.target.value))}
                 className="h-10 w-20 rounded-lg border px-3 text-sm"

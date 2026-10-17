@@ -350,7 +350,7 @@ function AddRevisionModal({
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Increment % <span className="text-red-500">*</span></label>
                   <input
-                    type="number"
+                    type="number" step="any"
                     value={incrementPercent}
                     onChange={(e) => setIncrementPercent(e.target.value === '' ? '' : Number(e.target.value))}
                     className="form-control"
@@ -361,7 +361,7 @@ function AddRevisionModal({
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Increment Amount <span className="text-red-500">*</span></label>
                   <input
-                    type="number"
+                    type="number" step="any"
                     value={incrementAmount}
                     onChange={(e) => setIncrementAmount(e.target.value === '' ? '' : Number(e.target.value))}
                     className="form-control"
@@ -372,7 +372,7 @@ function AddRevisionModal({
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Revised Gross <span className="text-red-500">*</span></label>
                   <input
-                    type="number"
+                    type="number" step="any"
                     value={revisedGrossInput}
                     onChange={(e) => setRevisedGrossInput(e.target.value === '' ? '' : Number(e.target.value))}
                     className="form-control"
@@ -428,7 +428,7 @@ function AddRevisionModal({
                           <td className="px-3 py-1.5 text-right" style={{ color: 'var(--text-secondary)' }}>{c.currentAmount}</td>
                           <td className="px-3 py-1.5 text-right">
                             <input
-                              type="number"
+                              type="number" step="any"
                               value={c.revisedAmount}
                               onChange={(e) => {
                                 const v = Number(e.target.value) || 0;

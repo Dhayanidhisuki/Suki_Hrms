@@ -114,7 +114,7 @@ export default function CallInterviewTab() {
         <div className="grid grid-cols-3 gap-3">
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Expected Salary</label>
-            <input type="number" className={inputClass} style={inputStyle} value={form.expectedSalary} onChange={(e) => setForm({ ...form, expectedSalary: e.target.value })} placeholder="Annual CTC" />
+            <input type="number" step="any" className={inputClass} style={inputStyle} value={form.expectedSalary} onChange={(e) => setForm({ ...form, expectedSalary: e.target.value })} placeholder="Annual CTC" />
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Notice Period</label>

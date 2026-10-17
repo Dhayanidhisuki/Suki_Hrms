@@ -309,7 +309,7 @@ export default function MonthlyPlanPage() {
         filters={
           <>
             <input
-              type="number"
+              type="number" step="any"
               value={year}
               onChange={(e) => { setYear(e.target.value); setPage(1); }}
               placeholder="Year"
@@ -420,8 +420,8 @@ export default function MonthlyPlanPage() {
                     onChange={(v) => setLineForm((f) => ({ ...f, venueId: String(v) }))}
                     placeholder="Venue…"
                   />
-                  <input type="number" value={lineForm.participantCount} onChange={(e) => setLineForm((f) => ({ ...f, participantCount: e.target.value }))} placeholder="Participants" className="form-control" />
-                  <input type="number" value={lineForm.estimatedCost} onChange={(e) => setLineForm((f) => ({ ...f, estimatedCost: e.target.value }))} placeholder="Est. cost" className="form-control" />
+                  <input type="number" step="any" value={lineForm.participantCount} onChange={(e) => setLineForm((f) => ({ ...f, participantCount: e.target.value }))} placeholder="Participants" className="form-control" />
+                  <input type="number" step="any" value={lineForm.estimatedCost} onChange={(e) => setLineForm((f) => ({ ...f, estimatedCost: e.target.value }))} placeholder="Est. cost" className="form-control" />
                 </div>
                 <Button
                   variant="primary"

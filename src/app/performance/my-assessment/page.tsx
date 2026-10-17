@@ -180,11 +180,11 @@ export default function MyAssessmentPage() {
                           </div>
                           <label className="block text-xs">
                             <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Actual achieved</span>
-                            <input type="number" className="form-control" value={draft[kpi.id]?.actualValue ?? ''} onChange={(e) => setField(set.id, kpi.id, 'actualValue', e.target.value)} />
+                            <input type="number" step="any" className="form-control" value={draft[kpi.id]?.actualValue ?? ''} onChange={(e) => setField(set.id, kpi.id, 'actualValue', e.target.value)} />
                           </label>
                           <label className="block text-xs">
                             <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Self rating (1-5)</span>
-                            <input type="number" min={1} max={5} className="form-control" value={draft[kpi.id]?.selfRating ?? ''} onChange={(e) => setField(set.id, kpi.id, 'selfRating', e.target.value)} />
+                            <input type="number" step="any" min={1} max={5} className="form-control" value={draft[kpi.id]?.selfRating ?? ''} onChange={(e) => setField(set.id, kpi.id, 'selfRating', e.target.value)} />
                           </label>
                           <label className="block text-xs">
                             <span className="mb-1 block" style={{ color: 'var(--text-muted)' }}>Comment</span>

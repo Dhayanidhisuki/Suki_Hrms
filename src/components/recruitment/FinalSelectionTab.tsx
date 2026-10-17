@@ -79,7 +79,7 @@ export default function FinalSelectionTab() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Proposed Salary (CTC) *</label>
-            <input type="number" className={inputClass} style={inputStyle} value={form.proposedSalary} onChange={(e) => setForm({ ...form, proposedSalary: e.target.value })} placeholder="Annual CTC" />
+            <input type="number" step="any" className={inputClass} style={inputStyle} value={form.proposedSalary} onChange={(e) => setForm({ ...form, proposedSalary: e.target.value })} placeholder="Annual CTC" />
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Joining Date *</label>
