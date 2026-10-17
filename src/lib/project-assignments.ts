@@ -154,7 +154,14 @@ export async function assertAssignmentAllowed(
       employeeId: input.employeeId,
       ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
     },
-    select: { id: true, projectId: true, contributionPercent: true, effectiveFrom: true, effectiveTo: true },
+    select: {
+      id: true,
+      projectId: true,
+      contributionPercent: true,
+      effectiveFrom: true,
+      effectiveTo: true,
+      project: { select: { code: true } },
+    },
   });
 
   const candidate: PercentPeriod = {
@@ -177,8 +184,12 @@ export async function assertAssignmentAllowed(
   if (peak > 100) {
     const available = Math.max(0, Math.round((100 - (peak - input.contributionPercent)) * 100) / 100);
     const range = `${toIsoDate(input.effectiveFrom)} → ${toIsoDate(input.effectiveTo) ?? 'open'}`;
+    // Name what is already using the capacity so the admin knows where to look.
+    const clashes = others
+      .filter((o) => periodsOverlap(candidate, { from: o.effectiveFrom, to: o.effectiveTo }))
+      .map((o) => `${Number(o.contributionPercent)}% on ${o.project.code} (${toIsoDate(o.effectiveFrom)} → ${toIsoDate(o.effectiveTo) ?? 'open'})`);
     throw new AssignmentRuleError(
-      `Total contribution would reach ${peak}% for ${range}; only ${available}% is available`,
+      `Total contribution would reach ${peak}% for ${range}; only ${available}% is available. Already assigned: ${clashes.join(', ')}`,
       409
     );
   }
