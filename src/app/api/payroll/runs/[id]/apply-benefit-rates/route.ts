@@ -43,8 +43,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (rates.length === 0) {
     return NextResponse.json({ error: 'No active benefit components with a payroll salary component configured — set them up under Masters > Benefit Components first' }, { status: 400 });
   }
+  // Rates with no employee type are open to everyone and apply only to the
+  // employees enrolled in them (EmployeeBenefit).
   const ratesByEmployeeType = new Map<number, typeof rates>();
+  const ratesForAllTypes: typeof rates = [];
   for (const r of rates) {
+    if (r.employeeTypeId === null) {
+      ratesForAllTypes.push(r);
+      continue;
+    }
     const list = ratesByEmployeeType.get(r.employeeTypeId) ?? [];
     list.push(r);
     ratesByEmployeeType.set(r.employeeTypeId, list);
@@ -53,7 +60,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: runId },
     include: {
-      employee: { select: { id: true, jobInfos: { where: { effectiveTo: null }, take: 1, select: { employeeTypeId: true } } } },
+      employee: {
+        select: {
+          id: true,
+          jobInfos: { where: { effectiveTo: null }, take: 1, select: { employeeTypeId: true } },
+          employeeBenefits: { where: { isActive: true }, select: { benefitRateId: true } },
+        },
+      },
       components: { where: { isAdhoc: true }, select: { salaryComponentId: true } },
     },
   });
@@ -65,7 +78,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   for (const line of lines) {
     const employeeTypeId = line.employee.jobInfos[0]?.employeeTypeId;
-    const applicableRates = employeeTypeId ? ratesByEmployeeType.get(employeeTypeId) ?? [] : [];
+    const enrolledRateIds = new Set(line.employee.employeeBenefits.map((b) => b.benefitRateId));
+    const applicableRates = [
+      ...(employeeTypeId ? ratesByEmployeeType.get(employeeTypeId) ?? [] : []),
+      ...ratesForAllTypes.filter((r) => enrolledRateIds.has(r.id)),
+    ];
     if (applicableRates.length === 0) {
       skippedNoRate++;
       continue;

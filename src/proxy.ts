@@ -143,6 +143,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/platform/') ||
     pathname.startsWith('/api/letters') ||
     pathname.startsWith('/api/ess/') ||
+    // ESS > Chat APIs read the signed-in login from the headers set here.
+    pathname.startsWith('/api/chat/') ||
     pathname.startsWith('/api/performance/') ||
     pathname === '/api/auth/me';
   const isUiRoute =
@@ -415,6 +417,7 @@ export const config = {
     '/approvals/:path*',
     '/api/approvals/:path*',
     '/api/compliance/:path*',
+    '/api/chat/:path*',
     '/api/auth/me',
   ],
 };

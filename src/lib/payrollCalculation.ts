@@ -84,6 +84,8 @@ export async function calculatePayrollRun(payrollRunId: number) {
       where: { companyId, deletedAt: null, isActive: true },
       select: {
         id: true,
+        // Enrolments decide who gets an "all employee types" benefit component.
+        employeeBenefits: { where: { isActive: true }, select: { benefitRateId: true } },
         salaryRevisions: {
           where: { effectiveTo: null },
           take: 1,
@@ -149,8 +151,15 @@ export async function calculatePayrollRun(payrollRunId: number) {
   ]);
 
   // Index benefit rates by employeeTypeId for O(1) lookup per employee.
+  // Rates with no employee type are open to everyone and apply only to the
+  // employees enrolled in them (EmployeeBenefit).
   const benefitRatesByType = new Map<number, typeof benefitRates>();
+  const benefitRatesForAllTypes: typeof benefitRates = [];
   for (const r of benefitRates) {
+    if (r.employeeTypeId === null) {
+      benefitRatesForAllTypes.push(r);
+      continue;
+    }
     const list = benefitRatesByType.get(r.employeeTypeId) ?? [];
     list.push(r);
     benefitRatesByType.set(r.employeeTypeId, list);
@@ -565,7 +574,11 @@ export async function calculatePayrollRun(payrollRunId: number) {
     // rates (e.g. Canteen) are prorated by lopFactor; earning rates (e.g.
     // Petrol) are applied in full (BRD gave no proration rule for those).
     const employeeTypeId = jobInfo?.employeeTypeId;
-    const applicableBenefitRates = employeeTypeId ? benefitRatesByType.get(employeeTypeId) ?? [] : [];
+    const enrolledRateIds = new Set(emp.employeeBenefits.map((b) => b.benefitRateId));
+    const applicableBenefitRates = [
+      ...(employeeTypeId ? benefitRatesByType.get(employeeTypeId) ?? [] : []),
+      ...benefitRatesForAllTypes.filter((r) => enrolledRateIds.has(r.id)),
+    ];
     for (const rate of applicableBenefitRates) {
       if (!rate.salaryComponent || !rate.salaryComponentId) continue;
       const isDeduction = rate.salaryComponent.type === 'deduction';

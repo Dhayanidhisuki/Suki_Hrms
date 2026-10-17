@@ -2116,7 +2116,9 @@ model BenefitRateByEmployeeType {
   companyId         Int
   code              String   @db.NVarChar(20)
   name              String   @db.NVarChar(100)
-  employeeTypeId    Int
+  // NULL = applies to every employee type; who actually gets it is decided by
+  // enrolment on the employee record (EmployeeBenefit) during creation / on the profile.
+  employeeTypeId    Int?
   salaryComponentId Int?
   // MONTHLY: flat `amount` per month (hand-entered).
   // PER_UNIT: `amount` = costPerUnit × monthlyUnits (server-computed).
@@ -2135,7 +2137,7 @@ model BenefitRateByEmployeeType {
   updatedAt         DateTime @updatedAt
 
   company          Company           @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  employeeType     EmployeeType      @relation(fields: [employeeTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employeeType     EmployeeType?     @relation(fields: [employeeTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   salaryComponent  SalaryComponent?  @relation(fields: [salaryComponentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   employeeBenefits EmployeeBenefit[]
   benefitRequests  BenefitRequest[]
@@ -9217,4 +9219,66 @@ model SiteVisitLog {
   @@index([siteId])
   @@index([companyId])
   @@map("SiteVisitLog")
+}
+
+// ── ESS > Chat (migration 20261017170000) ────────────────────────────────
+// Groups made by reporting managers / HR / Admin, plus one-to-one direct
+// chats (kind DIRECT, deduped by directKey "<companyId>:<lowUserId>:<highUserId>").
+// Members are logins (User ids). HR / Admin are implicit members of every
+// GROUP — see src/lib/chat.ts — so they need no row until they open it.
+model ChatGroup {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  kind            String    @default("GROUP") @db.NVarChar(10) // GROUP | DIRECT
+  name            String?   @db.NVarChar(120) // null for DIRECT (shown as the other person)
+  description     String?   @db.NVarChar(500)
+  directKey       String?   @unique @db.NVarChar(40)
+  createdByUserId Int
+  isArchived      Boolean   @default(false)
+  lastMessageAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  members  ChatGroupMember[]
+  messages ChatMessage[]
+
+  @@index([companyId, isArchived])
+  @@map("ChatGroup")
+}
+
+model ChatGroupMember {
+  id            Int       @id @default(autoincrement())
+  groupId       Int
+  userId        Int
+  role          String    @default("MEMBER") @db.NVarChar(10) // ADMIN | MEMBER
+  addedByUserId Int?
+  // Unread = messages newer than this; "seen by" = members whose lastReadAt is past the message.
+  lastReadAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  group ChatGroup @relation(fields: [groupId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@map("ChatGroupMember")
+}
+
+model ChatMessage {
+  id             Int       @id @default(autoincrement())
+  groupId        Int
+  senderUserId   Int
+  body           String?   @db.NVarChar(Max)
+  // Image / PDF stored via src/lib/file-storage.ts under uploads/chat/<groupId>/.
+  attachmentPath String?   @db.NVarChar(500)
+  attachmentName String?   @db.NVarChar(255)
+  attachmentType String?   @db.NVarChar(100)
+  attachmentSize Int?
+  editedAt       DateTime?
+  deletedAt      DateTime? // soft delete — shown as "Message deleted"
+  createdAt      DateTime  @default(now())
+
+  group ChatGroup @relation(fields: [groupId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([groupId, id])
+  @@map("ChatMessage")
 }
