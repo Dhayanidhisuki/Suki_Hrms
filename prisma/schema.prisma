@@ -192,10 +192,13 @@ model Category {
 // chosen sub-category by name (JobInfo.subCategory), so this table only
 // drives the dropdown — nothing on the employee side changes shape.
 model SubCategory {
-  id         Int       @id @default(autoincrement())
-  categoryId Int
-  name       String    @db.NVarChar(100)
-  isActive   Boolean   @default(true)
+  id          Int       @id @default(autoincrement())
+  categoryId  Int
+  // Server-generated SUB001… (migration 20261017130000), like the other masters.
+  code        String    @unique @db.NVarChar(20)
+  name        String    @db.NVarChar(100)
+  description String?   @db.NVarChar(500)
+  isActive    Boolean   @default(true)
   deletedAt  DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
