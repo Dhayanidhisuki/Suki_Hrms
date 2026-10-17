@@ -77,6 +77,11 @@ export const categorySchema = simpleMasterSchema.extend({
   // Sub-category names maintained with the category (Masters > Categories).
   subCategories: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
 });
+// Sub-category under a Category (migration 20261017120000). Code is server-generated (SUB001…).
+export const subCategorySchema = simpleMasterSchema.extend({
+  code: z.string().max(20).optional(),
+  categoryId: z.coerce.number().int().positive(),
+});
 // Grade is defined under a Designation (migration 000022).
 // Code is server-generated (GRD001…) like employee-types/categories.
 export const gradeSchema = simpleMasterSchema.extend({

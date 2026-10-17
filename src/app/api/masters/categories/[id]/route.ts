@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { categorySchema } from '@/lib/validations/master';
-import { SUB_CATEGORIES, uniqueNames } from '@/lib/sub-categories';
+import { SUB_CATEGORIES, allocateSubCategoryCodes, uniqueNames } from '@/lib/sub-categories';
 
 export async function GET(
   request: NextRequest,
@@ -46,9 +46,11 @@ export async function PUT(
       const byKey = new Map(existing.map((e) => [e.name.toLowerCase(), e]));
       const remove = existing.filter((e) => !e.deletedAt && !wantedKeys.has(e.name.toLowerCase())).map((e) => e.id);
       if (remove.length) await tx.subCategory.updateMany({ where: { id: { in: remove } }, data: { deletedAt: new Date(), isActive: false } });
+      const fresh = wanted.filter((name) => !byKey.has(name.toLowerCase()));
+      const codes = await allocateSubCategoryCodes(tx, fresh.length);
       for (const name of wanted) {
         const hit = byKey.get(name.toLowerCase());
-        if (!hit) await tx.subCategory.create({ data: { categoryId, name } });
+        if (!hit) await tx.subCategory.create({ data: { categoryId, name, code: codes[fresh.indexOf(name)] } });
         else if (hit.deletedAt || !hit.isActive || hit.name !== name) await tx.subCategory.update({ where: { id: hit.id }, data: { name, deletedAt: null, isActive: true } });
       }
     }

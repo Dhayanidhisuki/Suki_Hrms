@@ -24,6 +24,7 @@ const PATH_TO_GROUP: Record<string, MasterGroup> = {
   '/api/masters/designations': 'org',
   '/api/masters/employee-types': 'org',
   '/api/masters/categories': 'org',
+  '/api/masters/sub-categories': 'org',
   '/api/masters/units': 'org',
   '/api/masters/sites': 'org',
   '/api/masters/cost-centres': 'org',
