@@ -1,11 +1,20 @@
 /**
  * Offer Letter [id] — GET, PATCH (status update), DELETE.
- * BRD §5.15. Status flow: Draft → Generated → Sent → Accepted / Rejected / Expired.
+ * BRD §5.15. Status flow: Draft (proposal) → Pending Offer (selection
+ * approved) → Generated → Sent → Accepted / Rejected / Expired.
+ *
+ * Candidate stage per transition:
+ *   Draft → Pending Offer   stays FINAL_APPROVAL (logged as approval)
+ *   Draft → Rejected        back to DOCUMENTS_VERIFIED (selection declined)
+ *   → Sent                  OFFER_SENT
+ *   → Accepted              OFFER_ACCEPTED
+ *   → Rejected / Expired    OFFER_REJECTED (candidate declined / lapsed)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { offerLetterStatusSchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -43,28 +52,34 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     include,
   });
 
-  // Update candidate status based on offer status
-  const statusMap: Record<string, string> = {
-    'Sent': 'OFFER_SENT',
-    'Accepted': 'OFFER_ACCEPTED',
-    'Rejected': 'OFFER_REJECTED',
-    'Expired': 'OFFER_REJECTED',
-  };
-  const candidateStatusCode = statusMap[parsed.data.status];
-  if (candidateStatusCode && existing.candidate) {
-    const newStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: candidateStatusCode } });
-    if (newStatus) {
-      await prisma.$transaction([
-        prisma.candidate.update({ where: { id: existing.candidate.id }, data: { currentStatusId: newStatus.id } }),
-        prisma.candidateActivityLog.create({
-          data: {
-            candidateId: existing.candidate.id,
-            action: `Offer ${parsed.data.status} — ${existing.offerNo}`,
-            toStatus: candidateStatusCode,
-            remarks: parsed.data.remarks ?? null,
-          },
-        }),
-      ]);
+  // Candidate stage per transition
+  if (existing.candidate) {
+    const cid = existing.candidate.id;
+    const next = parsed.data.status;
+    const wasProposal = existing.status === 'Draft';
+    if (wasProposal && next === 'Pending Offer') {
+      await prisma.candidateActivityLog.create({
+        data: { candidateId: cid, action: `Final selection approved — ${existing.offerNo}`, remarks: parsed.data.remarks ?? null },
+      });
+    } else if (wasProposal && next === 'Rejected') {
+      await setCandidateStatus(cid, 'DOCUMENTS_VERIFIED', {
+        action: `Final selection rejected — ${existing.offerNo}`,
+        remarks: parsed.data.remarks ?? null,
+      });
+    } else {
+      const statusMap: Record<string, string> = {
+        'Sent': 'OFFER_SENT',
+        'Accepted': 'OFFER_ACCEPTED',
+        'Rejected': 'OFFER_REJECTED',
+        'Expired': 'OFFER_REJECTED',
+      };
+      const code = statusMap[next];
+      if (code) {
+        await setCandidateStatus(cid, code, {
+          action: `Offer ${next} — ${existing.offerNo}`,
+          remarks: parsed.data.remarks ?? null,
+        });
+      }
     }
   }
 

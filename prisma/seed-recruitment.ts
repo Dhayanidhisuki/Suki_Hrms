@@ -10,41 +10,32 @@
  */
 
 import { PrismaClient } from '@prisma/client';
+import { RECRUITMENT_STATUS_DEFS } from '../src/lib/recruitment/status-defs';
 
 const prisma = new PrismaClient();
 
 async function main() {
-  // ── RecruitmentStatus (20 lifecycle states, BRD §12.10) ──────────────
-  const statuses = [
-    { sequence: 1,  statusCode: 'NEW',                statusName: 'New',                stageCategory: 'Screening',   isTerminal: false, color: '#3b82f6' },
-    { sequence: 2,  statusCode: 'SCREENING',          statusName: 'Screening',          stageCategory: 'Screening',   isTerminal: false, color: '#3b82f6' },
-    { sequence: 3,  statusCode: 'CALL_INTERVIEW',     statusName: 'Call Interview',      stageCategory: 'Screening',   isTerminal: false, color: '#f59e0b' },
-    { sequence: 4,  statusCode: 'INTERVIEW_SCHEDULED', statusName: 'Interview Scheduled', stageCategory: 'Interview',  isTerminal: false, color: '#8b5cf6' },
-    { sequence: 5,  statusCode: 'INTERVIEW_LEVEL_1',   statusName: 'Interview Level 1',   stageCategory: 'Interview',  isTerminal: false, color: '#8b5cf6' },
-    { sequence: 6,  statusCode: 'INTERVIEW_LEVEL_2',   statusName: 'Interview Level 2',   stageCategory: 'Interview',  isTerminal: false, color: '#8b5cf6' },
-    { sequence: 7,  statusCode: 'INTERVIEW_LEVEL_3',   statusName: 'Interview Level 3',   stageCategory: 'Interview',  isTerminal: false, color: '#8b5cf6' },
-    { sequence: 8,  statusCode: 'DOCUMENT_VERIFICATION', statusName: 'Document Verification', stageCategory: 'Verification', isTerminal: false, color: '#f59e0b' },
-    { sequence: 9,  statusCode: 'FINAL_APPROVAL',      statusName: 'Final Approval',      stageCategory: 'Selection',  isTerminal: false, color: '#f59e0b' },
-    { sequence: 10, statusCode: 'OFFER_GENERATED',    statusName: 'Offer Generated',     stageCategory: 'Offer',      isTerminal: false, color: '#10b981' },
-    { sequence: 11, statusCode: 'OFFER_SENT',         statusName: 'Offer Sent',          stageCategory: 'Offer',      isTerminal: false, color: '#10b981' },
-    { sequence: 12, statusCode: 'OFFER_ACCEPTED',     statusName: 'Offer Accepted',      stageCategory: 'Offer',      isTerminal: false, color: '#10b981' },
-    { sequence: 13, statusCode: 'JOINING_PENDING',    statusName: 'Joining Pending',     stageCategory: 'Joining',    isTerminal: false, color: '#f59e0b' },
-    { sequence: 14, statusCode: 'JOINING_APPROVAL',   statusName: 'Joining Approval',    stageCategory: 'Joining',    isTerminal: false, color: '#f59e0b' },
-    { sequence: 15, statusCode: 'JOINED',             statusName: 'Joined',              stageCategory: 'Joining',    isTerminal: false, color: '#10b981' },
-    { sequence: 16, statusCode: 'EMPLOYEE_CREATED',   statusName: 'Employee Created',    stageCategory: 'Joining',    isTerminal: false, color: '#10b981' },
-    { sequence: 17, statusCode: 'REJECTED',           statusName: 'Rejected',            stageCategory: 'Screening',  isTerminal: true,  color: '#ef4444' },
-    { sequence: 18, statusCode: 'ON_HOLD',             statusName: 'On Hold',             stageCategory: 'Screening',  isTerminal: true,  color: '#f59e0b' },
-    { sequence: 19, statusCode: 'WITHDRAWN',           statusName: 'Withdrawn',           stageCategory: 'Screening',  isTerminal: true,  color: '#6b7280' },
-    { sequence: 20, statusCode: 'CANCELLED',           statusName: 'Cancelled',           stageCategory: 'Screening',  isTerminal: true,  color: '#6b7280' },
-  ];
-  for (const s of statuses) {
+  // ── RecruitmentStatus (lifecycle states, BRD §12.10) ─────────────────
+  // Definitions live in src/lib/recruitment/status-defs.ts so the API
+  // routes and this seed can never disagree on which codes exist.
+  // Existing rows keep their name/colour; only `sequence` is refreshed so
+  // the newer statuses slot into the right order.
+  for (const s of RECRUITMENT_STATUS_DEFS) {
     await prisma.recruitmentStatus.upsert({
       where: { statusCode: s.statusCode },
-      update: {},
-      create: s,
+      update: { sequence: s.sequence },
+      create: {
+        statusCode: s.statusCode,
+        statusName: s.statusName,
+        stageCategory: s.stageCategory,
+        sequence: s.sequence,
+        isTerminal: s.isTerminal,
+        color: s.color,
+        description: s.description ?? null,
+      },
     });
   }
-  console.log(`Seeded ${statuses.length} RecruitmentStatus rows`);
+  console.log(`Seeded ${RECRUITMENT_STATUS_DEFS.length} RecruitmentStatus rows`);
 
   // ── SourcingChannel (8, BRD §10.1) ────────────────────────────────────
   const channels = [

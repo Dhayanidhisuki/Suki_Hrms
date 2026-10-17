@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
 import { generateEmployeeCode } from '@/lib/recruitment/employee-id-generator';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
@@ -191,14 +192,11 @@ export async function POST(request: NextRequest) {
     return emp;
   });
 
-  // Update candidate status to JOINED
-  const joinedStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'JOINED' } });
-  if (joinedStatus) {
-    await prisma.candidate.update({
-      where: { id: candidate.id },
-      data: { currentStatusId: joinedStatus.id },
-    });
-  }
+  // End of the pipeline — the candidate is now an employee record.
+  await setCandidateStatus(candidate.id, 'EMPLOYEE_CREATED', {
+    action: `Employee created — ${employee.employeeCode}`,
+    remarks: `Employee ID ${employee.id}`,
+  });
 
   return NextResponse.json({
     message: 'Candidate converted to employee',

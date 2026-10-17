@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { appointmentStatusSchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -50,20 +51,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   };
   const candidateStatusCode = statusMap[parsed.data.status];
   if (candidateStatusCode && existing.candidate) {
-    const newStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: candidateStatusCode } });
-    if (newStatus) {
-      await prisma.$transaction([
-        prisma.candidate.update({ where: { id: existing.candidate.id }, data: { currentStatusId: newStatus.id } }),
-        prisma.candidateActivityLog.create({
-          data: {
-            candidateId: existing.candidate.id,
-            action: `Appointment ${parsed.data.status} — ${existing.apptNo}`,
-            toStatus: candidateStatusCode,
-            remarks: parsed.data.remarks ?? null,
-          },
-        }),
-      ]);
-    }
+    await setCandidateStatus(existing.candidate.id, candidateStatusCode, {
+      action: `Appointment ${parsed.data.status} — ${existing.apptNo}`,
+      remarks: parsed.data.remarks ?? null,
+    });
   }
 
   return NextResponse.json(record);

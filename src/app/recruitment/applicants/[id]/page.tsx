@@ -132,7 +132,7 @@ export default function Applicant360Page() {
         title={`${row.firstName} ${row.lastName}`}
         description={`${row.applicationNo} · ${row.mobile} · ${row.email}`}
         actions={
-          <Link href="/recruitment/applicants" className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
+          <Link href="/recruitment/applicants?tab=applicant-list" className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
             Back to pipeline
           </Link>
         }

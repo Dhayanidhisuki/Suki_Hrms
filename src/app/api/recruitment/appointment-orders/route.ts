@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { appointmentOrderCreateSchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 const APPT_SEQ_KEY = 'appointment-order';
 
@@ -75,20 +76,9 @@ export async function POST(request: NextRequest) {
     include,
   });
 
-  // Update candidate status to APPOINTMENT_DRAFT
-  const apptStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'APPOINTMENT_DRAFT' } });
-  if (apptStatus) {
-    await prisma.$transaction([
-      prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: apptStatus.id } }),
-      prisma.candidateActivityLog.create({
-        data: {
-          candidateId: candidate.id,
-          action: `Appointment order created — ${apptNo}`,
-          toStatus: 'APPOINTMENT_DRAFT',
-        },
-      }),
-    ]);
-  }
+  await setCandidateStatus(candidate.id, 'APPOINTMENT_DRAFT', {
+    action: `Appointment order created — ${apptNo}`,
+  });
 
   return NextResponse.json(record, { status: 201 });
 }

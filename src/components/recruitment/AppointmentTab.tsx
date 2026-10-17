@@ -8,9 +8,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
-interface OfferOption { id: number; offerNo: string; candidate: { firstName: string; lastName: string } }
+interface OfferOption { id: number; offerNo: string; status?: string; candidate: { id?: number; firstName: string; lastName: string } }
 
 interface ApptRow {
   id: number;
@@ -40,10 +40,13 @@ export default function AppointmentTab() {
   const tabs = useStatusTabs(records, getApptStatus, { statuses: APPT_STATUSES, tones: APPT_TONES });
   const f = useTableFilters(tabs.filtered, APPT_FILTERS);
   const [loading, setLoading] = useState(true);
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Hand-off from the pipeline grid: ?candidateId= opens the form with the
+  // candidate (and their accepted offer, when there is one) preselected.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [offers, setOffers] = useState<OfferOption[]>([]);
-  const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState({ candidateId: '', offerLetterId: '' });
+  const [formOpen, setFormOpen] = useState(Boolean(preselect));
+  const [form, setForm] = useState({ candidateId: preselect, offerLetterId: '' });
   const [submitting, setSubmitting] = useState(false);
 
   const fetchRecords = useCallback(async () => {
@@ -61,11 +64,19 @@ export default function AppointmentTab() {
 
   useEffect(() => {
     fetchRecords();
-    fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
-    fetch('/api/recruitment/offer-letters?limit=50').then((r) => r.json()).then((j) => setOffers(j.data ?? []));
-  }, [fetchRecords]);
+    fetch('/api/recruitment/offer-letters?limit=50')
+      .then((r) => r.json())
+      .then((j) => {
+        const list: OfferOption[] = j.data ?? [];
+        setOffers(list);
+        if (preselect) {
+          const mine = list.filter((o) => String(o.candidate?.id) === preselect);
+          const pick = mine.find((o) => o.status === 'Accepted') ?? mine[0];
+          if (pick) setForm((f) => (f.offerLetterId ? f : { ...f, offerLetterId: String(pick.id) }));
+        }
+      });
+  }, [fetchRecords, preselect]);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const offerOptions = offers.filter((o) => o.candidate).map((o) => ({ label: `${o.offerNo} — ${o.candidate.firstName} ${o.candidate.lastName}`, value: o.id }));
 
   const submit = async () => {

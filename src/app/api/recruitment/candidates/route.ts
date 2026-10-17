@@ -2,11 +2,14 @@
  * Candidate API — list (with filters) + create (with duplicate check).
  * BRD §5.3, §5.2.
  *
- * GET  /api/recruitment/candidates?page=&limit=&search=&departmentId=&designationId=&statusId=&jobPostingId=&sourceChannelId=
+ * GET  /api/recruitment/candidates?page=&limit=&search=&departmentId=&designationId=&statusId=&statusCodes=&jobPostingId=&sourceChannelId=
+ *      `statusCodes` is a comma-separated list of RecruitmentStatus.statusCode
+ *      (the pipeline grid's stage pills span several statuses); ignored when absent.
  * POST /api/recruitment/candidates  — create (auto applicationNo, duplicate check on mobile/email/aadhaar)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { candidateCreateSchema } from '@/lib/validations/recruitment';
 import { allocateApplicationNo } from '@/lib/recruitment/candidate-sequence';
@@ -16,9 +19,27 @@ const candidateInclude = {
   designation: { select: { id: true, name: true, code: true } },
   jobPosting: { select: { id: true, title: true } },
   sourceChannel: { select: { id: true, channelName: true } },
-  currentStatus: { select: { id: true, statusCode: true, statusName: true, color: true } },
+  currentStatus: { select: { id: true, statusCode: true, statusName: true, color: true, stageCategory: true } },
   createdBy: { select: { id: true, email: true } },
 } as const;
+
+/**
+ * Extra relations the pipeline grid needs to pick the right next step:
+ * an interview still to be held, and where the latest proposal/offer stands.
+ */
+const pipelineInclude = {
+  ...candidateInclude,
+  interviewSchedules: {
+    where: { status: { in: ['Pending', 'Scheduled'] } },
+    select: { id: true },
+    take: 1,
+  },
+  offerLetters: {
+    orderBy: { createdAt: 'desc' },
+    select: { status: true },
+    take: 1,
+  },
+} satisfies Prisma.CandidateInclude;
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -28,6 +49,7 @@ export async function GET(request: NextRequest) {
   const departmentId = searchParams.get('departmentId');
   const designationId = searchParams.get('designationId');
   const statusId = searchParams.get('statusId');
+  const statusCodes = (searchParams.get('statusCodes') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const jobPostingId = searchParams.get('jobPostingId');
   const sourceChannelId = searchParams.get('sourceChannelId');
 
@@ -44,6 +66,7 @@ export async function GET(request: NextRequest) {
   if (departmentId) where.departmentId = parseInt(departmentId);
   if (designationId) where.designationId = parseInt(designationId);
   if (statusId) where.currentStatusId = parseInt(statusId);
+  if (statusCodes.length) where.currentStatus = { statusCode: { in: statusCodes } };
   if (jobPostingId) where.jobPostingId = parseInt(jobPostingId);
   if (sourceChannelId) where.sourceChannelId = parseInt(sourceChannelId);
 
@@ -53,15 +76,17 @@ export async function GET(request: NextRequest) {
       skip: (page - 1) * limit,
       take: limit,
       orderBy: { createdAt: 'desc' },
-      include: candidateInclude,
+      include: pipelineInclude,
     }),
     prisma.candidate.count({ where }),
   ]);
 
   return NextResponse.json({
-    data: data.map((c) => ({
+    data: data.map(({ interviewSchedules, offerLetters, ...c }) => ({
       ...c,
       fullName: `${c.firstName} ${c.lastName}`,
+      hasPendingInterview: interviewSchedules.length > 0,
+      latestOfferStatus: offerLetters[0]?.status ?? null,
     })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });

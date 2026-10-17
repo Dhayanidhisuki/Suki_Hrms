@@ -8,8 +8,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface TemplateOption { id: number; templateName: string; }
 
 interface OfferRow {
@@ -47,11 +47,15 @@ export default function OfferLetterTab() {
   const tabs = useStatusTabs(offers, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES });
   const f = useTableFilters(tabs.filtered, OFFER_FILTERS);
   const [loading, setLoading] = useState(true);
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Hand-off from the pipeline grid: ?candidateId= opens the generate form
+  // with the candidate preselected — unless they already have an offer, in
+  // which case the list (which shows its status) is what HR came for.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
-    candidateId: '', offerTemplateId: '', proposedSalary: '', joiningDate: '',
+    candidateId: preselect, offerTemplateId: '', proposedSalary: '', joiningDate: '',
     employmentType: 'Full-time', probationMonths: '6', remarks: '',
   });
   const [submitting, setSubmitting] = useState(false);
@@ -61,26 +65,26 @@ export default function OfferLetterTab() {
     try {
       const res = await fetch('/api/recruitment/offer-letters?limit=50');
       const json = await res.json();
-      setOffers(json.data ?? []);
+      const list: OfferRow[] = json.data ?? [];
+      setOffers(list);
+      return list;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to fetch');
+      return [];
     } finally {
       setLoading(false);
     }
   }, [toast]);
 
   useEffect(() => {
-    fetchOffers();
-    Promise.all([
-      fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()),
-      fetch('/api/masters/offer-templates?limit=50').then((r) => r.json()),
-    ]).then(([cands, tpls]) => {
-      setCandidates(cands?.data ?? []);
-      setTemplates(tpls?.data ?? []);
+    fetchOffers().then((list) => {
+      if (preselect && !list.some((o) => String(o.candidate?.id) === preselect)) setFormOpen(true);
     });
-  }, [fetchOffers]);
+    fetch('/api/masters/offer-templates?limit=50')
+      .then((r) => r.json())
+      .then((tpls) => setTemplates(tpls?.data ?? []));
+  }, [fetchOffers, preselect]);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const templateOptions = templates.map((t) => ({ label: t.templateName, value: t.id }));
 
   const submit = async () => {

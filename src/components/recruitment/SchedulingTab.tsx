@@ -8,8 +8,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface LevelOption { id: number; levelName: string; levelCode: string; }
 interface TypeOption { id: number; typeName: string; typeCode: string; }
 interface InterviewerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
@@ -51,14 +51,18 @@ export default function SchedulingTab() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Hand-off from the pipeline grid: ?candidateId= narrows the list to that
+  // candidate and opens the schedule form with them preselected.
+  const preselect = useCandidateIdParam();
+  const { candidates, options: candidateOptions } = useCandidateOptions(preselect);
+  const [candidateFilter, setCandidateFilter] = useState(preselect);
   const [levels, setLevels] = useState<LevelOption[]>([]);
   const [types, setTypes] = useState<TypeOption[]>([]);
   const [interviewers, setInterviewers] = useState<InterviewerOption[]>([]);
 
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(Boolean(preselect));
   const [form, setForm] = useState({
-    candidateId: '', interviewLevelId: '', interviewTypeId: '', interviewerId: '',
+    candidateId: preselect, interviewLevelId: '', interviewTypeId: '', interviewerId: '',
     scheduledDate: new Date().toISOString().slice(0, 10), startTime: '10:00', endTime: '',
     mode: 'Online', locationOrLink: '',
   });
@@ -70,6 +74,7 @@ export default function SchedulingTab() {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
       if (statusFilter) params.set('status', statusFilter);
       if (interviewerFilter) params.set('interviewerId', interviewerFilter);
+      if (candidateFilter) params.set('candidateId', candidateFilter);
       const res = await fetch(`/api/recruitment/interview-schedules?${params}`);
       const json = await res.json();
       setSchedules(json.data ?? []);
@@ -79,24 +84,23 @@ export default function SchedulingTab() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, interviewerFilter, toast]);
+  }, [page, statusFilter, interviewerFilter, candidateFilter, toast]);
+
+  useEffect(() => { fetchSchedules(); }, [fetchSchedules]);
 
   useEffect(() => {
-    fetchSchedules();
     Promise.all([
-      fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()),
       fetch('/api/masters/interview-levels?limit=50').then((r) => r.json()),
       fetch('/api/masters/interview-types?limit=50').then((r) => r.json()),
       fetch('/api/employees?limit=100').then((r) => r.json()),
-    ]).then(([cands, levs, typs, emps]) => {
-      setCandidates(cands?.data ?? []);
+    ]).then(([levs, typs, emps]) => {
       setLevels(levs?.data ?? []);
       setTypes(typs?.data ?? []);
       setInterviewers(emps?.data ?? []);
     });
-  }, [fetchSchedules]);
+  }, []);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
+  const filteredCandidate = candidateFilter ? candidates.find((c) => String(c.id) === candidateFilter) : undefined;
   const levelOptions = levels.map((l) => ({ label: l.levelName, value: l.id }));
   const typeOptions = types.map((t) => ({ label: t.typeName, value: t.id }));
   const interviewerOptions = interviewers.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }));
@@ -173,6 +177,22 @@ export default function SchedulingTab() {
       </div>
 
       <StatusFilterTabs tabs={{ ...tabs, setValue: (v) => { tabs.setValue(v); setPage(1); } }} className="mb-0" />
+      {candidateFilter && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+          <span>
+            Showing interviews for{' '}
+            <strong>{filteredCandidate ? `${filteredCandidate.applicationNo} — ${filteredCandidate.firstName} ${filteredCandidate.lastName}` : `candidate #${candidateFilter}`}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => { setCandidateFilter(''); setPage(1); }}
+            className="text-xs font-medium hover:underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            Show all
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-60">
           <SearchableSelect
@@ -190,7 +210,7 @@ export default function SchedulingTab() {
         pagination={pagination}
         loading={loading}
         onPageChange={setPage}
-        emptyMessage={statusFilter ? `No ${statusFilter} interviews.` : undefined}
+        emptyMessage={candidateFilter ? 'No interviews scheduled for this candidate yet — use “Schedule Interview”.' : statusFilter ? `No ${statusFilter} interviews.` : undefined}
       />
 
       {formOpen && (

@@ -60,6 +60,13 @@ export const APPLICANT_TABS = [
     summary:
       'Call screening — recruiter, call outcome (Connected / Call Back / No Response / Rejected / Proceed to Interview), expected salary, notice period, remarks. "Proceed to Interview" auto-sends the interview invitation email.',
   },
+  {
+    key: 'applicant-list',
+    label: 'Applicant List',
+    brd: '§5.3 (legacy)',
+    summary:
+      'The simple applicant register with resume upload that predates the pipeline. Kept for records already entered here; new applicants go through the pipeline tabs.',
+  },
 ] as const satisfies readonly RecruitmentTabDef[];
 
 export type ApplicantTabKey = (typeof APPLICANT_TABS)[number]['key'];

@@ -8,8 +8,8 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 
-interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface ManagerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
@@ -18,26 +18,22 @@ const labelClass = 'block text-sm font-medium mb-1';
 
 export default function FinalSelectionTab() {
   const toast = useToast();
-  const [candidates, setCandidates] = useState<CandidateOption[]>([]);
+  // Preselected when the pipeline grid hands off with ?candidateId=.
+  const preselect = useCandidateIdParam();
+  const { options: candidateOptions } = useCandidateOptions(preselect);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [form, setForm] = useState({
-    candidateId: '', proposedSalary: '', joiningDate: '', employmentType: 'Full-time',
+    candidateId: preselect, proposedSalary: '', joiningDate: '', employmentType: 'Full-time',
     reportingManagerId: '', remarks: '',
   });
   const [submitting, setSubmitting] = useState(false);
-  const [proposals, setProposals] = useState<Record<string, unknown>[]>([]);
 
   useEffect(() => {
-    Promise.all([
-      fetch('/api/recruitment/candidates?limit=50').then((r) => r.json()),
-      fetch('/api/employees?limit=100').then((r) => r.json()),
-    ]).then(([cands, emps]) => {
-      setCandidates(cands?.data ?? []);
-      setManagers(emps?.data ?? []);
-    });
+    fetch('/api/employees?limit=100')
+      .then((r) => r.json())
+      .then((emps) => setManagers(emps?.data ?? []));
   }, []);
 
-  const candidateOptions = candidates.map((c) => ({ label: `${c.applicationNo} — ${c.firstName} ${c.lastName}`, value: c.id }));
   const managerOptions = managers.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }));
 
   const submit = async () => {
