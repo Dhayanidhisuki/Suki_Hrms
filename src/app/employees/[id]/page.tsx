@@ -2427,6 +2427,7 @@ export default function EmployeeProfilePage() {
   const [designations, setDesignations] = useState<OptionList>([]);
   const [employeeTypes, setEmployeeTypes] = useState<OptionList>([]);
   const [categories, setCategories] = useState<OptionList>([]);
+  const [subCategories, setSubCategories] = useState<OptionList>([]);
   const [grades, setGrades] = useState<OptionList>([]);
   const [levels, setLevels] = useState<OptionList>([]);
   const [units, setUnits] = useState<OptionList>([]);
@@ -2488,8 +2489,9 @@ export default function EmployeeProfilePage() {
       fetchAllMaster('shift-rotation-plans'),
       fetchEmployeeRefs(Number(employeeId)),
       fetchAllMaster('asset-masters'),
+      fetchAllMaster('sub-categories'),
     ]).then(
-      ([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, assetM]) => {
+      ([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, assetM, subCat]) => {
         setCompanies(co);
         setDepartments(dept);
         setSubDepartments(subDept);
@@ -2503,6 +2505,7 @@ export default function EmployeeProfilePage() {
         setShiftRotationPlans(shiftR);
         setReportingManagers(mgrs);
         setAssetMasters(assetM);
+        setSubCategories(subCat);
       }
     );
   }, [fetchHeader, employeeId]);
@@ -2514,12 +2517,12 @@ export default function EmployeeProfilePage() {
       buildBasicFields(
         {
           companies, units, departments, subDepartments, designations,
-          employeeTypes, categories, grades, levels, shiftMasters, shiftRotationPlans,
+          employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans,
           reportingManagers,
         },
         v
       ),
-    [companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels, shiftMasters, shiftRotationPlans, reportingManagers]
+    [companies, units, departments, subDepartments, designations, employeeTypes, categories, subCategories, grades, levels, shiftMasters, shiftRotationPlans, reportingManagers]
   );
 
   const personalFields: FieldDef[] = useMemo(() => buildPersonalFields(), []);

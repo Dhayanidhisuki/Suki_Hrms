@@ -181,31 +181,27 @@ model Category {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  jobInfos      JobInfo[]
-  subCategories SubCategory[]
+  jobInfos JobInfo[]
 
   @@map("Category")
 }
 
-// Sub-categories maintained under a Category on Masters > Categories
-// (migration 20261017120000). The employee's JobInfo keeps storing the
-// chosen sub-category by name (JobInfo.subCategory), so this table only
-// drives the dropdown — nothing on the employee side changes shape.
+// Sub Category — an independent simple master (Masters > Employee
+// Categories > Sub Categories tab; migrations 20261017120000–140000), not
+// linked to Category. The employee's JobInfo keeps storing the chosen
+// sub-category by name (JobInfo.subCategory), so this table only drives the
+// dropdown — nothing on the employee side changes shape.
 model SubCategory {
   id          Int       @id @default(autoincrement())
-  categoryId  Int
-  // Server-generated SUB001… (migration 20261017130000), like the other masters.
+  // Server-generated SUB001…, like the other masters.
   code        String    @unique @db.NVarChar(20)
   name        String    @db.NVarChar(100)
   description String?   @db.NVarChar(500)
   isActive    Boolean   @default(true)
-  deletedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  category Category @relation(fields: [categoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@index([categoryId])
   @@map("SubCategory")
 }
 
