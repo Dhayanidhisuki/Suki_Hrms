@@ -31,6 +31,7 @@ export const APPROVAL_FLOWS: ApprovalFlowDef[] = [
   { code: 'COMP_OFF', label: 'Comp-Off Claim', group: 'Workforce', defaults: HR, wired: true },
   { code: 'LOM', label: 'LOM (Loss of Minutes)', group: 'Workforce', defaults: HR, wired: true },
   { code: 'SHIFT_CHANGE', label: 'Shift Change', group: 'Workforce', defaults: RM_HR, wired: true },
+  { code: 'BENEFIT_REQUEST', label: 'Benefit Request', group: 'Workforce', defaults: ['HR', 'Company Admin'] },
   // Employees
   { code: 'EMP_CONFIRMATION', label: 'Confirmation', group: 'Employees', defaults: RM_HR },
   { code: 'EMP_TRANSFER', label: 'Transfer', group: 'Employees', defaults: ['Reporting Manager', 'HR Admin'] },
@@ -82,6 +83,7 @@ const APPROVAL_PAGES: Record<string, string> = {
   COMP_OFF: '/workforce/comp-off-request',
   LOM: '/approvals/workforce/lom',
   SHIFT_CHANGE: '/workforce/shift-change-request',
+  BENEFIT_REQUEST: '/approvals/workforce/benefit-requests',
   EMP_CONFIRMATION: '/approvals/employees/confirmation',
   EMP_TRANSFER: '/approvals/employees/transfer',
   EMP_PROMOTION: '/approvals/employees/promotion',
@@ -122,6 +124,9 @@ const HR_PERMISSIONS: Record<string, string> = {
   COMP_OFF: 'workforce.leave.approve',
   LOM: 'workforce.ot.approve',
   SHIFT_CHANGE: 'workforce.attendance.edit',
+  // No benefits-specific permission exists yet; HR for this flow is whoever
+  // approves leave, same as Comp-Off and Leave Conflicts.
+  BENEFIT_REQUEST: 'workforce.leave.approve',
   EMP_CONFIRMATION: 'employee.edit',
   EMP_TRANSFER: 'platform.workflow.act',
   EMP_PROMOTION: 'platform.workflow.act',

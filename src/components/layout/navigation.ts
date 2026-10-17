@@ -634,6 +634,8 @@ export const navigation: NavModule[] = [
           // leave type, reviewed on the existing Leave Approval page.
           { label: "Comp-Off Approval", short: "Comp-Off", href: "/workforce/leave/approval", ready: true },
           { label: "Permission Approval", short: "Permission", href: "/approvals/workforce/permission", ready: true, managerQueue: true },
+          // Employees ask for a benefit component from ESS → My Benefits; HR enrols them by approving here.
+          { label: "Benefit Request Approval", short: "Benefit Requests", href: "/approvals/workforce/benefit-requests", ready: true },
         ],
       },
       {

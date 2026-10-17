@@ -24,7 +24,8 @@ export type EssRequestKind =
   | 'SHIFT_CHANGE'
   | 'WFH'
   | 'ON_DUTY'
-  | 'VISITOR_PASS';
+  | 'VISITOR_PASS'
+  | 'BENEFIT';
 
 export type EssRequestAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'CONFLICT' | 'CONFLICT_RESOLVED';
 
