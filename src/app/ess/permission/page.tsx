@@ -79,6 +79,8 @@ function PermissionRequestsInner() {
   const highlightKey = Number(searchParams.get('open')) || undefined;
   const [records, setRecords] = useState<PermissionRow[]>([]);
   const [allowance, setAllowance] = useState<Allowance | null>(null);
+  // Employee Master > Job Profile > "Permission Request Allowed"; null until loaded.
+  const [eligible, setEligible] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
@@ -90,9 +92,10 @@ function PermissionRequestsInner() {
     try {
       const res = await fetch('/api/workforce/permission?scope=mine');
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
-      const json: { data: PermissionRow[]; allowance?: Allowance } = await res.json();
+      const json: { data: PermissionRow[]; allowance?: Allowance; eligible?: boolean } = await res.json();
       setRecords(json.data);
       setAllowance(json.allowance ?? null);
+      setEligible(json.eligible ?? true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -150,11 +153,19 @@ function PermissionRequestsInner() {
         title="Permission Requests"
         description="Short leave during the day, in hours. Use your monthly allowance in any split you like — 30 minutes one day, an hour another. Hours beyond it are flagged for HR, not deducted automatically."
         actions={
-          <Button variant="primary" onClick={() => setModalOpen(true)}>
-            + Request Permission
-          </Button>
+          eligible !== false && (
+            <Button variant="primary" onClick={() => setModalOpen(true)} disabled={eligible === null}>
+              + Request Permission
+            </Button>
+          )
         }
       />
+
+      {eligible === false && (
+        <Alert tone="info">
+          Permission requests are not enabled for you. HR switches this on per employee under Employee Master › Job Profile › “Permission Request Allowed”.
+        </Alert>
+      )}
 
       {allowance && (
         <KPIGrid columns={4}>

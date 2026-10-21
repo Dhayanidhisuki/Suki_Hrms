@@ -27,7 +27,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { chainStart, chainQueueStages } from '@/lib/approvalChainEngine';
 import { permissionRequestSchema } from '@/lib/validations/workforce';
-import { getFreeHoursPerMonth, getFreeHoursPerMonthForEmployee } from '@/lib/permissionPolicy';
+import { getFreeHoursPerMonth, getFreeHoursPerMonthForEmployee, isPermissionRequestAllowed } from '@/lib/permissionPolicy';
 import { notifyEssRequest, formatPeriod } from '@/lib/ess/notifyRequest';
 import { checkMonthNotFrozen } from '@/lib/attendanceFreeze';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
@@ -70,6 +70,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       data,
+      // Job Profile switch — false hides the request button on ESS (POST refuses too).
+      eligible: await isPermissionRequestAllowed(ownEmployeeId),
       allowance: {
         freeHoursPerMonth,
         approvedHours: Number(approvedHours.toFixed(2)),
@@ -160,6 +162,14 @@ export async function POST(request: NextRequest) {
   const ownEmployeeId = await resolveOwnEmployeeId(userId);
   if (!ownEmployeeId) {
     return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
+  }
+  // Employee Master > Job Profile > "Permission Request Allowed" — off means
+  // the employee is not eligible to raise these at all.
+  if (!(await isPermissionRequestAllowed(ownEmployeeId))) {
+    return NextResponse.json(
+      { error: 'Permission requests are not enabled for you — contact HR to have it switched on in your job profile' },
+      { status: 403 }
+    );
   }
 
   const parsed = permissionRequestSchema.safeParse(await request.json().catch(() => null));

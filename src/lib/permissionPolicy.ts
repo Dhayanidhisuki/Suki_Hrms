@@ -31,3 +31,17 @@ export async function getFreeHoursPerMonthForEmployee(employeeId: number): Promi
   });
   return employee ? getFreeHoursPerMonth(employee.companyId) : DEFAULT_FREE_HOURS_PER_MONTH;
 }
+
+/**
+ * Employee Master > Job Profile > "Permission Request Allowed". Off (the
+ * default) means the employee cannot raise permission requests from ESS at
+ * all; HR flips it on per employee. Read from the current job record.
+ */
+export async function isPermissionRequestAllowed(employeeId: number): Promise<boolean> {
+  const current = await prisma.jobInfo.findFirst({
+    where: { employeeId, effectiveTo: null },
+    orderBy: { effectiveFrom: 'desc' },
+    select: { permissionRequestAllowed: true },
+  });
+  return current?.permissionRequestAllowed ?? false;
+}
