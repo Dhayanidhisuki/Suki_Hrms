@@ -520,6 +520,10 @@ gitleaks:
 "seed:bonus-component": { <<: *ops_request }
 "seed:employee-permissions": { <<: *ops_request }
 "seed:gratuity-permissions": { <<: *ops_request }
+# seed:platform-permissions runs scripts/seed-platform-permissions.mjs. The
+# broker only runs it once a matching line exists in the host's tasks table
+# (/etc/stack-ops/<stack>.tasks); until then this job gets a 403.
+"seed:platform-permissions": { <<: *ops_request }
 "grant:mispunch-permissions": { <<: *ops_request }
 
 # --- recovery
@@ -569,6 +573,7 @@ gitleaks:
 "kun-hrms:seed:bonus-component": { <<: *kun_ops_request }
 "kun-hrms:seed:employee-permissions": { <<: *kun_ops_request }
 "kun-hrms:seed:gratuity-permissions": { <<: *kun_ops_request }
+"kun-hrms:seed:platform-permissions": { <<: *kun_ops_request }
 "kun-hrms:grant:mispunch-permissions": { <<: *kun_ops_request }
 "kun-hrms:rollback": { <<: *kun_ops_request }
 "kun-hrms:admin:reset": { <<: *kun_ops_request }
@@ -592,6 +597,7 @@ gitleaks:
 "hrmsdemo:seed:bonus-component": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:seed:employee-permissions": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:seed:gratuity-permissions": { <<: *hrmsdemo_ops_request }
+"hrmsdemo:seed:platform-permissions": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:grant:mispunch-permissions": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:rollback": { <<: *hrmsdemo_ops_request }
 "hrmsdemo:admin:reset": { <<: *hrmsdemo_ops_request }
@@ -616,6 +622,7 @@ gitleaks:
 "acehrms:seed:bonus-component": { <<: *acehrms_ops_request }
 "acehrms:seed:employee-permissions": { <<: *acehrms_ops_request }
 "acehrms:seed:gratuity-permissions": { <<: *acehrms_ops_request }
+"acehrms:seed:platform-permissions": { <<: *acehrms_ops_request }
 "acehrms:grant:mispunch-permissions": { <<: *acehrms_ops_request }
 "acehrms:rollback": { <<: *acehrms_ops_request }
 "acehrms:admin:reset": { <<: *acehrms_ops_request }
