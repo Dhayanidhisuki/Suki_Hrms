@@ -384,14 +384,13 @@ export const navigation: NavModule[] = [
       {
         label: "Overtime",
         items: [
-          { label: "OT Process", href: "/workforce/overtime/process", ready: true },
           { label: "OT Approval", href: "/approvals/workforce/overtime", ready: true },
         ],
       },
       {
         label: "Requests",
         items: [
-          { label: "Comp-Off Approval", href: "/workforce/leave/approval", ready: true },
+          { label: "Comp-Off Approval", href: "/workforce/comp-off-approval", ready: true },
           { label: "Permission Policy & Usage", short: "Permission", href: "/workforce/permission", ready: true },
         ],
       },
@@ -628,11 +627,11 @@ export const navigation: NavModule[] = [
           { label: "OT Approval", short: "Overtime", href: "/approvals/workforce/overtime", ready: true, managerQueue: true },
           // LOM is an HR determination, not an employee request — no manager stage.
           { label: "LOM Approval", short: "LOM", href: "/approvals/workforce/lom", ready: true },
-          // Comp-Off has no separate approval queue: it's earned via OT Approval
-          // (settling Sunday/holiday OT as Comp-Off instead of paid overtime) and
-          // spent as a normal leave application against the "Compensatory Off"
-          // leave type, reviewed on the existing Leave Approval page.
-          { label: "Comp-Off Approval", short: "Comp-Off", href: "/workforce/leave/approval", ready: true },
+          // Comp-Off claims for weekly-off/holiday work are approved or rejected
+          // here (CompOffRequest). Comp-Off earned by settling OT as Comp-Off in
+          // OT Approval, and spent as a "Compensatory Off" leave, is reviewed on
+          // Leave Approval.
+          { label: "Comp-Off Approval", short: "Comp-Off", href: "/workforce/comp-off-approval", ready: true },
           { label: "Permission Approval", short: "Permission", href: "/approvals/workforce/permission", ready: true, managerQueue: true },
           // Employees ask for a benefit component from ESS → My Benefits; HR enrols them by approving here.
           { label: "Benefit Request Approval", short: "Benefit Requests", href: "/approvals/workforce/benefit-requests", ready: true },
