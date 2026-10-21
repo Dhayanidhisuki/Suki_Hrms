@@ -425,8 +425,13 @@ function EssLeavePageInner() {
     },
   ];
 
+  const gaugeBalances = balances.filter((b) => b.leaveMaster.code !== 'COMPOFF');
   const gaugeCards = [
-    ...balances.map((b, i) => {
+    // Comp-Off is shown once, by the dedicated ledger card below. Granting a
+    // comp-off day also writes a LeaveBalance row for the COMPOFF leave type,
+    // which used to render as a second "Compensatory Off" card — and goes stale
+    // as soon as a day is spent, because spending debits only the ledger.
+    ...gaugeBalances.map((b, i) => {
       const closing = Number(b.closingBalance);
       const max = Number(b.openingBalance) + Number(b.accrued);
       const prev = b.previousClosingBalance;
@@ -452,7 +457,7 @@ function EssLeavePageInner() {
         value={Math.round(compOffBalance.available)}
         max={Math.max(compOffBalance.earned, compOffBalance.available)}
         deltaPct={null}
-        tone={GAUGE_TONES[balances.length % GAUGE_TONES.length]}
+        tone={GAUGE_TONES[gaugeBalances.length % GAUGE_TONES.length]}
       />
     ) : null,
   ].filter(Boolean);
