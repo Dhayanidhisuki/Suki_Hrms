@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import Field, { FieldDef, FieldValue } from './Field';
 import ConfirmDialog from './ConfirmDialog';
 import Icon from '@/components/layout/NavIcons';
@@ -69,8 +70,8 @@ interface FormModalProps {
 }
 
 const SIZE_CLASS: Record<'md' | 'lg' | 'drawer', string> = {
-  md: 'max-h-[90vh] w-full max-w-lg rounded-2xl',
-  lg: 'max-h-[90vh] w-full max-w-2xl rounded-2xl',
+  md: 'max-h-[min(90vh,calc(100dvh-2rem))] w-full max-w-lg rounded-2xl',
+  lg: 'max-h-[min(90vh,calc(100dvh-2rem))] w-full max-w-2xl rounded-2xl',
   drawer: 'h-full w-full max-w-xl',
 };
 
@@ -243,21 +244,27 @@ export default function FormModal({
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  // Rendered at the document root, not where the caller sits in the tree.
+  // Callers commonly live inside a `.card` (isolation: isolate) or another
+  // positioned/transformed container, which would trap this `fixed` overlay
+  // in that stacking context — the Topbar (z-40) and any later card then
+  // paint OVER the dialog, hiding its title; and a transformed ancestor
+  // would position it against that box instead of the viewport.
+  return createPortal(
     <div
       className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${effectiveSize === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
       onClick={requestClose}
     >
       <div
-        className={`overflow-y-auto shadow-2xl ${SIZE_CLASS[effectiveSize]}`}
+        className={`flex flex-col overflow-hidden shadow-2xl ${SIZE_CLASS[effectiveSize]}`}
         style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
+        {/* Header — stays put; only the field list scrolls on short screens */}
         <div
-          className="flex items-center justify-between border-b px-5 py-4"
+          className="flex shrink-0 items-center justify-between border-b px-5 py-4"
           style={{ borderColor: 'var(--border-main)' }}
         >
           <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
@@ -275,7 +282,8 @@ export default function FormModal({
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {fields
               .filter((f) => !f.hidden && (!f.showIf || f.showIf(narrow(values))))
@@ -307,9 +315,11 @@ export default function FormModal({
               {submitError}
             </div>
           )}
+          </div>
 
-          {/* Footer */}
-          <div className="flex justify-end gap-2 pt-2">
+          {/* Footer — pinned below the scrolling fields so Cancel / Save are
+              always reachable, even when the form is taller than the screen */}
+          <div className="flex shrink-0 justify-end gap-2 px-5 pb-4 pt-2">
             <button
               type="button"
               onClick={requestClose}
@@ -337,6 +347,7 @@ export default function FormModal({
           onClose={() => setConfirmDiscard(false)}
         />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -6,6 +6,7 @@
  */
 
 import type { FieldDef } from '@/components/ui';
+import { STATE_OPTIONS } from './indiaRegions';
 
 export type OptionList = { id: number; name: string; gradeId?: number | null }[];
 
@@ -278,19 +279,8 @@ export function buildPersonalFields(): FieldDef[] {
   ];
 }
 
-// From Organization.rpt — STATE / STATE_CD (32 rows). Fixed Indian-states
-// reference list — hardcoded like Gender/Marital Status/etc. above rather
-// than a DB master, since it's a closed, effectively-static enumeration.
-const INDIAN_STATES = [
-  'ANDHRA PRADESH', 'ARUNACHAL PRADESH', 'ASSAM', 'BIHAR', 'CHATTISGARH',
-  'DELHI', 'GOA', 'GUJARAT', 'HARYANA', 'HIMACHAL PRADESH',
-  'JAMMU AND KASHMIR', 'JHARKHAND', 'KARNATAKA', 'KERALA',
-  'LAKSHADWEEP ISLANDS', 'MADHYA PRADESH', 'MAHARASHTRA', 'MANIPUR',
-  'MEGHALAYA', 'MIZORAM', 'NAGALAND', 'ODISHA', 'PONDICHERRY', 'PUNJAB',
-  'RAJASTHAN', 'SIKKIM', 'TAMIL NADU', 'TELANGANA', 'TRIPURA',
-  'UTTAR PRADESH', 'UTTARAKHAND', 'WEST BENGAL',
-];
-const STATE_OPTIONS = INDIAN_STATES.map((s) => ({ label: s, value: s }));
+// From Organization.rpt — STATE / STATE_CD (32 rows), now kept with the
+// district list in src/lib/indiaRegions.ts so every address form shares it.
 
 /**
  * `sameAsPermanent` disables + visually locks the present-address fields,

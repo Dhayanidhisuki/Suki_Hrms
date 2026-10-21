@@ -8,8 +8,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
+import { STATE_OPTIONS, districtOptions, districtsOf } from '@/lib/indiaRegions';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -125,11 +126,23 @@ export default function EssProfilePage() {
   }, [toast]);
 
   useEffect(() => {
+    // Initial load — the loader flips `loading` itself, which is the point.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchProfile();
   }, [fetchProfile]);
 
   async function saveContact(e: React.FormEvent) {
     e.preventDefault();
+    // State / District are dropdowns, not native inputs, so the browser's
+    // `required` check doesn't cover them.
+    if (!contactForm.permanentState || !contactForm.permanentCity) {
+      toast.warning('Pick the permanent address State and District');
+      return;
+    }
+    if (!contactForm.sameAsPermanent && contactForm.presentState && !contactForm.presentCity) {
+      toast.warning('Pick the present address District');
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch('/api/workforce/my-profile/contact', {
@@ -318,8 +331,25 @@ export default function EssProfilePage() {
                 <div className="sm:col-span-2 text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Permanent Address</div>
                 <input className="form-control" placeholder="Address line 1" value={contactForm.permanentAddressLine1 ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentAddressLine1: e.target.value })} required />
                 <input className="form-control" placeholder="Address line 2" value={contactForm.permanentAddressLine2 ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentAddressLine2: e.target.value })} />
-                <input className="form-control" placeholder="City" value={contactForm.permanentCity ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentCity: e.target.value })} required />
-                <input className="form-control" placeholder="State" value={contactForm.permanentState ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentState: e.target.value })} required />
+                {/* State first, then District — the district list depends on the state. A
+                    district saved before the dropdowns (free-typed city) stays selectable. */}
+                <SearchableSelect
+                  value={contactForm.permanentState ?? ''}
+                  options={STATE_OPTIONS}
+                  placeholder="State"
+                  onChange={(v) => {
+                    const state = String(v ?? '');
+                    const keep = districtsOf(state).some((d) => d.toLowerCase() === (contactForm.permanentCity ?? '').toLowerCase());
+                    setContactForm({ ...contactForm, permanentState: state, permanentCity: keep ? contactForm.permanentCity : '' });
+                  }}
+                />
+                <SearchableSelect
+                  value={contactForm.permanentCity ?? ''}
+                  options={districtOptions(contactForm.permanentState, contactForm.permanentCity)}
+                  placeholder={contactForm.permanentState ? 'District' : 'District — pick a state first'}
+                  disabled={!contactForm.permanentState}
+                  onChange={(v) => setContactForm({ ...contactForm, permanentCity: String(v ?? '') })}
+                />
                 <input className="form-control" placeholder="Pincode" value={contactForm.permanentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentPincode: e.target.value })} required />
                 <input className="form-control" placeholder="Mobile" value={contactForm.permanentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, permanentMobile: e.target.value })} required />
 
@@ -335,8 +365,23 @@ export default function EssProfilePage() {
                     <div className="sm:col-span-2 text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Present Address</div>
                     <input className="form-control" placeholder="Address line 1" value={contactForm.presentAddressLine1 ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentAddressLine1: e.target.value })} />
                     <input className="form-control" placeholder="Address line 2" value={contactForm.presentAddressLine2 ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentAddressLine2: e.target.value })} />
-                    <input className="form-control" placeholder="City" value={contactForm.presentCity ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentCity: e.target.value })} />
-                    <input className="form-control" placeholder="State" value={contactForm.presentState ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentState: e.target.value })} />
+                    <SearchableSelect
+                      value={contactForm.presentState ?? ''}
+                      options={STATE_OPTIONS}
+                      placeholder="State"
+                      onChange={(v) => {
+                        const state = String(v ?? '');
+                        const keep = districtsOf(state).some((d) => d.toLowerCase() === (contactForm.presentCity ?? '').toLowerCase());
+                        setContactForm({ ...contactForm, presentState: state, presentCity: keep ? contactForm.presentCity : '' });
+                      }}
+                    />
+                    <SearchableSelect
+                      value={contactForm.presentCity ?? ''}
+                      options={districtOptions(contactForm.presentState, contactForm.presentCity)}
+                      placeholder={contactForm.presentState ? 'District' : 'District — pick a state first'}
+                      disabled={!contactForm.presentState}
+                      onChange={(v) => setContactForm({ ...contactForm, presentCity: String(v ?? '') })}
+                    />
                     <input className="form-control" placeholder="Pincode" value={contactForm.presentPincode ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentPincode: e.target.value })} />
                     <input className="form-control" placeholder="Mobile" value={contactForm.presentMobile ?? ''} onChange={(e) => setContactForm({ ...contactForm, presentMobile: e.target.value })} />
                   </>
