@@ -13,6 +13,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 import { downloadFile } from '@/lib/downloadUrl';
+import { ESS_SUPERSEDED_LABEL, essStatusLabel, isIssuedByHr, visibleEssDocuments } from '@/lib/essDocuments';
 
 interface DocType {
   code: string;
@@ -55,7 +56,11 @@ const STATUS_TONE: Record<string, BadgeTone> = {
 
 // Verification lifecycle order; only the ones the employee actually has get a tab.
 const DOC_STATUSES = ['Uploaded', 'UnderVerification', 'Verified', 'Rejected', 'ReuploadRequired', 'Expired', 'Superseded', 'Withdrawn', 'Revoked'];
-const DOC_STATUS_LABELS: Record<string, string> = { UnderVerification: 'Under Verification', ReuploadRequired: 'Reupload Required' };
+const DOC_STATUS_LABELS: Record<string, string> = {
+  UnderVerification: 'Under Verification',
+  ReuploadRequired: 'Reupload Required',
+  Superseded: ESS_SUPERSEDED_LABEL,
+};
 // Pill tones are looked up by the lower-cased status.
 const DOC_PILL_TONES = {
   uploaded: 'warning',
@@ -73,8 +78,6 @@ const getDocStatus = (d: { verificationStatus: string }) => d.verificationStatus
 // EMPLOYEE_ID is the current employee — resolved server-side; the client
 // only needs it to shape the list/upload query, never to assert identity.
 const OWNER_ENTITY_TYPE = 'EMPLOYEE';
-
-const isIssuedByHr = (d: { uploadMode?: string }) => d.uploadMode === 'HR_ONLY';
 
 function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -128,10 +131,12 @@ export default function EssDocumentsPage() {
 
       const [typesRes, docsRes] = await Promise.all([
         fetch('/api/workforce/my-document-types'),
-        employeeId ? fetch(`/api/platform/document?ownerEntityType=${OWNER_ENTITY_TYPE}&ownerEntityId=${employeeId}`) : Promise.resolve(null),
+        // includeSuperseded: every earlier letter/payslip HR issued, not just the newest of each type.
+        // visibleEssDocuments drops superseded rows for the employee's own uploads.
+        employeeId ? fetch(`/api/platform/document?ownerEntityType=${OWNER_ENTITY_TYPE}&ownerEntityId=${employeeId}&includeSuperseded=1`) : Promise.resolve(null),
       ]);
       if (typesRes.ok) setTypes((await typesRes.json()).data ?? []);
-      if (docsRes?.ok) setDocs((await docsRes.json()).data ?? []);
+      if (docsRes?.ok) setDocs(visibleEssDocuments(((await docsRes.json()).data ?? []) as DocRow[]));
       else if (docsRes) {
         const j = await docsRes.json().catch(() => ({}));
         toast.error(j.error ?? 'Failed to load documents');
@@ -224,7 +229,7 @@ export default function EssDocumentsPage() {
       label: 'Status',
       render: (d) => (
         <>
-          <StatusBadge tone={STATUS_TONE[d.verificationStatus] ?? 'neutral'}>{d.verificationStatus}</StatusBadge>
+          <StatusBadge tone={STATUS_TONE[d.verificationStatus] ?? 'neutral'}>{essStatusLabel(d.verificationStatus)}</StatusBadge>
           {d.rejectionReasonCode && (
             <span className="ml-2 text-xs" style={{ color: 'var(--color-danger)' }}>({d.rejectionReasonCode})</span>
           )}
