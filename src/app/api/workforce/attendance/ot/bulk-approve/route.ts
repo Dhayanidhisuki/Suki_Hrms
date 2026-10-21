@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { ids, settlementType: requestedSettlement, approvedMinutes: editedMinutes } = parsed.data;
+  const { ids, approvedMinutes: editedMinutes } = parsed.data;
 
   // Fetch all requested rows in one query.
   const records = await prisma.dailyAttendance.findMany({
@@ -148,7 +148,8 @@ export async function POST(request: NextRequest) {
         // src/app/api/workforce/attendance/ot/[id]/approve/route.ts.
         const jobInfo = await prisma.jobInfo.findFirst({ where: { employeeId: record.employeeId, effectiveTo: null }, select: { overtimeAllowed: true } });
         const otEligible = jobInfo?.overtimeAllowed ?? false;
-        const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? requestedSettlement : 'OT';
+        // Ineligible employee on a weekly off / holiday → comp-off only (see the single approve route).
+        const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? 'COMP_OFF' : 'OT';
 
         if (settlementType === 'COMP_OFF') {
           await grantCompOff(record.employeeId, record.date);

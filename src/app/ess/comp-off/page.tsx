@@ -22,7 +22,8 @@ interface CompOffRow {
   // that path (LeaveApplication) has no worked-date column of its own, only
   // the dedicated Comp-Off request form does.
   workedDate: string | null;
-  requestedDate: string;
+  // null for a day credited through OT Approval — there is no separate day-taken date.
+  requestedDate: string | null;
   reason: string | null;
   status: string;
   rejectionReason: string | null;
@@ -60,7 +61,7 @@ const getCompOffTab = (r: { status: string }) => (r.status === 'pending_manager'
 
 // Month of the comp-off day itself (the Comp-Off Date column).
 const COMPOFF_FILTER_DEFS: FilterDef<CompOffRow>[] = [
-  { key: 'month', label: 'Months', get: (r) => monthKey(r.requestedDate), format: formatMonthKey, sort: 'desc' },
+  { key: 'month', label: 'Months', get: (r) => monthKey(r.requestedDate ?? r.workedDate ?? r.createdAt), format: formatMonthKey, sort: 'desc' },
 ];
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—');

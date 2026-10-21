@@ -140,7 +140,45 @@ export async function GET(request: NextRequest) {
     }) as unknown as typeof requestRows;
   }
 
-  const data = [...requestRows, ...leaveAppRows].sort(
+  // A third source: weekly-off / holiday days settled through OT Approval.
+  // Employees who are not OT-eligible have those days queued for approval and,
+  // once HR settles them as Comp-Off, credited straight to the balance — no
+  // CompOffRequest or leave application is ever written, so without this the
+  // employee saw an empty history while HR could see the day waiting.
+  let approvalRows: typeof requestRows = [];
+  if (!isHr) {
+    const ownEmployeeId = (where as { employeeId?: number }).employeeId!;
+    const [days, job] = await Promise.all([
+      prisma.dailyAttendance.findMany({
+        where: {
+          employeeId: ownEmployeeId,
+          OR: [{ otSettlementType: 'COMP_OFF' }, { AND: [{ OR: [{ isWeeklyOffWorked: true }, { isHolidayWorked: true }] }, { otApprovalStatus: { not: null } }] }],
+        },
+        select: { id: true, date: true, otApprovalStatus: true, otSettlementType: true, otRejectionReason: true, otHrActionAt: true, updatedAt: true },
+        orderBy: { date: 'desc' },
+      }),
+      prisma.jobInfo.findFirst({ where: { employeeId: ownEmployeeId, effectiveTo: null }, select: { overtimeAllowed: true } }),
+    ]);
+    const otEligible = job?.overtimeAllowed ?? false;
+    const wanted = statusFilter ? LEAVE_STATUS_BY_FILTER[statusFilter] ?? [statusFilter] : null;
+    approvalRows = days
+      .filter((d) => d.otSettlementType === 'COMP_OFF' || (!otEligible && ['pending_manager', 'pending_hr', 'rejected'].includes(d.otApprovalStatus ?? '')))
+      .map((d) => ({
+        id: 2_000_000 + d.id,
+        employeeId: ownEmployeeId,
+        workedDate: d.date,
+        // Settled through approval there is no separate "day taken" date — the day is credited to the balance.
+        requestedDate: null,
+        reason: 'Worked on a weekly off / holiday — credited as comp-off once approved',
+        status: d.otSettlementType === 'COMP_OFF' ? 'approved' : d.otApprovalStatus ?? 'pending_manager',
+        rejectionReason: d.otApprovalStatus === 'rejected' ? d.otRejectionReason : null,
+        createdAt: d.otHrActionAt ?? d.updatedAt,
+        employee: { id: ownEmployeeId, employeeCode: '', firstName: '', lastName: '' },
+      }))
+      .filter((r) => !wanted || wanted.includes(r.status)) as unknown as typeof requestRows;
+  }
+
+  const data = [...requestRows, ...leaveAppRows, ...approvalRows].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
 

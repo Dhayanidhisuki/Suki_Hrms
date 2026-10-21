@@ -54,9 +54,37 @@ export async function GET(request: NextRequest) {
   ]);
 
   const claimed = new Set(claimedRows.map((r) => r.workedDate.toISOString().slice(0, 10)));
-  const dates = attendanceRows
-    .map((r) => r.date.toISOString().slice(0, 10))
-    .filter((d) => !claimed.has(d));
+
+  // Days HR already settled as Comp-Off through OT Approval are credited to the
+  // balance on the spot, so they are the days the employee can still SPEND.
+  // Without them the "Date Worked" calendar had no selectable day for these
+  // employees — Confirm stayed disabled even with a balance. A credited day
+  // stops being offered once a Comp-Off leave application (the calendar flow
+  // writes "Worked on YYYY-MM-DD" as its reason) is pending or approved for it.
+  const [creditedRows, usedApplications] = await Promise.all([
+    prisma.dailyAttendance.findMany({
+      where: { employeeId: ownEmployeeId, otSettlementType: 'COMP_OFF', otApprovalStatus: 'approved' },
+      select: { date: true },
+    }),
+    prisma.leaveApplication.findMany({
+      where: {
+        employeeId: ownEmployeeId,
+        leaveMaster: { code: 'COMPOFF' },
+        status: { notIn: ['rejected', 'cancelled'] },
+      },
+      select: { reason: true },
+    }),
+  ]);
+  const used = new Set(
+    usedApplications.map((a) => a.reason?.match(/^Worked on (\d{4}-\d{2}-\d{2})$/)?.[1]).filter((d): d is string => !!d)
+  );
+
+  const dates = [
+    ...new Set([
+      ...attendanceRows.map((r) => r.date.toISOString().slice(0, 10)).filter((d) => !claimed.has(d)),
+      ...creditedRows.map((r) => r.date.toISOString().slice(0, 10)).filter((d) => !claimed.has(d) && !used.has(d)),
+    ]),
+  ].sort();
 
   return NextResponse.json({ dates, expiryMonths });
 }

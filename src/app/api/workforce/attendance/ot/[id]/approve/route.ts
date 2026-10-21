@@ -125,10 +125,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // settled as OT regardless of what the approver requested.
     const jobInfo = await prisma.jobInfo.findFirst({ where: { employeeId: record.employeeId, effectiveTo: null }, select: { overtimeAllowed: true } });
     const otEligible = jobInfo?.overtimeAllowed ?? false;
-    const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? parsed.data.settlementType : 'OT';
+    // An ineligible employee's weekly-off / holiday work can only be comp-off:
+    // these days are queued with no overtime minutes (nothing to pay), so
+    // settling one as OT would approve a payroll line for nothing.
+    const settlementType = (isWeeklyOff || isHoliday) && !otEligible ? 'COMP_OFF' : 'OT';
 
     if (settlementType === 'COMP_OFF') {
-      await grantCompOff(record.employeeId, record.date);
+      // grantCompOff throws when the COMPOFF leave type was never set up. Say
+      // so — an unhandled throw returned an empty 500 body that crashed the
+      // approval page. Nothing has been written at this point.
+      try {
+        await grantCompOff(record.employeeId, record.date);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : 'Could not grant the comp-off day' },
+          { status: 409 }
+        );
+      }
       await creditCompOff(record.employeeId, 1, record.date, 'OT_APPROVAL', attendanceId, `OT approved as comp-off on ${record.date.toISOString().slice(0, 10)}`);
       await upsertDailyAttendanceWithHistory(
         prisma,

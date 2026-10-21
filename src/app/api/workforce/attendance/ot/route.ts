@@ -27,6 +27,20 @@ function withOtPay<T extends { otMinutesCalculated: number; shiftMaster?: { endT
   });
 }
 
+/**
+ * Flags comp-off candidates: weekly-off / holiday days of an employee who is
+ * not OT-eligible. They carry 0 OT minutes (nothing to pay) and can only be
+ * settled as comp-off, so the queue must list them although OT Pay is 0.
+ */
+async function withCompOffFlag<T extends { employeeId: number; isWeeklyOffWorked: boolean; isHolidayWorked: boolean }>(rows: T[]) {
+  const ids = [...new Set(rows.map((r) => r.employeeId))];
+  const jobs = ids.length
+    ? await prisma.jobInfo.findMany({ where: { employeeId: { in: ids }, effectiveTo: null }, select: { employeeId: true, overtimeAllowed: true } })
+    : [];
+  const eligible = new Set(jobs.filter((j) => j.overtimeAllowed).map((j) => j.employeeId));
+  return rows.map((r) => ({ ...r, compOffOnly: !eligible.has(r.employeeId) && (r.isWeeklyOffWorked || r.isHolidayWorked) }));
+}
+
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
   if (!userId) {
@@ -59,7 +73,9 @@ export async function GET(request: NextRequest) {
       orderBy: { date: 'asc' },
     });
     // Only days with OT Pay > 0 are approvable — raw OT under the plan's threshold pays nothing.
-    return NextResponse.json({ data: withOtPay(data, plan).filter((r) => r.otPayableMinutes > 0) });
+    // Comp-off candidates are the exception: they pay nothing by design.
+    const flagged = await withCompOffFlag(withOtPay(data, plan));
+    return NextResponse.json({ data: flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly) });
   }
 
   if (scopeParam === 'hr') {
@@ -77,7 +93,8 @@ export async function GET(request: NextRequest) {
       include,
       orderBy: { date: 'asc' },
     });
-    return NextResponse.json({ data: withOtPay(data, plan).filter((r) => r.otPayableMinutes > 0) });
+    const flagged = await withCompOffFlag(withOtPay(data, plan));
+    return NextResponse.json({ data: flagged.filter((r) => r.otPayableMinutes > 0 || r.compOffOnly) });
   }
 
   // What this caller has already acted on, at either stage. Needs no grant:

@@ -14,6 +14,7 @@
 
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { chainStart } from './approvalChainEngine';
+import { compOffCandidateFor } from './compOffCandidate';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -292,6 +293,48 @@ export async function upsertDailyAttendanceWithHistory(
         otApprovalStage: otEligible ? chain?.stage ?? null : null,
         otMinutesApproved: null,
       };
+    }
+  }
+
+  // Comp-off candidates: an employee who is NOT OT-eligible never accrues OT
+  // minutes, so weekly-off / holiday work would never reach the OT approval
+  // queue and could never be settled as comp-off. Queue such a day (0 OT
+  // minutes — HR can only settle it as comp-off) when it meets the Comp-Off
+  // Policy. Skipped when the writer is itself an OT decision, and for a day a
+  // human already decided. Cheap pre-check first: this runs on every sync write.
+  const existingPending = (existing?.otApprovalStatus ?? '').startsWith('pending');
+  const existingDecided = ['approved', 'rejected'].includes(existing?.otApprovalStatus ?? '');
+  if (
+    values.otApprovalStatus === undefined &&
+    !existingDecided &&
+    (values.workingMinutes !== undefined || values.isWeeklyOffWorked !== undefined || values.isHolidayWorked !== undefined)
+  ) {
+    const day = {
+      status: values.status ?? existing?.status ?? 'Absent',
+      workingMinutes: values.workingMinutes ?? existing?.workingMinutes ?? 0,
+      isWeeklyOffWorked: values.isWeeklyOffWorked ?? existing?.isWeeklyOffWorked ?? false,
+      isHolidayWorked: values.isHolidayWorked ?? existing?.isHolidayWorked ?? false,
+    };
+    if (day.isWeeklyOffWorked || day.isHolidayWorked || existingPending) {
+      const { otEligible, candidate } = await compOffCandidateFor(db, employeeId, day);
+      if (candidate) {
+        if (existingPending) {
+          // Already queued — keep its stage so a re-sync never restarts a manager's approval.
+          resolvedValues = { ...resolvedValues, otApprovalStatus: existing!.otApprovalStatus, otApprovalStage: existing!.otApprovalStage };
+        } else {
+          const companyId = (await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }))?.companyId;
+          const chain = companyId ? await chainStart(companyId, 'OT', employeeId, db) : null;
+          resolvedValues = {
+            ...resolvedValues,
+            otApprovalStatus: chain?.status ?? 'pending_manager',
+            otApprovalStage: chain?.stage ?? null,
+            otMinutesApproved: null,
+          };
+        }
+      } else if (!otEligible && existingPending) {
+        // No longer qualifies (punches edited, shorter day, policy changed) — take it off the queue.
+        resolvedValues = { ...resolvedValues, otApprovalStatus: null, otApprovalStage: null, otMinutesApproved: null };
+      }
     }
   }
 

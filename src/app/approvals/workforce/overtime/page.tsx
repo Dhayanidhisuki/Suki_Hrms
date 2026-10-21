@@ -40,6 +40,10 @@ interface OtRow {
   otMaxPayMinutes?: number;
   /** Wall-clock punch-out (UTC fields) and the day's shift end "HH:mm" — OT runs from shift end to punch-out. */
   outTime?: string | null;
+  inTime?: string | null;
+  workingMinutes?: number;
+  /** Weekly-off / holiday work by an employee who is not OT-eligible: no overtime to pay, settled as Comp-Off only. */
+  compOffOnly?: boolean;
   shiftMaster?: { endTime: string } | null;
   employee: { employeeCode: string; firstName: string; lastName: string };
 }
@@ -68,15 +72,27 @@ function format12h(totalMinutes: number): string {
 
 /** Shift end "HH:mm" / "HH.mm" → "6:30 PM" (when overtime starts). */
 function otStartLabel(r: OtRow): string {
+  // A comp-off day has no overtime window: show when the employee punched in.
+  if (r.compOffOnly) return r.inTime ? wallClock12h(r.inTime) : '—';
   const m = /^(\d{1,2})[:.](\d{2})/.exec(r.shiftMaster?.endTime ?? '');
   return m ? format12h(Number(m[1]) * 60 + Number(m[2])) : '—';
 }
 
+/** A punch stored as a neutral wall-clock instant: read it with UTC fields. */
+function wallClock12h(iso: string): string {
+  const d = new Date(iso);
+  return format12h(d.getUTCHours() * 60 + d.getUTCMinutes());
+}
+
 /** Punch-out stored as a neutral wall-clock instant: read it with UTC fields. */
 function otEndLabel(r: OtRow): string {
-  if (!r.outTime) return '—';
-  const d = new Date(r.outTime);
-  return format12h(d.getUTCHours() * 60 + d.getUTCMinutes());
+  return r.outTime ? wallClock12h(r.outTime) : '—';
+}
+
+/** The server's error message, or the fallback when a failed response has no JSON body (e.g. an unhandled 500). */
+async function apiError(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => null);
+  return body?.error ?? `${fallback} (${res.status})`;
 }
 
 function formatHoursMinutes(minutes: number): string {
@@ -118,7 +134,7 @@ function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
         setVisible(false);
         return;
       }
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to fetch');
+      if (!res.ok) throw new Error(await apiError(res, 'Failed to fetch'));
       const json: { data: OtRow[] } = await res.json();
       setRecords(json.data);
     } catch (err) {
@@ -238,11 +254,10 @@ function OtQueueSection({
     const res = await fetch(`/api/workforce/attendance/ot/${approveRow.id}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: scope === 'hr' ? JSON.stringify({ settlementType, approvedMinutes: payOf(approveRow) }) : undefined,
+      body: scope === 'hr' ? JSON.stringify({ settlementType: approveRow.compOffOnly ? 'COMP_OFF' : settlementType, approvedMinutes: payOf(approveRow) }) : undefined,
     });
     if (!res.ok) {
-      const err = await res.json();
-      toast.error(err.error ?? 'Approve failed');
+      toast.error(await apiError(res, 'Approve failed'));
       return;
     }
     setApproveRow(null);
@@ -265,11 +280,11 @@ function OtQueueSection({
             : {}),
         }),
       });
-      const json = await res.json();
       if (!res.ok) {
-        toast.error(json.error ?? 'Bulk approve failed');
+        toast.error(await apiError(res, 'Bulk approve failed'));
         return;
       }
+      const json = await res.json();
       toast.success(`Approved ${json.approved} of ${json.total} (${json.skipped} skipped)`);
       setSelectedIds(new Set());
       refetch();
@@ -287,10 +302,10 @@ function OtQueueSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids, rejectionReason: String(values.rejectionReason) }),
       });
-      const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error ?? 'Bulk reject failed');
+        throw new Error(await apiError(res, 'Bulk reject failed'));
       }
+      const json = await res.json();
       toast.success(`Rejected ${json.rejected} of ${json.total} (${json.skipped} skipped)`);
       setSelectedIds(new Set());
       setBulkRejectOpen(false);
@@ -335,7 +350,7 @@ function OtQueueSection({
           <div className="flex items-center gap-2">
             <span className="tabular-nums">{d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })}</span>
             <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
-            {isSunday && <StatusBadge tone="info">Weekly Off</StatusBadge>}
+            {(isSunday || (r.compOffOnly && !isHoliday)) && <StatusBadge tone="info">Weekly Off</StatusBadge>}
             {isHoliday && <StatusBadge tone="warning">Holiday</StatusBadge>}
           </div>
         );
@@ -344,7 +359,7 @@ function OtQueueSection({
     {
       key: 'otStart',
       label: 'OT Start',
-      render: (r) => <span className="tabular-nums" title="Shift end — overtime starts here">{otStartLabel(r)}</span>,
+      render: (r) => <span className="tabular-nums" title={r.compOffOnly ? 'Punch-in — comp-off days have no overtime window' : 'Shift end — overtime starts here'}>{otStartLabel(r)}</span>,
     },
     {
       key: 'otEnd',
@@ -356,7 +371,12 @@ function OtQueueSection({
       label: 'OT Pay (min)',
       className: 'text-right',
       render: (r) =>
-        scope === 'hr' ? (
+        r.compOffOnly ? (
+          <div className="flex flex-col items-end leading-tight" title="Not eligible for overtime pay — worked a weekly off / holiday, so this is settled as one Comp-Off day">
+            <StatusBadge tone="accent">Comp-Off</StatusBadge>
+            <span className="mt-0.5 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatHoursMinutes(r.workingMinutes ?? 0)} worked</span>
+          </div>
+        ) : scope === 'hr' ? (
           <div className="flex items-center justify-end gap-2" title={`OT worked ${formatHoursMinutes(r.otMinutesCalculated)} · type any OT Pay minutes, up to ${r.otMaxPayMinutes ?? r.otMinutesCalculated}`}>
             <input
               type="number"
@@ -429,7 +449,7 @@ function OtQueueSection({
         title={`Bulk Approve ${selectedCount} OT Entries`}
         message={
           scope === 'hr'
-            ? `Settle ${selectedCount} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT.`
+            ? `Settle ${selectedCount} selected OT entries as ${bulkSettlementType === 'OT' ? 'Paid Overtime' : 'Comp-Off'}? Sunday/Holiday rows will use this settlement; weekday rows are always OT. Rows marked Comp-Off (employees not eligible for overtime) are always settled as Comp-Off.`
             : `Forward ${selectedCount} selected OT entries to HR for final approval?`
         }
         confirmLabel="Approve All"
@@ -441,8 +461,12 @@ function OtQueueSection({
 
       {scope === 'manager' ? (
         <ConfirmDialog
-          title="Approve Overtime"
-          message="This sends the OT on to HR for final approval. Continue?"
+          title={approveRow?.compOffOnly ? 'Approve Comp-Off' : 'Approve Overtime'}
+          message={
+            approveRow?.compOffOnly
+              ? `${approveRow.employee.firstName} ${approveRow.employee.lastName} worked ${formatHoursMinutes(approveRow.workingMinutes ?? 0)} on ${new Date(approveRow.date).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}, a weekly off / holiday. This sends it on to HR, who settle it as one Comp-Off day — no overtime pay. Continue?`
+              : 'This sends the OT on to HR for final approval. Continue?'
+          }
           confirmLabel="Approve"
           tone="success"
           isOpen={approveRow !== null}
@@ -469,6 +493,12 @@ function OtQueueSection({
                   <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>OT Start – End</p>
                   <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{otStartLabel(approveRow)} – {otEndLabel(approveRow)}</p>
                 </div>
+                {approveRow.compOffOnly ? (
+                  <div className="col-span-2">
+                    <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Worked</p>
+                    <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{formatHoursMinutes(approveRow.workingMinutes ?? 0)}</p>
+                  </div>
+                ) : (
                 <div className="col-span-2">
                   <label className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }} htmlFor="ot-pay-edit">OT Pay (min) — editable, up to {approveRow.otMaxPayMinutes ?? approveRow.otMinutesCalculated} (OT worked)</label>
                   <div className="mt-1 flex items-center gap-2">
@@ -486,9 +516,12 @@ function OtQueueSection({
                     <span className="text-sm tabular-nums" style={{ color: 'var(--text-muted)' }}>= {formatHoursMinutes(payOf(approveRow))} goes to payroll</span>
                   </div>
                 </div>
+                )}
               </div>
 
-              {isSundayOrHoliday(approveRow.date, holidaySet) ? (
+              {approveRow.compOffOnly ? (
+                <Alert tone="info">This employee is not eligible for overtime pay, so the weekly-off / holiday work is settled as one Comp-Off day credited to their leave balance.</Alert>
+              ) : isSundayOrHoliday(approveRow.date, holidaySet) ? (
                 <div className="flex flex-col gap-2">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Settle this weekly-off / holiday work as
@@ -522,8 +555,7 @@ function OtQueueSection({
             body: JSON.stringify({ rejectionReason: values.rejectionReason }),
           });
           if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.error ?? 'Reject failed');
+            throw new Error(await apiError(res, 'Reject failed'));
           }
           refetch();
         }}
@@ -569,7 +601,7 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   const columns: Column<OtRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }) },
-    { key: 'otMinutesCalculated', label: 'OT Pay', render: (r) => formatHoursMinutes(r.otMinutesApproved ?? r.otPayableMinutes ?? r.otMinutesCalculated) },
+    { key: 'otMinutesCalculated', label: 'OT Pay', render: (r) => (r.otSettlementType === 'COMP_OFF' ? 'Comp-Off day' : formatHoursMinutes(r.otMinutesApproved ?? r.otPayableMinutes ?? r.otMinutesCalculated)) },
     {
       key: 'otApprovalStatus',
       label: 'Status',
@@ -612,7 +644,7 @@ function OvertimeApprovalInner() {
       <PageHeader
         eyebrow="Time Office · Approvals"
         title="OT Approval"
-        description="Overtime is queued automatically once a day has eligible minutes. Reporting Managers review first, then HR settles it as Paid OT or Comp-Off for weekly-off / holiday work."
+        description="Overtime is queued automatically once a day has eligible minutes. Weekly-off / holiday work by employees who are not eligible for overtime is queued too, as a Comp-Off day. Reporting Managers review first, then HR settles it as Paid OT or Comp-Off."
       />
 
       <KPIGrid columns={3}>
