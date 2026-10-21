@@ -51,7 +51,33 @@ export async function ensureDocumentType(
   });
 }
 
-/** Skip a new version when the exact same bytes are already stored for this owner+type. */
+/** The already-stored document with exactly these bytes for this owner+type, if any. */
+export async function findStoredGeneratedPdf(input: {
+  companyId: number;
+  documentTypeCode: string;
+  ownerEntityId: number;
+  ownerEntityType?: string;
+  bytes: Buffer;
+}): Promise<{ id: number } | null> {
+  const type = await prisma.platformDocumentType.findFirst({
+    where: { companyId: input.companyId, code: input.documentTypeCode, isActive: true },
+    select: { id: true },
+  });
+  if (!type) return null;
+  return prisma.platformDocument.findFirst({
+    where: {
+      companyId: input.companyId,
+      documentTypeId: type.id,
+      ownerEntityType: (input.ownerEntityType ?? 'EMPLOYEE').toUpperCase(),
+      ownerEntityId: input.ownerEntityId,
+      sha256Hash: createHash('sha256').update(input.bytes).digest('hex'),
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+}
+
+/** Skip a new version when the exact same bytes are already stored for this owner+type (returns null). */
 export async function indexGeneratedPdf(input: {
   companyId: number;
   documentTypeCode: string;

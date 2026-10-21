@@ -12,6 +12,7 @@ import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, Section
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
+import { downloadFile } from '@/lib/downloadUrl';
 
 interface DocType {
   code: string;
@@ -28,6 +29,8 @@ interface DocRow {
   id: number;
   documentTypeCode: string;
   documentTypeName: string;
+  /** HR_ONLY types are filed by HR (letters, payslips…), never uploaded by the employee. */
+  uploadMode?: string;
   documentRef: string;
   versionNo: number;
   originalFileName: string;
@@ -71,6 +74,8 @@ const getDocStatus = (d: { verificationStatus: string }) => d.verificationStatus
 // only needs it to shape the list/upload query, never to assert identity.
 const OWNER_ENTITY_TYPE = 'EMPLOYEE';
 
+const isIssuedByHr = (d: { uploadMode?: string }) => d.uploadMode === 'HR_ONLY';
+
 function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(0)} KB`;
@@ -97,6 +102,7 @@ export default function EssDocumentsPage() {
     return [
       { key: 'type', label: 'Document Types', get: (d) => d.documentTypeName },
       { key: 'category', label: 'Categories', get: (d) => categoryByCode.get(d.documentTypeCode) },
+      { key: 'source', label: 'Sources', get: (d) => (isIssuedByHr(d) ? 'Issued by HR' : 'Uploaded by me') },
     ];
   }, [types]);
   const f = useTableFilters(tabs.filtered, filterDefs);
@@ -183,7 +189,20 @@ export default function EssDocumentsPage() {
   };
 
   const columns: Column<DocRow>[] = [
-    { key: 'documentTypeName', label: 'Type' },
+    {
+      key: 'documentTypeName',
+      label: 'Type',
+      render: (d) => (
+        <>
+          {d.documentTypeName}
+          {isIssuedByHr(d) && (
+            <span className="ml-2">
+              <StatusBadge tone="info">Issued by HR</StatusBadge>
+            </span>
+          )}
+        </>
+      ),
+    },
     {
       key: 'originalFileName',
       label: 'File',
@@ -219,7 +238,7 @@ export default function EssDocumentsPage() {
       <PageHeader
         eyebrow="Self Service"
         title="My Documents"
-        description="Upload a document for your record and track its verification status."
+        description="Upload a document for your record and track its verification status. Letters and certificates issued by HR also appear here."
       />
 
       <SectionCard title="Upload a document" description="Pick the document type and attach the file — HR verifies it after upload.">
@@ -289,14 +308,19 @@ export default function EssDocumentsPage() {
           emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} documents.` : 'No documents uploaded yet.'}
           renderRowActions={(d) => (
             <>
-              <a
-                href={`/api/platform/document/${d.id}/download`}
+              <button
+                type="button"
                 className="mr-3 text-xs font-medium hover:underline"
                 style={{ color: 'var(--primary)' }}
+                onClick={() =>
+                  downloadFile(`/api/platform/document/${d.id}/download`, d.originalFileName).catch((err) =>
+                    toast.error(err instanceof Error ? err.message : 'Download failed'),
+                  )
+                }
               >
                 Download
-              </a>
-              {d.verificationStatus === 'Uploaded' && (
+              </button>
+              {d.verificationStatus === 'Uploaded' && !isIssuedByHr(d) && (
                 <Button size="xs" variant="danger" onClick={() => setWithdrawDoc(d)}>
                   Withdraw
                 </Button>

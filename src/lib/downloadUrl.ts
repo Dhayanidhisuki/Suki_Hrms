@@ -14,6 +14,40 @@ export function downloadUrl(url: string) {
 }
 
 /**
+ * Download a server file via fetch so a failure can be reported to the user.
+ * downloadUrl() navigates the browser to the endpoint, so a 403/404 JSON body
+ * would replace the page with raw text; this throws an Error with a readable
+ * message instead and only saves the file on success.
+ */
+export async function downloadFile(url: string, fallbackName = 'download'): Promise<void> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 403) throw new Error('You do not have access to this document. Ask an administrator to grant document access to your role.');
+    throw new Error(body.error ?? `Download failed (${res.status})`);
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const plain = disposition.match(/filename="([^"]+)"/i)?.[1];
+  let name = plain ?? fallbackName;
+  if (encoded) {
+    try {
+      name = decodeURIComponent(encoded);
+    } catch {
+      /* keep the plain filename */
+    }
+  }
+  const blobUrl = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(blobUrl);
+}
+
+/**
  * Client-side CSV export of already-loaded report rows — for pages whose
  * endpoints have no ?format=csv variant. Values containing commas or
  * quotes are RFC-4180 quoted.

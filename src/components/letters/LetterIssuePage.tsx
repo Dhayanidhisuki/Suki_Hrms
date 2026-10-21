@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useSearchParams } from 'next/navigation';
 import { Button, PageHeader } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { downloadFile } from '@/lib/downloadUrl';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import LetterTemplateEditor, { type EditorField, type TemplateEdits } from './LetterTemplateEditor';
@@ -262,7 +262,12 @@ function LetterIssuePageInner({
       if (!res.ok) throw new Error(json.error ?? 'Issue failed');
       await load();
       if (json.platformDocumentId) {
-        downloadUrl(`/api/platform/document/${json.platformDocumentId}/download`);
+        try {
+          await downloadFile(`/api/platform/document/${json.platformDocumentId}/download`);
+        } catch (err) {
+          // The letter is already issued and archived; only the download failed.
+          setError(`Letter ${json.referenceNo} was issued, but the download failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Issue failed');
@@ -337,9 +342,19 @@ function LetterIssuePageInner({
               <td>{r.purpose ?? '—'}</td>
               <td>
                 {r.platformDocumentId ? (
-                  <a href={`/api/platform/document/${r.platformDocumentId}/download`} className="text-sm" style={{ color: 'var(--primary)' }}>
+                  <button
+                    type="button"
+                    className="text-sm"
+                    style={{ color: 'var(--primary)' }}
+                    onClick={() => {
+                      setError(null);
+                      downloadFile(`/api/platform/document/${r.platformDocumentId}/download`).catch((err) =>
+                        setError(err instanceof Error ? err.message : 'Download failed'),
+                      );
+                    }}
+                  >
                     Download
-                  </a>
+                  </button>
                 ) : null}
               </td>
             </tr>

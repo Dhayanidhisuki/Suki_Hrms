@@ -6,7 +6,7 @@
 import { PDFDocument } from 'pdf-lib';
 import { prisma } from '@/lib/prisma';
 import type { PlatformActor } from '@/lib/platform/contracts';
-import { ensureDocumentType, indexGeneratedPdf } from '@/lib/platform/document/index-document';
+import { ensureDocumentType, findStoredGeneratedPdf, indexGeneratedPdf } from '@/lib/platform/document/index-document';
 import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import {
@@ -355,6 +355,13 @@ export async function issueHrLetter(input: {
     bytes,
     actor: { ...input.actor, source: 'system' },
   });
+  // indexGeneratedPdf skips a file whose bytes are already stored. The letter
+  // is still issued, so point it at that document — otherwise the register row
+  // has no file to download and nothing new shows in the employee's ESS.
+  const stored =
+    indexed ??
+    (await findStoredGeneratedPdf({ companyId: input.companyId, documentTypeCode: input.letterType, ownerEntityType, ownerEntityId, bytes }));
+  const platformDocumentId = indexed?.id ?? stored?.id ?? null;
 
   // A caller-supplied reference re-issues the same letter (regenerate after a
   // template change); the register keeps one row per reference.
@@ -374,11 +381,11 @@ export async function issueHrLetter(input: {
       // Same type-keyed dispatch as the PDF, so the register snapshot can
       // never describe a different letter from the one that was issued.
       bodySnapshot: letterBody(spec.title, fields, input.letterType).filter(Boolean).join('\n'),
-      platformDocumentId: indexed?.id ?? null,
+      platformDocumentId,
       issuedByUserId: input.actor.userId,
       valuesJson,
     },
   });
 
-  return { id: row.id, referenceNo, platformDocumentId: indexed?.id ?? null, pdf };
+  return { id: row.id, referenceNo, platformDocumentId, pdf };
 }
