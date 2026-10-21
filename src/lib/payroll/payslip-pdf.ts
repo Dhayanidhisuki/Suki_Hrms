@@ -278,6 +278,9 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, str
     'person.code': d.employeeCode,
     'person.department': d.department ?? '',
     'person.designation': d.designation ?? '',
+    // A {{date_of_joining}} placeholder auto-maps to the shared person.joinDate
+    // source (the letters use it), so the payslip must supply it too.
+    'person.joinDate': dmy(d.dateOfJoining),
     'payslip.uan': d.uanNumber ?? '-',
     'payslip.esi': d.esiNumber ?? '-',
     'payslip.pf': d.pfNumber ?? '-',
@@ -296,7 +299,9 @@ function payslipSourceValues(d: PayslipData, lomMinutes = 0): Record<string, str
     'payslip.fixedTotal': money(d.earnings.reduce((sum, e) => sum + (e.actual ?? 0), 0)),
     'payslip.grossTotal': money(d.grossEarnings),
     'payslip.dedTotal': money(d.totalDeductions),
-    'payslip.net': `Rs. ${money(d.netSalary)}`,
+    // Plain figure: designs print their own "Rs." before {{netSalary}} (the
+    // reference template does), so a prefixed value came out as "Rs. Rs. …".
+    'payslip.net': money(d.netSalary),
     'payslip.netWords': amountInWordsInr(d.netSalary),
     'payslip.leave1': leaveCells[0] || '-',
     'payslip.leave2': leaveCells[1] || '',

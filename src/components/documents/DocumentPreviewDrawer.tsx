@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { downloadFile } from '@/lib/downloadUrl';
 import { HR_MANAGER_ROLE_CODES } from '@/lib/platform/document/rules';
 import { BUSINESS_CATEGORY_LABELS, type DocumentBusinessCategory } from '@/lib/platform/document/categories';
 import { REJECTION_REASONS, STATUS_LABEL, STATUS_TONE, readApiError, type PlatformDocument } from './types';
@@ -231,7 +231,19 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
         </div>
 
         <footer className="flex flex-wrap gap-2 border-t px-5 py-3" style={{ borderColor: 'var(--border-main)' }}>
-          <Button size="sm" variant="secondary" onClick={() => downloadUrl(`/api/platform/document/${doc.id}/download`)}>Download</Button>
+          {/* downloadFile, not a navigation: a 403/404 must show as a message here, not replace the page with raw JSON. */}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setActionError(null);
+              downloadFile(`/api/platform/document/${doc.id}/download`, doc.originalFileName).catch((err) =>
+                setActionError(err instanceof Error ? err.message : 'Download failed')
+              );
+            }}
+          >
+            Download
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => onViewHistory(doc)}>Version history</Button>
           {canVerify && doc.verificationStatus === 'Uploaded' && (
             <Button size="sm" variant="primary" loading={busy} onClick={() => postAction(`/api/platform/document/${doc.id}/claim`)}>Claim for review</Button>

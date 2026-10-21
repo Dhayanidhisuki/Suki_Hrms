@@ -11,13 +11,14 @@ import { prisma } from '@/lib/prisma';
 import { readStoredFile } from '@/lib/file-storage';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import { resolveDocumentTemplate } from '@/lib/document-templates';
-import { fillTemplatePdf, logoTypeOf, placeholdersIn, scanTemplate, type LogoInput } from '@/lib/document-placeholders';
+import { fillTemplatePdf, logoTypeOf, placeholdersIn, scanTemplate, type LogoInput, type TemplateScan } from '@/lib/document-placeholders';
 import {
   FIXED_SOURCE,
   LOGO_SOURCE,
   MANUAL_SOURCE,
   autoSourceFor,
   parseTemplateFields,
+  placeholderKey,
   type TemplateField,
   type TemplateFields,
 } from '@/lib/document-placeholder-sources';
@@ -31,7 +32,15 @@ export const formatLetterDate = (d: Date) => d.toLocaleDateString('en-IN', { day
  */
 export async function detectTemplateFields(bytes: Uint8Array): Promise<TemplateFields> {
   const scan = await scanTemplate(bytes);
-  const fields: TemplateField[] = placeholdersIn(scan).map((p) => ({ key: p.key, label: p.label, source: autoSourceFor(p.label), editable: true }));
+  const tables = detectTableFields(scan);
+  const cellKeys = new Set(tables.flatMap((t) => t.cellKeys));
+  const fields: TemplateField[] = placeholdersIn(scan).map((p) =>
+    cellKeys.has(p.key)
+      ? // A ghost-row cell ({{earn_N_name}} …): blanked at fill time; the table field below draws the real rows over it.
+        { key: p.key, label: p.label, source: FIXED_SOURCE, fixed: '', editable: false, hidden: true }
+      : { key: p.key, label: p.label, source: autoSourceFor(p.label), editable: true }
+  );
+  fields.push(...tables.map((t) => t.field));
   const top = scan.pages[0]?.height ?? 0;
   const logo = scan.images
     .filter((i) => i.page === 0 && i.y > top * 0.72)
@@ -42,6 +51,56 @@ export async function detectTemplateFields(bytes: Uint8Array): Promise<TemplateF
   return { v: 1, fields };
 }
 
+/**
+ * Salary-table rows written as placeholder cells — the reference payslip's
+ * convention: each ghost row holds {{earn_N_name}} {{earn_N_fixed}}
+ * {{earn_N_pay}} (earnings) and {{ded_N_name}} {{ded_N_amt}} (deductions),
+ * N being "N" or a row number. Each cell is its own text line in the scan
+ * (columns split at gaps), so the rows become the table's slots: the filler
+ * prints one salary component per slot and continues past the design's rows
+ * when the employee has more components.
+ */
+const TABLE_CELL_RE = /^\{\{\s*(earn|earning|earnings|ded|deduction|deductions)[_\s-]*(?:n|\d+)[_\s-]*(name|label|fixed|actual|pay|paid|earned|amount|amt)\s*\}\}$/i;
+const TABLES: { group: 'earn' | 'ded'; key: string; label: string; source: string; cols: Record<string, number>; aligns: ('left' | 'right')[] }[] = [
+  { group: 'earn', key: 'earnings_table', label: 'Earnings table (rows)', source: 'payslip.earnings', cols: { name: 0, label: 0, fixed: 1, actual: 1, pay: 2, paid: 2, earned: 2, amount: 2, amt: 2 }, aligns: ['left', 'right', 'right'] },
+  { group: 'ded', key: 'deductions_table', label: 'Deductions table (rows)', source: 'payslip.deductions', cols: { name: 0, label: 0, amount: 1, amt: 1, pay: 1, paid: 1, earned: 1, fixed: 1, actual: 1 }, aligns: ['left', 'right'] },
+];
+
+export function detectTableFields(scan: TemplateScan): { field: TemplateField; cellKeys: string[] }[] {
+  const out: { field: TemplateField; cellKeys: string[] }[] = [];
+  for (const t of TABLES) {
+    // (page, baseline) → cells by column
+    const rows = new Map<string, { page: number; y: number; cells: (string | undefined)[] }>();
+    const cellKeys = new Set<string>();
+    for (const line of scan.lines) {
+      const m = line.text.trim().match(TABLE_CELL_RE);
+      if (!m) continue;
+      const group = m[1].toLowerCase().startsWith('earn') ? 'earn' : 'ded';
+      if (group !== t.group) continue;
+      const col = t.cols[m[2].toLowerCase()];
+      if (col === undefined) continue;
+      cellKeys.add(placeholderKey(line.text.trim().replace(/^\{\{\s*|\s*\}\}$/g, '')));
+      // Same baseline = same row (cells of one row are split into separate columns).
+      let row = [...rows.values()].find((r) => r.page === line.page && Math.abs(r.y - line.y) < Math.max(2, line.size * 0.5));
+      if (!row) {
+        row = { page: line.page, y: line.y, cells: [] };
+        rows.set(`${line.page}:${line.y}`, row);
+      }
+      if (!row.cells[col]) row.cells[col] = line.id;
+    }
+    const slots = [...rows.values()]
+      .sort((a, b) => a.page - b.page || b.y - a.y)
+      .map((r) => Array.from({ length: t.aligns.length }, (_, c) => r.cells[c] ?? ''))
+      .filter((r) => r.filter(Boolean).length >= 2);
+    if (!slots.length) continue;
+    out.push({
+      field: { key: t.key, label: t.label, source: t.source, editable: false, table: { rows: slots, aligns: t.aligns } },
+      cellKeys: [...cellKeys],
+    });
+  }
+  return out;
+}
+
 /** Field list of an upload; detected and stored on the row the first time. */
 export async function templateFieldsOf(row: { id: number; filePath: string; fieldsJson: string | null }): Promise<TemplateFields> {
   const saved = parseTemplateFields(row.fieldsJson);
@@ -49,8 +108,9 @@ export async function templateFieldsOf(row: { id: number; filePath: string; fiel
   let fields: TemplateFields = { v: 1, fields: [] };
   try {
     fields = await detectTemplateFields(new Uint8Array(await readStoredFile(row.filePath)));
-  } catch {
-    // unreadable file — no fields, built-in layout
+  } catch (err) {
+    // unreadable file — no fields, built-in layout (logged: a silent empty map looks like "the template isn't read")
+    console.error(`[document-template] could not read the fields of template #${row.id} (${row.filePath})`, err);
   }
   await prisma.documentTemplateFile.update({ where: { id: row.id }, data: { fieldsJson: JSON.stringify(fields) } }).catch(() => {});
   return fields;
