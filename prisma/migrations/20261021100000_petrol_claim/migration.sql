@@ -8,8 +8,13 @@
 --     APPROVED days' approvedAmount, unchanged.
 -- Additive and idempotent.
 --
--- Apply with: node scripts/apply-migration.mjs 20261021100000_petrol_claim --apply
--- (each statement runs on its own; the runner splits on ';').
+-- Safe as ONE batch (`prisma migrate deploy`): the index and foreign key on the
+-- newly added PetrolAllowanceEntry.claimId column run through EXEC, so SQL
+-- Server compiles them only after the column exists (see
+-- 20261017130000_sub_category_code for why).
+--
+-- Apply with: npx prisma migrate deploy
+--         or: node scripts/apply-migration.mjs 20261021100000_petrol_claim --apply
 
 IF OBJECT_ID('dbo.PetrolClaim', 'U') IS NULL
 CREATE TABLE [dbo].[PetrolClaim] (
@@ -49,7 +54,7 @@ IF COL_LENGTH('dbo.PetrolAllowanceEntry', 'claimId') IS NULL
     ALTER TABLE [dbo].[PetrolAllowanceEntry] ADD [claimId] INT NULL;
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'PetrolAllowanceEntry_claimId_idx' AND object_id = OBJECT_ID('dbo.PetrolAllowanceEntry'))
-    CREATE NONCLUSTERED INDEX [PetrolAllowanceEntry_claimId_idx] ON [dbo].[PetrolAllowanceEntry]([claimId]);
+    EXEC('CREATE NONCLUSTERED INDEX [PetrolAllowanceEntry_claimId_idx] ON [dbo].[PetrolAllowanceEntry]([claimId])');
 
 IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'PetrolAllowanceEntry_claimId_fkey')
-    ALTER TABLE [dbo].[PetrolAllowanceEntry] ADD CONSTRAINT [PetrolAllowanceEntry_claimId_fkey] FOREIGN KEY ([claimId]) REFERENCES [dbo].[PetrolClaim]([id]) ON DELETE NO ACTION ON UPDATE NO ACTION;
+    EXEC('ALTER TABLE [dbo].[PetrolAllowanceEntry] ADD CONSTRAINT [PetrolAllowanceEntry_claimId_fkey] FOREIGN KEY ([claimId]) REFERENCES [dbo].[PetrolClaim]([id]) ON DELETE NO ACTION ON UPDATE NO ACTION');
