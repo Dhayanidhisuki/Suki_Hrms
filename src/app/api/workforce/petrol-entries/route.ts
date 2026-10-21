@@ -24,6 +24,10 @@ export async function GET(request: NextRequest) {
   const entries = await prisma.petrolAllowanceEntry.findMany({
     where: {
       employee: { companyId: scope.companyId },
+      // Days that belong to a multi-day claim are decided on the claim
+      // (/api/workforce/petrol-claims) — listing them here too would offer
+      // the same day for approval in two places.
+      claimId: null,
       ...(status && ['PENDING', 'APPROVED', 'REJECTED'].includes(status) ? { status } : {}),
       ...(year ? { year: Number(year) } : {}),
       ...(month ? { month: Number(month) } : {}),

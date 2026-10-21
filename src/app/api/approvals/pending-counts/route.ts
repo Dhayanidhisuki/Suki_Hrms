@@ -136,6 +136,13 @@ export async function GET(request: NextRequest) {
       count: () => prisma.doubleMachineIncentive.count({ where: { companyId, status: 'submitted', employee: { deletedAt: null } } }),
     },
     {
+      // Multi-day petrol claims with at least one undecided day — the same
+      // bucket /api/workforce/petrol-claims?status=PENDING lists.
+      href: '/approvals/payroll/petrol-claims',
+      permission: 'employee.view',
+      count: () => prisma.petrolClaim.count({ where: { companyId, status: 'PENDING' } }),
+    },
+    {
       href: '/approvals/payroll/full-and-final',
       permission: 'payroll.processing.view',
       count: () => prisma.fnFSettlement.count({ where: { companyId, status: { in: ['pending_manager', 'submitted'] } } }),

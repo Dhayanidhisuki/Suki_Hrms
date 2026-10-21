@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { petrolExpenseSubmitSchema } from '@/lib/validations/master';
+import { serializeClaim, CLAIM_INCLUDE } from '@/app/api/workforce/petrol-claims/serialize';
 
 async function findPetrolBenefit(employeeId: number, companyId: number) {
   const enrolment = await prisma.employeeBenefit.findFirst({
@@ -45,17 +46,32 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
   }
 
-  const [benefit, entries] = await Promise.all([
+  const [benefit, entries, claims, flow] = await Promise.all([
     findPetrolBenefit(ownEmployeeId, scope.companyId),
+    // Older one-day-at-a-time submissions (no claim) — kept visible as history.
     prisma.petrolAllowanceEntry.findMany({
-      where: { employeeId: ownEmployeeId },
+      where: { employeeId: ownEmployeeId, claimId: null },
       orderBy: [{ travelDate: 'desc' }, { id: 'desc' }],
       take: 60,
+    }),
+    prisma.petrolClaim.findMany({
+      where: { employeeId: ownEmployeeId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 60,
+      include: CLAIM_INCLUDE,
+    }),
+    prisma.approvalFlowSetting.findUnique({
+      where: { companyId_module: { companyId: scope.companyId, module: 'PETROL_ALLOWANCE' } },
+      select: { status: true },
     }),
   ]);
 
   return NextResponse.json({
     eligible: benefit !== null,
+    // Masters > Approval Chain can put the flow on Hold — the form then says
+    // so instead of letting the employee fill it in and fail on submit.
+    onHold: flow?.status === 'HOLD',
+    claims: claims.map(serializeClaim),
     benefit: benefit
       ? {
           code: benefit.code,

@@ -649,6 +649,8 @@ export const navigation: NavModule[] = [
           { label: "Salary Processing Approval", short: "Salary Processing", href: "/approvals/payroll/salary-processing", ready: true },
           { label: "Salary Revision Approval", short: "Salary Revision", href: "/approvals/payroll/salary-revision", ready: true },
           { label: "Loan Approval", short: "Loans", href: "/approvals/payroll/loans", ready: true },
+          // Multi-day petrol claims from ESS > My Benefits; the same queue also sits on Workforce > Benefits.
+          { label: "Petrol Claim Approval", short: "Petrol Claims", href: "/approvals/payroll/petrol-claims", ready: true },
           // HR sends these for approval; only the Company Admin approves, so only they see the queues.
           { label: "Performance Incentive Approval", short: "Perf. Incentive Approval", href: "/approvals/payroll/performance-incentive", requiredRole: "company-admin", ready: true },
           { label: "Other Incentive Approval", short: "Other Incentive Approval", href: "/approvals/payroll/other-incentives", requiredRole: "company-admin", ready: true },
@@ -707,6 +709,16 @@ export const navigation: NavModule[] = [
         ],
       },
       {
+        // Lived under Profile → My Information; moved here so employees find
+        // them beside the other requests, and so Admin > Roles can switch
+        // them per role like every other Services item.
+        label: "Loans & Benefits",
+        items: [
+          { label: "My Loans", short: "Loans", href: "/ess/loans", ready: true },
+          { label: "My Benefits", short: "Benefits", href: "/ess/benefits", ready: true },
+        ],
+      },
+      {
         label: "History",
         items: [
           { label: "My Approval History", short: "Approval History", href: "/ess/approval-history", ready: true },
@@ -727,8 +739,6 @@ export const navigation: NavModule[] = [
           { label: "Document Download", short: "Documents", href: "/ess/documents", ready: true },
           { label: "Payslip Download", short: "Payslip", href: "/ess/payslip", ready: true },
           { label: "My OT", short: "My OT", href: "/reports/attendance/overtime", ready: true },
-          { label: "My Loans", short: "Loans", href: "/ess/loans", ready: true },
-          { label: "My Benefits", short: "Benefits", href: "/ess/benefits", ready: true },
           { label: "Full & Final Statement", short: "F&F", href: "/ess/fnf", ready: true },
         ],
       },

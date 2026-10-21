@@ -95,6 +95,7 @@ const APPROVAL_PAGES: Record<string, string> = {
   PAYROLL_RUN: '/approvals/payroll/salary-processing',
   SALARY_REVISION: '/approvals/payroll/salary-revision',
   LOAN: '/approvals/payroll/loans',
+  PETROL_ALLOWANCE: '/approvals/payroll/petrol-claims',
   OTHER_INCENTIVE: '/approvals/payroll/other-incentives',
   PERFORMANCE_INCENTIVE: '/approvals/payroll/performance-incentive',
   FULL_AND_FINAL: '/approvals/payroll/full-and-final',

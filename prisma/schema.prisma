@@ -1250,6 +1250,7 @@ model Employee {
   doubleMachineEntries       DoubleMachineEntry[]
   canteenTokens              CanteenToken[]
   petrolAllowanceEntries     PetrolAllowanceEntry[]
+  petrolClaims               PetrolClaim[]
   benefitRequests            BenefitRequest[]
   manualArrears              ManualArrear[]
   announcementReads          AnnouncementRead[]
@@ -4967,14 +4968,59 @@ model PetrolAllowanceEntry {
   managerActionByUserId Int?
   managerActionAt       DateTime?
   rejectionReason       String?   @db.NVarChar(500)
+  // The multi-day claim this day belongs to (ESS > My Benefits > Petrol
+  // claim). NULL for the older one-day-at-a-time submissions.
+  claimId               Int?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  claim    PetrolClaim? @relation(fields: [claimId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([employeeId])
   @@index([employeeId, year, month])
+  @@index([claimId])
   @@map("PetrolAllowanceEntry")
+}
+
+// One petrol-expense claim = several travel days submitted together from
+// ESS, decided day-by-day by HR (multi-select approve / reject) on
+// Workforce > Benefits. The per-day rows stay PetrolAllowanceEntry, so
+// payroll keeps summing APPROVED days' approvedAmount for the PETROL
+// earning exactly as before. The claim's own status/amounts are derived
+// from its days (see src/lib/petrolClaims.ts): PENDING while any day is
+// undecided, then APPROVED / REJECTED / PARTIAL.
+model PetrolClaim {
+  id              Int       @id @default(autoincrement())
+  companyId       Int
+  employeeId      Int
+  benefitRateId   Int // BenefitRateByEmployeeType the employee was enrolled in when claiming
+  vehicleType     String    @db.NVarChar(10) // BIKE | CAR
+  ratePerKm       Decimal   @db.Decimal(18, 2)
+  dayCount        Int
+  totalKm         Decimal   @db.Decimal(10, 2)
+  eligibleAmount  Decimal   @db.Decimal(18, 2)
+  approvedAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  status          String    @default("PENDING") @db.NVarChar(20) // PENDING | APPROVED | PARTIAL | REJECTED
+  remarks         String?   @db.NVarChar(500)
+  // Optional supporting document (fuel bill / trip log), stored via
+  // src/lib/file-storage.ts under uploads/petrol/<claimId>/ and served by
+  // /api/uploads/petrol/... to HR and to the claiming employee.
+  attachmentPath  String?   @db.NVarChar(500)
+  attachmentName  String?   @db.NVarChar(255)
+  attachmentType  String?   @db.NVarChar(100)
+  attachmentSize  Int?
+  decidedByUserId Int?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  employee Employee               @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  entries  PetrolAllowanceEntry[]
+
+  @@index([companyId, status])
+  @@index([employeeId])
+  @@map("PetrolClaim")
 }
 
 // AllowanceConfig — company-scoped. Configures special allowances

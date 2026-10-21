@@ -12,6 +12,23 @@ import { checkEmployeePermission } from '@/lib/rbac-employee';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { readStoredFile } from '@/lib/file-storage';
 import { getChatActor, loadAccessibleGroup } from '@/lib/chat';
+import { prisma } from '@/lib/prisma';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+
+/**
+ * Petrol claim bills (uploads/petrol/<claimId>/…): HR (employee.view) or the
+ * employee who raised that claim — plain employees upload these from ESS and
+ * must be able to open their own.
+ */
+async function checkPetrolAttachment(request: NextRequest, claimId: number) {
+  const hr = await checkEmployeePermission(request);
+  if (!hr) return null;
+  const userId = Number(request.headers.get('x-user-id'));
+  const ownEmployeeId = userId ? await resolveOwnEmployeeId(userId) : null;
+  if (!ownEmployeeId || !Number.isFinite(claimId)) return NextResponse.json({ error: 'File not found' }, { status: 404 });
+  const own = await prisma.petrolClaim.findFirst({ where: { id: claimId, employeeId: ownEmployeeId }, select: { id: true } });
+  return own ? null : NextResponse.json({ error: 'File not found' }, { status: 404 });
+}
 
 /**
  * Chat attachments (uploads/chat/<groupId>/…): any member of that chat may
@@ -48,7 +65,9 @@ export async function GET(
     ? await checkVisitorPermission(request, 'view')
     : relativePath.startsWith('chat/')
       ? await checkChatAttachment(request, Number(segments[1]))
-      : await checkEmployeePermission(request);
+      : relativePath.startsWith('petrol/')
+        ? await checkPetrolAttachment(request, Number(segments[1]))
+        : await checkEmployeePermission(request);
   if (permErr) return permErr;
   const ext = `.${relativePath.split('.').pop()?.toLowerCase() ?? ''}`;
   const contentType = CONTENT_TYPES[ext];

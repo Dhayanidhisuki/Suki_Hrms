@@ -197,6 +197,26 @@ export const petrolExpenseSubmitSchema = z.object({
   km: z.coerce.number().positive('Kilometres must be greater than 0'),
 });
 
+/**
+ * Multi-day petrol claim (ESS > My Benefits). `days` arrives as the JSON
+ * field of a multipart form (the optional bill rides alongside), so the
+ * route parses that string first and hands the array here.
+ */
+export const petrolClaimSubmitSchema = z.object({
+  vehicleType: z.enum(['BIKE', 'CAR']),
+  days: z
+    .array(
+      z.object({
+        travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Travel date must be YYYY-MM-DD'),
+        km: z.coerce.number().positive('Kilometres must be greater than 0').max(2000, 'Kilometres per day looks too large'),
+      })
+    )
+    .min(1, 'Pick at least one travel day')
+    .max(31, 'A claim can hold at most 31 days')
+    .refine((days) => new Set(days.map((d) => d.travelDate)).size === days.length, 'Each travel day may appear only once'),
+  remarks: z.string().max(500).optional().nullable(),
+});
+
 // ─── Pattern C: ShiftMaster (code + name + times + grace) ────────────────────
 
 export const shiftMasterSchema = z.object({

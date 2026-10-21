@@ -8,10 +8,13 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import PetrolClaimForm from '@/components/benefits/PetrolClaimForm';
+import { AttachmentLink, ClaimDaysTable, ClaimStatusBadge, claimRangeLabel, fmtDate, vehicleLabel, type PetrolClaim } from '@/components/benefits/petrolClaimShared';
 
 interface MyBenefit {
   id: number;
@@ -41,7 +44,11 @@ interface PetrolEntry {
 
 interface PetrolState {
   eligible: boolean;
+  onHold: boolean;
   benefit: { code: string; name: string; bikeRatePerKm: number | null; carRatePerKm: number | null } | null;
+  /** Multi-day claims (newest first). */
+  claims: PetrolClaim[];
+  /** Older one-day submissions made before claims existed — history only. */
   entries: PetrolEntry[];
 }
 
@@ -123,10 +130,7 @@ export default function EssBenefitsPage() {
   }, []);
 
   const [petrol, setPetrol] = useState<PetrolState | null>(null);
-  const [vehicleType, setVehicleType] = useState<'BIKE' | 'CAR'>('BIKE');
-  const [travelDate, setTravelDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [km, setKm] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [expandedClaim, setExpandedClaim] = useState<number | null>(null);
 
   const fetchPetrol = useCallback(async () => {
     try {
@@ -249,39 +253,14 @@ export default function EssBenefitsPage() {
     },
   ];
 
-  const rateForVehicle = petrol?.benefit
-    ? vehicleType === 'CAR'
-      ? petrol.benefit.carRatePerKm
-      : petrol.benefit.bikeRatePerKm
-    : null;
-  const kmNum = parseFloat(km);
-  const liveAmount = rateForVehicle !== null && rateForVehicle !== undefined && !isNaN(kmNum) && kmNum > 0
-    ? rateForVehicle * kmNum
-    : null;
-
-  const submitPetrol = async () => {
-    if (!travelDate || !kmNum || kmNum <= 0) {
-      toast.warning('Enter a travel date and kilometres');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/workforce/my-benefits/petrol', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ travelDate, vehicleType, km: kmNum }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? 'Failed to submit');
-      toast.success(`Petrol expense submitted — ₹${Number(json.eligibleAmount).toFixed(2)} pending approval`);
-      setKm('');
-      await fetchPetrol();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Submit failed');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  // Days already inside a pending / approved claim (or an old single entry)
+  // are greyed out on the calendar — the server rejects them anyway.
+  const claimedDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of petrol?.claims ?? []) for (const d of c.days) if (d.status !== 'REJECTED') set.add(d.travelDate.slice(0, 10));
+    for (const e of petrol?.entries ?? []) if (e.status !== 'REJECTED') set.add(e.travelDate.slice(0, 10));
+    return set;
+  }, [petrol]);
 
   const total = benefits.reduce((sum, b) => sum + b.amount, 0);
 
@@ -416,49 +395,76 @@ export default function EssBenefitsPage() {
         submitLabel="Send to HR"
       />
 
-      {petrol?.eligible && (
-        <SectionCard title="Petrol Expense" description="Claim fuel allowance for work travel — approved entries are paid via the PETROL salary component.">
-          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Vehicle Type</label>
-                <select
-                  value={vehicleType}
-                  onChange={(e) => setVehicleType(e.target.value as 'BIKE' | 'CAR')}
-                  className="form-control"
-                >
-                  <option value="BIKE">Bike{petrol.benefit?.bikeRatePerKm != null ? ` — ₹${petrol.benefit.bikeRatePerKm}/km` : ''}</option>
-                  <option value="CAR">Car{petrol.benefit?.carRatePerKm != null ? ` — ₹${petrol.benefit.carRatePerKm}/km` : ''}</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Travel Date</label>
-                <input type="date" value={travelDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setTravelDate(e.target.value)} className="form-control" />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Kilometres</label>
-                <input type="number" min={0} step="0.1" value={km} onChange={(e) => setKm(e.target.value)} placeholder="e.g. 45" className="form-control" />
-              </div>
-              <div className="flex items-end">
-                <button
-                  onClick={submitPetrol}
-                  disabled={submitting || liveAmount === null}
-                  className="w-full rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--primary)', height: 40 }}
-                >
-                  {submitting ? 'Submitting…' : liveAmount !== null ? `Submit · ${money(liveAmount)}` : 'Submit Expense'}
-                </button>
+      {petrol?.eligible && petrol.benefit && (
+        <SectionCard
+          title="Petrol Claim"
+          description="Pick the days you travelled, enter kilometres, and send one claim to HR. Approved days are paid through the PETROL salary component in that month's payroll."
+        >
+          <PetrolClaimForm benefit={petrol.benefit} claimedDates={claimedDates} onHold={petrol.onHold} onSubmitted={fetchPetrol} />
+
+          {petrol.claims.length > 0 && (
+            <div className="mt-4">
+              <h4 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>My Claims</h4>
+              <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
+                      <th className="w-8" />
+                      {['Travel Days', 'Vehicle', 'KM', 'Eligible', 'Approved', 'Bill', 'Status', 'Submitted'].map((h) => (
+                        <th key={h} className="px-3 py-2 text-left text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {petrol.claims.map((c) => {
+                      const open = expandedClaim === c.id;
+                      const decided = c.days.filter((d) => d.status !== 'PENDING').length;
+                      return (
+                        <Fragment key={c.id}>
+                          <tr
+                            style={{ borderTop: '1px solid var(--border-main)', cursor: 'pointer' }}
+                            onClick={() => setExpandedClaim(open ? null : c.id)}
+                          >
+                            <td className="px-2 py-2" style={{ color: 'var(--text-muted)' }}>
+                              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                            </td>
+                            <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
+                              <div>{claimRangeLabel(c)}</div>
+                              {c.status === 'PENDING' && decided > 0 && (
+                                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{decided} of {c.dayCount} days decided</div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{vehicleLabel(c.vehicleType)}</td>
+                            <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{c.totalKm}</td>
+                            <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.eligibleAmount)}</td>
+                            <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{c.approvedAmount > 0 ? money(c.approvedAmount) : '—'}</td>
+                            <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><AttachmentLink attachment={c.attachment} /></td>
+                            <td className="px-3 py-2"><ClaimStatusBadge status={c.status} /></td>
+                            <td className="px-3 py-2 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{fmtDate(c.createdAt)}</td>
+                          </tr>
+                          {open && (
+                            <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                              <td />
+                              <td colSpan={8} className="px-3 pb-3 pt-1">
+                                {c.remarks && (
+                                  <div className="mb-2 text-xs" style={{ color: 'var(--text-secondary)' }}>Remarks: {c.remarks}</div>
+                                )}
+                                <ClaimDaysTable claim={c} />
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
-            {liveAmount !== null && (
-              <div className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                {kmNum} km × {money(rateForVehicle ?? 0)}/km = <b>{money(liveAmount)}</b>
-              </div>
-            )}
-          </div>
+          )}
 
           {petrol.entries.length > 0 && (
             <div className="mt-4 overflow-x-auto">
+              <h4 className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Earlier single-day entries</h4>
               <div className="mb-3 flex flex-wrap items-center gap-2">{petrolFilters.controls}</div>
               <table className="w-full text-sm">
                 <thead>

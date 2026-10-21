@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Layers, ListChecks } from 'lucide-react';
 import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, EmptyState, OverlayModal, useToast } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import PetrolClaimsQueue from '@/components/benefits/PetrolClaimsQueue';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
@@ -123,8 +124,11 @@ export default function BenefitsOverviewPage() {
   }, [toast]);
 
   useEffect(() => {
-    fetchData();
-    fetchPetrol();
+    // Initial loads — the loaders flip their own `loading` flags
+    // synchronously, which is the point here (not a cascading render).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchData();
+    void fetchPetrol();
   }, [fetchData, fetchPetrol]);
 
   const searchedBenefits = useMemo(
@@ -225,11 +229,17 @@ export default function BenefitsOverviewPage() {
         )}
       </SectionCard>
 
-      {/* Petrol expense claims — ESS submissions; APPROVED amounts feed the
-          PETROL earning in payroll (PetrolAllowanceEntry.approvedAmount). */}
+      {/* Multi-day petrol claims — the same HR queue as Approvals > Payroll >
+          Petrol Claim Approval. APPROVED days feed the PETROL earning in
+          payroll (PetrolAllowanceEntry.approvedAmount). */}
+      <PetrolClaimsQueue />
+
+      {/* Older single-day petrol entries (submitted before multi-day claims
+          existed) — APPROVED amounts feed the PETROL earning the same way. */}
       {petrolEntries.length > 0 && (
         <SectionCard
-          title="Petrol Expense Claims"
+          title="Single-day Petrol Entries"
+          description="Entries raised one day at a time before multi-day claims. Decided here one by one."
           count={petrolEntries.filter((e) => e.status === 'PENDING').length}
         >
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
