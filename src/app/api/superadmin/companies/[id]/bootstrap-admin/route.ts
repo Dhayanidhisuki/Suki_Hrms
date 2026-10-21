@@ -129,9 +129,26 @@ const ADMIN_PERMISSIONS: PermDef[] = [
   { code: 'admin.permissions.view', module: 'admin', submodule: 'permissions', page: null, action: 'view', description: 'View the permission catalog' },
 ];
 
-const ALL_PERMISSIONS: PermDef[] = [...MASTERS_PERMISSIONS, ...EMPLOYEE_PERMISSIONS, ...WORKFORCE_PERMISSIONS, ...PAYROLL_PERMISSIONS, ...ADMIN_PERMISSIONS];
+// Shared-platform codes (workflow, notification, document, audit). Mirrors
+// scripts/seed-platform-permissions.mjs — without these a new company's
+// admin gets 403 on every /api/platform/* route (Employees > Lifecycle
+// Transfer/Promotion/Designation Change, letters download, …).
+const PLATFORM_PERMISSIONS: PermDef[] = [
+  { code: 'platform.workflow.view', module: 'platform', submodule: 'workflow', page: null, action: 'view', description: 'View workflow requests, inbox, matrices and request types' },
+  { code: 'platform.workflow.act', module: 'platform', submodule: 'workflow', page: null, action: 'act', description: 'Raise, submit, approve, reject, return, cancel workflow requests; create delegations' },
+  { code: 'platform.workflow.admin', module: 'platform', submodule: 'workflow', page: null, action: 'admin', description: 'HR Workflow Administrator: configure request types and matrices, cancel any request, run escalation, act on behalf' },
+  { code: 'platform.notification.view', module: 'platform', submodule: 'notification', page: null, action: 'view', description: 'View own notifications and delivery status' },
+  { code: 'platform.notification.admin', module: 'platform', submodule: 'notification', page: null, action: 'admin', description: 'Configure notification events, templates and routing; run dispatch' },
+  { code: 'platform.document.view', module: 'platform', submodule: 'document', page: null, action: 'view', description: 'View documents, document types and configuration snapshots' },
+  { code: 'platform.document.upload', module: 'platform', submodule: 'document', page: null, action: 'upload', description: 'Upload documents' },
+  { code: 'platform.document.verify', module: 'platform', submodule: 'document', page: null, action: 'verify', description: 'Verify or reject uploaded documents' },
+  { code: 'platform.document.admin', module: 'platform', submodule: 'document', page: null, action: 'admin', description: 'Configure document types; legal hold; expiry sweep' },
+  { code: 'platform.audit.view', module: 'platform', submodule: 'audit', page: null, action: 'view', description: 'Read the audit trail' },
+];
 
-const HR_ADMIN_CODES = [...MASTERS_PERMISSIONS, ...EMPLOYEE_PERMISSIONS, ...WORKFORCE_PERMISSIONS, ...PAYROLL_PERMISSIONS].map((p) => p.code);
+const ALL_PERMISSIONS: PermDef[] = [...MASTERS_PERMISSIONS, ...EMPLOYEE_PERMISSIONS, ...WORKFORCE_PERMISSIONS, ...PAYROLL_PERMISSIONS, ...ADMIN_PERMISSIONS, ...PLATFORM_PERMISSIONS];
+
+const HR_ADMIN_CODES = [...MASTERS_PERMISSIONS, ...EMPLOYEE_PERMISSIONS, ...WORKFORCE_PERMISSIONS, ...PAYROLL_PERMISSIONS, ...PLATFORM_PERMISSIONS].map((p) => p.code);
 
 const HR_VIEWER_CODES = [
   'masters.org.view',
@@ -158,6 +175,11 @@ const HR_VIEWER_CODES = [
   'workforce.wfh.view',
   'workforce.ot.view',
   'workforce.permission.view',
+  'platform.workflow.view',
+  'platform.workflow.act',
+  'platform.notification.view',
+  'platform.document.view',
+  'platform.document.upload',
 ];
 
 interface RoleDef {

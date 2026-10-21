@@ -12,6 +12,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
+  Alert,
   Button,
   DataTable,
   FormModal,
@@ -108,6 +109,7 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
   const [meEmpId, setMeEmpId] = useState<number | null>(null);
   const [rows, setRows] = useState<LifecycleRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const tabs = useStatusTabs(rows, getRequestStatus, { statuses: WF_STATUSES, tones: WF_TONES });
   const dir = useEmployeeDirectory();
@@ -137,8 +139,16 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
 
   const load = useCallback(async () => {
     setLoading(true);
+    setDenied(false);
     try {
       const res = await fetch(`/api/platform/workflow/requests?requestTypeCode=${cfg.requestTypeCode}&limit=200`);
+      if (res.status === 403) {
+        // Show an inline explanation rather than a toast and a misleading
+        // "No requests yet" table.
+        setDenied(true);
+        setRows([]);
+        return;
+      }
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Failed to load requests');
@@ -269,13 +279,18 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
       <SectionCard
         title={`${title} Requests`}
         actions={
-          <Button variant="primary" size="sm" onClick={() => setModalOpen(true)}>
+          <Button variant="primary" size="sm" disabled={denied} onClick={() => setModalOpen(true)}>
             + Raise {title}
           </Button>
         }
       >
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
+        ) : denied ? (
+          <Alert tone="warning">
+            You don&apos;t have access to workflow requests, so {title.toLowerCase()} requests can&apos;t be shown or
+            raised. Ask an administrator to grant your role the workflow permission (platform.workflow).
+          </Alert>
         ) : (
           <>
             <StatusFilterTabs tabs={tabs} />
