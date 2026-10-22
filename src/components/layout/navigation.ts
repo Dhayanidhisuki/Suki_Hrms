@@ -288,7 +288,8 @@ export const navigation: NavModule[] = [
       {
         label: "Hiring",
         items: [
-          { label: "Job Postings", href: "/recruitment/job-postings", ready: true },
+          { label: "Manpower Requisition", short: "Requisition", href: "/recruitment/requisitions", ready: true },
+          { label: "Job Openings", href: "/recruitment/job-postings", ready: true },
           { label: "Internship", href: "/recruitment/internship", ready: true },
         ],
       },
@@ -602,6 +603,7 @@ export const navigation: NavModule[] = [
         label: "Recruitment",
         items: [
           { label: "Hiring Approval", short: "Hiring", href: "/approvals/recruitment/hiring", ready: true },
+          { label: "Interview Override Approval", short: "Override", href: "/approvals/recruitment/interview-override", ready: true },
           { label: "Final Selection Approval", short: "Selection", href: "/approvals/recruitment/final-selection", ready: true },
           { label: "Offer Approval", short: "Offer", href: "/approvals/recruitment/offer", ready: true },
           { label: "Employee Joining Approval", short: "Employee Joining", href: "/approvals/recruitment/joining", ready: true },

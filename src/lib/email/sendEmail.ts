@@ -14,6 +14,8 @@ import { getMailTransport, mailFrom } from './mailTransport';
 
 export interface SendEmailInput {
   to: string;
+  cc?: string;
+  bcc?: string;
   subject: string;
   text: string;
   html?: string;
@@ -39,6 +41,8 @@ export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | {
     await transporter.sendMail({
       from: mailFrom(),
       to: input.to,
+      ...(input.cc ? { cc: input.cc } : {}),
+      ...(input.bcc ? { bcc: input.bcc } : {}),
       subject: input.subject,
       text: input.text,
       html: input.html,

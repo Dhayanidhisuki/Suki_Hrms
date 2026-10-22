@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateStatusUpdateSchema } from '@/lib/validations/recruitment';
 import { triggerRejectionEmail } from '@/lib/recruitment/email-automation';
+import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const { candidateId: candidateIdParam } = await params;
@@ -60,6 +61,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } catch {
       // Email logging failure should not block the status update
     }
+  }
+
+  // Hold / cancellation notices.
+  if (newStatus.statusCode === 'ON_HOLD') {
+    await sendRecruitmentEmail({ candidateId, event: EVT.ON_HOLD, triggeredBy: 'Manual' });
+  } else if (newStatus.statusCode === 'CANCELLED' || newStatus.statusCode === 'WITHDRAWN') {
+    await sendRecruitmentEmail({ candidateId, event: EVT.CANCELLATION, triggeredBy: 'Manual' });
   }
 
   return NextResponse.json({ message: 'Status updated', status: newStatus });

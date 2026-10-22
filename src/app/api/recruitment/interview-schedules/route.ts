@@ -1,15 +1,20 @@
 /**
  * Interview Schedule API — list (filter by candidate/interviewer/status) + create.
- * BRD §5.7, §5.9. On create, snapshots the criteria+weightage config so future
- * master edits don't alter historical evaluations (BRD §15.2).
+ * BRD §4.6–4.9. On create the level-gating, panel and interview-type rules run
+ * (lib/recruitment/interview-rules.ts) and the criteria + weightage + level
+ * config is snapshotted so later master edits never change a past evaluation
+ * (BRD §12).
  *
- * GET  /api/recruitment/interview-schedules?candidateId=&interviewerId=&status=&page=&limit=
+ * GET  /api/recruitment/interview-schedules?candidateId=&interviewerId=&mine=1&status=&page=&limit=
  * POST /api/recruitment/interview-schedules
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { interviewScheduleCreateSchema } from '@/lib/validations/recruitment';
+import { assertCanSchedule, getActor, RuleError } from '@/lib/recruitment/interview-rules';
+import { EVT } from '@/lib/recruitment/mailer';
+import { sendInterviewEmails } from '@/lib/recruitment/interview-mail';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, mobile: true, email: true } },
@@ -30,7 +35,16 @@ export async function GET(request: NextRequest) {
 
   const where: Record<string, unknown> = {};
   if (candidateId) where.candidateId = parseInt(candidateId);
-  if (interviewerId) where.interviewerId = parseInt(interviewerId);
+  if (searchParams.get('mine') === '1') {
+    // "My Interviews" — only the signed-in employee's own assignments.
+    const actor = await getActor(request);
+    if (!actor.employeeId) {
+      return NextResponse.json({ data: [], pagination: { page, limit, total: 0, totalPages: 0 }, notLinked: true });
+    }
+    where.interviewerId = actor.employeeId;
+  } else if (interviewerId) {
+    where.interviewerId = parseInt(interviewerId);
+  }
   if (status) where.status = status;
 
   const [data, total] = await Promise.all([
@@ -54,10 +68,30 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const candidate = await prisma.candidate.findFirst({ where: { id: parsed.data.candidateId, deletedAt: null } });
+  const candidate = await prisma.candidate.findFirst({
+    where: { id: parsed.data.candidateId, deletedAt: null },
+    include: { currentStatus: { select: { statusCode: true } } },
+  });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
-  // Snapshot the criteria config for this level+type (BRD §15.2)
+  // Level gating, panel eligibility and interview-type rules.
+  let proc;
+  try {
+    proc = await assertCanSchedule(
+      { ...candidate, currentStatusCode: candidate.currentStatus?.statusCode ?? null },
+      parsed.data,
+    );
+  } catch (e) {
+    if (e instanceof RuleError) return NextResponse.json({ error: e.message }, { status: e.status });
+    throw e;
+  }
+
+  const [levelRow, typeRow] = await Promise.all([
+    prisma.interviewLevel.findUnique({ where: { id: parsed.data.interviewLevelId } }),
+    prisma.interviewType.findUnique({ where: { id: parsed.data.interviewTypeId } }),
+  ]);
+
+  // Snapshot the criteria config for this level+type (BRD §12)
   const criteriaConfigs = await prisma.interviewScoreConfig.findMany({
     where: {
       interviewLevelId: parsed.data.interviewLevelId,
@@ -74,9 +108,31 @@ export async function POST(request: NextRequest) {
 
   const processSnapshot = JSON.stringify({
     capturedAt: new Date().toISOString(),
+    process: proc ? { id: proc.id, processName: proc.processName, effectiveFrom: proc.effectiveFrom.toISOString() } : null,
+    level: levelRow && {
+      id: levelRow.id,
+      levelCode: levelRow.levelCode,
+      levelName: levelRow.levelName,
+      sequenceNo: levelRow.sequenceNo,
+      mandatory: levelRow.mandatory,
+      minPassingScore: levelRow.minPassingScore == null ? null : Number(levelRow.minPassingScore),
+      maxAttempts: levelRow.maxAttempts,
+      autoProgressNext: levelRow.autoProgressNext,
+      allowReinterview: levelRow.allowReinterview,
+    },
+    type: typeRow && {
+      id: typeRow.id,
+      typeName: typeRow.typeName,
+      mode: typeRow.mode,
+      scoreRequired: typeRow.scoreRequired,
+      remarksRequired: typeRow.remarksRequired,
+      evaluationRequired: typeRow.evaluationRequired,
+    },
     criteria: criteriaConfigs.map((c) => ({
       criteriaId: c.criteriaId,
       criteriaName: c.criteria?.criteriaName,
+      mandatory: c.criteria?.mandatory ?? true,
+      remarksRequired: c.criteria?.remarksRequired ?? false,
       maxScore: Number(c.maxScore),
       minScore: Number(c.minScore),
       weightage: Number(c.weightage),
@@ -99,9 +155,7 @@ export async function POST(request: NextRequest) {
   // Update candidate status to INTERVIEW_SCHEDULED
   const interviewStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'INTERVIEW_SCHEDULED' } });
   if (interviewStatus && candidate.currentStatusId !== interviewStatus.id) {
-    const fromStatus = candidate.currentStatusId
-      ? (await prisma.recruitmentStatus.findUnique({ where: { id: candidate.currentStatusId } }))?.statusCode ?? null
-      : null;
+    const fromStatus = candidate.currentStatus?.statusCode ?? null;
     await prisma.$transaction([
       prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: interviewStatus.id } }),
       prisma.candidateActivityLog.create({
@@ -115,6 +169,9 @@ export async function POST(request: NextRequest) {
       }),
     ]);
   }
+
+  // Invitation to the candidate and assignment notice to the interviewer.
+  await sendInterviewEmails(record.id, EVT.INTERVIEW_SCHEDULED, 'Auto', Number(request.headers.get('x-user-id')) || null);
 
   return NextResponse.json(record, { status: 201 });
 }

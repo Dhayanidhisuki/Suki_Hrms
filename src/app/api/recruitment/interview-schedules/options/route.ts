@@ -1,0 +1,97 @@
+/**
+ * Scheduling options for one candidate — GET /api/recruitment/interview-schedules/options?candidateId=
+ *
+ * Tells the scheduler which levels the candidate can be put through right now
+ * (BRD §4.8: the next level opens only after the previous mandatory one is
+ * passed), the interview type each level uses, and the eligible interviewers
+ * from the Interview Panel master (§4.9).
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { eligibleInterviewerIds, levelProgress, resolveProcess } from '@/lib/recruitment/interview-rules';
+
+type State = 'available' | 'passed' | 'open' | 'blocked' | 'failed' | 'exhausted';
+
+export async function GET(request: NextRequest) {
+  const candidateId = Number(new URL(request.url).searchParams.get('candidateId'));
+  if (!candidateId) return NextResponse.json({ error: 'candidateId is required' }, { status: 400 });
+
+  const candidate = await prisma.candidate.findFirst({ where: { id: candidateId, deletedAt: null } });
+  if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
+
+  const proc = await resolveProcess(candidate);
+  const progress = await levelProgress(candidateId);
+
+  // Without a configured process every active level is offered (as before).
+  const source = proc
+    ? proc.levels
+    : (await prisma.interviewLevel.findMany({ where: { isActive: true, deletedAt: null }, orderBy: { sequenceNo: 'asc' } })).map((l) => ({
+        interviewLevelId: l.id,
+        interviewTypeId: l.interviewTypeId,
+        sequence: l.sequenceNo,
+        mandatory: l.mandatory,
+        passScore: null,
+        levelCode: l.levelCode,
+        levelName: l.levelName,
+        isActive: true,
+      }));
+
+  const types = await prisma.interviewType.findMany({ where: { id: { in: [...new Set(source.map((s) => s.interviewTypeId))] } } });
+  const levels = await prisma.interviewLevel.findMany({ where: { id: { in: source.map((s) => s.interviewLevelId) } } });
+  const typeById = new Map(types.map((t) => [t.id, t]));
+  const levelById = new Map(levels.map((l) => [l.id, l]));
+
+  const out = [];
+  let blockedBy: string | null = null;
+  for (const l of source) {
+    const prog = progress.get(l.interviewLevelId);
+    const lv = levelById.get(l.interviewLevelId);
+    const type = typeById.get(l.interviewTypeId);
+    let state: State = 'available';
+    let reason: string | null = null;
+
+    if (!l.isActive) { state = 'blocked'; reason = 'Level is inactive'; }
+    else if (prog?.passed) state = 'passed';
+    else if (prog?.hasOpen) { state = 'open'; reason = 'Interview already scheduled'; }
+    else if (prog?.lastResult === 'Fail') { state = 'failed'; reason = 'Candidate failed this level'; }
+    else if (prog?.lastResult === 'Re-interview' && !lv?.allowReinterview) { state = 'blocked'; reason = 'Re-interview not allowed'; }
+    else if (lv?.maxAttempts && (prog?.attempts ?? 0) >= lv.maxAttempts) { state = 'exhausted'; reason = `Maximum ${lv.maxAttempts} attempt(s) reached`; }
+    else if (blockedBy) { state = 'blocked'; reason = `Pass ${blockedBy} first`; }
+
+    if (l.mandatory && !prog?.passed && !blockedBy) blockedBy = l.levelName;
+
+    const panel = await eligibleInterviewerIds(candidate, l.interviewLevelId);
+    const emps = panel.restricted
+      ? await prisma.employee.findMany({
+          where: { id: { in: panel.ids } },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          orderBy: { firstName: 'asc' },
+        })
+      : [];
+
+    out.push({
+      interviewLevelId: l.interviewLevelId,
+      levelCode: l.levelCode,
+      levelName: l.levelName,
+      sequence: l.sequence,
+      mandatory: l.mandatory,
+      interviewTypeId: l.interviewTypeId,
+      typeName: type?.typeName ?? null,
+      typeMode: type?.mode ?? null,
+      meetingLinkRequired: Boolean(type && (type.meetingLinkRequired || type.mode === 'Online')),
+      locationRequired: Boolean(type && (type.locationRequired || type.mode === 'Physical')),
+      state,
+      reason,
+      interviewers: {
+        restricted: panel.restricted,
+        items: emps.map((e) => ({ id: e.id, label: `${e.employeeCode} — ${e.firstName} ${e.lastName}` })),
+      },
+    });
+  }
+
+  return NextResponse.json({
+    process: proc ? { id: proc.id, processName: proc.processName } : null,
+    levels: out,
+  });
+}

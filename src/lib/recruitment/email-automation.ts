@@ -1,16 +1,13 @@
 /**
- * Communication / Email automation helper (BRD §5.5, §5.21, §10.4, §10.6).
- *
- * Logs a CommunicationLog row for every email event. Actual SMTP dispatch is
- * a future concern (wire nodemailer/SES here); for now we persist the
- * rendered email so HR can review the communication trail and resend.
- *
- * Portal link generation (BRD §10.6): ensurePortalLink() returns an active
- * token-based portal link for a candidate, creating one if needed.
+ * Candidate portal links and thin wrappers kept for older call sites
+ * (BRD §10.4, §10.6). Sending itself now lives in ./mailer — these delegate to
+ * it, so every recruitment email goes through the same template lookup, real
+ * mail transport and CommunicationLog entry.
  */
 
 import { prisma } from '@/lib/prisma';
 import { randomBytes } from 'crypto';
+import { EVT, sendRecruitmentEmail } from './mailer';
 
 export interface SendEmailArgs {
   candidateId: number;
@@ -21,6 +18,7 @@ export interface SendEmailArgs {
   emailTemplateId?: number | null;
 }
 
+/** Records an email that was composed elsewhere (manual entry). Marked as sent by hand. */
 export async function logCommunication(args: SendEmailArgs): Promise<void> {
   await prisma.communicationLog.create({
     data: {
@@ -31,6 +29,7 @@ export async function logCommunication(args: SendEmailArgs): Promise<void> {
       subject: args.subject,
       body: args.body,
       status: 'Sent',
+      triggeredBy: 'Manual',
       sentAt: new Date(),
     },
   });
@@ -57,11 +56,9 @@ export async function ensurePortalLink(candidateId: number, origin: string): Pro
 }
 
 /**
- * Look up an EmailTemplate by event code, render placeholders, and log.
- * Returns true if a template was found and logged.
- *
- * If the template body contains {PortalLink}, an active portal link is
- * generated and substituted (BRD §10.6).
+ * Send the template for an event to a candidate. Returns true when a template
+ * (the Email Template master, or the built-in default) was found and the email
+ * was attempted — the CommunicationLog row says whether it actually went out.
  */
 export async function sendTemplatedEmail(
   candidateId: number,
@@ -70,49 +67,23 @@ export async function sendTemplatedEmail(
   candidateName: string,
   designationName?: string | null,
   companyName?: string | null,
-  origin?: string
+  origin?: string,
 ): Promise<boolean> {
-  const template = await prisma.emailTemplate.findFirst({
-    where: { event: eventCode, isActive: true },
-    orderBy: { id: 'desc' },
-  });
-  if (!template) return false;
-
-  // Generate portal link if the template references it
-  let portalLink = '';
-  if (template.body.includes('{PortalLink}') && origin) {
-    portalLink = await ensurePortalLink(candidateId, origin);
-  }
-
-  const render = (text: string) =>
-    text
-      .replaceAll('{CandidateName}', candidateName)
-      .replaceAll('{Designation}', designationName ?? '')
-      .replaceAll('{CompanyName}', companyName ?? '')
-      .replaceAll('{Date}', new Date().toLocaleDateString())
-      .replaceAll('{PortalLink}', portalLink);
-
-  await logCommunication({
-    candidateId,
-    eventType: eventCode,
-    toEmail: candidateEmail,
-    subject: render(template.subject),
-    body: render(template.body),
-    emailTemplateId: template.id,
-  });
-  return true;
+  const vars: Record<string, string> = { CandidateName: candidateName };
+  if (designationName) vars.Designation = designationName;
+  if (companyName) vars.CompanyName = companyName;
+  if (origin) vars.PortalLink = await ensurePortalLink(candidateId, origin);
+  const res = await sendRecruitmentEmail({ candidateId, event: eventCode, to: candidateEmail, vars, triggeredBy: 'Auto' });
+  return res.status !== 'Skipped';
 }
 
-/**
- * Rejection automation (BRD §10.4).
- * Auto-logs a rejection email when a candidate is moved to REJECTED status.
- */
+/** Rejection automation (BRD §10.4) — emails the candidate when they are rejected. */
 export async function triggerRejectionEmail(
   candidateId: number,
   candidateEmail: string,
   candidateName: string,
   designationName?: string | null,
-  companyName?: string | null
+  companyName?: string | null,
 ): Promise<void> {
-  await sendTemplatedEmail(candidateId, 'Rejection', candidateEmail, candidateName, designationName, companyName);
+  await sendTemplatedEmail(candidateId, EVT.INTERVIEW_REJECTED, candidateEmail, candidateName, designationName, companyName);
 }

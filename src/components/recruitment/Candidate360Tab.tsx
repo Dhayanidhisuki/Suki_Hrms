@@ -46,7 +46,7 @@ interface Candidate360 {
   appointmentOrders?: { id: number; apptNo: string; status: string }[];
   joining?: { id: number; joiningStatus: string; joiningDate?: string | null };
   internships?: { id: number; internId: string; status: string }[];
-  communications?: { id: number; eventType: string; subject: string; status: string; sentAt: string }[];
+  communications?: { id: number; eventType: string; subject: string; toEmail?: string; status: string; errorMessage?: string | null; attachmentName?: string | null; triggeredBy?: string | null; sentAt: string }[];
 }
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
@@ -77,6 +77,23 @@ function Candidate360Inner() {
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [portalLink, setPortalLink] = useState<string | null>(null);
   const [portalLoading, setPortalLoading] = useState(false);
+  const [resendingId, setResendingId] = useState<number | null>(null);
+
+  // Re-send a logged email (e.g. after a Failed send once the mail setup is fixed).
+  const resendEmail = async (logId: number) => {
+    setResendingId(logId);
+    try {
+      const res = await fetch(`/api/recruitment/communications/${logId}/resend`, { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) toast.error(`Email not sent — ${json.error ?? 'mail server problem'}`);
+      else toast.success(`Email re-sent${json.note ?? ''}`);
+      // Refresh the log.
+      const fresh = await fetch(`/api/recruitment/candidates/${selectedId}/360`).then((r) => r.json());
+      if (fresh.id) setData(fresh);
+    } finally {
+      setResendingId(null);
+    }
+  };
 
   useEffect(() => {
     fetch('/api/recruitment/candidates?limit=20').then((r) => r.json()).then((j) => setCandidates(j.data ?? []));
@@ -633,6 +650,33 @@ function Candidate360Inner() {
                       <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{a.fromStatus} → {a.toStatus}</p>
                     )}
                     {a.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{a.remarks}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <h3 className="pt-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Emails ({data.communications?.length ?? 0})</h3>
+            {(data.communications?.length ?? 0) === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No emails sent to or about this candidate yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {data.communications!.map((m) => (
+                  <div key={m.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{m.eventType} — {m.subject}</p>
+                        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          To {m.toEmail ?? '—'} · {new Date(m.sentAt).toLocaleString()}{m.triggeredBy ? ` · ${m.triggeredBy}` : ''}{m.attachmentName ? ` · 📎 ${m.attachmentName}` : ''}
+                        </p>
+                        {m.status === 'Failed' && m.errorMessage && <p className="text-xs mt-1" style={{ color: 'var(--color-danger-text)' }}>{m.errorMessage}</p>}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: m.status === 'Sent' ? '#dcfce7' : '#fee2e2', color: m.status === 'Sent' ? '#166534' : '#991b1b' }}>{m.status}</span>
+                        {m.status === 'Failed' && (
+                          <button onClick={() => void resendEmail(m.id)} disabled={resendingId === m.id} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>{resendingId === m.id ? 'Sending…' : 'Resend'}</button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>

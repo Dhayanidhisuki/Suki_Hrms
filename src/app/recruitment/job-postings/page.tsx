@@ -20,6 +20,8 @@ interface JdOption {
 
 interface JobPosting {
   id: number;
+  jobCode: string | null;
+  requisition: { id: number; requisitionNo: string } | null;
   title: string;
   status: string;
   createdAt: string;
@@ -78,7 +80,9 @@ export default function JobPostingsPage() {
   }, []);
 
   const columns: Column<JobPosting>[] = [
+    { key: 'jobCode', label: 'Job ID', render: (row) => row.jobCode ?? '—' },
     { key: 'title', label: 'Title', className: 'font-medium' },
+    { key: 'requisition', label: 'Requisition', render: (row) => row.requisition?.requisitionNo ?? '—' },
     {
       key: 'jd',
       label: 'Attached JD',
@@ -92,11 +96,11 @@ export default function JobPostingsPage() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="Recruitment"
-        title="Job Postings"
-        description="Attach a JD to a posting so it shows up in JD Master usage and reverse links."
+        title="Job Openings"
+        description="Openings are created from an approved Manpower Requisition. Attach a JD so it shows up in JD Master usage and reverse links."
         actions={
           <Button type="button" variant="primary" onClick={() => setModalOpen(true)}>
-            + Add Job Posting
+            + Create from Requisition
           </Button>
         }
       />
@@ -150,22 +154,39 @@ export default function JobPostingsPage() {
   );
 }
 
+interface ApprovedRequisition {
+  id: number;
+  requisitionNo: string;
+  title: string;
+  vacancies: number;
+  jdId: number | null;
+  department: { name: string };
+  designation: { name: string };
+  jobOpenings: { id: number }[];
+}
+
 function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [title, setTitle] = useState('');
+  const [requisitionId, setRequisitionId] = useState<string | number | ''>('');
   const [jdId, setJdId] = useState<string | number | ''>('');
+  const [requisitions, setRequisitions] = useState<ApprovedRequisition[]>([]);
   const [jds, setJds] = useState<JdOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
+    fetch('/api/recruitment/requisitions?status=Approved&limit=100')
+      .then((r) => r.json())
+      .then((json: { data?: ApprovedRequisition[] }) => setRequisitions((json.data ?? []).filter((r) => r.jobOpenings.length === 0)));
     fetch('/api/masters/jd-master?status=Active&limit=100')
       .then((r) => r.json())
       .then((json: { data?: JdOption[] }) => setJds(json.data ?? []));
   }, []);
 
+  const picked = requisitions.find((r) => String(r.id) === String(requisitionId));
+
   const submit = async () => {
-    if (!title.trim()) {
-      toast.error('Title is required');
+    if (!requisitionId) {
+      toast.error('Choose an approved requisition');
       return;
     }
     setSubmitting(true);
@@ -173,7 +194,7 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
       const res = await fetch('/api/recruitment/job-postings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title.trim(), ...(jdId ? { jdId: Number(jdId) } : {}) }),
+        body: JSON.stringify({ requisitionId: Number(requisitionId), ...(jdId ? { jdId: Number(jdId) } : {}) }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Save failed');
@@ -188,7 +209,7 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
   return (
     <OverlayModal
       open
-      title="Add Job Posting"
+      title="Create Job Opening"
       onClose={onClose}
       size="md"
       footer={
@@ -205,9 +226,31 @@ function CreatePostingModal({ onClose, onSaved }: { onClose: () => void; onSaved
       <div className="space-y-4 pb-2">
         <div>
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
-            Title <span style={{ color: 'var(--color-danger)' }}>*</span>
+            Approved Requisition <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
-          <input className="form-control" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <SearchableSelect
+            value={requisitionId}
+            options={requisitions.map((r) => ({
+              label: `${r.requisitionNo} — ${r.title} (${r.designation.name}, ${r.department.name}) · ${r.vacancies} vacanc${r.vacancies === 1 ? 'y' : 'ies'}`,
+              value: r.id,
+            }))}
+            onChange={(v) => {
+              setRequisitionId(v);
+              const r = requisitions.find((x) => String(x.id) === String(v));
+              if (r?.jdId) setJdId(r.jdId);
+            }}
+            placeholder="Search approved requisitions"
+          />
+          {requisitions.length === 0 && (
+            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+              No approved requisition is waiting for a job opening. Raise one under Hiring → Manpower Requisition.
+            </p>
+          )}
+          {picked && (
+            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+              Department, designation, vacancies, location and salary range are copied from the requisition.
+            </p>
+          )}
         </div>
         <div>
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>

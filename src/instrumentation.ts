@@ -41,4 +41,8 @@ export async function register() {
 
   const { startAnnouncementScheduler } = await import('./lib/platform/announcement/scheduler');
   startAnnouncementScheduler();
+
+  // Interview / offer / joining reminders and offer expiry (set RECRUITMENT_SCHEDULER=off to disable).
+  const { startRecruitmentScheduler } = await import('./lib/recruitment/reminders');
+  startRecruitmentScheduler();
 }

@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 import { candidateCreateSchema } from '@/lib/validations/recruitment';
 import { allocateApplicationNo } from '@/lib/recruitment/candidate-sequence';
 
@@ -153,6 +154,9 @@ export async function POST(request: NextRequest) {
       remarks: `Application ${applicationNo} created`,
     },
   });
+
+  // "Application Received" email — logged as Sent/Failed; never blocks registration.
+  await sendRecruitmentEmail({ candidateId: record.id, event: EVT.APPLICATION_RECEIVED, triggeredBy: 'Auto' });
 
   return NextResponse.json({ ...record, fullName: `${record.firstName} ${record.lastName}` }, { status: 201 });
 }

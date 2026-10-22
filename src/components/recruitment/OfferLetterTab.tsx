@@ -5,7 +5,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { ConfirmDialog, DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
@@ -63,6 +63,9 @@ export default function OfferLetterTab() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<number | null>(null);
+  // Send failed because the email could not go out — offer to record it as sent by hand.
+  const [manualSend, setManualSend] = useState<{ id: number; reason: string } | null>(null);
+  const [sendingId, setSendingId] = useState<number | null>(null);
 
   const fetchOffers = useCallback(async () => {
     setLoading(true);
@@ -160,6 +163,30 @@ export default function OfferLetterTab() {
     }
   };
 
+  // Emails the letter (PDF attached); the offer becomes Sent only if the email went out.
+  const sendOffer = async (id: number, skipEmail = false) => {
+    setSendingId(id);
+    try {
+      const res = await fetch(`/api/recruitment/offer-letters/${id}/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ skipEmail }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (json.canSkipEmail) setManualSend({ id, reason: json.error ?? 'The email could not be sent.' });
+        else toast.error(json.error ?? 'Could not send the offer');
+        return;
+      }
+      toast.success(json.message ?? 'Offer sent');
+      await fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not send the offer');
+    } finally {
+      setSendingId(null);
+    }
+  };
+
   const handleEdit = (row: OfferRow) => {
     if (row.status === 'Draft') {
       // Allow editing draft offers
@@ -224,7 +251,7 @@ export default function OfferLetterTab() {
               canGenerate={row.status !== 'Draft' && row.status !== 'Pending Offer'}
             />
             {row.status === 'Generated' && (
-              <button onClick={() => updateStatus(row.id, 'Sent')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Send</button>
+              <button onClick={() => void sendOffer(row.id)} disabled={sendingId === row.id} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e', opacity: sendingId === row.id ? 0.6 : 1 }}>{sendingId === row.id ? 'Sending…' : 'Send Email'}</button>
             )}
             {row.status === 'Sent' && (
               <>
@@ -290,6 +317,14 @@ export default function OfferLetterTab() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        title="Offer email not sent"
+        message={`${manualSend?.reason ?? ''} Record the offer as sent anyway (for example if you handed it over yourself)?`}
+        confirmLabel="Record as sent"
+        isOpen={manualSend !== null}
+        onConfirm={async () => { if (manualSend) await sendOffer(manualSend.id, true); setManualSend(null); }}
+        onClose={() => setManualSend(null)}
+      />
     </div>
   );
 }

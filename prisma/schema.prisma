@@ -76,6 +76,7 @@ model Department {
   offerTemplates              OfferTemplate[]             @relation("OfferTemplateDept")
   appointmentTemplates        AppointmentTemplate[]       @relation("ApptTemplateDept")
   recruitmentApprovalMatrices RecruitmentApprovalMatrix[] @relation("RecruitApprovalDept")
+  manpowerRequisitions        ManpowerRequisition[]       @relation("RequisitionDept")
   joiningApprovalMatrices     JoiningApprovalMatrix[]     @relation("JoiningApprovalDept")
   candidates                  Candidate[]                 @relation("CandidateDept")
   internships                 Internship[]                @relation("InternshipDept")
@@ -148,6 +149,7 @@ model Designation {
   offerTemplates              OfferTemplate[]             @relation("OfferTemplateDesig")
   appointmentTemplates        AppointmentTemplate[]       @relation("ApptTemplateDesig")
   recruitmentApprovalMatrices RecruitmentApprovalMatrix[] @relation("RecruitApprovalDesig")
+  manpowerRequisitions        ManpowerRequisition[]       @relation("RequisitionDesig")
   candidates                  Candidate[]                 @relation("CandidateDesig")
   joiningReports              JoiningReport[]             @relation("JoiningReportDesig")
   designationLevelMappings    DesignationLevelMapping[]   @relation("DesigLevelMapping")
@@ -236,6 +238,7 @@ model Site {
   offerLetters   OfferLetter[]    @relation("OfferLocation")
   joiningReports JoiningReport[]  @relation("JoiningReportLocation")
   jobPostings    JobPosting[]     @relation("JobPostingLocation")
+  requisitions   ManpowerRequisition[] @relation("RequisitionLocation")
   siteVisitLogs  SiteVisitLog[]
 
   @@index([companyId])
@@ -1066,6 +1069,7 @@ model User {
   jobDescriptionsCreated JobDescription[]        @relation("JdCreatedBy")
   jobDescriptionEdits    JobDescriptionVersion[] @relation("JdVersionEditedBy")
   jobPostingsCreated     JobPosting[]            @relation("JobPostingCreatedBy")
+  requisitionsRaised     ManpowerRequisition[]   @relation("RequisitionRaisedBy")
   candidatesCreated      Candidate[]             @relation("CandidateCreatedBy")
   candidateActivities    CandidateActivityLog[]  @relation("ActivityPerformedBy")
   offersCreated          OfferLetter[]           @relation("OfferCreatedBy")
@@ -5252,6 +5256,9 @@ model JobPosting {
   locationId         Int?
   status             String    @default("Open") @db.NVarChar(20)
   createdByUserId    Int?
+  // Job opening created from an approved Manpower Requisition (BRD §2/§3).
+  requisitionId      Int?
+  jobCode            String?   @db.NVarChar(30) // JOB/YYYY/NNNN
   deletedAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -5261,6 +5268,7 @@ model JobPosting {
   jobDescription JobDescription? @relation(fields: [jdId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   createdBy      User?           @relation("JobPostingCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   candidates     Candidate[]     @relation("JobPostingCandidates")
+  requisition    ManpowerRequisition? @relation("RequisitionJobOpenings", fields: [requisitionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   location       Site?           @relation("JobPostingLocation", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([jdId])
@@ -6830,11 +6838,17 @@ model CandidateDocument {
   documentTypeId Int
   fileUrl        String?   @db.NVarChar(500)
   fileName       String?   @db.NVarChar(200)
-  status         String    @default("Uploaded") @db.NVarChar(20) // Uploaded | Pending | Verified | Rejected | Re-upload
+  status         String    @default("Uploaded") @db.NVarChar(20) // Pending | Uploaded | Under Verification | Verified | Rejected | Re-upload Required
   verifiedById   Int?
   verifiedAt     DateTime?
-  remarks        String?   @db.NVarChar(500)
+  remarks        String?   @db.NVarChar(500) // uploader's note
+  verifierRemarks String?  @db.NVarChar(500) // verifier's note (rejection / re-upload reason)
   version        Int       @default(1)
+  // File saved under uploads/recruitment/<candidateId>/ (fileUrl is the download route).
+  storagePath    String?   @db.NVarChar(500)
+  mimeType       String?   @db.NVarChar(100)
+  fileSize       Int?
+  expiryDate     DateTime? @db.Date
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -6950,6 +6964,9 @@ model CommunicationLog {
   body            String   @db.NVarChar(Max)
   status          String   @default("Sent") @db.NVarChar(20) // Sent | Failed | Pending
   deliveryStatus  String?  @db.NVarChar(20) // Delivered | Bounced
+  errorMessage    String?  @db.NVarChar(500)
+  attachmentName  String?  @db.NVarChar(200)
+  triggeredBy     String?  @db.NVarChar(20) // Auto | Manual | Reminder
   createdById     Int?
   sentAt          DateTime @default(now())
 
@@ -7009,6 +7026,7 @@ model DocumentType {
   allowedFileTypes     String?   @db.NVarChar(200) // pdf,jpg,png
   maxFileSizeMb        Int       @default(5)
   multipleFiles        Boolean   @default(false)
+  expiryRequired       Boolean   @default(false)
   isActive             Boolean   @default(true)
   deletedAt            DateTime?
   createdAt            DateTime  @default(now())
@@ -7306,9 +7324,101 @@ model InterviewEvaluationSummary {
   finalRemarks   String?  @db.NVarChar(Max)
   calculatedAt   DateTime @default(now())
 
+  // Override of the calculated result (BRD masters §4.6): the interviewer
+  // recommended something different from the calculated Pass/Fail, so the
+  // outcome waits for approval. `result` holds the calculated result until then.
+  computedResult           String?  @db.NVarChar(20)
+  overrideStatus           String?  @db.NVarChar(20) // Pending | Approved | Rejected
+  overrideRemarks          String?  @db.NVarChar(Max)
+  overrideRequestedByUserId Int?
+
   schedule InterviewSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
 
   @@map("InterviewEvaluationSummary")
+}
+
+/// One row per reminder already sent, so the hourly job never emails the same
+/// reminder twice (unique on kind + entity + the day it was for).
+model RecruitmentReminderLog {
+  id         Int      @id @default(autoincrement())
+  kind       String   @db.NVarChar(40) // interview-tomorrow | evaluation-pending | offer-reminder | offer-expiring | joining-reminder
+  entityType String   @db.NVarChar(30) // InterviewSchedule | OfferLetter
+  entityId   Int
+  forDate    DateTime @db.Date
+  sentAt     DateTime @default(now())
+
+  @@unique([kind, entityId, forDate])
+  @@map("RecruitmentReminderLog")
+}
+
+/// Manpower Requisition (BRD §2/§3): a department asks for headcount; once
+/// approved through the Recruitment Approval Matrix, HR creates a Job Opening.
+model ManpowerRequisition {
+  id                 Int       @id @default(autoincrement())
+  requisitionNo      String    @unique @db.NVarChar(30) // MRF/YYYY/NNNN
+  companyId          Int?
+  title              String    @db.NVarChar(200)
+  departmentId       Int
+  designationId      Int
+  vacancies          Int       @default(1)
+  employmentType     String?   @db.NVarChar(30)
+  locationId         Int?
+  recruitmentType    String    @default("New") @db.NVarChar(20) // New | Replacement
+  requiredByDate     DateTime? @db.Date
+  justification      String?   @db.NVarChar(1000)
+  minExperienceYears Decimal?  @db.Decimal(4, 1)
+  maxExperienceYears Decimal?  @db.Decimal(4, 1)
+  minSalary          Decimal?  @db.Decimal(18, 2)
+  maxSalary          Decimal?  @db.Decimal(18, 2)
+  jdId               Int?
+  status             String    @default("Draft") @db.NVarChar(20) // Draft | Pending Approval | Approved | Rejected | Cancelled | Opened
+  approvalRound      Int       @default(0)
+  rejectionReason    String?   @db.NVarChar(500)
+  submittedAt        DateTime?
+  decidedAt          DateTime?
+  raisedByUserId     Int?
+  deletedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  department  Department    @relation("RequisitionDept", fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  designation Designation   @relation("RequisitionDesig", fields: [designationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location    Site?         @relation("RequisitionLocation", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  raisedBy    User?         @relation("RequisitionRaisedBy", fields: [raisedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  jobOpenings JobPosting[]  @relation("RequisitionJobOpenings")
+
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([status])
+  @@map("ManpowerRequisition")
+}
+
+/// One approval step of a request (a requisition or an interview-result
+/// override), built from the Recruitment Approval Matrix when the request is
+/// submitted. Steps run in approvalLevel order; a new `round` starts on resubmit.
+model RecruitmentApproval {
+  id              Int       @id @default(autoincrement())
+  entityType      String    @db.NVarChar(30) // Requisition | InterviewOverride
+  entityId        Int
+  round           Int       @default(1)
+  process         String    @db.NVarChar(30) // matrix process this chain was built from
+  matrixId        Int?      // null when no matrix rule matched (fallback single step)
+  approvalLevel   Int
+  sequence        Int       @default(0)
+  approverType    String    @db.NVarChar(30)
+  approverId      Int?      // Employee id when approverType = Employee
+  mandatory       Boolean   @default(true)
+  escalationDays  Int?
+  status          String    @default("Pending") @db.NVarChar(20) // Pending | Approved | Rejected | Skipped
+  dueAt           DateTime?
+  decidedByUserId Int?
+  decidedAt       DateTime?
+  remarks         String?   @db.NVarChar(500)
+  createdAt       DateTime  @default(now())
+
+  @@index([entityType, entityId])
+  @@index([status])
+  @@map("RecruitmentApproval")
 }
 
 model InterviewLevel {
@@ -7600,6 +7710,7 @@ model OfferLetter {
   sentAt             DateTime?
   acceptedAt         DateTime?
   expiredAt          DateTime?
+  validUntil         DateTime? @db.Date // the offer lapses after this day (auto-expiry + reminder)
   remarks            String?   @db.NVarChar(Max)
   createdById        Int?
   createdAt          DateTime  @default(now())

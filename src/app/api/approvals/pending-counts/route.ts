@@ -156,7 +156,12 @@ export async function GET(request: NextRequest) {
     {
       href: '/approvals/recruitment/hiring',
       permission: null,
-      count: () => prisma.jobPosting.count({ where: { status: 'Pending' } }),
+      count: () => prisma.manpowerRequisition.count({ where: { status: 'Pending Approval', deletedAt: null } }),
+    },
+    {
+      href: '/approvals/recruitment/interview-override',
+      permission: null,
+      count: () => prisma.interviewEvaluationSummary.count({ where: { overrideStatus: 'Pending' } }),
     },
     {
       href: '/approvals/recruitment/final-selection',

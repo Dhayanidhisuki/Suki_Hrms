@@ -1,21 +1,34 @@
 /**
  * Interview Evaluation submit — POST /api/recruitment/interview-schedules/:id/evaluate
- * BRD §5.11, §5.12. Submits per-criteria scores, calculates weighted total,
- * creates a summary with Pass/Fail/Hold/Re-interview recommendation.
+ * BRD §4.10–4.11, masters §4. Only the assigned interviewer (the signed-in
+ * employee) can submit. Scores are checked against the criteria snapshot taken
+ * when the interview was scheduled; the weighted score is calculated here, and
+ * the outcome is Pass / Fail / Hold / Re-interview:
  *
- * Also marks the schedule as "Completed" and moves the candidate:
- *   Select / Pass   → DOCUMENT_VERIFICATION
- *   Next Level      → INTERVIEW_LEVEL_(n+1)  (awaiting the next round)
- *   Re-interview    → stays in the interview stage (schedule again)
+ *   - Pass needs the level's minimum passing score AND every criterion that has
+ *     a minimum to meet it (a strong overall score does not rescue a failed
+ *     minimum).
+ *   - An interviewer recommendation that contradicts the calculated Pass/Fail
+ *     (e.g. Select after a Fail) needs override remarks, which are logged.
+ *   - An evaluation is final: it is never deleted or overwritten. A Re-interview
+ *     is a new schedule.
+ *
+ * Candidate movement:
+ *   Pass            → next mandatory level of the candidate's Interview Process
+ *                     (INTERVIEW_LEVEL_n), or DOCUMENT_VERIFICATION when none is left
  *   Hold            → ON_HOLD
- *   Reject / Fail   → REJECTED (+ rejection email, BRD §10.4)
+ *   Reject / Fail   → REJECTED (+ rejection email)
+ *   Re-interview    → stays in the interview stage (schedule again)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { evaluationSubmitSchema } from '@/lib/validations/recruitment';
-import { interviewLevelCode, setCandidateStatus } from '@/lib/recruitment/status-transitions';
-import { triggerRejectionEmail } from '@/lib/recruitment/email-automation';
+import { computeScore, getActor, parseSnapshot } from '@/lib/recruitment/interview-rules';
+import { applyOutcome, computePassTarget, notifyOutcome, resultForRecommendation } from '@/lib/recruitment/evaluation-outcome';
+import { startChain } from '@/lib/recruitment/approval-chain';
+
+const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,154 +43,137 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: scheduleId },
     include: { candidate: true, interviewLevel: true },
   });
-  if (!schedule) return NextResponse.json({ error: 'Schedule not found' }, { status: 404 });
+  if (!schedule) return bad('Schedule not found', 404);
 
-  // Parse the process snapshot to get weightage per criteria
-  let snapshot: { criteria: Array<{ criteriaId: number; maxScore: number; weightage: number; passingScore: number }> } = { criteria: [] };
-  try {
-    snapshot = JSON.parse(schedule.processSnapshot ?? '{}');
-  } catch { /* empty snapshot */ }
+  // Evaluator = the assigned interviewer, as the signed-in employee.
+  const actor = await getActor(request);
+  if (!actor.isSuperAdmin) {
+    if (!actor.employeeId) return bad('Your login is not linked to an employee record, so you cannot submit evaluations.', 403);
+    if (actor.employeeId !== schedule.interviewerId) return bad('Only the interviewer assigned to this interview can submit its evaluation.', 403);
+  }
+  if (schedule.status === 'Completed') return bad('This interview has already been evaluated. Schedule a re-interview if another round is needed.', 409);
+  if (schedule.status === 'Cancelled') return bad('This interview was cancelled.', 409);
 
-  const weightMap = new Map(snapshot.criteria.map((c) => [c.criteriaId, c]));
+  const snapshot = parseSnapshot(schedule.processSnapshot);
+  const evals = parsed.data.evaluations;
+  const cfg = new Map(snapshot.criteria.map((c) => [c.criteriaId, c]));
 
-  // Calculate totals
-  let totalScore = 0;
-  let maxPossible = 0;
-  let weightedScore = 0;
-  let totalWeight = 0;
-
-  for (const ev of parsed.data.evaluations) {
-    const cfg = weightMap.get(ev.criteriaId);
-    const max = cfg?.maxScore ?? ev.maxScore;
-    const weight = cfg?.weightage ?? 0;
-    totalScore += ev.score;
-    maxPossible += max;
-    weightedScore += (ev.score / max) * weight;
-    totalWeight += weight;
+  // Scorecard validation against the snapshot
+  if (snapshot.criteria.length > 0) {
+    for (const ev of evals) {
+      const c = cfg.get(ev.criteriaId);
+      if (!c) return bad(`Criteria ${ev.criteriaId} is not part of this interview's scorecard.`);
+      if (ev.score < 0 || ev.score > c.maxScore) return bad(`Score for ${c.criteriaName ?? ev.criteriaId} must be between 0 and ${c.maxScore}.`);
+      if (c.remarksRequired && !ev.remarks?.trim()) return bad(`Remarks are required for ${c.criteriaName ?? ev.criteriaId}.`);
+    }
+    if (snapshot.type?.scoreRequired !== false) {
+      const scored = new Set(evals.map((e) => e.criteriaId));
+      const missing = snapshot.criteria.filter((c) => c.mandatory !== false && !scored.has(c.criteriaId));
+      if (missing.length) return bad(`Score every mandatory criterion: ${missing.map((m) => m.criteriaName ?? m.criteriaId).join(', ')}.`);
+    }
+  }
+  if (snapshot.type?.remarksRequired && !parsed.data.finalRemarks?.trim()) {
+    return bad('Interviewer remarks are required for this interview type.');
   }
 
-  // No weightages in the snapshot (process master left them blank) → every
-  // criterion counts equally; otherwise full marks used to score 0% and Fail.
-  const normalizedWeighted =
-    totalWeight > 0
-      ? (weightedScore / totalWeight) * 100
-      : parsed.data.evaluations.length > 0
-        ? (parsed.data.evaluations.reduce((sum, ev) => sum + ev.score / ((weightMap.get(ev.criteriaId)?.maxScore ?? ev.maxScore) || 1), 0) / parsed.data.evaluations.length) * 100
-        : 0;
+  const score = computeScore(snapshot, evals);
 
-  // Determine result based on passing score
-  const passingScore = snapshot.criteria[0]?.passingScore ?? 70;
-  const result = normalizedWeighted >= passingScore ? 'Pass' : 'Fail';
-
-  // Determine recommendation
-  let recommendation = parsed.data.recommendation ?? '';
-  if (!recommendation) {
-    recommendation = result === 'Pass' ? 'Select' : 'Reject';
+  // Recommendation → outcome
+  let recommendation = parsed.data.recommendation?.trim() || '';
+  if (!recommendation) recommendation = score.computed === 'Pass' ? 'Next Level' : 'Reject';
+  const passing = recommendation === 'Select' || recommendation === 'Next Level';
+  // With no scorecard configured for this level/type there is no calculated
+  // result to contradict, so the interviewer's recommendation stands as given.
+  const hasScorecard = snapshot.criteria.length > 0;
+  const overrides = hasScorecard && ((passing && score.computed === 'Fail') || (recommendation === 'Reject' && score.computed === 'Pass'));
+  const overrideRemarks = parsed.data.overrideRemarks?.trim() ?? '';
+  if (overrides && !overrideRemarks) {
+    const why = score.belowMinimum.length ? ` (below the minimum on: ${score.belowMinimum.join(', ')})` : '';
+    return bad(`The calculated result is ${score.computed.toUpperCase()} (${score.weightedPercent.toFixed(1)}% against ${score.passingScore}%${why}). To record "${recommendation}" instead, enter override remarks.`);
+  }
+  if (recommendation === 'Re-interview' && snapshot.level && !snapshot.level.allowReinterview) {
+    return bad(`Re-interview is not allowed for ${snapshot.level.levelName}.`);
   }
 
-  // Submit evaluations + create summary in a transaction
+  // What the recommendation means. When it overrides the calculated result the
+  // outcome is held until the override is approved (Recruitment Approval Matrix,
+  // process "Override"); `result` stays the calculated one until then.
+  const finalResult = resultForRecommendation(recommendation);
+  const result = overrides ? score.computed : finalResult;
+  const passTarget = !overrides && finalResult === 'Pass'
+    ? await computePassTarget(schedule.candidate, schedule.interviewLevelId, recommendation)
+    : 'DOCUMENT_VERIFICATION';
+
+  const levelName = schedule.interviewLevel?.levelName ?? 'Interview';
+  const scoreNote = `Score ${score.weightedPercent.toFixed(1)}% (pass ${score.passingScore}%) · ${recommendation}`;
+  const overrideNote = overrides ? `Override of calculated ${score.computed.toUpperCase()}: ${overrideRemarks}` : null;
+  const finalRemarks = [overrideNote && `[${overrideNote}]`, parsed.data.finalRemarks?.trim()].filter(Boolean).join(' ') || null;
+
   await prisma.$transaction(async (tx) => {
-    // Delete any existing evaluations for this schedule (re-evaluation case)
-    await tx.interviewEvaluation.deleteMany({ where: { scheduleId } });
-    await tx.interviewEvaluationSummary.deleteMany({ where: { scheduleId } });
-
-    // Create new evaluations
-    for (const ev of parsed.data.evaluations) {
+    // Evaluations are append-only — a re-interview is a new schedule.
+    for (const ev of evals) {
       await tx.interviewEvaluation.create({
         data: {
           scheduleId,
           criteriaId: ev.criteriaId,
           score: ev.score,
-          maxScore: ev.maxScore,
+          maxScore: cfg.get(ev.criteriaId)?.maxScore ?? ev.maxScore,
           remarks: ev.remarks ?? null,
+          submittedById: actor.employeeId,
           submittedAt: new Date(),
         },
       });
     }
 
-    // Create summary
-    await tx.interviewEvaluationSummary.create({
+    const summary = await tx.interviewEvaluationSummary.create({
       data: {
         scheduleId,
-        totalScore,
-        weightedScore: normalizedWeighted,
+        totalScore: score.totalScore,
+        weightedScore: score.weightedPercent,
         result,
         recommendation,
         strengths: parsed.data.strengths ?? null,
         weaknesses: parsed.data.weaknesses ?? null,
-        finalRemarks: parsed.data.finalRemarks ?? null,
+        finalRemarks,
+        computedResult: hasScorecard ? score.computed : null,
+        overrideStatus: overrides ? 'Pending' : null,
+        overrideRemarks: overrides ? overrideRemarks : null,
+        overrideRequestedByUserId: overrides ? actor.userId : null,
       },
     });
 
-    // Mark schedule as completed
-    await tx.interviewSchedule.update({
-      where: { id: scheduleId },
-      data: { status: 'Completed' },
-    });
+    await tx.interviewSchedule.update({ where: { id: scheduleId }, data: { status: 'Completed' } });
 
-    // Log the evaluation itself (stage-neutral)
     await tx.candidateActivityLog.create({
       data: {
         candidateId: schedule.candidateId,
-        action: `Interview evaluated — ${schedule.interviewLevel?.levelName ?? ''} (${result})`,
-        remarks: `Score: ${normalizedWeighted.toFixed(1)}% · ${recommendation}`,
+        action: `Interview evaluated — ${levelName} (${result})`,
+        remarks: [scoreNote, overrideNote].filter(Boolean).join(' · '),
+        performedById: actor.userId,
       },
     });
 
-    // Move the candidate according to the recommendation
-    const levelName = schedule.interviewLevel?.levelName ?? 'Interview';
-    const scoreNote = `Score ${normalizedWeighted.toFixed(1)}% · ${recommendation}`;
-    switch (recommendation) {
-      case 'Select': {
-        await setCandidateStatus(schedule.candidateId, 'DOCUMENT_VERIFICATION', {
-          action: `Interview passed — ${levelName}`,
-          remarks: scoreNote,
-        }, tx);
-        break;
-      }
-      case 'Next Level': {
-        const completed = await tx.interviewSchedule.count({
-          where: { candidateId: schedule.candidateId, status: 'Completed' },
-        });
-        await setCandidateStatus(schedule.candidateId, interviewLevelCode(completed + 1), {
-          action: `Cleared ${levelName} — next interview level`,
-          remarks: scoreNote,
-        }, tx);
-        break;
-      }
-      case 'Hold': {
-        await setCandidateStatus(schedule.candidateId, 'ON_HOLD', {
-          action: `On hold after ${levelName}`,
-          remarks: scoreNote,
-        }, tx);
-        break;
-      }
-      case 'Reject': {
-        await setCandidateStatus(schedule.candidateId, 'REJECTED', {
-          action: `Rejected at ${levelName}`,
-          remarks: scoreNote,
-        }, tx);
-        break;
-      }
-      default:
-        // 'Re-interview' (or anything custom) keeps the current stage; the
-        // schedule is Completed, so the next step becomes "Schedule Interview".
-        break;
+    if (overrides) {
+      // Hold the candidate where they are and ask for approval.
+      await startChain(tx, 'InterviewOverride', summary.id, {
+        departmentId: schedule.candidate.departmentId,
+        designationId: schedule.candidate.designationId,
+      });
+      await tx.candidateActivityLog.create({
+        data: {
+          candidateId: schedule.candidateId,
+          action: `Override requested — ${levelName}: calculated ${score.computed.toUpperCase()}, recommended ${recommendation}`,
+          remarks: 'Awaiting approval before the candidate moves',
+          performedById: actor.userId,
+        },
+      });
+    } else {
+      await applyOutcome(tx, { candidateId: schedule.candidateId, result: finalResult, passTarget, levelName, scoreNote, actorUserId: actor.userId });
     }
   });
 
-  // Rejection automation (BRD §10.4) — outside the transaction, never blocks the submit
-  if (recommendation === 'Reject' && schedule.candidate?.email) {
-    try {
-      await triggerRejectionEmail(
-        schedule.candidateId,
-        schedule.candidate.email,
-        `${schedule.candidate.firstName} ${schedule.candidate.lastName}`,
-        null,
-        null,
-      );
-    } catch { /* email logging failure must not fail the evaluation */ }
-  }
+  // Rejection automation — outside the transaction, never blocks the submit
+  if (!overrides) await notifyOutcome(schedule.candidateId, finalResult, passTarget);
 
   const updated = await prisma.interviewSchedule.findUnique({
     where: { id: scheduleId },
@@ -187,11 +183,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     },
   });
 
-  return NextResponse.json(updated);
+  return NextResponse.json({ ...updated, calculated: { result: score.computed, percent: score.weightedPercent, passingScore: score.passingScore, belowMinimum: score.belowMinimum } });
 }
 
 /**
- * GET — fetch the evaluation form data (snapshot criteria + existing evaluations).
+ * GET — the evaluation form: scorecard (from the snapshot), candidate/interview
+ * header and any existing result.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -199,16 +196,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const schedule = await prisma.interviewSchedule.findUnique({
     where: { id: scheduleId },
     include: {
+      candidate: {
+        select: {
+          id: true, applicationNo: true, firstName: true, lastName: true,
+          department: { select: { name: true } },
+          designation: { select: { name: true } },
+        },
+      },
+      interviewLevel: { select: { levelName: true, levelCode: true, allowReinterview: true } },
+      interviewType: { select: { typeName: true, remarksRequired: true } },
+      interviewer: { select: { id: true, firstName: true, lastName: true } },
       evaluations: { include: { criteria: { select: { id: true, criteriaName: true } } } },
       evaluationSummary: true,
     },
   });
-  if (!schedule) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!schedule) return bad('Not found', 404);
 
-  let snapshot: { criteria: Array<{ criteriaId: number; criteriaName: string; maxScore: number; minScore: number; weightage: number; passingScore: number; ratingScale: string }> } = { criteria: [] };
-  try {
-    snapshot = JSON.parse(schedule.processSnapshot ?? '{}');
-  } catch { /* empty */ }
+  const snapshot = parseSnapshot(schedule.processSnapshot);
+  const actor = await getActor(request);
 
   return NextResponse.json({
     schedule: {
@@ -217,7 +222,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       candidateId: schedule.candidateId,
       interviewLevelId: schedule.interviewLevelId,
       interviewTypeId: schedule.interviewTypeId,
+      scheduledDate: schedule.scheduledDate,
+      startTime: schedule.startTime,
+      candidate: schedule.candidate,
+      interviewLevel: schedule.interviewLevel,
+      interviewType: schedule.interviewType,
+      interviewer: schedule.interviewer,
     },
+    canSubmit: actor.isSuperAdmin || (actor.employeeId !== null && actor.employeeId === schedule.interviewerId),
+    passingScore: snapshot.level?.minPassingScore ?? snapshot.criteria[0]?.passingScore ?? 70,
+    remarksRequired: Boolean(snapshot.type?.remarksRequired),
     criteria: snapshot.criteria,
     existingEvaluations: schedule.evaluations,
     summary: schedule.evaluationSummary,

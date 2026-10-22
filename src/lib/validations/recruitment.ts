@@ -163,6 +163,7 @@ export const documentTypeSchema = z.object({
   allowedFileTypes: z.string().max(200).optional().nullable(),
   maxFileSizeMb: z.coerce.number().int().min(1).default(5),
   multipleFiles: z.boolean().default(false),
+  expiryRequired: z.boolean().default(false),
   isActive: z.boolean().default(true),
 });
 
@@ -347,6 +348,8 @@ export const evaluationSubmitSchema = z.object({
   strengths: z.string().optional().nullable(),
   weaknesses: z.string().optional().nullable(),
   finalRemarks: z.string().optional().nullable(),
+  /** Required when the recommendation contradicts the calculated Pass/Fail. */
+  overrideRemarks: z.string().max(1000).optional().nullable(),
 });
 
 // ─── Candidate Document (BRD §5.13) ───────────────────────────────────────
@@ -365,6 +368,7 @@ export const finalSelectionSchema = z.object({
   joiningDate: z.coerce.date(),
   employmentType: z.string().min(1).max(40),
   reportingManagerId: optionalNumber(z.coerce.number().int().positive()),
+  locationId: optionalNumber(z.coerce.number().int().positive()),
   remarks: z.string().max(2000).optional().nullable(),
 });
 
@@ -649,5 +653,38 @@ export const portalDocumentUploadSchema = z.object({
   documentName: z.string().min(1).max(200),
   fileName: z.string().max(200).optional().nullable(),
   filePath: z.string().max(500).optional().nullable(),
+  remarks: z.string().max(500).optional().nullable(),
+});
+
+// ─── Manpower Requisition (BRD §2/§3) ───────────────────────────────────────
+
+export const requisitionSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    departmentId: z.coerce.number().int().positive(),
+    designationId: z.coerce.number().int().positive(),
+    vacancies: z.coerce.number().int().min(1).max(500).default(1),
+    employmentType: z.string().max(30).optional().nullable(),
+    locationId: optionalNumber(z.coerce.number().int().positive()),
+    recruitmentType: z.enum(['New', 'Replacement']).default('New'),
+    requiredByDate: z.coerce.date().optional().nullable(),
+    justification: z.string().trim().max(1000).optional().nullable(),
+    minExperienceYears: optionalDecimal(0, 60),
+    maxExperienceYears: optionalDecimal(0, 60),
+    minSalary: optionalDecimal(0, 999999999),
+    maxSalary: optionalDecimal(0, 999999999),
+    jdId: optionalNumber(z.coerce.number().int().positive()),
+  })
+  .refine((v) => v.minSalary == null || v.maxSalary == null || v.minSalary <= v.maxSalary, {
+    message: 'Minimum salary cannot exceed maximum salary',
+    path: ['maxSalary'],
+  })
+  .refine((v) => v.minExperienceYears == null || v.maxExperienceYears == null || v.minExperienceYears <= v.maxExperienceYears, {
+    message: 'Minimum experience cannot exceed maximum experience',
+    path: ['maxExperienceYears'],
+  });
+
+export const approvalDecisionSchema = z.object({
+  decision: z.enum(['Approved', 'Rejected']),
   remarks: z.string().max(500).optional().nullable(),
 });

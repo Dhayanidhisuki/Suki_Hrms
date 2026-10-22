@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { callInterviewCreateSchema } from '@/lib/validations/recruitment';
+import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, mobile: true, email: true } },
@@ -71,5 +72,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json(record, { status: 201 });
+  // "Proceed to Interview" → invitation email (BRD §4.5).
+  let email: { status: string; error?: string } | null = null;
+  if (parsed.data.callOutcome === 'Proceed') {
+    email = await sendRecruitmentEmail({
+      candidateId: candidate.id,
+      event: EVT.CALL_INVITATION,
+      triggeredBy: 'Auto',
+      createdById: Number(request.headers.get('x-user-id')) || null,
+    });
+  }
+
+  return NextResponse.json({ ...record, email }, { status: 201 });
 }

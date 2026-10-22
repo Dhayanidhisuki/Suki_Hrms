@@ -14,6 +14,22 @@ interface LevelOption { id: number; levelName: string; levelCode: string; }
 interface TypeOption { id: number; typeName: string; typeCode: string; }
 interface InterviewerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
 
+/** One row of /interview-schedules/options — a level the candidate can (or cannot yet) be put through. */
+interface LevelChoice {
+  interviewLevelId: number;
+  levelName: string;
+  levelCode: string;
+  mandatory: boolean;
+  interviewTypeId: number;
+  typeName: string | null;
+  typeMode: string | null;
+  meetingLinkRequired: boolean;
+  locationRequired: boolean;
+  state: 'available' | 'passed' | 'open' | 'blocked' | 'failed' | 'exhausted';
+  reason: string | null;
+  interviewers: { restricted: boolean; items: { id: number; label: string }[] };
+}
+
 interface ScheduleRow {
   id: number;
   scheduledDate: string;
@@ -67,6 +83,23 @@ export default function SchedulingTab() {
     mode: 'Online', locationOrLink: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  // Levels this candidate can take next (level gating) with each level's type + eligible panel.
+  const [choices, setChoices] = useState<LevelChoice[] | null>(null);
+  const [processName, setProcessName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!form.candidateId) { setChoices(null); setProcessName(null); return; }
+    let alive = true;
+    fetch(`/api/recruitment/interview-schedules/options?candidateId=${form.candidateId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!alive) return;
+        setChoices(j?.levels ?? null);
+        setProcessName(j?.process?.processName ?? null);
+      })
+      .catch(() => { if (alive) setChoices(null); });
+    return () => { alive = false; };
+  }, [form.candidateId]);
 
   const fetchSchedules = useCallback(async () => {
     setLoading(true);
@@ -101,13 +134,44 @@ export default function SchedulingTab() {
   }, []);
 
   const filteredCandidate = candidateFilter ? candidates.find((c) => String(c.id) === candidateFilter) : undefined;
-  const levelOptions = levels.map((l) => ({ label: l.levelName, value: l.id }));
+  const allInterviewerOptions = interviewers.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }));
+  const interviewerOptions = allInterviewerOptions; // table filter keeps the full list
+  const selectedChoice = choices?.find((c) => String(c.interviewLevelId) === form.interviewLevelId);
+
+  // With a candidate picked, only levels that are open to them are offered;
+  // before that (or if the options call failed) fall back to every level.
+  const levelOptions = choices
+    ? choices.filter((c) => c.state === 'available').map((c) => ({ label: `${c.levelCode} — ${c.levelName}`, value: c.interviewLevelId }))
+    : levels.map((l) => ({ label: l.levelName, value: l.id }));
   const typeOptions = types.map((t) => ({ label: t.typeName, value: t.id }));
-  const interviewerOptions = interviewers.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }));
+  // Panel master → only eligible interviewers for the chosen level (all staff when no panel is configured).
+  const formInterviewerOptions = selectedChoice?.interviewers.restricted
+    ? selectedChoice.interviewers.items.map((i) => ({ label: i.label, value: i.id }))
+    : allInterviewerOptions;
+  const unavailable = (choices ?? []).filter((c) => c.state !== 'available' && c.state !== 'passed');
+
+  const pickLevel = (levelId: string) => {
+    const c = choices?.find((x) => String(x.interviewLevelId) === levelId);
+    setForm({
+      ...form,
+      interviewLevelId: levelId,
+      interviewTypeId: c ? String(c.interviewTypeId) : form.interviewTypeId,
+      interviewerId: '',
+      mode: c?.typeMode === 'Physical' ? 'In-person' : c?.typeMode === 'Phone' ? 'Phone' : c?.typeMode === 'Online' ? 'Online' : form.mode,
+    });
+  };
 
   const submit = async () => {
     if (!form.candidateId || !form.interviewLevelId || !form.interviewTypeId || !form.interviewerId) {
       toast.error('All fields are required');
+      return;
+    }
+    if (selectedChoice?.meetingLinkRequired && !form.locationOrLink.trim()) {
+      toast.error('This is an online interview — enter the meeting link');
+      return;
+    }
+    if (selectedChoice?.locationRequired && !form.locationOrLink.trim()) {
+      toast.error('This is a physical interview — enter the location');
       return;
     }
     setSubmitting(true);
@@ -223,21 +287,41 @@ export default function SchedulingTab() {
             <div className="space-y-4 p-5">
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Candidate *</label>
-                <SearchableSelect value={form.candidateId} options={candidateOptions} onChange={(v) => setForm({ ...form, candidateId: String(v) })} placeholder="Search candidate..." />
+                <SearchableSelect value={form.candidateId} options={candidateOptions} onChange={(v) => setForm({ ...form, candidateId: String(v), interviewLevelId: '', interviewTypeId: '', interviewerId: '' })} placeholder="Search candidate..." />
+                {processName && (
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Interview process: {processName}</p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Interview Level *</label>
-                  <SearchableSelect value={form.interviewLevelId} options={levelOptions} onChange={(v) => setForm({ ...form, interviewLevelId: String(v) })} placeholder="Select level" />
+                  <SearchableSelect value={form.interviewLevelId} options={levelOptions} onChange={(v) => pickLevel(String(v))} placeholder="Select level" />
                 </div>
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Interview Type *</label>
-                  <SearchableSelect value={form.interviewTypeId} options={typeOptions} onChange={(v) => setForm({ ...form, interviewTypeId: String(v) })} placeholder="Select type" />
+                  {selectedChoice ? (
+                    <input className={inputClass} style={inputStyle} value={`${selectedChoice.typeName ?? ''}${selectedChoice.typeMode ? ` (${selectedChoice.typeMode})` : ''}`} disabled readOnly />
+                  ) : (
+                    <SearchableSelect value={form.interviewTypeId} options={typeOptions} onChange={(v) => setForm({ ...form, interviewTypeId: String(v) })} placeholder="Select type" />
+                  )}
                 </div>
               </div>
+              {unavailable.length > 0 && (
+                <ul className="space-y-0.5 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
+                  {unavailable.map((c) => (
+                    <li key={c.interviewLevelId}>{c.levelName}: {c.reason}</li>
+                  ))}
+                </ul>
+              )}
+              {choices && levelOptions.length === 0 && (
+                <p className="text-xs" style={{ color: '#b45309' }}>No interview level is open for this candidate right now.</p>
+              )}
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Interviewer *</label>
-                <SearchableSelect value={form.interviewerId} options={interviewerOptions} onChange={(v) => setForm({ ...form, interviewerId: String(v) })} placeholder="Select interviewer" />
+                <SearchableSelect value={form.interviewerId} options={formInterviewerOptions} onChange={(v) => setForm({ ...form, interviewerId: String(v) })} placeholder="Select interviewer" />
+                {selectedChoice?.interviewers.restricted && (
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Showing only interviewers on the panel for this level.</p>
+                )}
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
@@ -263,7 +347,9 @@ export default function SchedulingTab() {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Location / Link</label>
+                  <label className={labelClass} style={{ color: 'var(--text-primary)' }}>
+                    {selectedChoice?.meetingLinkRequired ? 'Meeting Link *' : selectedChoice?.locationRequired ? 'Location *' : 'Location / Link'}
+                  </label>
                   <input className={inputClass} style={inputStyle} value={form.locationOrLink} onChange={(e) => setForm({ ...form, locationOrLink: e.target.value })} placeholder="Meeting link or room" />
                 </div>
               </div>

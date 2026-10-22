@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { offerLetterStatusSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { EVT, fmtDate, sendRecruitmentEmail, userEmail } from '@/lib/recruitment/mailer';
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -39,6 +40,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const existing = await prisma.offerLetter.findUnique({ where: { id: parseInt(id) }, include: { candidate: true } });
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  // A proposal is approved / rejected only through its approval chain, and an
+  // offer is sent only through the send action (which emails the letter).
+  if (existing.status === 'Draft' && (parsed.data.status === 'Pending Offer' || parsed.data.status === 'Rejected')) {
+    return NextResponse.json({ error: 'A final selection proposal is approved or rejected from Approvals → Final Selection, level by level.' }, { status: 409 });
+  }
+  if (parsed.data.status === 'Sent') {
+    return NextResponse.json({ error: 'Use "Send" on the offer — it emails the letter to the candidate.' }, { status: 409 });
+  }
 
   const updateData: Record<string, unknown> = { status: parsed.data.status };
   if (parsed.data.status === 'Sent') updateData.sentAt = new Date();
@@ -80,6 +90,20 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           remarks: parsed.data.remarks ?? null,
         });
       }
+    }
+  }
+
+  // Candidate accepted → tell whoever raised the proposal.
+  if (parsed.data.status === 'Accepted' && existing.candidate) {
+    const to = await userEmail(existing.createdById);
+    if (to) {
+      await sendRecruitmentEmail({
+        candidateId: existing.candidate.id,
+        event: EVT.OFFER_ACCEPTANCE,
+        to,
+        vars: { OfferNo: existing.offerNo, JoiningDate: fmtDate(existing.joiningDate) },
+        triggeredBy: 'Auto',
+      });
     }
   }
 

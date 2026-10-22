@@ -1,0 +1,317 @@
+/**
+ * Interview workflow rules shared by the schedule and evaluate routes
+ * (BRD §4.6–4.11, masters §1–§4).
+ *
+ *  - which levels a candidate must pass (Interview Process for their
+ *    department + designation, effective on the date they applied),
+ *  - level gating (a level opens only after every earlier mandatory level passed),
+ *  - panel eligibility (Interview Panel master),
+ *  - Interview Type rules (Online → link, Physical → location, ...),
+ *  - score calculation with per-criterion minimums, mandatory criteria and
+ *    PASS / FAIL / HOLD outcomes,
+ *  - who is the signed-in employee.
+ */
+
+import type { NextRequest } from 'next/server';
+import { prisma } from '@/lib/prisma';
+
+/* ------------------------------------------------------------------ actor */
+
+export interface Actor {
+  userId: number | null;
+  employeeId: number | null;
+  isSuperAdmin: boolean;
+}
+
+/** The signed-in user and the employee record linked to that login (Employee.userId). */
+export async function getActor(request: NextRequest): Promise<Actor> {
+  const userId = Number(request.headers.get('x-user-id')) || null;
+  const isSuperAdmin = request.headers.get('x-is-superadmin') === 'true';
+  let employeeId: number | null = null;
+  if (userId) {
+    const emp = await prisma.employee.findFirst({ where: { userId }, select: { id: true } });
+    employeeId = emp?.id ?? null;
+  }
+  return { userId, employeeId, isSuperAdmin };
+}
+
+/* ---------------------------------------------------------------- process */
+
+export interface ProcessLevelInfo {
+  interviewLevelId: number;
+  interviewTypeId: number;
+  sequence: number;
+  mandatory: boolean;
+  passScore: number | null;
+  levelCode: string;
+  levelName: string;
+  isActive: boolean;
+}
+
+export interface ResolvedProcess {
+  id: number;
+  processName: string;
+  effectiveFrom: Date;
+  levels: ProcessLevelInfo[];
+}
+
+/**
+ * The Interview Process that applies to a candidate: active, matching their
+ * department + designation, and the latest one effective on or before the day
+ * they applied (BRD §11 — a candidate created before a new version keeps the
+ * old one). Returns null when none is configured.
+ */
+export async function resolveProcess(candidate: {
+  departmentId: number | null;
+  designationId: number | null;
+  createdAt: Date;
+}): Promise<ResolvedProcess | null> {
+  if (!candidate.departmentId || !candidate.designationId) return null;
+  const process = await prisma.interviewProcess.findFirst({
+    where: {
+      departmentId: candidate.departmentId,
+      designationId: candidate.designationId,
+      isActive: true,
+      deletedAt: null,
+      effectiveFrom: { lte: candidate.createdAt },
+    },
+    orderBy: { effectiveFrom: 'desc' },
+    include: { levels: { include: { interviewLevel: true }, orderBy: { sequence: 'asc' } } },
+  });
+  if (!process) return null;
+  return {
+    id: process.id,
+    processName: process.processName,
+    effectiveFrom: process.effectiveFrom,
+    levels: process.levels.map((l) => ({
+      interviewLevelId: l.interviewLevelId,
+      interviewTypeId: l.interviewTypeId,
+      sequence: l.sequence,
+      mandatory: l.mandatory,
+      passScore: l.passScore == null ? null : Number(l.passScore),
+      levelCode: l.interviewLevel.levelCode,
+      levelName: l.interviewLevel.levelName,
+      isActive: l.interviewLevel.isActive && l.interviewLevel.deletedAt === null,
+    })),
+  };
+}
+
+export interface LevelProgress {
+  /** Latest completed result for the level (Pass / Fail / Hold / Re-interview) or null if never completed. */
+  lastResult: string | null;
+  passed: boolean;
+  /** Completed + currently open schedules at this level. */
+  attempts: number;
+  hasOpen: boolean;
+}
+
+export async function levelProgress(candidateId: number): Promise<Map<number, LevelProgress>> {
+  const schedules = await prisma.interviewSchedule.findMany({
+    where: { candidateId, status: { not: 'Cancelled' } },
+    include: { evaluationSummary: { select: { result: true } } },
+    orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
+  });
+  const out = new Map<number, LevelProgress>();
+  for (const s of schedules) {
+    const cur = out.get(s.interviewLevelId) ?? { lastResult: null, passed: false, attempts: 0, hasOpen: false };
+    cur.attempts += 1;
+    if (s.status === 'Completed') {
+      cur.lastResult = s.evaluationSummary?.result ?? null;
+      if (cur.lastResult === 'Pass') cur.passed = true;
+    } else {
+      cur.hasOpen = true;
+    }
+    out.set(s.interviewLevelId, cur);
+  }
+  return out;
+}
+
+/** Mandatory process levels (active) that are still not passed, in sequence order. */
+export function remainingMandatory(proc: ResolvedProcess, progress: Map<number, LevelProgress>, ignoreLevelId?: number): ProcessLevelInfo[] {
+  return proc.levels.filter((l) => l.mandatory && l.interviewLevelId !== ignoreLevelId && !progress.get(l.interviewLevelId)?.passed);
+}
+
+/* ------------------------------------------------------------------ panel */
+
+/**
+ * Employees eligible to interview a candidate at a level (Interview Panel
+ * master, rows for the candidate's department/designation or global ones).
+ * `restricted` is false when the master holds no panel for the level — then
+ * any employee may be chosen, so existing set-ups keep working.
+ */
+export async function eligibleInterviewerIds(
+  candidate: { departmentId: number | null; designationId: number | null },
+  interviewLevelId: number,
+): Promise<{ restricted: boolean; ids: number[] }> {
+  const rows = await prisma.interviewPanel.findMany({
+    where: {
+      interviewLevelId,
+      isActive: true,
+      deletedAt: null,
+      AND: [
+        { OR: [{ departmentId: null }, ...(candidate.departmentId ? [{ departmentId: candidate.departmentId }] : [])] },
+        { OR: [{ designationId: null }, ...(candidate.designationId ? [{ designationId: candidate.designationId }] : [])] },
+      ],
+    },
+    select: { eligibleInterviewerId: true },
+  });
+  const ids = [...new Set(rows.map((r) => r.eligibleInterviewerId))];
+  return { restricted: rows.length > 0, ids };
+}
+
+/* -------------------------------------------------------------- scheduling */
+
+export interface ScheduleInput {
+  interviewLevelId: number;
+  interviewTypeId: number;
+  interviewerId: number;
+  mode: string;
+  locationOrLink?: string | null;
+}
+
+export class RuleError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
+const CLOSED_STATUS = new Set(['REJECTED', 'WITHDRAWN', 'CANCELLED', 'EMPLOYEE_CREATED', 'JOINED']);
+
+/** Throws RuleError with a user-readable message when the interview must not be scheduled. */
+export async function assertCanSchedule(
+  candidate: { id: number; departmentId: number | null; designationId: number | null; createdAt: Date; currentStatusCode: string | null },
+  input: ScheduleInput,
+): Promise<ResolvedProcess | null> {
+  if (candidate.currentStatusCode && CLOSED_STATUS.has(candidate.currentStatusCode)) {
+    throw new RuleError(`This candidate is ${candidate.currentStatusCode.replace(/_/g, ' ').toLowerCase()} — no further interviews can be scheduled.`, 409);
+  }
+
+  const pendingOverride = await prisma.interviewEvaluationSummary.count({
+    where: { overrideStatus: 'Pending', schedule: { candidateId: candidate.id } },
+  });
+  if (pendingOverride > 0) {
+    throw new RuleError('An interview-result override for this candidate is awaiting approval — wait for the decision before scheduling the next interview.', 409);
+  }
+
+  const [level, type] = await Promise.all([
+    prisma.interviewLevel.findFirst({ where: { id: input.interviewLevelId, deletedAt: null } }),
+    prisma.interviewType.findFirst({ where: { id: input.interviewTypeId, deletedAt: null } }),
+  ]);
+  if (!level) throw new RuleError('Interview level not found');
+  if (!type) throw new RuleError('Interview type not found');
+  if (!level.isActive) throw new RuleError(`Level ${level.levelName} is inactive and cannot be assigned.`);
+  if (!type.isActive) throw new RuleError(`Interview type ${type.typeName} is inactive and cannot be assigned.`);
+
+  // Level gating
+  const proc = await resolveProcess(candidate);
+  const progress = await levelProgress(candidate.id);
+  if (proc) {
+    const entry = proc.levels.find((l) => l.interviewLevelId === level.id);
+    if (!entry) throw new RuleError(`${level.levelName} is not part of the interview process "${proc.processName}" for this candidate.`);
+    const blocking = proc.levels.find(
+      (l) => l.mandatory && l.sequence < entry.sequence && !progress.get(l.interviewLevelId)?.passed,
+    );
+    if (blocking) {
+      throw new RuleError(`${blocking.levelName} (mandatory) must be passed before ${level.levelName} can be scheduled.`, 409);
+    }
+  }
+
+  const prog = progress.get(level.id);
+  if (prog?.hasOpen) throw new RuleError(`${level.levelName} already has an interview scheduled for this candidate.`, 409);
+  if (prog?.passed) throw new RuleError(`The candidate has already passed ${level.levelName}.`, 409);
+  if (prog?.lastResult === 'Fail') throw new RuleError(`The candidate failed ${level.levelName}.`, 409);
+  if (prog?.lastResult === 'Re-interview' && !level.allowReinterview) {
+    throw new RuleError(`Re-interview is not allowed for ${level.levelName}.`, 409);
+  }
+  if (level.maxAttempts && (prog?.attempts ?? 0) >= level.maxAttempts) {
+    throw new RuleError(`${level.levelName} allows at most ${level.maxAttempts} attempt(s); the limit is reached.`, 409);
+  }
+
+  // Panel eligibility
+  if (type.interviewerRequired || input.interviewerId) {
+    const panel = await eligibleInterviewerIds(candidate, level.id);
+    if (panel.restricted && !panel.ids.includes(input.interviewerId)) {
+      throw new RuleError(`That interviewer is not on the interview panel for ${level.levelName}. Choose one of the eligible interviewers.`);
+    }
+  }
+
+  // Interview-type rules
+  const place = (input.locationOrLink ?? '').trim();
+  if ((type.mode === 'Online' || type.meetingLinkRequired) && !place) {
+    throw new RuleError(`${type.typeName} is an online interview — a meeting link is required.`);
+  }
+  if ((type.mode === 'Physical' || type.locationRequired) && !place) {
+    throw new RuleError(`${type.typeName} is a physical interview — a location is required.`);
+  }
+  return proc;
+}
+
+/* ------------------------------------------------------------ snapshot */
+
+export interface ScoreSnapshot {
+  capturedAt?: string;
+  process?: { id: number; processName: string; effectiveFrom: string } | null;
+  level?: {
+    id: number; levelCode: string; levelName: string; sequenceNo: number; mandatory: boolean;
+    minPassingScore: number | null; maxAttempts: number | null; autoProgressNext: boolean; allowReinterview: boolean;
+  };
+  type?: { id: number; typeName: string; mode: string; scoreRequired: boolean; remarksRequired: boolean; evaluationRequired: boolean };
+  criteria: Array<{
+    criteriaId: number; criteriaName?: string; maxScore: number; minScore: number; weightage: number;
+    passingScore: number; ratingScale?: string; mandatory?: boolean; remarksRequired?: boolean;
+  }>;
+}
+
+export function parseSnapshot(raw: string | null | undefined): ScoreSnapshot {
+  try {
+    const p = JSON.parse(raw ?? '{}');
+    return { ...p, criteria: Array.isArray(p.criteria) ? p.criteria : [] };
+  } catch {
+    return { criteria: [] };
+  }
+}
+
+/* --------------------------------------------------------------- scoring */
+
+export interface ScoreInput { criteriaId: number; score: number; maxScore: number; remarks?: string | null }
+
+export interface ScoreOutcome {
+  totalScore: number;
+  weightedPercent: number;
+  passingScore: number;
+  /** Per-criterion minimums that were not met. */
+  belowMinimum: string[];
+  /** Pass/Fail purely from the configuration (before any recommendation). */
+  computed: 'Pass' | 'Fail';
+}
+
+/**
+ * Weighted score = Σ(score / max × weightage) / Σ(weightage) × 100, with equal
+ * weight when no weightage is configured. FAIL when below the passing score
+ * (level minimum, else the score configuration's) or when any criterion with a
+ * configured minimum scores below it — even if the overall score passes.
+ */
+export function computeScore(snapshot: ScoreSnapshot, evals: ScoreInput[]): ScoreOutcome {
+  const cfg = new Map(snapshot.criteria.map((c) => [c.criteriaId, c]));
+  let totalScore = 0;
+  let weighted = 0;
+  let totalWeight = 0;
+  let ratioSum = 0;
+  const belowMinimum: string[] = [];
+
+  for (const ev of evals) {
+    const c = cfg.get(ev.criteriaId);
+    const max = (c?.maxScore ?? ev.maxScore) || 1;
+    const weight = c?.weightage ?? 0;
+    totalScore += ev.score;
+    weighted += (ev.score / max) * weight;
+    totalWeight += weight;
+    ratioSum += ev.score / max;
+    if (c && c.minScore > 0 && ev.score < c.minScore) belowMinimum.push(c.criteriaName ?? `Criteria ${ev.criteriaId}`);
+  }
+
+  const weightedPercent = totalWeight > 0 ? (weighted / totalWeight) * 100 : evals.length ? (ratioSum / evals.length) * 100 : 0;
+  const passingScore = snapshot.level?.minPassingScore ?? snapshot.criteria[0]?.passingScore ?? 70;
+  const computed = weightedPercent >= passingScore && belowMinimum.length === 0 ? 'Pass' : 'Fail';
+  return { totalScore, weightedPercent, passingScore, belowMinimum, computed };
+}

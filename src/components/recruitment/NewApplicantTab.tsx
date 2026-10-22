@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import { useDepartmentDesignations } from './useDepartmentDesignations';
 
 interface OrgOption { id: number; name: string; code: string; }
 interface JobPostingOption { id: number; title: string; }
@@ -21,7 +22,6 @@ export default function NewApplicantTab() {
   const router = useRouter();
   const toast = useToast();
   const [departments, setDepartments] = useState<OrgOption[]>([]);
-  const [designations, setDesignations] = useState<OrgOption[]>([]);
   const [jobPostings, setJobPostings] = useState<JobPostingOption[]>([]);
 
   const [form, setForm] = useState({
@@ -36,17 +36,17 @@ export default function NewApplicantTab() {
   useEffect(() => {
     Promise.all([
       fetch('/api/org-options?table=Department').then((r) => r.json()),
-      fetch('/api/org-options?table=Designation').then((r) => r.json()),
       fetch('/api/recruitment/job-postings?limit=100').then((r) => r.json()),
-    ]).then(([depts, desigs, postings]) => {
+    ]).then(([depts, postings]) => {
       setDepartments(Array.isArray(depts) ? depts : []);
-      setDesignations(Array.isArray(desigs) ? desigs : []);
       setJobPostings(postings?.data ?? []);
     });
   }, []);
 
   const deptOptions = departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id }));
-  const desigOptions = designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id }));
+  // Designations offered for the chosen department (full list until a department is picked).
+  const desig = useDepartmentDesignations(form.departmentId);
+  const desigOptions = desig.options;
   const postingOptions = jobPostings.map((p) => ({ label: p.title, value: p.id }));
 
   const set = (field: string, value: string) => {
@@ -166,11 +166,16 @@ export default function NewApplicantTab() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Department</label>
-            <SearchableSelect value={form.departmentId} options={deptOptions} onChange={(v) => set('departmentId', String(v))} placeholder="Select department" />
+            <SearchableSelect value={form.departmentId} options={deptOptions} onChange={(v) => setForm((f) => ({ ...f, departmentId: String(v), designationId: '' }))} placeholder="Select department" />
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Designation</label>
             <SearchableSelect value={form.designationId} options={desigOptions} onChange={(v) => set('designationId', String(v))} placeholder="Select designation" />
+            {desig.narrowed && (
+              <button type="button" onClick={() => desig.setShowAll(true)} className="mt-1 text-xs hover:underline" style={{ color: 'var(--primary)' }}>
+                Showing this department’s designations — show all {desig.count.all}
+              </button>
+            )}
           </div>
         </div>
         <div>

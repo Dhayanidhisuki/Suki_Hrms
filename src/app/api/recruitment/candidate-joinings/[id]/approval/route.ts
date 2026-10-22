@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { joiningApprovalSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
+import { EVT, fmtDate, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
 
 export async function POST(
   request: NextRequest,
@@ -53,6 +54,16 @@ export async function POST(
     await setCandidateStatus(joining.candidateId, 'JOINING_APPROVED', {
       action: 'Joining approved',
       remarks: parsed.data.remarks ?? null,
+    });
+  }
+
+  // Joining confirmed → welcome / confirmation email to the candidate.
+  if (parsed.data.action === 'Approved') {
+    await sendRecruitmentEmail({
+      candidateId: joining.candidateId,
+      event: EVT.JOINING_CONFIRMATION,
+      vars: { JoiningDate: fmtDate(joining.joiningDate) },
+      triggeredBy: 'Auto',
     });
   }
 
