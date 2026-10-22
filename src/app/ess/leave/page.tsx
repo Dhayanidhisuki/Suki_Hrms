@@ -31,6 +31,7 @@ import {
   type FieldDef,
 } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
+import { buildMyLeavePayload } from '@/lib/essLeavePayload';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -213,21 +214,13 @@ function EssLeavePageInner() {
   }
 
   const applyForLeave = async (values: Record<string, string | number | boolean>) => {
-    const leaveMasterId = String(values.leaveMasterId);
-    const isHalfDay = Boolean(values.isHalfDay);
-    const fromDate = String(values.fromDate);
-    const toDate = isHalfDay ? fromDate : String(values.toDate);
+    // Comp-Off dates live in the calendar dialog's state, not in `values`.
+    const payload = buildMyLeavePayload(values, { typeId: compOffTypeId, workedDate: compOffWorkedDate, leaveDate: compOffLeaveDate });
 
     const res = await fetch('/api/workforce/my-leave', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        leaveMasterId,
-        fromDate,
-        toDate,
-        isHalfDay,
-        reason: values.reason || null,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -367,7 +360,8 @@ function EssLeavePageInner() {
       type: 'checkbox',
       showIf: (v) => !isManagerCompOff(v),
     },
-    { name: 'reason', label: 'Reason', type: 'textarea' },
+    // Comp-Off's reason is the worked day, set from the calendar dialog.
+    { name: 'reason', label: 'Reason', type: 'textarea', showIf: (v) => !isManagerCompOff(v) },
   ];
 
   const inputClass =
