@@ -41,4 +41,9 @@ export async function register() {
 
   const { startAnnouncementScheduler } = await import('./lib/platform/announcement/scheduler');
   startAnnouncementScheduler();
+
+  // Monthly leave credit (and the lapse / lapsed-leave payout that goes with
+  // it) runs by itself — HR only needs the manual button for a catch-up.
+  const { startLeaveCreditScheduler } = await import('./lib/leaveCreditScheduler');
+  startLeaveCreditScheduler();
 }

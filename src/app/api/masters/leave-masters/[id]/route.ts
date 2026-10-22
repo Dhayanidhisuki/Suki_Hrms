@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { leaveMasterSchema } from '@/lib/validations/master';
+import { creditLeaveTypeNow } from '@/lib/leaveAccrual';
 
 export async function GET(
   request: NextRequest,
@@ -33,6 +34,8 @@ export async function PUT(
   if (nameConflict) return NextResponse.json({ error: 'A leave type with this name already exists' }, { status: 409 });
 
   const record = await prisma.leaveMaster.update({ where: { id: parseInt(id) }, data: parsed.data });
+  // Re-apply the (possibly changed) settings now, in the background, so balances update straight away.
+  void creditLeaveTypeNow(record.id);
   return NextResponse.json(record);
 }
 

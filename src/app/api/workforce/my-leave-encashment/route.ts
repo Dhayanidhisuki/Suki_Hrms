@@ -168,6 +168,8 @@ export async function POST(request: NextRequest) {
       employeeId,
       leaveMasterId: parsed.data.leaveMasterId,
       status: { in: ['DRAFT', 'SUBMITTED', 'APPROVED', 'QUEUED_FOR_PAYROLL'] },
+      // Lapsed-leave payouts the credit run queued are not the employee's own requests.
+      NOT: { leaveYear: { startsWith: 'LAPSE' } },
     },
     select: { id: true, status: true },
   });

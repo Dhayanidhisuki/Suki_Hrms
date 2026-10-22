@@ -69,6 +69,10 @@ const RAW: [string, string, DefaultSalaryComponent['type']][] = [
   ['ARREAR_ESI', 'ESI Arrear', 'deduction'],
   ['BONUS', 'Bonus', 'earning'],
   ['COMPOFF_ENCASH', 'Comp-Off Encashment', 'earning'],
+  // Unused monthly / quarterly leave that lapsed and is paid out
+  // (src/lib/lapsedLeavePay.ts). Itemised on the payslip when present;
+  // otherwise the amount still pays, under Other Earnings.
+  ['LEAVE_LAPSE_PAY', 'Leave Lapse Pay', 'earning'],
 
   // Employee Benefits & Allowances (client BRD): CANTEEN_DED is deliberately
   // separate from the existing CANTEEN earning row — the BRD's "Canteen

@@ -113,8 +113,22 @@ export const leaveMasterSchema = simpleMasterSchema
     // MANUAL = credited only by its own earning event (e.g. Compensatory
     // Off, granted when OT worked on a weekly-off/holiday is approved as
     // Comp-Off instead of paid OT) — excluded from the annual credit run.
-    accrualType: z.enum(['FIXED_ANNUAL', 'EARNED_PER_DAYS_WORKED', 'MANUAL']).default('FIXED_ANNUAL'),
+    // NONE = unpaid leave (e.g. Loss of Pay): no allotted balance, never
+    // credited, the employee can apply any time. Paid types use the other three.
+    accrualType: z.enum(['FIXED_ANNUAL', 'EARNED_PER_DAYS_WORKED', 'MANUAL', 'NONE']).default('FIXED_ANNUAL'),
+    // Paid leave has an allotted balance that applications are checked against;
+    // unpaid leave has none. Left out of a request = unchanged on update, paid on create.
+    isPaid: z.boolean().optional(),
+    // Pay unused days in salary when they lapse (monthly / quarterly leave with
+    // no carry forward) — see src/lib/lapsedLeavePay.ts. The cap is on days
+    // paid per year; null = no cap.
+    isEncashable: z.boolean().optional(),
+    maxEncashableDaysPerYear: z.coerce.number().min(0).nullable().optional(),
     daysWorkedPerAccrualUnit: z.coerce.number().int().positive().nullable().optional(),
+    // How often a FIXED_ANNUAL type is credited. defaultAnnualDays always holds
+    // the YEARLY total (monthly × 12, quarterly × 4 — the form converts), so
+    // everything reading it keeps seeing a per-year figure. null/absent = yearly.
+    accrualBasis: z.enum(['ANNUAL', 'QUARTERLY', 'MONTHLY']).nullable().optional(),
     carryForwardAllowed: z.boolean().default(false),
     carryForwardMaxDays: z.coerce.number().min(0).nullable().optional(),
   })

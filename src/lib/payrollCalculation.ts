@@ -52,6 +52,7 @@ import { calculateAnnualTds } from './tdsCalculation';
 import { computeLomMinutes } from './attendanceCalc';
 import { computeEmployeeOtForMonth } from './payroll/otCalculation';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from './permissionExcuse';
+import { priceLapsedLeavePay } from './lapsedLeavePay';
 
 function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -280,6 +281,10 @@ export async function calculatePayrollRun(payrollRunId: number) {
     const lopFactor = totalDays > 0 ? Math.min(1, Math.max(0, payableDays / totalDays)) : 0;
 
     let grossEarnings = 0;
+    // Unprorated bases for pricing lapsed-leave pay (a day's worth is not cut by this month's LOP).
+    let fullGross = 0;
+    let fullBasic = 0;
+    let fullDa = 0;
     let fixedGross = 0;
     let additionalGross = 0;
     let ctcOnlyEarnings = 0;
@@ -322,6 +327,9 @@ export async function calculatePayrollRun(payrollRunId: number) {
           ctcOnlyEarnings += proratedAmount;
         } else {
           grossEarnings += proratedAmount;
+          fullGross += Number(c.amount);
+          if (c.salaryComponent.code === 'BASIC') fullBasic += Number(c.amount);
+          if (c.salaryComponent.code === 'DA') fullDa += Number(c.amount);
           if (c.salaryComponent.grossTier === 'FIXED') {
             fixedGross += proratedAmount;
           } else {
@@ -854,6 +862,20 @@ export async function calculatePayrollRun(payrollRunId: number) {
     autoEarningsTotal += otAmount; // OT is an earning
     autoEarningsTotal += otIncentiveAmount; // OT incentive bonus is also an earning
     autoEarningsTotal += attendanceBonus; // Attendance bonus is an earning
+
+    // Leave that lapsed unused and is paid in salary (Leave Master → "pay unused
+    // days"). Itemised as LEAVE_LAPSE_PAY when that component exists; either way
+    // it is an earning outside gross, so no PF/ESI base. See lapsedLeavePay.ts.
+    const lapsePay = await priceLapsedLeavePay({
+      companyId,
+      employeeId: emp.id,
+      year,
+      month,
+      payrollRunId,
+      wageType: isHourly ? 'hourly' : isDaily ? 'daily' : 'monthly',
+      bases: { gross: fullGross, basic: fullBasic, basicDa: fullBasic + fullDa },
+    });
+    await creditAutoEarning('LEAVE_LAPSE_PAY', lapsePay.amount);
 
     // ── Phase 9: Incentives & Allowances ───────────────────────────────
     // Canteen deduction — sum employee contributions for this month.
