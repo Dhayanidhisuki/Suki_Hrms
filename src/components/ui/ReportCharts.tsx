@@ -763,6 +763,8 @@ export function ReportMultiLineChart({
   domain,
   loading = false,
   filled = false,
+  onPointClick,
+  legendToggle = false,
 }: {
   columns: string[];
   series: Array<{ name: string; values: number[]; color?: string }>;
@@ -772,9 +774,14 @@ export function ReportMultiLineChart({
   loading?: boolean;
   /** Gradient-filled, thicker rounded lines instead of the plain default. Opt-in per caller. */
   filled?: boolean;
+  /** Called with the clicked category's index (anywhere in its column) — for drill-down. */
+  onPointClick?: (index: number) => void;
+  /** Clicking a legend entry shows / hides that series. */
+  legendToggle?: boolean;
 }) {
   const accent = useAccent();
   const palette = [accent, ACCENT.emerald, ACCENT.amber, ACCENT.rose, ACCENT.violet, ACCENT.sky];
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   if (loading) return <BarChartLoadingSkeleton color={accent} />;
   if (!series.length || !columns.length) return <NoData />;
@@ -785,10 +792,37 @@ export function ReportMultiLineChart({
     return row;
   });
 
+  const handleClick = onPointClick
+    ? (state: unknown) => {
+        const i = Number((state as { activeTooltipIndex?: unknown })?.activeTooltipIndex);
+        if (Number.isInteger(i) && i >= 0 && i < columns.length) onPointClick(i);
+      }
+    : undefined;
+  const legendProps = {
+    wrapperStyle: { fontSize: 11, paddingTop: 6, cursor: legendToggle ? "pointer" : undefined },
+    iconType: "circle" as const,
+    iconSize: 8,
+    onClick: legendToggle
+      ? (e: { dataKey?: unknown }) => {
+          const key = String(e.dataKey ?? "");
+          setHidden((prev) => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            return next;
+          });
+        }
+      : undefined,
+    formatter: legendToggle
+      ? (value: string) => <span style={{ opacity: hidden.has(value) ? 0.4 : 1 }}>{value}</span>
+      : undefined,
+  };
+  const chartStyle = handleClick ? { cursor: "pointer" } : undefined;
+
   if (!filled) {
     return (
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }}>
+        <LineChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }} onClick={handleClick} style={chartStyle}>
           <XAxis dataKey="label" axisLine={false} tickLine={false} tick={tick} interval="preserveStartEnd" />
           <YAxis
             axisLine={false}
@@ -805,7 +839,7 @@ export function ReportMultiLineChart({
               return [valueFormatter ? valueFormatter(n) : n.toLocaleString(), String(name)];
             }}
           />
-          <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} iconType="circle" iconSize={8} />
+          <Legend {...legendProps} />
           {series.map((s, i) => (
             <Line
               key={s.name}
@@ -815,6 +849,7 @@ export function ReportMultiLineChart({
               strokeWidth={2.5}
               dot={false}
               activeDot={{ r: 5 }}
+              hide={hidden.has(s.name)}
             />
           ))}
         </LineChart>
@@ -824,7 +859,7 @@ export function ReportMultiLineChart({
 
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }}>
+      <AreaChart data={data} margin={{ top: 8, right: 16, left: -8, bottom: 4 }} onClick={handleClick} style={chartStyle}>
         <defs>
           {series.map((s, i) => {
             const color = s.color ?? palette[i % palette.length];
@@ -852,7 +887,7 @@ export function ReportMultiLineChart({
             return [valueFormatter ? valueFormatter(n) : n.toLocaleString(), String(name)];
           }}
         />
-        <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} iconType="circle" iconSize={8} />
+        <Legend {...legendProps} />
         {series.map((s, i) => {
           const color = s.color ?? palette[i % palette.length];
           return (
@@ -866,6 +901,7 @@ export function ReportMultiLineChart({
               strokeLinecap="round"
               dot={false}
               activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--bg-card)" }}
+              hide={hidden.has(s.name)}
             />
           );
         })}

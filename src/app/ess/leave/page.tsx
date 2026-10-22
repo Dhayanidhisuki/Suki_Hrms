@@ -40,6 +40,8 @@ interface LeaveType {
   code: string;
   name: string;
   description: string | null;
+  /** Unpaid types (Loss of Pay) have no balance and can be taken any time. */
+  isPaid?: boolean;
 }
 
 interface LeaveBalanceRow {
@@ -432,42 +434,43 @@ function EssLeavePageInner() {
     },
   ];
 
-  const gaugeBalances = balances.filter((b) => b.leaveMaster.code !== 'COMPOFF');
-  const gaugeCards = [
-    // Comp-Off is shown once, by the dedicated ledger card below. Granting a
-    // comp-off day also writes a LeaveBalance row for the COMPOFF leave type,
-    // which used to render as a second "Compensatory Off" card — and goes stale
-    // as soon as a day is spent, because spending debits only the ledger.
-    ...gaugeBalances.map((b, i) => {
-      const closing = Number(b.closingBalance);
-      const max = Number(b.openingBalance) + Number(b.accrued);
-      const prev = b.previousClosingBalance;
-      const deltaPct = prev !== null && prev > 0 ? Math.round(((closing - prev) / prev) * 100) : null;
+  // One card per leave type the employee can apply for, whether or not a
+  // balance row exists yet — a type with no balance shows 0 rather than
+  // vanishing, so every type is visible at a glance.
+  const balanceByTypeId = new Map(balances.map((b) => [b.leaveMaster.id, b]));
+  const gaugeTypes: Array<{ id: number; code: string; name: string; isPaid?: boolean }> = [
+    ...types,
+    ...balances.filter((b) => !types.some((t) => t.id === b.leaveMaster.id)).map((b) => b.leaveMaster),
+  ];
+  const gaugeCards = gaugeTypes.map((t, i) => {
+    const tone = GAUGE_TONES[i % GAUGE_TONES.length];
+    // Comp-Off draws from a separate running ledger (CompOffBalance), not
+    // LeaveBalance (which goes stale once a day is spent, since spending debits
+    // only the ledger), and has no prior-year snapshot — shown with no delta
+    // rather than a fabricated one.
+    if (t.code === 'COMPOFF') {
       return (
         <GaugeCard
-          key={b.id}
-          label={b.leaveMaster.name}
-          value={Math.round(closing)}
-          max={max}
-          deltaPct={deltaPct}
-          tone={GAUGE_TONES[i % GAUGE_TONES.length]}
+          key={`type-${t.id}`}
+          label="Comp-Off"
+          value={Math.round(compOffBalance?.available ?? 0)}
+          max={Math.max(compOffBalance?.earned ?? 0, compOffBalance?.available ?? 0)}
+          deltaPct={null}
+          tone={tone}
         />
       );
-    }),
-    // Comp-Off draws from a separate running ledger (CompOffBalance), not
-    // LeaveBalance, so it has no prior-year snapshot to compare against —
-    // shown with no delta rather than a fabricated one.
-    compOffBalance && compOffBalance.earned > 0 ? (
-      <GaugeCard
-        key="compoff"
-        label="Comp-Off"
-        value={Math.round(compOffBalance.available)}
-        max={Math.max(compOffBalance.earned, compOffBalance.available)}
-        deltaPct={null}
-        tone={GAUGE_TONES[gaugeBalances.length % GAUGE_TONES.length]}
-      />
-    ) : null,
-  ].filter(Boolean);
+    }
+    // Unpaid leave has no allotment to run out of — show it as unlimited, not 0.
+    if (t.isPaid === false) {
+      return <GaugeCard key={`type-${t.id}`} label={t.name} value={0} max={0} deltaPct={null} tone={tone} display="∞" caption="No limit" />;
+    }
+    const b = balanceByTypeId.get(t.id);
+    const closing = b ? Number(b.closingBalance) : 0;
+    const max = b ? Number(b.openingBalance) + Number(b.accrued) : 0;
+    const prev = b?.previousClosingBalance ?? null;
+    const deltaPct = prev !== null && prev > 0 ? Math.round(((closing - prev) / prev) * 100) : null;
+    return <GaugeCard key={`type-${t.id}`} label={t.name} value={Math.round(closing)} max={max} deltaPct={deltaPct} tone={tone} />;
+  });
 
   return (
     <div className="space-y-5">
