@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { workedOnColumns } from '@/lib/compOffLeave';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface LeaveRow {
@@ -139,6 +140,7 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
       label: 'Leave Type',
       render: (r) => r.leaveMaster.name,
     },
+    ...workedOnColumns(records),
     {
       key: 'fromDate',
       label: 'From',
@@ -256,6 +258,7 @@ function LeaveHistorySection({ highlightKey }: { highlightKey?: number }) {
   const columns: Column<LeaveRow>[] = [
     { key: 'employee', label: 'Employee', render: (r) => r.employee.oldEmployeeCode ? `${r.employee.oldEmployeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : `${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
+    ...workedOnColumns(records),
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'numberOfDays', label: 'Days', render: (r) => Number(r.numberOfDays).toFixed(1) },

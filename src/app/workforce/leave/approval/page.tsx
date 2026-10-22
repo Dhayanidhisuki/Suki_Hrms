@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, Checkbox, useToast, type Column, type FieldDef, type BadgeTone } from '@/components/ui';
 import type { BulkLeaveResult } from '@/lib/leave/finalizeApproval';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { workedOnColumns } from '@/lib/compOffLeave';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
@@ -192,6 +193,7 @@ export default function LeaveApprovalPage() {
       },
       { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
       { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
+      ...workedOnColumns(records),
       { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString() },
       { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString() },
       { key: 'numberOfDays', label: 'Days', numeric: true, numericValue: (r) => Number(r.numberOfDays) },
@@ -212,7 +214,7 @@ export default function LeaveApprovalPage() {
     ],
     // toggleAll/toggleOne are stable enough for this table's size; the
     // checkbox state is what actually needs to re-render.
-    [visible, selectedIds, allSelected, someSelected] // eslint-disable-line react-hooks/exhaustive-deps
+    [visible, selectedIds, allSelected, someSelected, records] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   return (
