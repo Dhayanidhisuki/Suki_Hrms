@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMyLeavePayload } from '@/lib/essLeavePayload';
+import { buildMyLeavePayload, workedDateFromReason } from '@/lib/essLeavePayload';
 import { myLeaveApplicationSchema } from '@/lib/validations/workforce';
 
 const noComp = { typeId: undefined, workedDate: '', leaveDate: '' };
@@ -32,6 +32,18 @@ describe('buildMyLeavePayload — Comp-Off', () => {
   it('refuses to submit before both calendar days are picked', () => {
     expect(() => buildMyLeavePayload(formValues, { ...comp, leaveDate: '' })).toThrow(/worked day/i);
     expect(() => buildMyLeavePayload(formValues, { ...comp, workedDate: '' })).toThrow(/worked day/i);
+  });
+});
+
+describe('workedDateFromReason', () => {
+  it('reads the worked day back out of a Comp-Off reason', () => {
+    expect(workedDateFromReason('Worked on 2026-10-11')).toBe('2026-10-11');
+  });
+
+  it('returns null for anything else', () => {
+    expect(workedDateFromReason('family function')).toBeNull();
+    expect(workedDateFromReason('Worked on 2026-10-11 (extra)')).toBeNull();
+    expect(workedDateFromReason(null)).toBeNull();
   });
 });
 

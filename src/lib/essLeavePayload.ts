@@ -11,7 +11,12 @@
  * exactly (/^Worked on YYYY-MM-DD$/), so it is never user-editable.
  */
 
-type FormValues = Record<string, string | number | boolean | undefined>;
+/** The worked day carried in a Comp-Off application's reason, or null when it is not in that exact form. */
+export function workedDateFromReason(reason: string | null | undefined): string | null {
+  return reason?.match(/^Worked on (\d{4}-\d{2}-\d{2})$/)?.[1] ?? null;
+}
+
+type FormValues =Record<string, string | number | boolean | undefined>;
 
 export interface MyLeavePayload {
   leaveMasterId: string;

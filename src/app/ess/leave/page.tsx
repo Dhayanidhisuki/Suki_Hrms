@@ -31,7 +31,7 @@ import {
   type FieldDef,
 } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
-import { buildMyLeavePayload } from '@/lib/essLeavePayload';
+import { buildMyLeavePayload, workedDateFromReason } from '@/lib/essLeavePayload';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -389,7 +389,20 @@ function EssLeavePageInner() {
     {
       key: 'date',
       label: 'Date',
-      render: (r) => `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`,
+      render: (r) => {
+        const worked = r.leaveMaster.code === 'COMPOFF' ? workedDateFromReason(r.reason) : null;
+        // Comp-Off: show the day worked and the day the leave is taken, not
+        // just the leave day.
+        if (worked) {
+          return (
+            <div className="space-y-0.5 leading-tight">
+              <div><span style={{ color: 'var(--text-muted)' }}>Worked: </span>{formatDate(worked)}</div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Leave: </span>{formatDate(r.fromDate)}{r.toDate !== r.fromDate ? ` – ${formatDate(r.toDate)}` : ''}</div>
+            </div>
+          );
+        }
+        return `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`;
+      },
     },
     { key: 'to', label: 'Approver', render: () => reportingManagerName ?? '—' },
     {
