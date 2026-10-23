@@ -334,7 +334,7 @@ function JoiningInner() {
             </div>
             <div className="space-y-4 p-5">
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                This will convert the candidate to an Employee Master record. The Employee ID will be auto-generated based on the company configuration.
+                This will convert the candidate to an Employee Master record. The employee's reference code is generated automatically in the REF series (REF0001, REF0002 …).
               </p>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee Code (leave blank for auto)</label>

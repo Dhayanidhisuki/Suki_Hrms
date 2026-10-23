@@ -45,10 +45,31 @@ export async function computePassTarget(
     return 'DOCUMENT_VERIFICATION';
   }
   if (recommendation === 'Next Level') {
-    const completed = await prisma.interviewSchedule.count({ where: { candidateId: candidate.id, status: 'Completed' } });
-    return interviewLevelCode(completed + 2);
+    // No Interview Process: the active levels are the rounds. "Next Level" only means something while a
+    // round is left — after the last one the candidate goes to document verification instead of
+    // staying at an interview stage with nothing to schedule.
+    const levels = await prisma.interviewLevel.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true, sequenceNo: true } });
+    const progress = await levelProgress(candidate.id);
+    const next = nextRoundNumber(levels, new Set([...progress].filter(([, p]) => p.passed).map(([id]) => id)), interviewLevelId);
+    return next === null ? 'DOCUMENT_VERIFICATION' : interviewLevelCode(next);
   }
   return 'DOCUMENT_VERIFICATION';
+}
+
+/**
+ * 1-based number of the next round still to be done, or null when every round is passed.
+ * A round is a sequence number: the master can hold two level rows for one round (e.g. L2 and
+ * LEVEL_2), and passing either passes the round.
+ */
+export function nextRoundNumber(
+  levels: { id: number; sequenceNo: number }[],
+  passedLevelIds: Set<number>,
+  justPassedLevelId: number,
+): number | null {
+  const rounds = [...new Set(levels.map((l) => l.sequenceNo))].sort((a, b) => a - b);
+  const passedRounds = new Set(levels.filter((l) => passedLevelIds.has(l.id) || l.id === justPassedLevelId).map((l) => l.sequenceNo));
+  const next = rounds.find((r) => !passedRounds.has(r));
+  return next === undefined ? null : rounds.indexOf(next) + 1;
 }
 
 export interface OutcomeArgs {

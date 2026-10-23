@@ -127,7 +127,7 @@ async function main() {
   await prisma.employeeIdConfig.upsert({
     where: { id: 1 },
     update: {},
-    create: { prefix: 'KUN', includeYear: true, includeDepartment: false, sequenceLength: 4, separator: '-', startNumber: 1 },
+    create: { prefix: 'REF', includeYear: true, includeDepartment: false, sequenceLength: 4, separator: '-', startNumber: 1 },
   });
   console.log('Seeded EmployeeIdConfig (singleton)');
 

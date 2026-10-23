@@ -156,3 +156,39 @@ export async function peekNextEmployeeCode(companyId: number, db: Db = prisma): 
   const policy = await getOrCreateCodePolicy(companyId, db);
   return formatEmployeeCode(policy.prefix, policy.width, policy.nextSequence);
 }
+
+/**
+ * Prefix of the reference code given to an employee created from Recruitment
+ * (candidate → employee). A product default, not tenant data: the same on
+ * every database, overridable per deployment with RECRUITMENT_EMPLOYEE_CODE_PREFIX.
+ */
+export const RECRUITMENT_CODE_PREFIX = (process.env.RECRUITMENT_EMPLOYEE_CODE_PREFIX ?? '').trim().toUpperCase() || 'REF';
+export const RECRUITMENT_CODE_WIDTH = 4;
+
+/**
+ * Next code of a prefix series — `REF0001`, `REF0002` … — read from the codes the
+ * company already has (so it needs no stored counter and works on any database),
+ * one past the highest in the series. Call inside the employee-creating
+ * transaction: the company's code-policy row is locked so two joiners at once
+ * cannot take the same number, and (companyId, employeeCode) is unique anyway.
+ */
+export async function allocateSeriesCode(
+  companyId: number,
+  prefix: string = RECRUITMENT_CODE_PREFIX,
+  db: Db = prisma,
+  width: number = RECRUITMENT_CODE_WIDTH,
+): Promise<string> {
+  await getOrCreateCodePolicy(companyId, db);
+  await lockPolicyRow(companyId, db);
+  const rows = await db.employee.findMany({
+    where: { companyId, employeeCode: { startsWith: prefix } },
+    select: { employeeCode: true },
+  });
+  const inSeries = new RegExp(`^${prefix.replace(/[^A-Za-z0-9]/g, '')}([0-9]+)$`, 'i');
+  let max = 0;
+  for (const r of rows) {
+    const m = inSeries.exec(r.employeeCode);
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return formatEmployeeCode(prefix, width, max + 1);
+}

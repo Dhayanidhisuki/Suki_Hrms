@@ -314,7 +314,11 @@ export default function SchedulingTab() {
                 </ul>
               )}
               {choices && levelOptions.length === 0 && (
-                <p className="text-xs" style={{ color: '#b45309' }}>No interview level is open for this candidate right now.</p>
+                <p className="text-xs" style={{ color: 'var(--color-warning)' }}>
+                  {choices.length > 0 && choices.every((c) => c.state === 'passed')
+                    ? 'Every interview round is already passed — move the candidate on to Document Verification instead of scheduling another interview.'
+                    : 'No interview level is open for this candidate right now.'}
+                </p>
               )}
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Interviewer *</label>

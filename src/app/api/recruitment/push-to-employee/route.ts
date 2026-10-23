@@ -1,14 +1,15 @@
 /**
  * Push to Employee — POST /api/recruitment/push-to-employee
  * BRD §5.17, §9. Converts a candidate to an Employee Master record.
- * Auto-generates Employee ID using the company-configurable EmployeeIdConfig.
+ * Auto-generates the employee's reference code as the REF series (REF0001, REF0002 …) —
+ * lib/employee/codePolicy.ts allocateSeriesCode; the prefix is a product default, not tenant data.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
-import { generateEmployeeCode } from '@/lib/recruitment/employee-id-generator';
+import { allocateSeriesCode, noteManualCode } from '@/lib/employee/codePolicy';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 export async function POST(request: NextRequest) {
@@ -61,13 +62,14 @@ export async function POST(request: NextRequest) {
     if (accepted) joining.offerLetter = accepted;
   }
 
-  // Generate employee code
-  const employeeCode = parsed.data.employeeCode || await generateEmployeeCode(candidate.department?.code);
-
-  // Check for duplicate employee code
-  const existing = await prisma.employee.findFirst({ where: { employeeCode, companyId } });
-  if (existing) {
-    return NextResponse.json({ error: `Employee code ${employeeCode} already exists` }, { status: 400 });
+  // A typed code must be free. Otherwise the reference code is the next REF-series number,
+  // allocated inside the transaction below so it is consumed only if the employee is created.
+  const manualCode = parsed.data.employeeCode?.trim() || null;
+  if (manualCode) {
+    const existing = await prisma.employee.findFirst({ where: { employeeCode: manualCode, companyId } });
+    if (existing) {
+      return NextResponse.json({ error: `Employee code ${manualCode} already exists` }, { status: 400 });
+    }
   }
 
   // JobInfo.employeeTypeId is required but nothing in the recruitment flow
@@ -94,6 +96,8 @@ export async function POST(request: NextRequest) {
 
   // Create Employee record with mapped fields
   const employee = await prisma.$transaction(async (tx) => {
+    const employeeCode = manualCode ?? (await allocateSeriesCode(companyId, undefined, tx));
+    if (manualCode) await noteManualCode(companyId, manualCode, tx);
     const emp = await tx.employee.create({
       data: {
         companyId,
