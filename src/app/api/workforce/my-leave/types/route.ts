@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
       deletedAt: null,
       ...(otEligible ? { code: { not: 'COMPOFF' } } : {}),
     },
-    select: { id: true, code: true, name: true, description: true },
+    select: { id: true, code: true, name: true, description: true, isPaid: true },
     orderBy: { name: 'asc' },
   });
 

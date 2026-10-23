@@ -1010,6 +1010,11 @@ function EmployeeAttendanceView() {
 
   return (
     <div className="space-y-6">
+      <div className="flex gap-6 border-b" style={{ borderColor: 'var(--border-main)' }}>
+        <Link href="/ess/dashboard" className="pb-2 text-sm font-medium hover:opacity-80" style={{ color: 'var(--text-muted)' }}>← ESS Dashboard</Link>
+        <span className="border-b-2 pb-2 text-sm font-semibold" style={{ borderColor: 'var(--color-info)', color: 'var(--color-info)' }}>Attendance Dashboard</span>
+      </div>
+
       <PageHeader
         eyebrow="Self Service"
         title="My Attendance"

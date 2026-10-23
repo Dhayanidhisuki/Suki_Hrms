@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { ReportBarChart, ReportMultiLineChart } from '@/components/ui/ReportCharts';
-import { Button, KPICard, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
+import { Button, KPICard, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
@@ -179,14 +179,36 @@ function flagForDay(d: DayRow | undefined): keyof typeof FLAG_META {
   }
 }
 
+// Punch times are stored as the workplace's (India) wall-clock digits in a UTC
+// field — 09:35Z means 9:35 AM — so they are read with timeZone: 'UTC', exactly
+// as Daily Attendance and the ESS Attendance page do. Converting to
+// 'Asia/Kolkata' would add 5:30 (9:35 AM -> 3:05 PM).
 const fmtTime = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : '-';
+  iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'UTC' }) : '-';
 
 const fmtTimeSecs = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : null;
+  iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'UTC' }) : null;
 
 const fmtDate = (iso: string | null | undefined, opts?: Intl.DateTimeFormatOptions) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit', timeZone: 'UTC', ...opts }) : '-';
+
+/** Heading for a flag-summary period: a week is "7 Sep – 13 Sep 2026", a month "September 2026", a year "2026". */
+function periodTitle(range: 'week' | 'month' | 'year', sort: string | undefined, label: string | undefined): string {
+  if (!sort) return label ?? '';
+  if (range === 'week') {
+    const start = new Date(`${sort}T00:00:00Z`);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 6);
+    const f = (d: Date, withYear: boolean) =>
+      d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+    return `${f(start, false)} – ${f(end, true)}`;
+  }
+  if (range === 'month') {
+    const [y, m] = sort.split('-').map(Number);
+    return `${MONTH_NAMES[m - 1]} ${y}`;
+  }
+  return sort;
+}
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -231,6 +253,8 @@ export default function EssDashboardPage() {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [entryTab, setEntryTab] = useState<'missing' | 'absent'>('missing');
+  const [selectedDay, setSelectedDay] = useState<{ day: number; record: DayRow | null } | null>(null);
+  const [selectedPeriod, setSelectedPeriod] = useState<number | null>(null);
   const [reqTab, setReqTab] = useState<'requests' | 'approvals'>('requests');
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [announcementsUnread, setAnnouncementsUnread] = useState(0);
@@ -281,6 +305,20 @@ export default function EssDashboardPage() {
     return () => { cancelled = true; };
   }, [toast]);
 
+  // The Mis-Punch page is blocked (server redirects to the dashboard) while its
+  // approval flow is on Hold, so only offer the fix links when it is reachable.
+  const [misPunchOpen, setMisPunchOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/approvals/flow-access')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { hidden?: string[] } | null) => {
+        if (!cancelled && json) setMisPunchOpen(!(json.hidden ?? []).some((p) => p === '/ess/mis-punch' || p.startsWith('/ess/mis-punch/')));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
   const chartData = useMemo(() => {
@@ -296,6 +334,8 @@ export default function EssDashboardPage() {
         hours: Math.round((minutes / 60) * 100) / 100,
         flag,
         status: row?.status ?? 'No record',
+        // Full row for the click-through dialog (absent on days with no record).
+        record: row ?? null,
         // The bar's colour IS the attendance flag, so it travels with the row
         // rather than being looked up again at render time.
         color: FLAG_META[flag].color,
@@ -308,7 +348,31 @@ export default function EssDashboardPage() {
 
   /** One line per attendance status across the chosen period buckets. */
   const flagSeries = useMemo(() => {
-    const buckets = (flagData?.buckets ?? []).filter((b) => b.g === flagRange);
+    type Bucket = { g: string; label: string; sort: string; status: string; count: number };
+    let buckets: Bucket[];
+    if (flagRange === 'week') {
+      // Weeks of the selected month, counted from that month's own daily rows
+      // (the flag API only carries the latest 12 weeks, so older months would
+      // come back empty). A week that straddles a month edge only counts the
+      // days that fall inside the selected month.
+      const acc = new Map<string, Bucket>();
+      for (const d of data?.month.days ?? []) {
+        const day = new Date(d.date);
+        const monday = new Date(day);
+        monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+        const sort = monday.toISOString().slice(0, 10);
+        const key = `${sort}|${d.status}`;
+        const b = acc.get(key) ?? { g: 'week', label: `${monday.getUTCDate()} ${MONTH_NAMES[monday.getUTCMonth()].slice(0, 3)}`, sort, status: d.status, count: 0 };
+        b.count += 1;
+        acc.set(key, b);
+      }
+      buckets = Array.from(acc.values());
+    } else if (flagRange === 'month') {
+      // Months of the selected year.
+      buckets = (flagData?.buckets ?? []).filter((b) => b.g === 'month' && b.sort.startsWith(`${year}-`));
+    } else {
+      buckets = (flagData?.buckets ?? []).filter((b) => b.g === 'year');
+    }
     const columns = Array.from(new Set(buckets.map((b) => b.sort)))
       .sort()
       .map((sort) => ({ sort, label: buckets.find((b) => b.sort === sort)?.label ?? sort }));
@@ -324,6 +388,7 @@ export default function EssDashboardPage() {
 
     return {
       columns: columns.map((c) => c.label),
+      sorts: columns.map((c) => c.sort),
       series: Array.from(byStatus.entries())
         // A status the employee never had would be a flat zero line; drop it
         // rather than crowd the legend with it.
@@ -335,7 +400,7 @@ export default function EssDashboardPage() {
         }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     };
-  }, [flagData, flagRange]);
+  }, [flagData, flagRange, data, year]);
 
   // Full-month lists drive the counts; only the display list is cut to 8.
   const allMissingEntries = useMemo(
@@ -399,14 +464,31 @@ export default function EssDashboardPage() {
   const muted = { color: 'var(--text-muted)' };
   const fg = { color: 'var(--text-primary)' };
 
-  const prevMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  const monthOptions = [
-    { value: `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}`, label: 'Current Month' },
-    { value: `${prevMonth.getUTCFullYear()}-${prevMonth.getUTCMonth() + 1}`, label: 'Last Month' },
-  ];
-
-  const managerMonthOptions = MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }));
+  const monthOptions = MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }));
   const yearOptions = Array.from({ length: 5 }, (_, i) => now.getUTCFullYear() - i).map((y) => ({ value: y, label: String(y) }));
+
+  // Month and year are picked separately; the same pair drives both cards that
+  // show it, since the whole dashboard follows one selected month.
+  const monthYearSelects = (
+    <>
+      <div className="w-36">
+        <SearchableSelect
+          value={month}
+          options={monthOptions}
+          onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+          placeholder="Month"
+        />
+      </div>
+      <div className="w-28">
+        <SearchableSelect
+          value={year}
+          options={yearOptions}
+          onChange={(v) => { if (v !== '') setYear(Number(v)); }}
+          placeholder="Year"
+        />
+      </div>
+    </>
+  );
 
   return (
     <div className="space-y-5">
@@ -501,17 +583,6 @@ export default function EssDashboardPage() {
               <span className="rounded-full border px-3 py-1 text-xs font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
                 {profile?.name} {profile?.employeeCode}
               </span>
-              <div className="w-44">
-                <SearchableSelect
-                  value={metric}
-                  options={[
-                    { value: 'worked', label: 'Total Worked Hours' },
-                    { value: 'ot', label: 'OT Hours' },
-                  ]}
-                  onChange={(v) => { if (v !== '') setMetric(v as 'worked' | 'ot'); }}
-                  placeholder="Metric"
-                />
-              </div>
               <div className="inline-flex rounded-full border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                 {(['week', 'month', 'year'] as const).map((r) => (
                   <button
@@ -529,39 +600,7 @@ export default function EssDashboardPage() {
                   </button>
                 ))}
               </div>
-              {isManager ? (
-                <>
-                  <div className="w-36">
-                    <SearchableSelect
-                      value={month}
-                      options={managerMonthOptions}
-                      onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
-                      placeholder="Month"
-                    />
-                  </div>
-                  <div className="w-28">
-                    <SearchableSelect
-                      value={year}
-                      options={yearOptions}
-                      onChange={(v) => { if (v !== '') setYear(Number(v)); }}
-                      placeholder="Year"
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="w-36">
-                  <SearchableSelect
-                    value={`${year}-${month}`}
-                    options={monthOptions}
-                    onChange={(v) => {
-                      if (v === '') return;
-                      const [y, m] = String(v).split('-').map(Number);
-                      setYear(y); setMonth(m);
-                    }}
-                    placeholder="Month"
-                  />
-                </div>
-              )}
+              {monthYearSelects}
             </>
           }
         >
@@ -575,10 +614,44 @@ export default function EssDashboardPage() {
               series={flagSeries.series}
               valueFormatter={(v) => `${v} day${v === 1 ? '' : 's'}`}
               filled={isManager}
+              onPointClick={setSelectedPeriod}
+              legendToggle
             />
           </div>
         </SectionCard>
       </div>
+
+      <OverlayModal
+        open={selectedPeriod !== null}
+        onClose={() => setSelectedPeriod(null)}
+        size="md"
+        title={selectedPeriod !== null ? periodTitle(flagRange, flagSeries.sorts[selectedPeriod], flagSeries.columns[selectedPeriod]) : ''}
+        subtitle="Attendance days by status"
+      >
+        {selectedPeriod !== null && (() => {
+          const rows = flagSeries.series.map((s) => ({ name: s.name, color: s.color, days: s.values[selectedPeriod] ?? 0 }));
+          const total = rows.reduce((sum, r) => sum + r.days, 0);
+          return (
+            <div className="pb-6">
+              <dl className="divide-y text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                {rows.map((r) => (
+                  <div key={r.name} className="flex items-center justify-between py-2" style={{ borderColor: 'var(--border-main)' }}>
+                    <dt className="flex items-center gap-2" style={fg}>
+                      <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: r.color }} />
+                      {r.name}
+                    </dt>
+                    <dd className="font-medium" style={fg}>{r.days} day{r.days === 1 ? '' : 's'}</dd>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between py-2 font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                  <dt>Total</dt>
+                  <dd>{total} day{total === 1 ? '' : 's'}</dd>
+                </div>
+              </dl>
+            </div>
+          );
+        })()}
+      </OverlayModal>
 
       {/* Daily worked / OT hours — kept from the original card, which the flag
           summary above replaced. */}
@@ -590,9 +663,22 @@ export default function EssDashboardPage() {
           </span>
         }
         actions={
-          <span className="text-[11px] font-medium" style={muted}>
-            {MONTH_NAMES[month - 1]} {year}
-          </span>
+          <>
+            <div className="w-44">
+              <SearchableSelect
+                value={metric}
+                options={[
+                  { value: 'worked', label: 'Total Worked Hours' },
+                  { value: 'ot', label: 'OT Hours' },
+                ]}
+                onChange={(v) => { if (v !== '') setMetric(v as 'worked' | 'ot'); }}
+                placeholder="Metric"
+              />
+            </div>
+            <span className="text-[11px] font-medium" style={muted}>
+              {MONTH_NAMES[month - 1]} {year}
+            </span>
+          </>
         }
       >
         <div className="mt-2 transition-opacity" style={{ height: 220, opacity: refreshing || loading ? 0.45 : 1 }}>
@@ -609,9 +695,54 @@ export default function EssDashboardPage() {
             xTickAngle={-45}
             xTickHeight={48}
             xTickFontSize={9}
+            onBarClick={(row, i) => setSelectedDay({ day: i + 1, record: (row as { record: DayRow | null }).record })}
           />
         </div>
       </SectionCard>
+
+      <OverlayModal
+        open={selectedDay !== null}
+        onClose={() => setSelectedDay(null)}
+        size="md"
+        title={selectedDay ? `${selectedDay.day} ${MONTH_NAMES[month - 1]} ${year}` : ''}
+        subtitle="Attendance for the day"
+      >
+        {selectedDay && (() => {
+          const r = selectedDay.record;
+          const flag = flagForDay(r ?? undefined);
+          const rows: [string, string][] = r
+            ? [
+                ['In', fmtTime(r.inTime)],
+                ['Out', fmtTime(r.outTime)],
+                ['Worked', hrs(r.workingMinutes / 60)],
+                ['Shift', r.shiftMaster ? `${r.shiftMaster.name} (${r.shiftMaster.code})` : '-'],
+                ['Late by', r.lateMinutes ? `${r.lateMinutes} min` : '-'],
+                ['Early out', r.earlyOutMinutes ? `${r.earlyOutMinutes} min` : '-'],
+                ['OT', hrs((r.otMinutesApproved ?? r.otMinutesCalculated ?? 0) / 60) + (r.otApprovalStatus ? ` · ${r.otApprovalStatus}` : '')],
+              ]
+            : [];
+          return (
+            <div className="pb-6">
+              <div className="mb-4 flex items-center gap-2 text-sm font-semibold" style={fg}>
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: FLAG_META[flag].color }} />
+                {r?.requestLabel ?? FLAG_META[flag].label}
+              </div>
+              {r ? (
+                <dl className="divide-y text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                  {rows.map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between py-2" style={{ borderColor: 'var(--border-main)' }}>
+                      <dt style={muted}>{k}</dt>
+                      <dd className="font-medium" style={fg}>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="text-sm" style={muted}>No attendance record for this day.</p>
+              )}
+            </div>
+          );
+        })()}
+      </OverlayModal>
 
       {/* Row 2: today attendance | entries tabs | leave donuts | requests */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
@@ -619,7 +750,7 @@ export default function EssDashboardPage() {
         <SectionCard title="Attendance">
           <div className="mt-4 flex flex-col items-center text-center">
             <span className="rounded-md border px-2.5 py-1 text-[11px]" style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}>
-              {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+              {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
             </span>
             {signedInAt ? (
               <>
@@ -633,9 +764,9 @@ export default function EssDashboardPage() {
                 <p className="mt-1 text-2xl font-extrabold tracking-tight" style={fg}>--:--:--</p>
               </>
             )}
-            {today?.status === 'MissingPunch' ? (
+            {today?.status === 'MissingPunch' && misPunchOpen ? (
               <Link
-                href="/ess/mis-punch"
+                href={today?.date ? `/ess/mis-punch?date=${today.date.slice(0, 10)}` : '/ess/mis-punch'}
                 className="mt-5 w-full rounded-xl py-2.5 text-center text-sm font-semibold text-white"
                 style={{ background: 'var(--color-info)' }}
               >
@@ -681,12 +812,23 @@ export default function EssDashboardPage() {
                   <td className="py-2">{fmtTime(d.inTime)}</td>
                   <td className="py-2">{fmtTime(d.outTime)}</td>
                   <td className="py-2">
-                    <span
-                      className="font-medium"
-                      style={{ color: entryTab === 'missing' ? '#ec4899' : d.requestLabel ? 'var(--color-info)' : '#ef5a3c' }}
-                    >
-                      {entryTab === 'missing' ? 'Missing' : d.requestLabel ?? d.status}
-                    </span>
+                    {entryTab === 'missing' && misPunchOpen ? (
+                      <Link
+                        href={`/ess/mis-punch?date=${d.date.slice(0, 10)}`}
+                        className="font-medium underline-offset-2 hover:underline"
+                        style={{ color: '#ec4899' }}
+                        title="Request a mis-punch correction for this day"
+                      >
+                        Missing · Fix →
+                      </Link>
+                    ) : (
+                      <span
+                        className="font-medium"
+                        style={{ color: entryTab === 'missing' ? '#ec4899' : d.requestLabel ? 'var(--color-info)' : '#ef5a3c' }}
+                      >
+                        {entryTab === 'missing' ? 'Missing' : d.requestLabel ?? d.status}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -961,7 +1103,10 @@ export default function EssDashboardPage() {
       {/* Row 3: attendance summary | payslip | quick access */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {/* Attendance summary */}
-        <SectionCard title={`Attendance Summary · ${MONTH_NAMES[month - 1].slice(0, 3)} ${year}`}>
+        <SectionCard
+          title="Attendance Summary"
+          actions={monthYearSelects}
+        >
           <div className="grid grid-cols-3 gap-3">
             <KPICard label="Present" value={presentDays} tone="success" icon={<Icon name="check" />} />
             <KPICard label="Absent" value={absentDays} subtitle={lopDays > 0 ? `+ ${lopDays} LOP` : undefined} tone="danger" icon={<Icon name="close" />} />

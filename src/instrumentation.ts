@@ -47,4 +47,9 @@ export async function register() {
   // Interview / offer / joining reminders and offer expiry (set RECRUITMENT_SCHEDULER=off to disable).
   const { startRecruitmentScheduler } = await import('./lib/recruitment/reminders');
   startRecruitmentScheduler();
+
+  // Monthly leave credit (and the lapse / lapsed-leave payout that goes with
+  // it) runs by itself — HR only needs the manual button for a catch-up.
+  const { startLeaveCreditScheduler } = await import('./lib/leaveCreditScheduler');
+  startLeaveCreditScheduler();
 }

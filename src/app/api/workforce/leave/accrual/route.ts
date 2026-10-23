@@ -12,7 +12,12 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { runAnnualLeaveCredit } from '@/lib/leaveAccrual';
 
-const bodySchema = z.object({ year: z.number().int().min(2000).max(2100) });
+const bodySchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  // Monthly / quarterly leave types are credited for the periods started
+  // through this month; omitted = through today's month (whole year if past).
+  month: z.number().int().min(1).max(12).optional(),
+});
 
 export async function POST(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.leave.edit');
@@ -25,6 +30,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const result = await runAnnualLeaveCredit(scope.companyId, parsed.data.year);
+  const result = await runAnnualLeaveCredit(scope.companyId, parsed.data.year, parsed.data.month);
   return NextResponse.json(result);
 }

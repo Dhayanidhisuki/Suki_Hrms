@@ -9,7 +9,7 @@
 
 'use client';
 
-import { Suspense, useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -84,6 +84,9 @@ function toTimeInput(iso: string | null): string {
 function MisPunchRequestsPageInner() {
   const searchParams = useSearchParams();
   const openId = Number(searchParams.get('open')) || undefined;
+  // ?date=YYYY-MM-DD (from the dashboard's Missing Entry list) opens the form on that day.
+  const dateParam = searchParams.get('date');
+  const initialDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : undefined;
   const [records, setRecords] = useState<MispunchRow[]>([]);
   const [policy, setPolicy] = useState<MispunchPolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -112,6 +115,17 @@ function MisPunchRequestsPageInner() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (initialDate) setModalOpen(true);
+  }, [initialDate]);
+
+  // A day already awaiting a decision can't be requested again.
+  const blockedDates = useMemo(
+    () => new Set(records.filter((r) => r.status === 'pending_manager' || r.status === 'pending_hr').map((r) => r.date.slice(0, 10))),
+    [records],
+  );
 
   const handleSubmit = async (form: { date: string; inTime: string; outTime: string; outNextDay: boolean; reason: string }) => {
     const res = await fetch('/api/workforce/mispunch', {
@@ -223,7 +237,7 @@ function MisPunchRequestsPageInner() {
         />
       </div>
 
-      <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} />
+      <MisPunchModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleSubmit} maxBackdateDays={policy?.maxBackdateDays ?? 60} initialDate={initialDate} blockedDates={blockedDates} />
 
       <ConfirmDialog
         isOpen={withdrawId !== null}
@@ -247,16 +261,131 @@ export default function MisPunchRequestsPage() {
 
 const EMPTY_FORM = { date: '', inTime: '', outTime: '', outNextDay: false, reason: '' };
 
+const CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const CAL_WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+/** A day needing a correction: no punch pair recorded, whatever the status label says. */
+function needsCorrection(d: RecordedDay): boolean {
+  return d.status === 'MissingPunch' || (d.status === 'Present' && (!d.inTime || !d.outTime));
+}
+
+/**
+ * Month calendar where only days with a missing punch can be picked — a native
+ * date input can't grey out arbitrary days. Days are read per visible month
+ * from the same attendance feed the form uses for the recorded punches.
+ */
+function MisPunchDayCalendar({
+  value,
+  onPick,
+  maxBackdateDays,
+  blockedDates,
+  startDate,
+}: {
+  value: string;
+  onPick: (date: string) => void;
+  maxBackdateDays: number;
+  blockedDates: Set<string>;
+  startDate?: string;
+}) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const seed = startDate ?? value ?? todayIso;
+  const [view, setView] = useState(() => {
+    const [y, m] = (seed || todayIso).split('-').map(Number);
+    return { year: y, month: m - 1 };
+  });
+  const [missingByMonth, setMissingByMonth] = useState<Record<string, Set<string>>>({});
+  const [loading, setLoading] = useState(false);
+  const toast = useToast();
+  const monthKeyStr = `${view.year}-${String(view.month + 1).padStart(2, '0')}`;
+
+  useEffect(() => {
+    if (missingByMonth[monthKeyStr]) return;
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoading(true);
+    fetch(`/api/workforce/my-attendance?year=${view.year}&month=${view.month + 1}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Could not load your attendance');
+        const json: { data: RecordedDay[] } = await res.json();
+        if (cancelled) return;
+        const days = new Set((json.data ?? []).filter(needsCorrection).map((d) => d.date.slice(0, 10)));
+        setMissingByMonth((prev) => ({ ...prev, [monthKeyStr]: days }));
+      })
+      .catch((err) => { if (!cancelled) toast.error(err instanceof Error ? err.message : 'Could not load your attendance'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [monthKeyStr, view.year, view.month, missingByMonth, toast]);
+
+  const missing = missingByMonth[monthKeyStr];
+  const firstDow = new Date(Date.UTC(view.year, view.month, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(view.year, view.month + 1, 0)).getUTCDate();
+  const cells: (number | null)[] = [...Array(firstDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  const todayUtc = Date.UTC(Number(todayIso.slice(0, 4)), Number(todayIso.slice(5, 7)) - 1, Number(todayIso.slice(8, 10)));
+  const shift = (delta: number) =>
+    setView((v) => {
+      const m = v.month + delta;
+      return { year: v.year + Math.floor(m / 12), month: ((m % 12) + 12) % 12 };
+    });
+
+  return (
+    <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" onClick={() => shift(-1)} className="h-8 w-8 rounded-full text-sm hover:opacity-70" style={{ color: 'var(--text-primary)' }} aria-label="Previous month">‹</button>
+        <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{CAL_MONTHS[view.month]} {view.year}</span>
+        <button type="button" onClick={() => shift(1)} className="h-8 w-8 rounded-full text-sm hover:opacity-70" style={{ color: 'var(--text-primary)' }} aria-label="Next month">›</button>
+      </div>
+      <div className="grid grid-cols-7 gap-y-1 text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        {CAL_WEEKDAYS.map((w) => <div key={w}>{w}</div>)}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-y-1 text-center" style={{ opacity: loading ? 0.5 : 1 }}>
+        {cells.map((day, idx) => {
+          if (day === null) return <div key={`e${idx}`} />;
+          const dateStr = `${monthKeyStr}-${String(day).padStart(2, '0')}`;
+          const daysBack = Math.round((todayUtc - Date.UTC(view.year, view.month, day)) / 86_400_000);
+          const eligible = !!missing?.has(dateStr) && daysBack >= 0 && daysBack <= maxBackdateDays && !blockedDates.has(dateStr);
+          const selected = dateStr === value;
+          return (
+            <button
+              key={dateStr}
+              type="button"
+              disabled={!eligible}
+              onClick={() => onPick(dateStr)}
+              title={blockedDates.has(dateStr) ? 'A request for this day is already pending' : eligible ? 'Missing punch' : undefined}
+              className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-medium transition disabled:cursor-default disabled:opacity-30"
+              style={{
+                backgroundColor: selected ? 'var(--color-info)' : 'transparent',
+                color: selected ? '#fff' : 'var(--text-primary)',
+                boxShadow: eligible && !selected ? 'inset 0 0 0 1.5px #ec4899' : undefined,
+              }}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+      {missing && missing.size === 0 && (
+        <p className="mt-2 text-center text-xs" style={{ color: 'var(--text-muted)' }}>No missing punches in this month.</p>
+      )}
+    </div>
+  );
+}
+
 function MisPunchModal({
   isOpen,
   onClose,
   onSubmit,
   maxBackdateDays,
+  initialDate,
+  blockedDates,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (form: typeof EMPTY_FORM) => Promise<void>;
   maxBackdateDays: number;
+  /** YYYY-MM-DD days that already have a request awaiting a decision. */
+  blockedDates: Set<string>;
+  /** YYYY-MM-DD to pre-select when the form opens. */
+  initialDate?: string;
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [recorded, setRecorded] = useState<RecordedDay | null>(null);
@@ -265,19 +394,10 @@ function MisPunchModal({
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
 
-  useEffect(() => {
-    if (isOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setForm(EMPTY_FORM);
-      setRecorded(null);
-      setLookedUp(false);
-    }
-  }, [isOpen]);
-
   // Picking a date pulls that day's recorded punches and seeds the time inputs,
   // so the employee only edits the punch that is actually wrong.
-  const pickDate = async (date: string) => {
-    setForm({ ...form, date, inTime: '', outTime: '', outNextDay: false });
+  const pickDate = useCallback(async (date: string) => {
+    setForm((prev) => ({ ...prev, date, inTime: '', outTime: '', outNextDay: false }));
     setRecorded(null);
     setLookedUp(false);
     if (!date) return;
@@ -303,7 +423,18 @@ function MisPunchModal({
     } finally {
       setLookingUp(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    if (isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setForm(EMPTY_FORM);
+      setRecorded(null);
+      setLookedUp(false);
+      // Opened from a dashboard link for a specific day: start on that day.
+      if (initialDate) void pickDate(initialDate);
+    }
+  }, [isOpen, initialDate, pickDate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -371,15 +502,15 @@ function MisPunchModal({
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
             Date <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
-          <input
-            type="date"
+          <MisPunchDayCalendar
             value={form.date}
-            onChange={(e) => pickDate(e.target.value)}
-            required
-            className="form-control"
+            onPick={pickDate}
+            maxBackdateDays={maxBackdateDays}
+            blockedDates={blockedDates}
+            startDate={initialDate}
           />
           <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-            Corrections can be requested up to {maxBackdateDays} days back.
+            Only days with a missing punch can be picked, up to {maxBackdateDays} days back.
           </p>
         </div>
 

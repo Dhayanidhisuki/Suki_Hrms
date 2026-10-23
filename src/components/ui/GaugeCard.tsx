@@ -13,7 +13,13 @@ export default function GaugeCard({
   deltaPct,
   deltaCaption = 'vs last year',
   tone,
+  display,
+  caption = 'Remaining',
 }: {
+  /** Replaces the number in the ring, e.g. "∞" for a leave type with no limit. */
+  display?: string;
+  /** Small line above the label — "Remaining" unless the card is not a balance. */
+  caption?: string;
   label: string;
   /** Remaining/available figure shown inside the ring. */
   value: number;
@@ -34,7 +40,7 @@ export default function GaugeCard({
   return (
     <div className="flex items-center justify-between gap-4 rounded-2xl p-5 text-white" style={{ backgroundColor: tone }}>
       <div className="min-w-0">
-        <p className="text-xs font-medium opacity-80">Remaining</p>
+        <p className="text-xs font-medium opacity-80">{caption}</p>
         <p className="truncate text-2xl font-bold leading-tight">{label}</p>
         {deltaPct !== null && (
           <p className="mt-1.5 text-xs font-semibold" style={{ color: deltaPct >= 0 ? '#bbf7d0' : '#fecaca' }}>
@@ -59,7 +65,7 @@ export default function GaugeCard({
           />
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-xl font-bold tabular-nums">{value}</span>
+          <span className="text-xl font-bold tabular-nums">{display ?? value}</span>
         </div>
       </div>
     </div>

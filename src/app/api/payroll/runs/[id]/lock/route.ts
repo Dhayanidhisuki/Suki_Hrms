@@ -14,6 +14,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
 import { archiveRunPayslips } from '@/lib/payroll/payslip-pdf';
+import { markLapsedLeavePayPaid } from '@/lib/lapsedLeavePay';
 
 export async function POST(
   request: NextRequest,
@@ -57,6 +58,9 @@ export async function POST(
     }),
   ]);
 
+  // Lapsed-leave payouts attached to this run are paid now that it is final.
+  const lapsePaid = await markLapsedLeavePayPaid(runId);
+
   // File the payslips, but never fail the lock over it — the run is already
   // locked, and archiving is idempotent, so a failure here can be retried via
   // POST /api/payroll/runs/[id]/archive-payslips without side effects.
@@ -70,5 +74,5 @@ export async function POST(
     console.error('[payroll/lock] payslip archival failed', err);
   }
 
-  return NextResponse.json({ ...updated, attendanceFrozen: frozen.count, payslips, payslipError });
+  return NextResponse.json({ ...updated, attendanceFrozen: frozen.count, lapsedLeavePayPaid: lapsePaid, payslips, payslipError });
 }
