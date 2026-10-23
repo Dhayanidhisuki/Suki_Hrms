@@ -7,8 +7,8 @@
 --
 -- Apply with: node scripts/apply-migration.mjs 20261023100000_mail_settings --apply
 
+-- One statement (the apply script splits on semicolons): no BEGIN / END block.
 IF OBJECT_ID('dbo.MailSettings', 'U') IS NULL
-BEGIN
     CREATE TABLE [dbo].[MailSettings] (
         [id] INT IDENTITY(1,1) NOT NULL,
         [companyId] INT NOT NULL,
@@ -34,4 +34,3 @@ BEGIN
         CONSTRAINT [MailSettings_pkey] PRIMARY KEY CLUSTERED ([id]),
         CONSTRAINT [MailSettings_companyId_key] UNIQUE NONCLUSTERED ([companyId])
     );
-END
