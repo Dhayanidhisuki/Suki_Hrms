@@ -31,6 +31,7 @@ import {
   type FieldDef,
 } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
+import { buildMyLeavePayload, workedDateFromReason } from '@/lib/essLeavePayload';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -213,21 +214,13 @@ function EssLeavePageInner() {
   }
 
   const applyForLeave = async (values: Record<string, string | number | boolean>) => {
-    const leaveMasterId = String(values.leaveMasterId);
-    const isHalfDay = Boolean(values.isHalfDay);
-    const fromDate = String(values.fromDate);
-    const toDate = isHalfDay ? fromDate : String(values.toDate);
+    // Comp-Off dates live in the calendar dialog's state, not in `values`.
+    const payload = buildMyLeavePayload(values, { typeId: compOffTypeId, workedDate: compOffWorkedDate, leaveDate: compOffLeaveDate });
 
     const res = await fetch('/api/workforce/my-leave', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        leaveMasterId,
-        fromDate,
-        toDate,
-        isHalfDay,
-        reason: values.reason || null,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -367,7 +360,8 @@ function EssLeavePageInner() {
       type: 'checkbox',
       showIf: (v) => !isManagerCompOff(v),
     },
-    { name: 'reason', label: 'Reason', type: 'textarea' },
+    // Comp-Off's reason is the worked day, set from the calendar dialog.
+    { name: 'reason', label: 'Reason', type: 'textarea', showIf: (v) => !isManagerCompOff(v) },
   ];
 
   const inputClass =
@@ -395,7 +389,20 @@ function EssLeavePageInner() {
     {
       key: 'date',
       label: 'Date',
-      render: (r) => `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`,
+      render: (r) => {
+        const worked = r.leaveMaster.code === 'COMPOFF' ? workedDateFromReason(r.reason) : null;
+        // Comp-Off: show the day worked and the day the leave is taken, not
+        // just the leave day.
+        if (worked) {
+          return (
+            <div className="space-y-0.5 leading-tight">
+              <div><span style={{ color: 'var(--text-muted)' }}>Worked: </span>{formatDate(worked)}</div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Leave: </span>{formatDate(r.fromDate)}{r.toDate !== r.fromDate ? ` – ${formatDate(r.toDate)}` : ''}</div>
+            </div>
+          );
+        }
+        return `${formatDate(r.fromDate)} – ${formatDate(r.toDate)}`;
+      },
     },
     { key: 'to', label: 'Approver', render: () => reportingManagerName ?? '—' },
     {
