@@ -25,7 +25,9 @@ describe('mail config', () => {
 
   it('refuses a stored password it cannot decrypt (never sends unauthenticated)', async () => {
     const { configFromRow } = await import('./mailConfig');
-    const row = { provider: 'SMTP', smtpHost: 'mail.x.com', smtpUser: 'u', smtpPasswordEnc: 'bm90LWEtdmFsaWQtY2lwaGVydGV4dC1hdC1hbGwtMTIzNDU2Nzg5MA==' } as never;
+    // Not ciphertext of ours: built at runtime so no secret-looking literal sits in the source.
+    const notCiphertext = Buffer.from('this is not valid ciphertext, only filler bytes').toString('base64');
+    const row = { provider: 'SMTP', smtpHost: 'mail.x.com', smtpUser: 'u', smtpPasswordEnc: notCiphertext } as never;
     expect(configFromRow(row)).toBeNull();
   });
 
