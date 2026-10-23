@@ -43,7 +43,27 @@ templates into the Email Template master so HR can edit the wording.
 ## Known limits
 
 - The Approval Matrix has no per-person identifier for `Role` / `Position` approvers; those (and the no-rule fallback) can be decided by any approver other than the requester. Use `Employee` rules for named approvers.
+  Since 2026-10-22 (follow-up) such steps are shown and emailed as the **general approver pool** — active HR Admin / Company Admin users of the company plus super admins, never the requester (`lib/recruitment/approval-notify.ts`). The requisition list shows "Level n of m · with <approver>", the Submit dialog previews who the request will go to (`GET /api/recruitment/requisitions/:id/approval-preview`) and warns when no rule matches, approvers are emailed when a level opens, and the requester is emailed when the chain ends. These mails are not written to CommunicationLog (it is candidate-keyed) and are skipped, with a console warning, when no mail server is configured.
 - Escalation days are shown as an overdue date; nothing is escalated automatically.
 - Candidate-portal document uploads still record metadata only (no stored file), so they cannot be verified.
 - `/api/recruitment/*` is gated by the `masters`/`employee` module only; there are no Recruiter / Interviewer / Verifier roles yet.
+  Interviewers are the exception (follow-up, 2026-10-22): any signed-in employee can open **Services → My Interviews** (`/ess/my-interviews`, shown only once an interview is assigned to them). `proxy.ts` lets a login without HR permission reach just `GET /api/recruitment/interview-schedules` and `GET|POST …/:id/evaluate`, tags the request `x-interviewer-only`, and those handlers then show only interviews assigned to the signed-in employee (only the assigned interviewer can submit, as before). Creating schedules and every other recruitment API stay HR-only. The interviewer also gets an in-app notification (assigned / rescheduled / reminder / evaluation pending) that links to the page. The interviewer of a schedule cannot yet be changed from the UI (the update API ignores `interviewerId`).
 - Offer PDF attachment needs the OFFER_LETTER document template file to exist on the server (or the template deactivated to use the built-in layout).
+
+## Offer → Appointment → Joining hardening (2026-10-23)
+
+- **Status flow** (`lib/recruitment/status-flow.ts`): offer and appointment PATCH accept only valid moves (no Draft → Accepted, no Accepted → Draft); unknown statuses are rejected. Candidate 360's manual stage picker can no longer set selection / offer / appointment / joining / employee stages, or touch a converted candidate.
+- **Appointment order**: needs an accepted offer of that candidate, one live order per candidate; the number is claimed with a retry on collision. **Send** needs the PDF, emails it (new `Appointment Order` event, default template built in) and marks Sent only if the mail went out (`skipEmail` records a hand-over). Decline only rolls the candidate back while they are still at an appointment stage. Only Draft / Generated orders (and Draft offers) can be deleted; deleting resets the candidate stage.
+- **Joining**: initiating needs an accepted offer (linked automatically) and, if appointment orders exist, an accepted one. Approval records the approver, needs a reason to reject, is limited to the Joining Approval Matrix approvers (any approver when no rule applies; super admin always), and sets `Joining Approved` — `Joined` is set only by push-to-employee. Not a multi-level chain: any listed approver can decide.
+- **Push to Employee** takes the company from the session (no Company ID field), requires an approved joining that belongs to the candidate, and falls back to the candidate's accepted offer for joinings created before the offer was linked.
+- **Letters**: new placeholders `{{Employment Type}}`, `{{Probation Period}}`, `{{Reporting Manager}}`, `{{Work Location}}`, `{{Offer Valid Until}}`; the built-in layout prints the offer's own probation instead of a fixed six months.
+- **Reminders** use a window (offer in its last day, joining within N days) so a missed hourly run no longer skips them.
+- Offer Letter Templates master is a scope record (department / designation / type) with no body — the letter format comes only from Admin → Document Templates.
+
+## Mail server setup (2026-10-23)
+
+- **Admin → Email Configuration → Mail Server**: choose SMTP or Microsoft 365, save, and **Send test email**. Recruitment's offer / appointment / interview / joining emails (and every other module's mail) go out through it. Secrets are stored encrypted with `ENCRYPTION_KEY` and never shown again (blank = keep).
+- Resolution order: the saved settings, else `SMTP_*` / `MS365_*` from the environment (unchanged), else "not configured". A saved password that can no longer be decrypted (changed `ENCRYPTION_KEY`) disables the saved provider instead of sending unauthenticated.
+- Recruitment pages show a banner while mail is not set up or the last test failed (`GET /api/recruitment/mail-status`); the log reason reads "Mail server not configured — set it up in Admin → Email Configuration → Mail Server".
+- New table `MailSettings` — migration `20261023100000_mail_settings`, **not applied yet**: `node scripts/apply-migration.mjs 20261023100000_mail_settings --apply`, then `npx prisma generate`. Until it is applied the app falls back to the environment (a warning is logged).
+- This replaces the earlier rule that SMTP credentials are environment-only.

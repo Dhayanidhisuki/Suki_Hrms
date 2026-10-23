@@ -51,6 +51,11 @@ export const PLACEHOLDER_SOURCES: PlaceholderSource[] = [
   { code: 'letter.previousDepartment', label: 'Previous department', group: 'Letter', aliases: ['previous department', 'old department'] },
   { code: 'letter.transferLocation', label: 'Transfer location', group: 'Letter', aliases: ['transfer location', 'new location', 'location', 'transfer to'] },
   { code: 'letter.internshipPeriod', label: 'Internship period', group: 'Letter', aliases: ['internship period', 'internship duration', 'duration'] },
+  { code: 'letter.employmentType', label: 'Employment type', group: 'Letter', aliases: ['employment type', 'type of employment', 'nature of employment'] },
+  { code: 'letter.probation', label: 'Probation period', group: 'Letter', aliases: ['probation', 'probation period', 'probation months', 'probation duration'] },
+  { code: 'letter.reportingManager', label: 'Reporting manager', group: 'Letter', aliases: ['reporting manager', 'reports to', 'reporting to', 'manager'] },
+  { code: 'letter.workLocation', label: 'Work location / site', group: 'Letter', aliases: ['work location', 'place of work', 'place of posting', 'site', 'posting location'] },
+  { code: 'letter.validUntil', label: 'Offer valid until', group: 'Letter', aliases: ['offer valid until', 'valid until', 'offer validity', 'offer expiry', 'offer expiry date', 'valid till'] },
   { code: 'letter.body', label: 'Letter text (standard wording)', group: 'Letter', aliases: ['body', 'letter body', 'content'] },
 
   // Aliases follow the reference payslip template's placeholder names

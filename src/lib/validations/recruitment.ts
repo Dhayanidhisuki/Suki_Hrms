@@ -139,11 +139,13 @@ export const interviewPanelSchema = z.object({
 });
 
 export const interviewProcessSchema = z.object({
+  /** Typed by the user; required when a process is created (the route enforces that). */
+  processCode: z.string().trim().min(1).max(30).optional(),
   processName: z.string().min(1).max(200),
   departmentId: z.coerce.number().int().positive(),
   designationId: z.coerce.number().int().positive(),
   employmentType: z.string().max(30).optional().nullable(),
-  effectiveFrom: z.coerce.date().optional(),
+  effectiveFrom: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.date().optional()),
   status: z.string().max(20).default('Active'),
   isActive: z.boolean().default(true),
 });
@@ -192,7 +194,7 @@ export const offerTemplateSchema = z.object({
   gradeId: optionalNumber(z.coerce.number().int().positive()),
   locationId: optionalNumber(z.coerce.number().int().positive()),
   version: z.string().max(20).default('1.0'),
-  effectiveFrom: z.coerce.date().optional(),
+  effectiveFrom: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.date().optional()),
   effectiveTo: z.coerce.date().optional().nullable(),
   isActive: z.boolean().default(true),
 });
@@ -250,7 +252,7 @@ export const internshipPolicySchema = z.object({
   stipendFrequency: z.string().max(20).optional().nullable(),
   allowancesApplicable: z.boolean().default(false),
   allowanceComponents: z.string().optional().nullable(),
-  effectiveFrom: z.coerce.date().optional(),
+  effectiveFrom: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.date().optional()),
   effectiveTo: z.coerce.date().optional().nullable(),
   isActive: z.boolean().default(true),
 });
@@ -401,6 +403,8 @@ export const appointmentOrderCreateSchema = z.object({
 export const appointmentStatusSchema = z.object({
   status: z.string().min(1).max(20), // Draft | Generated | Sent | Accepted | Declined | Expired | Closed
   remarks: z.string().max(500).optional().nullable(),
+  /** Sent only: record the order as handed over without emailing it. */
+  skipEmail: z.boolean().optional(),
 });
 
 // ─── Candidate Joining (BRD §5.16) ─────────────────────────────────────────
@@ -441,7 +445,6 @@ export const joiningApprovalSchema = z.object({
 export const pushToEmployeeSchema = z.object({
   candidateId: z.coerce.number().int().positive(),
   joiningId: z.coerce.number().int().positive(),
-  companyId: z.coerce.number().int().positive(),
   employeeCode: z.string().optional(), // auto-generated if not provided
 });
 

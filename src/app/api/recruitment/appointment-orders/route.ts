@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { appointmentOrderCreateSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
@@ -40,6 +41,10 @@ const include = {
   offerLetter: { select: { id: true, offerNo: true, proposedSalary: true } },
 } as const;
 
+function createOrder(candidateId: number, offerLetterId: number, apptNo: string) {
+  return prisma.appointmentOrder.create({ data: { candidateId, apptNo, offerLetterId, status: 'Draft' }, include });
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const candidateId = searchParams.get('candidateId');
@@ -65,17 +70,42 @@ export async function POST(request: NextRequest) {
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
-  const apptNo = await allocateApptNo();
-
-  const record = await prisma.appointmentOrder.create({
-    data: {
-      candidateId: parsed.data.candidateId,
-      apptNo,
-      offerLetterId: parsed.data.offerLetterId ?? null,
-      status: 'Draft',
-    },
-    include,
+  // An appointment order follows an accepted offer — and there is one live order per candidate.
+  const offers = await prisma.offerLetter.findMany({ where: { candidateId: candidate.id }, orderBy: { createdAt: 'desc' } });
+  // "Closed" is how an accepted offer is closed off to enable joining — it still counts if it was accepted.
+  const accepted = (o: { status: string; acceptedAt: Date | null }) => o.status === 'Accepted' || (o.status === 'Closed' && o.acceptedAt != null);
+  const offer = parsed.data.offerLetterId
+    ? offers.find((o) => o.id === parsed.data.offerLetterId)
+    : offers.find(accepted);
+  if (parsed.data.offerLetterId && !offer) {
+    return NextResponse.json({ error: 'That offer letter does not belong to this candidate.' }, { status: 409 });
+  }
+  if (!offer || !accepted(offer)) {
+    return NextResponse.json(
+      { error: offer ? `Offer ${offer.offerNo} is ${offer.status} — the candidate must accept the offer before an appointment order is issued.` : 'No accepted offer on file — generate, send and get the offer accepted first.' },
+      { status: 409 },
+    );
+  }
+  const live = await prisma.appointmentOrder.findFirst({
+    where: { candidateId: candidate.id, status: { in: ['Draft', 'Generated', 'Sent', 'Accepted'] } },
+    orderBy: { createdAt: 'desc' },
   });
+  if (live) {
+    return NextResponse.json({ error: `${candidate.firstName} ${candidate.lastName} already has an appointment order (${live.apptNo}, ${live.status}). Decline or close it before issuing another.` }, { status: 409 });
+  }
+
+  // The number is allocated, then claimed by the unique apptNo — retry if two orders race for it.
+  let record: Awaited<ReturnType<typeof createOrder>> | null = null;
+  let apptNo = '';
+  for (let attempt = 0; attempt < 5 && !record; attempt += 1) {
+    apptNo = await allocateApptNo();
+    try {
+      record = await createOrder(candidate.id, offer.id, apptNo);
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    }
+  }
+  if (!record) return NextResponse.json({ error: 'Could not allocate an appointment number — try again.' }, { status: 503 });
 
   await setCandidateStatus(candidate.id, 'APPOINTMENT_DRAFT', {
     action: `Appointment order created — ${apptNo}`,

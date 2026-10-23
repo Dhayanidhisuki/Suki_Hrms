@@ -56,6 +56,10 @@ const fullInclude = {
     include: { offerTemplate: { select: { id: true, templateName: true } } },
   },
   appointmentOrders: { orderBy: { createdAt: 'desc' } },
+  otherDocuments: {
+    include: { otherDocType: { select: { id: true, docName: true } } },
+    orderBy: { createdAt: 'asc' },
+  },
   joining: true,
   internships: {
     include: {

@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getCompanyId } from '@/lib/companyScope';
 import { pushToEmployeeSchema } from '@/lib/validations/recruitment';
 import { generateEmployeeCode } from '@/lib/recruitment/employee-id-generator';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
@@ -16,6 +17,11 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
+
+  // The company is the signed-in session's — never a value typed into the request.
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const companyId = scope.companyId;
 
   const candidate = await prisma.candidate.findFirst({
     where: { id: parsed.data.candidateId, deletedAt: null },
@@ -33,17 +39,33 @@ export async function POST(request: NextRequest) {
     include: { offerLetter: true },
   });
   if (!joining) return NextResponse.json({ error: 'Joining record not found' }, { status: 404 });
+  if (joining.candidateId !== candidate.id) {
+    return NextResponse.json({ error: 'That joining record belongs to a different candidate.' }, { status: 409 });
+  }
 
   // Check if already converted
   if (candidate.convertedEmployeeId) {
     return NextResponse.json({ error: 'Candidate already converted to employee' }, { status: 400 });
+  }
+  // Conversion is the last step of the joining approval — never before it.
+  if (joining.approvalStatus !== 'Approved') {
+    return NextResponse.json({ error: `The joining is ${joining.approvalStatus.toLowerCase()} — it must be approved before the candidate is converted to an employee.` }, { status: 409 });
+  }
+
+  // Joinings created before the offer was linked: fall back to the candidate's accepted offer.
+  if (!joining.offerLetter) {
+    const accepted = await prisma.offerLetter.findFirst({
+      where: { candidateId: candidate.id, OR: [{ status: 'Accepted' }, { status: 'Closed', acceptedAt: { not: null } }] },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (accepted) joining.offerLetter = accepted;
   }
 
   // Generate employee code
   const employeeCode = parsed.data.employeeCode || await generateEmployeeCode(candidate.department?.code);
 
   // Check for duplicate employee code
-  const existing = await prisma.employee.findFirst({ where: { employeeCode, companyId: parsed.data.companyId } });
+  const existing = await prisma.employee.findFirst({ where: { employeeCode, companyId } });
   if (existing) {
     return NextResponse.json({ error: `Employee code ${employeeCode} already exists` }, { status: 400 });
   }
@@ -74,7 +96,7 @@ export async function POST(request: NextRequest) {
   const employee = await prisma.$transaction(async (tx) => {
     const emp = await tx.employee.create({
       data: {
-        companyId: parsed.data.companyId,
+        companyId,
         employeeCode,
         title: candidate.title,
         firstName: candidate.firstName,

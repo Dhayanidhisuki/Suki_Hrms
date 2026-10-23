@@ -5,9 +5,11 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useToast } from '@/components/ui';
+import { StatusBadge, statusTone, useConfirm, useToast, type BadgeTone } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import ActionChip from './ActionChip';
+import FileActions from './FileActions';
 
 interface ChecklistItem {
   id: number;
@@ -20,9 +22,11 @@ interface JoiningRow {
   actualJoiningDate: string | null;
   joiningStatus: string;
   approvalStatus: string;
-  candidate: { id: number; applicationNo: string; firstName: string; lastName: string; };
+  candidate: { id: number; applicationNo: string; firstName: string; lastName: string; convertedEmployeeId: number | null };
   offerLetter: { id: number; offerNo: string } | null;
 }
+
+interface LetterFile { key: string; label: string; status: string; url: string | null; fileName: string }
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
@@ -38,33 +42,56 @@ export default function JoiningTab() {
 
 function JoiningInner() {
   const toast = useToast();
+  const { confirm, prompt } = useConfirm();
   // Preselected when the pipeline grid hands off with ?candidateId=.
   const preselect = useCandidateIdParam();
   const { options: candidateOptions } = useCandidateOptions(preselect);
   const [selectedCandidate, setSelectedCandidate] = useState(preselect);
   const [joinings, setJoinings] = useState<JoiningRow[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
+  const [files, setFiles] = useState<LetterFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [joinForm, setJoinForm] = useState({ joiningDate: '', remarks: '' });
   const [submitting, setSubmitting] = useState(false);
   const [pushOpen, setPushOpen] = useState(false);
-  const [companyId, setCompanyId] = useState('1');
   const [employeeCode, setEmployeeCode] = useState('');
   const [pushing, setPushing] = useState(false);
 
   const fetchJoinings = useCallback(async () => {
-    if (!selectedCandidate) { setJoinings([]); setChecklist([]); return; }
+    if (!selectedCandidate) { setJoinings([]); setChecklist([]); setFiles([]); return; }
     setLoading(true);
     try {
-      const [joinRes, checkRes] = await Promise.all([
+      const base = `/api/recruitment/candidates/${selectedCandidate}`;
+      const [joinRes, checkRes, offerRes, apptRes, otherRes] = await Promise.all([
         fetch(`/api/recruitment/candidate-joinings?candidateId=${selectedCandidate}`),
-        fetch(`/api/recruitment/candidates/${selectedCandidate}/checklist`),
+        fetch(`${base}/checklist`),
+        fetch(`/api/recruitment/offer-letters?candidateId=${selectedCandidate}`),
+        fetch(`/api/recruitment/appointment-orders?candidateId=${selectedCandidate}`),
+        fetch(`${base}/other-documents`),
       ]);
       const joinJson = await joinRes.json();
       const checkJson = await checkRes.json();
+      const [offerJson, apptJson, otherJson] = await Promise.all([offerRes.json(), apptRes.json(), otherRes.json()]);
       setJoinings(joinJson.data ?? []);
       setChecklist(checkJson.data ?? []);
+      // Letters issued to the candidate and the joining documents they handed in — one place to open them.
+      const slug = (no: string) => no.replaceAll('/', '-');
+      setFiles([
+        ...(offerJson.data ?? [])
+          .filter((o: { generatedPdfUrl: string | null }) => o.generatedPdfUrl)
+          .map((o: { id: number; offerNo: string; status: string; generatedPdfUrl: string }) => ({ key: `offer-${o.id}`, label: `Offer Letter ${o.offerNo}`, status: o.status, url: o.generatedPdfUrl, fileName: `${slug(o.offerNo)}.pdf` })),
+        ...(apptJson.data ?? [])
+          .filter((a: { generatedPdfUrl: string | null }) => a.generatedPdfUrl)
+          .map((a: { id: number; apptNo: string; status: string; generatedPdfUrl: string }) => ({ key: `appt-${a.id}`, label: `Appointment Order ${a.apptNo}`, status: a.status, url: a.generatedPdfUrl, fileName: `${slug(a.apptNo)}.pdf` })),
+        ...(otherJson.data ?? []).map((d: { id: number; documentName: string; fileName: string | null; filePath: string | null; verificationStatus: string; otherDocType?: { docName: string } }) => ({
+          key: `other-${d.id}`,
+          label: d.otherDocType?.docName ?? d.documentName,
+          status: d.verificationStatus,
+          url: d.filePath?.startsWith(`recruitment/${selectedCandidate}/`) ? `${base}/other-documents/${d.id}/file` : null,
+          fileName: d.fileName ?? '',
+        })),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to fetch');
     } finally {
@@ -112,12 +139,27 @@ function JoiningInner() {
     }
   };
 
-  const approveJoining = async (joiningId: number, action: string) => {
+  const approveJoining = async (joiningId: number, action: 'Approved' | 'Rejected' | 'Hold') => {
+    // A rejection needs a reason; a hold may carry one.
+    let remarks: string | null = null;
+    if (action !== 'Approved') {
+      remarks = await prompt({
+        title: action === 'Rejected' ? 'Reject this joining?' : 'Put this joining on hold?',
+        message: action === 'Rejected' ? 'Give the reason — it is recorded on the candidate.' : 'Add a note for the hold (optional).',
+        placeholder: 'Reason',
+        required: action === 'Rejected',
+        multiline: true,
+        confirmLabel: action === 'Rejected' ? 'Reject' : 'Hold',
+      });
+      if (remarks === null) return;
+    } else if (!(await confirm({ title: 'Approve this joining?', message: 'The candidate can then be converted to an employee.', confirmLabel: 'Approve' }))) {
+      return;
+    }
     try {
       const res = await fetch(`/api/recruitment/candidate-joinings/${joiningId}/approval`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(remarks?.trim() ? { remarks: remarks.trim() } : {}) }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed');
@@ -136,7 +178,6 @@ function JoiningInner() {
       const payload: Record<string, unknown> = {
         candidateId: Number(selectedCandidate),
         joiningId: joining.id,
-        companyId: Number(companyId),
       };
       if (employeeCode) payload.employeeCode = employeeCode;
       const res = await fetch('/api/recruitment/push-to-employee', {
@@ -149,6 +190,7 @@ function JoiningInner() {
       toast.success(`Converted to Employee — ${json.employeeCode}`);
       setPushOpen(false);
       setEmployeeCode('');
+      void fetchJoinings();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed');
     } finally {
@@ -193,12 +235,13 @@ function JoiningInner() {
                       <div className="flex gap-1">
                         {j.approvalStatus === 'Pending' && (
                           <>
-                            <button onClick={() => approveJoining(j.id, 'Approved')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>Approve</button>
-                            <button onClick={() => approveJoining(j.id, 'Rejected')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>Reject</button>
+                            <ActionChip tone="success" onClick={() => void approveJoining(j.id, 'Approved')}>Approve</ActionChip>
+                            <ActionChip tone="warning" onClick={() => void approveJoining(j.id, 'Hold')}>Hold</ActionChip>
+                            <ActionChip tone="danger" onClick={() => void approveJoining(j.id, 'Rejected')}>Reject</ActionChip>
                           </>
                         )}
-                        {j.approvalStatus === 'Approved' && j.joiningStatus !== 'Joined' && (
-                          <button onClick={() => setPushOpen(true)} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: 'var(--primary)', color: 'white' }}>Push to Employee</button>
+                        {j.approvalStatus === 'Approved' && !j.candidate.convertedEmployeeId && (
+                          <ActionChip tone="accent" onClick={() => setPushOpen(true)}>Push to Employee</ActionChip>
                         )}
                       </div>
                     </div>
@@ -208,24 +251,41 @@ function JoiningInner() {
             )}
           </div>
 
+          {/* Letters and documents */}
+          {files.length > 0 && (
+            <div className="card p-5">
+              <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>Letters &amp; Documents ({files.length})</h3>
+              <div className="space-y-2">
+                {files.map((f) => (
+                  <div key={f.key} className="flex items-center justify-between gap-3 rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="min-w-0">
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{f.label}</span>
+                      <StatusBadge tone={statusTone(f.status)} className="ml-2">{f.status}</StatusBadge>
+                    </div>
+                    <FileActions url={f.url} fileName={f.fileName} title={f.label} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Checklist */}
           {checklist.length > 0 && (
             <div className="card p-5">
               <h3 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>Joining Checklist ({checklist.length})</h3>
               <div className="space-y-2">
                 {checklist.map((item) => {
-                  const colors: Record<string, string> = { 'Received': '#dcfce7', 'Not Received': '#fef3c7', 'Not Required': '#fee2e2' };
-                  const textColors: Record<string, string> = { 'Received': '#166534', 'Not Received': '#92400e', 'Not Required': '#991b1b' };
+                  const tones: Record<string, BadgeTone> = { 'Received': 'success', 'Not Received': 'warning', 'Not Required': 'neutral' };
                   return (
                     <div key={item.id} className="flex items-center justify-between rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                       <div>
                         <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{item.checklistMaster?.itemName ?? 'Unknown'}</span>
-                        <span className="ml-2 text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: colors[item.status] ?? '#f3f4f6', color: textColors[item.status] ?? '#6b7280' }}>{item.status}</span>
+                        <StatusBadge tone={tones[item.status] ?? 'neutral'} className="ml-2">{item.status}</StatusBadge>
                       </div>
                       <div className="flex gap-1">
-                        <button onClick={() => updateChecklistItem(item.id, 'Received')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>Received</button>
-                        <button onClick={() => updateChecklistItem(item.id, 'Not Received')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Not Received</button>
-                        <button onClick={() => updateChecklistItem(item.id, 'Not Required')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>Not Required</button>
+                        <ActionChip tone="success" onClick={() => void updateChecklistItem(item.id, 'Received')}>Received</ActionChip>
+                        <ActionChip tone="warning" onClick={() => void updateChecklistItem(item.id, 'Not Received')}>Not Received</ActionChip>
+                        <ActionChip tone="neutral" onClick={() => void updateChecklistItem(item.id, 'Not Required')}>Not Required</ActionChip>
                       </div>
                     </div>
                   );
@@ -276,10 +336,6 @@ function JoiningInner() {
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
                 This will convert the candidate to an Employee Master record. The Employee ID will be auto-generated based on the company configuration.
               </p>
-              <div>
-                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Company ID *</label>
-                <input type="number" step="any" className={inputClass} style={inputStyle} value={companyId} onChange={(e) => setCompanyId(e.target.value)} />
-              </div>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee Code (leave blank for auto)</label>
                 <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="Auto-generated" />

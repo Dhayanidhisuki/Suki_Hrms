@@ -12,6 +12,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToast, useConfirm, RowAction } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import FileActions from './FileActions';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface DocTypeOption { id: number; docCode: string; docName: string; mandatory: boolean; }
@@ -50,7 +51,8 @@ function OtherDocumentsInner() {
   const [loading, setLoading] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
-  const [newDoc, setNewDoc] = useState({ otherDocTypeId: '', documentName: '', fileName: '', filePath: '', remarks: '' });
+  const [newDoc, setNewDoc] = useState({ otherDocTypeId: '', documentName: '', remarks: '' });
+  const [newFile, setNewFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -87,21 +89,17 @@ function OtherDocumentsInner() {
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/recruitment/candidates/${selectedCandidate}/other-documents`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          otherDocTypeId: Number(newDoc.otherDocTypeId),
-          documentName: newDoc.documentName,
-          fileName: newDoc.fileName || null,
-          filePath: newDoc.filePath || null,
-          remarks: newDoc.remarks || null,
-        }),
-      });
+      const body = new FormData();
+      body.set('otherDocTypeId', newDoc.otherDocTypeId);
+      body.set('documentName', newDoc.documentName);
+      if (newDoc.remarks) body.set('remarks', newDoc.remarks);
+      if (newFile) body.set('file', newFile);
+      const res = await fetch(`/api/recruitment/candidates/${selectedCandidate}/other-documents`, { method: 'POST', body });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to add document');
       toast.success('Document added successfully.');
       setFormOpen(false);
-      setNewDoc({ otherDocTypeId: '', documentName: '', fileName: '', filePath: '', remarks: '' });
+      setNewDoc({ otherDocTypeId: '', documentName: '', remarks: '' });
+      setNewFile(null);
       fetchDocuments(selectedCandidate);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
@@ -188,15 +186,16 @@ function OtherDocumentsInner() {
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Document Name *</label>
             <input className={inputClass} style={inputStyle} value={newDoc.documentName} onChange={(e) => setNewDoc({ ...newDoc, documentName: e.target.value })} placeholder="e.g. Medical Certificate — Dr. ABC" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelClass} style={{ color: 'var(--text-primary)' }}>File Name</label>
-              <input className={inputClass} style={inputStyle} value={newDoc.fileName} onChange={(e) => setNewDoc({ ...newDoc, fileName: e.target.value })} placeholder="e.g. medical.pdf" />
-            </div>
-            <div>
-              <label className={labelClass} style={{ color: 'var(--text-primary)' }}>File Path / URL</label>
-              <input className={inputClass} style={inputStyle} value={newDoc.filePath} onChange={(e) => setNewDoc({ ...newDoc, filePath: e.target.value })} placeholder="/uploads/medical.pdf" />
-            </div>
+          <div>
+            <label className={labelClass} style={{ color: 'var(--text-primary)' }}>File</label>
+            <input
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
+              className="w-full text-sm"
+              style={{ color: 'var(--text-primary)' }}
+              onChange={(e) => setNewFile(e.target.files?.[0] ?? null)}
+            />
+            <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>PDF, image, Word or Excel — up to 10 MB.</p>
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>
@@ -225,6 +224,13 @@ function OtherDocumentsInner() {
                 </div>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.documentName}</p>
                 {d.fileName && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>File: {d.fileName}</p>}
+                <div className="mt-1.5">
+                  <FileActions
+                    url={d.filePath?.startsWith(`recruitment/${selectedCandidate}/`) ? `/api/recruitment/candidates/${selectedCandidate}/other-documents/${d.id}/file` : null}
+                    fileName={d.fileName}
+                    title={d.otherDocType.docName}
+                  />
+                </div>
                 {d.remarks && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{d.remarks}</p>}
                 <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Uploaded: {new Date(d.uploadedAt).toLocaleDateString()}</p>
               </div>

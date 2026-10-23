@@ -181,6 +181,11 @@ export async function prefillValues(
     'letter.previousDepartment': letter.previousDepartment ?? '',
     'letter.transferLocation': letter.transferLocation ?? '',
     'letter.internshipPeriod': letter.internshipPeriod ?? '',
+    'letter.employmentType': letter.employmentType ?? '',
+    'letter.probation': letter.probationMonths == null ? '' : letter.probationMonths === 0 ? 'No probation' : `${letter.probationMonths} month${letter.probationMonths === 1 ? '' : 's'}`,
+    'letter.reportingManager': letter.reportingManager ?? '',
+    'letter.workLocation': letter.workLocation ?? '',
+    'letter.validUntil': d(letter.offerValidUntil),
     'letter.body': opts.body ?? '',
   };
   const out: Record<string, string> = {};

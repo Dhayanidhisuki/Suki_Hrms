@@ -9,9 +9,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateJoiningCreateSchema } from '@/lib/validations/recruitment';
+import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 
 const include = {
-  candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
+  candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, convertedEmployeeId: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
   offerLetter: { select: { id: true, offerNo: true } },
   approver: { select: { id: true, firstName: true, lastName: true } },
 } as const;
@@ -41,18 +42,49 @@ export async function POST(request: NextRequest) {
   });
   if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 });
 
+  // One joining record per candidate (CandidateJoining.candidateId is unique).
+  const already = await prisma.candidateJoining.findUnique({ where: { candidateId: candidate.id }, select: { id: true } });
+  if (already) {
+    return NextResponse.json({ error: 'Joining has already been initiated for this candidate.' }, { status: 409 });
+  }
+
+  // Joining follows an accepted offer; the joining record carries that offer so the
+  // employee handoff (manager, location, employment type, CTC) can read it.
+  const offers = await prisma.offerLetter.findMany({ where: { candidateId: candidate.id }, orderBy: { createdAt: 'desc' } });
+  const isAccepted = (o: { status: string; acceptedAt: Date | null }) => o.status === 'Accepted' || (o.status === 'Closed' && o.acceptedAt != null);
+  const offer = parsed.data.offerLetterId ? offers.find((o) => o.id === parsed.data.offerLetterId) : offers.find(isAccepted);
+  if (parsed.data.offerLetterId && !offer) {
+    return NextResponse.json({ error: 'That offer letter does not belong to this candidate.' }, { status: 409 });
+  }
+  if (!offer || !isAccepted(offer)) {
+    return NextResponse.json(
+      { error: offer ? `Offer ${offer.offerNo} is ${offer.status} — the candidate must accept the offer before joining is initiated.` : 'No accepted offer on file — joining can start only after the candidate accepts an offer.' },
+      { status: 409 },
+    );
+  }
+
+  // When appointment orders were issued, one of them must be accepted; with none issued, joining may proceed.
+  const appointments = await prisma.appointmentOrder.findMany({
+    where: { candidateId: candidate.id, status: { in: ['Draft', 'Generated', 'Sent', 'Accepted'] } },
+    select: { apptNo: true, status: true },
+  });
+  if (appointments.length > 0 && !appointments.some((a) => a.status === 'Accepted')) {
+    return NextResponse.json({ error: `Appointment order ${appointments[0].apptNo} is ${appointments[0].status} — it must be accepted before joining is initiated.` }, { status: 409 });
+  }
+
   // Get active checklist items from Checklist Master (BRD §7.1)
   const checklistMaster = await prisma.checklistMaster.findMany({
     where: { isActive: true, deletedAt: null },
     orderBy: { id: 'asc' },
   });
+  const planned = parsed.data.joiningDate ?? offer.joiningDate ?? null;
 
   const record = await prisma.$transaction(async (tx) => {
     const joining = await tx.candidateJoining.create({
       data: {
         candidateId: parsed.data.candidateId,
-        offerLetterId: parsed.data.offerLetterId ?? null,
-        joiningDate: parsed.data.joiningDate ?? null,
+        offerLetterId: offer.id,
+        joiningDate: planned,
         actualJoiningDate: parsed.data.actualJoiningDate ?? null,
         joiningStatus: 'Joining Pending',
         remarks: parsed.data.remarks ?? null,
@@ -60,10 +92,12 @@ export async function POST(request: NextRequest) {
       include,
     });
 
-    // Initialize checklist items from master (BRD §7.1)
-    if (checklistMaster.length > 0) {
+    // Initialize checklist items from master (BRD §7.1) — only the ones this candidate does not have yet.
+    const have = new Set((await tx.candidateChecklistItem.findMany({ where: { candidateId: candidate.id }, select: { checklistMasterId: true } })).map((c) => c.checklistMasterId));
+    const missing = checklistMaster.filter((cm) => !have.has(cm.id));
+    if (missing.length > 0) {
       await tx.candidateChecklistItem.createMany({
-        data: checklistMaster.map((cm) => ({
+        data: missing.map((cm) => ({
           candidateId: parsed.data.candidateId,
           checklistMasterId: cm.id,
           status: 'Not Received',
@@ -71,23 +105,14 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Candidate stage → JOINING_PENDING, logged from → to like every other transition.
+    await setCandidateStatus(candidate.id, 'JOINING_PENDING', {
+      action: `Joining initiated — planned ${planned ? new Date(planned).toLocaleDateString('en-IN') : 'TBD'}`,
+      performedById: Number(request.headers.get('x-user-id')) || null,
+    }, tx);
+
     return joining;
   });
-
-  // Update candidate status to JOINING_PENDING
-  const joiningStatus = await prisma.recruitmentStatus.findUnique({ where: { statusCode: 'JOINING_PENDING' } });
-  if (joiningStatus) {
-    await prisma.$transaction([
-      prisma.candidate.update({ where: { id: candidate.id }, data: { currentStatusId: joiningStatus.id } }),
-      prisma.candidateActivityLog.create({
-        data: {
-          candidateId: candidate.id,
-          action: `Joining initiated — planned ${parsed.data.joiningDate ? new Date(parsed.data.joiningDate).toLocaleDateString() : 'TBD'}`,
-          toStatus: 'JOINING_PENDING',
-        },
-      }),
-    ]);
-  }
 
   return NextResponse.json(record, { status: 201 });
 }

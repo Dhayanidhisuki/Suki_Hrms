@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateOtherDocumentSchema } from '@/lib/validations/recruitment';
+import { deleteStoredFile } from '@/lib/file-storage';
 
 const include = {
   otherDocType: { select: { id: true, docCode: true, docName: true, mandatory: true } },
@@ -56,7 +57,15 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ candidateId: string; docId: string }> }
 ) {
-  const { docId } = await params;
-  await prisma.candidateOtherDocument.delete({ where: { id: parseInt(docId) } });
+  const { candidateId, docId } = await params;
+  const doc = await prisma.candidateOtherDocument.findFirst({
+    where: { id: parseInt(docId), candidateId: parseInt(candidateId) },
+    select: { id: true, filePath: true, candidate: { select: { convertedEmployeeId: true } } },
+  });
+  if (!doc) return NextResponse.json({ error: 'Document not found' }, { status: 404 });
+  await prisma.candidateOtherDocument.delete({ where: { id: doc.id } });
+  // Remove the stored file too — only one this module stored (never a hand-typed path), and not once
+  // the candidate has become an employee (their Employee Master copy points at the same file).
+  if (doc.filePath?.startsWith(`recruitment/${candidateId}/`) && !doc.candidate.convertedEmployeeId) await deleteStoredFile(doc.filePath);
   return NextResponse.json({ message: 'Deleted' }, { status: 200 });
 }

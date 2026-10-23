@@ -41,7 +41,7 @@ export type LetterType = (typeof LETTER_TYPES)[number];
 
 export const SPECS: Record<LetterType, { title: string; prefix: string; owner: 'EMPLOYEE' | 'CANDIDATE'; category: string; businessCategory: string }> = {
   OFFER_LETTER: { title: 'OFFER LETTER', prefix: 'HRM/OFL', owner: 'CANDIDATE', category: 'EMPLOYMENT', businessCategory: 'RECRUITMENT' },
-  APPOINTMENT_LETTER: { title: 'APPOINTMENT ORDER', prefix: 'KAPLHR/Appt', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'RECRUITMENT' },
+  APPOINTMENT_LETTER: { title: 'APPOINTMENT ORDER', prefix: 'KAPLHR/Appt', owner: 'CANDIDATE', category: 'EMPLOYMENT', businessCategory: 'RECRUITMENT' },
   WARNING_LETTER: { title: 'WARNING LETTER', prefix: 'KAPLHR/Warn', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   SHOW_CAUSE: { title: 'SHOW CAUSE NOTICE', prefix: 'KAPLHR/SCN', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
   SERVICE_LETTER: { title: 'SERVICE CERTIFICATE', prefix: 'KAPLHR/SL', owner: 'EMPLOYEE', category: 'EMPLOYMENT', businessCategory: 'LETTERS_CERTIFICATES' },
@@ -84,8 +84,21 @@ export type LetterFields = {
   previousDepartment?: string;
   transferLocation?: string;
   internshipPeriod?: string;
+  /** Offer / appointment: the recruitment offer's own terms. */
+  employmentType?: string;
+  probationMonths?: number;
+  reportingManager?: string;
+  workLocation?: string;
+  offerValidUntil?: Date;
   extraLines?: string[];
 };
+
+/** "six months" — the offer's own probation, not a fixed six. */
+function probationLength(months: number | undefined): string {
+  const n = months ?? 6;
+  const words: Record<number, string> = { 1: 'one month', 2: 'two months', 3: 'three months', 4: 'four months', 5: 'five months', 6: 'six months', 9: 'nine months', 12: 'twelve months' };
+  return words[n] ?? `${n} months`;
+}
 
 export async function allocateLetterRef(companyId: number, letterType: LetterType, year: number): Promise<string> {
   const spec = SPECS[letterType];
@@ -163,7 +176,12 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
       `We are pleased to offer you the position of ${desig} in ${dept}.`,
       f.joinDate ? `Your proposed date of joining is ${formatDate(f.joinDate)}.` : '',
       f.ctcText ? `The compensation offered is ${f.ctcText}.` : '',
-      'This offer is subject to document verification and a six-month probation period.',
+      f.probationMonths === 0
+        ? 'This offer is subject to document verification.'
+        : `This offer is subject to document verification and a probation period of ${probationLength(f.probationMonths)}.`,
+      f.reportingManager ? `You will report to ${f.reportingManager}.` : '',
+      f.workLocation ? `Your place of work will be ${f.workLocation}.` : '',
+      f.offerValidUntil ? `This offer is valid until ${formatDate(f.offerValidUntil)}.` : '',
       'Please sign and return a copy of this letter to confirm acceptance.',
     ];
   }
@@ -171,7 +189,11 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
     return [
       `You are hereby appointed as ${desig} in ${dept} with effect from ${formatDate(f.effectiveDate ?? f.joinDate ?? new Date())}.`,
       f.ctcText ? `Your compensation is ${f.ctcText}.` : '',
-      'Probation is six months unless confirmed earlier in writing. Notice during probation is one month; after confirmation, three months.',
+      f.probationMonths === 0
+        ? 'Notice period is three months.'
+        : `Probation is ${probationLength(f.probationMonths)} unless confirmed earlier in writing. Notice during probation is one month; after confirmation, three months.`,
+      f.reportingManager ? `You will report to ${f.reportingManager}.` : '',
+      f.workLocation ? `Your place of work is ${f.workLocation}.` : '',
       'All other terms are as per company standing orders and HR policy.',
     ];
   }

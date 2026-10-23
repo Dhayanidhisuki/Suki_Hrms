@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { candidateStatusUpdateSchema } from '@/lib/validations/recruitment';
 import { triggerRejectionEmail } from '@/lib/recruitment/email-automation';
 import { EVT, sendRecruitmentEmail } from '@/lib/recruitment/mailer';
+import { SYSTEM_STAGES } from '@/lib/recruitment/status-flow';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ candidateId: string }> }) {
   const { candidateId: candidateIdParam } = await params;
@@ -27,6 +28,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const newStatus = await prisma.recruitmentStatus.findUnique({ where: { id: parsed.data.statusId } });
   if (!newStatus) return NextResponse.json({ error: 'Status not found' }, { status: 404 });
+
+  // Selection, offer, appointment and joining stages move only through their own actions
+  // (approval chain, offer/appointment/joining routes) — a hand-picked jump would skip their checks.
+  if (candidate.convertedEmployeeId) {
+    return NextResponse.json({ error: 'This candidate has already been converted to an employee — their recruitment status is closed.' }, { status: 409 });
+  }
+  if (SYSTEM_STAGES.includes(newStatus.statusCode)) {
+    return NextResponse.json({ error: `"${newStatus.statusName}" is set automatically by the ${newStatus.stageCategory.toLowerCase()} workflow and cannot be chosen by hand.` }, { status: 409 });
+  }
 
   const fromStatus = candidate.currentStatusId
     ? (await prisma.recruitmentStatus.findUnique({ where: { id: candidate.currentStatusId } }))?.statusCode ?? null

@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, DataTable, FormModal, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import FileActions from './FileActions';
 
 interface ChecklistRow {
   documentTypeId: number;
@@ -165,9 +166,12 @@ export default function DocVerificationTab() {
     { key: 'documentType', label: 'Document', render: (row) => row.documentType?.documentName ?? '—' },
     {
       key: 'fileName', label: 'File',
-      render: (row) => (row.storagePath && row.fileUrl
-        ? <a href={`${row.fileUrl}?inline=1`} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: 'var(--primary)' }}>{row.fileName ?? 'View'}</a>
-        : <span style={{ color: 'var(--text-muted)' }}>{row.fileName ?? '—'} (no stored file)</span>),
+      render: (row) => (
+        <div className="space-y-1">
+          <span style={{ color: row.storagePath ? 'var(--text-primary)' : 'var(--text-muted)' }}>{row.fileName ?? '—'}</span>
+          <FileActions url={row.storagePath ? row.fileUrl : null} fileName={row.fileName} title={row.documentType?.documentName ?? 'Document'} />
+        </div>
+      ),
     },
     { key: 'version', label: 'Ver.', render: (row) => `v${row.version}` },
     { key: 'status', label: 'Status', render: (row) => pill(row.status) },

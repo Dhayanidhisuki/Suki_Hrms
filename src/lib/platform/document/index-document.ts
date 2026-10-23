@@ -29,7 +29,17 @@ export async function ensureDocumentType(
   },
 ): Promise<void> {
   const existing = await prisma.platformDocumentType.findFirst({ where: { companyId, code } });
-  if (existing) return;
+  if (existing) {
+    // A type first created for the wrong owner (e.g. APPOINTMENT_LETTER as EMPLOYEE
+    // before it was a candidate-stage letter) is realigned while nothing is filed under it.
+    if (existing.appliesToEntity !== defaults.appliesToEntity) {
+      const filed = await prisma.platformDocument.count({ where: { companyId, documentTypeId: existing.id } });
+      if (filed === 0) {
+        await prisma.platformDocumentType.update({ where: { id: existing.id }, data: { appliesToEntity: defaults.appliesToEntity } });
+      }
+    }
+    return;
+  }
   await prisma.platformDocumentType.create({
     data: {
       companyId,

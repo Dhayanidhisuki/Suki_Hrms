@@ -13,7 +13,7 @@ import type { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/platform/workflow/http';
-import { issueHrLetter, type LetterType } from '@/lib/letters/generate-letter';
+import { issueHrLetter, type LetterFields, type LetterType } from '@/lib/letters/generate-letter';
 import { buildLetterFields } from '@/lib/letters/letter-input';
 import { activePlaceholderTemplate } from '@/lib/letters/letter-template-fill';
 import { readStoredFile } from '@/lib/file-storage';
@@ -67,6 +67,27 @@ async function assertTemplateFileAvailable(companyId: number, letterType: Letter
   }
 }
 
+/** The offer's own terms as letter fields — manager, site, probation, employment type, validity. */
+async function offerTerms(offer: {
+  employmentType: string | null;
+  probationMonths: number;
+  reportingManagerId: number | null;
+  locationId: number | null;
+  validUntil: Date | null;
+}): Promise<Pick<LetterFields, 'employmentType' | 'probationMonths' | 'reportingManager' | 'workLocation' | 'offerValidUntil'>> {
+  const [manager, site] = await Promise.all([
+    offer.reportingManagerId ? prisma.employee.findUnique({ where: { id: offer.reportingManagerId }, select: { firstName: true, lastName: true } }) : null,
+    offer.locationId ? prisma.site.findUnique({ where: { id: offer.locationId }, select: { name: true, city: true } }) : null,
+  ]);
+  return {
+    employmentType: offer.employmentType ?? undefined,
+    probationMonths: offer.probationMonths,
+    reportingManager: manager ? `${manager.firstName} ${manager.lastName}`.trim() : undefined,
+    workLocation: site ? [site.name, site.city].filter(Boolean).join(', ') : undefined,
+    offerValidUntil: offer.validUntil ?? undefined,
+  };
+}
+
 /** Render (or re-render) the PDF for an offer letter row and store its link. */
 export async function renderOfferLetterPdf(offerId: number, request: NextRequest): Promise<RenderedLetter> {
   const offer = await prisma.offerLetter.findUnique({ where: { id: offerId } });
@@ -94,6 +115,7 @@ export async function renderOfferLetterPdf(offerId: number, request: NextRequest
       ...built.fields,
       // The offer's own joining date anchors the letter date / year.
       effectiveDate: offer.joiningDate ?? undefined,
+      ...(await offerTerms(offer)),
       purpose: offer.employmentType ? `${offer.employmentType} employment` : undefined,
     },
     actor,
@@ -111,7 +133,7 @@ export async function renderOfferLetterPdf(offerId: number, request: NextRequest
 export async function renderAppointmentOrderPdf(apptId: number, request: NextRequest): Promise<RenderedLetter> {
   const appt = await prisma.appointmentOrder.findUnique({
     where: { id: apptId },
-    include: { offerLetter: { select: { ctc: true, proposedSalary: true, joiningDate: true, employmentType: true } } },
+    include: { offerLetter: { select: { ctc: true, proposedSalary: true, joiningDate: true, employmentType: true, probationMonths: true, reportingManagerId: true, locationId: true, validUntil: true } } },
   });
   if (!appt) throw new LetterPdfError('Appointment order not found', 404);
 
@@ -134,6 +156,7 @@ export async function renderAppointmentOrderPdf(apptId: number, request: NextReq
     referenceNo: appt.apptNo,
     fields: {
       ...built.fields,
+      ...(offer ? await offerTerms(offer) : {}),
       purpose: offer?.employmentType ? `${offer.employmentType} employment` : undefined,
     },
     actor,

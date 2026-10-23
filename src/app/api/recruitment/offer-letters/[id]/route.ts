@@ -16,6 +16,13 @@ import { prisma } from '@/lib/prisma';
 import { offerLetterStatusSchema } from '@/lib/validations/recruitment';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { EVT, fmtDate, sendRecruitmentEmail, userEmail } from '@/lib/recruitment/mailer';
+import { transitionError } from '@/lib/recruitment/status-flow';
+
+/** Midnight UTC of today's local calendar date (dates are stored as UTC midnight). */
+const dayStartUtc = () => {
+  const n = new Date();
+  return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+};
 
 const include = {
   candidate: { select: { id: true, applicationNo: true, firstName: true, lastName: true, email: true, mobile: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
@@ -49,9 +56,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (parsed.data.status === 'Sent') {
     return NextResponse.json({ error: 'Use "Send" on the offer — it emails the letter to the candidate.' }, { status: 409 });
   }
+  const moveError = transitionError('offer', existing.status, parsed.data.status);
+  if (moveError) return NextResponse.json({ error: moveError }, { status: 409 });
+  // A lapsed offer cannot be accepted — it has to be revised and re-sent.
+  if (parsed.data.status === 'Accepted' && existing.validUntil && existing.validUntil.getTime() < dayStartUtc().getTime()) {
+    return NextResponse.json({ error: `Offer ${existing.offerNo} lapsed on ${fmtDate(existing.validUntil)} and can no longer be accepted — revise and re-send it.` }, { status: 409 });
+  }
 
   const updateData: Record<string, unknown> = { status: parsed.data.status };
-  if (parsed.data.status === 'Sent') updateData.sentAt = new Date();
   if (parsed.data.status === 'Accepted') updateData.acceptedAt = new Date();
   if (parsed.data.status === 'Expired') updateData.expiredAt = new Date();
   if (parsed.data.remarks) updateData.remarks = parsed.data.remarks;
@@ -112,6 +124,28 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await prisma.offerLetter.delete({ where: { id: parseInt(id) } });
+  const offerId = parseInt(id);
+  const offer = await prisma.offerLetter.findUnique({
+    where: { id: offerId },
+    include: { _count: { select: { appointmentOrders: true, candidateJoinings: true } } },
+  });
+  if (!offer) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  // Only a proposal that never became an offer can be deleted; anything issued stays on record.
+  if (offer.status !== 'Draft') {
+    return NextResponse.json({ error: `A ${offer.status} offer cannot be deleted — close it instead.` }, { status: 409 });
+  }
+  if (offer._count.appointmentOrders > 0 || offer._count.candidateJoinings > 0) {
+    return NextResponse.json({ error: 'This offer is linked to an appointment order or joining record, so it cannot be deleted.' }, { status: 409 });
+  }
+
+  await prisma.$transaction([
+    prisma.recruitmentApproval.deleteMany({ where: { entityType: 'Selection', entityId: offerId } }),
+    prisma.offerLetter.delete({ where: { id: offerId } }),
+  ]);
+  // The withdrawn proposal sends the candidate back to where they could be proposed again.
+  const candidate = await prisma.candidate.findUnique({ where: { id: offer.candidateId }, select: { currentStatus: { select: { statusCode: true } } } });
+  if (candidate?.currentStatus?.statusCode === 'FINAL_APPROVAL') {
+    await setCandidateStatus(offer.candidateId, 'DOCUMENTS_VERIFIED', { action: `Final selection withdrawn — ${offer.offerNo}` });
+  }
   return NextResponse.json({ message: 'Deleted' }, { status: 200 });
 }

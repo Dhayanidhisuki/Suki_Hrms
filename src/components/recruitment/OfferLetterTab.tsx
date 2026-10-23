@@ -5,11 +5,17 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ConfirmDialog, DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { ConfirmDialog, DataTable, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import LetterPdfActions from './LetterPdfActions';
+import ActionChip from './ActionChip';
+
+const OFFER_BADGE_TONES: Record<string, BadgeTone> = {
+  Draft: 'info', 'Pending Offer': 'warning', Generated: 'info', Sent: 'warning',
+  Accepted: 'success', Rejected: 'danger', Expired: 'danger', Closed: 'neutral',
+};
 
 interface TemplateOption { id: number; templateName: string; }
 
@@ -46,6 +52,7 @@ const labelClass = 'block text-sm font-medium mb-1';
 
 export default function OfferLetterTab() {
   const toast = useToast();
+  const { confirm } = useConfirm();
   const [offers, setOffers] = useState<OfferRow[]>([]);
   const tabs = useStatusTabs(offers, getOfferStatus, { statuses: OFFER_STATUSES, tones: OFFER_TONES });
   const f = useTableFilters(tabs.filtered, OFFER_FILTERS);
@@ -156,7 +163,7 @@ export default function OfferLetterTab() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error('Failed to update');
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Failed to update');
       fetchOffers();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to update');
@@ -187,24 +194,20 @@ export default function OfferLetterTab() {
     }
   };
 
-  const handleEdit = (row: OfferRow) => {
-    if (row.status === 'Draft') {
-      // Allow editing draft offers
-      toast.info('Edit functionality for offers coming soon');
-    } else {
-      toast.info(`Cannot edit ${row.status} offers`);
-    }
-  };
-
-  const handleDelete = (row: OfferRow) => {
-    if (row.status === 'Draft') {
-      if (confirm(`Delete offer ${row.offerNo}?`)) {
-        fetch(`/api/recruitment/offer-letters/${row.id}`, { method: 'DELETE' })
-          .then(() => { toast.success('Offer deleted'); fetchOffers(); })
-          .catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to delete'));
-      }
-    } else {
+  const handleDelete = async (row: OfferRow) => {
+    if (row.status !== 'Draft') {
       toast.info(`Cannot delete ${row.status} offers`);
+      return;
+    }
+    if (!(await confirm({ title: 'Delete offer?', message: `${row.offerNo} will be removed.`, confirmLabel: 'Delete', tone: 'danger' }))) return;
+    try {
+      const res = await fetch(`/api/recruitment/offer-letters/${row.id}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Failed to delete');
+      toast.success('Offer deleted');
+      await fetchOffers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to delete');
     }
   };
 
@@ -216,11 +219,7 @@ export default function OfferLetterTab() {
     { key: 'joiningDate', label: 'Joining', render: (row) => row.joiningDate ? new Date(row.joiningDate).toLocaleDateString() : '—' },
     {
       key: 'status', label: 'Status',
-      render: (row) => {
-        const colors: Record<string, string> = { Draft: '#f3f4f6', Generated: '#dbeafe', Sent: '#fef3c7', Accepted: '#dcfce7', Rejected: '#fee2e2', Expired: '#fee2e2' };
-        const textColors: Record<string, string> = { Draft: '#6b7280', Generated: '#1e40af', Sent: '#92400e', Accepted: '#166534', Rejected: '#991b1b', Expired: '#991b1b' };
-        return <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: colors[row.status] ?? '#f3f4f6', color: textColors[row.status] ?? '#6b7280' }}>{row.status}</span>;
-      },
+      render: (row) => <StatusBadge tone={OFFER_BADGE_TONES[row.status] ?? 'neutral'} dot>{row.status}</StatusBadge>,
     },
   ];
 
@@ -239,7 +238,6 @@ export default function OfferLetterTab() {
         data={f.filtered}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} offer letters.` : undefined}
-        onEdit={handleEdit}
         onDelete={handleDelete}
         renderRowActions={(row) => (
           <div className="flex items-center gap-1">
@@ -251,12 +249,12 @@ export default function OfferLetterTab() {
               canGenerate={row.status !== 'Draft' && row.status !== 'Pending Offer'}
             />
             {row.status === 'Generated' && (
-              <button onClick={() => void sendOffer(row.id)} disabled={sendingId === row.id} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e', opacity: sendingId === row.id ? 0.6 : 1 }}>{sendingId === row.id ? 'Sending…' : 'Send Email'}</button>
+              <ActionChip tone="warning" disabled={sendingId === row.id} onClick={() => void sendOffer(row.id)}>{sendingId === row.id ? 'Sending…' : 'Send Email'}</ActionChip>
             )}
             {row.status === 'Sent' && (
               <>
-                <button onClick={() => updateStatus(row.id, 'Accepted')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>Accept</button>
-                <button onClick={() => updateStatus(row.id, 'Rejected')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>Reject</button>
+                <ActionChip tone="success" onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
+                <ActionChip tone="danger" onClick={() => void updateStatus(row.id, 'Rejected')}>Reject</ActionChip>
               </>
             )}
           </div>

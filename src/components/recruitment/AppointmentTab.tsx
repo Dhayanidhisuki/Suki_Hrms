@@ -5,11 +5,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
+import { DataTable, SearchableSelect, StatusBadge, StatusFilterTabs, useConfirm, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import LetterPdfActions from './LetterPdfActions';
+import ActionChip from './ActionChip';
 
 interface OfferOption { id: number; offerNo: string; status?: string; candidate: { id?: number; firstName: string; lastName: string } }
 
@@ -39,6 +40,7 @@ const APPT_FILTERS: FilterDef<ApptRow>[] = [
 
 export default function AppointmentTab() {
   const toast = useToast();
+  const { confirm } = useConfirm();
   const [records, setRecords] = useState<ApptRow[]>([]);
   const tabs = useStatusTabs(records, getApptStatus, { statuses: APPT_STATUSES, tones: APPT_TONES });
   const f = useTableFilters(tabs.filtered, APPT_FILTERS);
@@ -52,6 +54,7 @@ export default function AppointmentTab() {
   const [form, setForm] = useState({ candidateId: preselect, offerLetterId: '' });
   const [submitting, setSubmitting] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<number | null>(null);
+  const [statusBusy, setStatusBusy] = useState<number | null>(null);
 
   const fetchRecords = useCallback(async () => {
     setLoading(true);
@@ -81,7 +84,8 @@ export default function AppointmentTab() {
       });
   }, [fetchRecords, preselect]);
 
-  const offerOptions = offers.filter((o) => o.candidate).map((o) => ({ label: `${o.offerNo} — ${o.candidate.firstName} ${o.candidate.lastName}`, value: o.id }));
+  // Only the chosen candidate's accepted offers — the order follows an accepted offer.
+  const offerOptions = offers.filter((o) => o.candidate && (!form.candidateId || String(o.candidate.id) === form.candidateId) && (o.status === 'Accepted' || o.status === 'Closed')).map((o) => ({ label: `${o.offerNo} — ${o.candidate.firstName} ${o.candidate.lastName}`, value: o.id }));
 
   const submit = async () => {
     if (!form.candidateId) { toast.error('Candidate is required'); return; }
@@ -127,37 +131,52 @@ export default function AppointmentTab() {
     }
   };
 
-  const updateStatus = async (id: number, status: string) => {
+  // Send emails the order (PDF attached); it becomes Sent only if the email went out.
+  const updateStatus = async (id: number, status: string, skipEmail = false) => {
+    setStatusBusy(id);
     try {
       const res = await fetch(`/api/recruitment/appointment-orders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...(skipEmail ? { skipEmail: true } : {}) }),
       });
-      if (!res.ok) throw new Error('Failed to update');
-      fetchRecords();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (json.canSkipEmail) {
+          const proceed = await confirm({
+            title: 'Appointment email not sent',
+            message: `${json.error ?? 'The email could not be sent.'} Record the order as sent anyway (for example if you handed it over yourself)?`,
+            confirmLabel: 'Record as sent',
+          });
+          if (proceed) await updateStatus(id, status, true);
+        } else {
+          toast.error(json.error ?? 'Failed to update');
+        }
+        return;
+      }
+      if (json.message) toast.success(json.message);
+      await fetchRecords();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to update');
+    } finally {
+      setStatusBusy(null);
     }
   };
 
-  const handleEdit = (row: ApptRow) => {
-    if (row.status === 'Draft') {
-      toast.info('Edit functionality for appointment orders coming soon');
-    } else {
-      toast.info(`Cannot edit ${row.status} appointment orders`);
-    }
-  };
-
-  const handleDelete = (row: ApptRow) => {
-    if (row.status === 'Draft') {
-      if (confirm(`Delete appointment order ${row.apptNo}?`)) {
-        fetch(`/api/recruitment/appointment-orders/${row.id}`, { method: 'DELETE' })
-          .then(() => { toast.success('Appointment order deleted'); fetchRecords(); })
-          .catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to delete'));
-      }
-    } else {
+  const handleDelete = async (row: ApptRow) => {
+    if (row.status !== 'Draft' && row.status !== 'Generated') {
       toast.info(`Cannot delete ${row.status} appointment orders`);
+      return;
+    }
+    if (!(await confirm({ title: 'Delete appointment order?', message: `${row.apptNo} will be removed.`, confirmLabel: 'Delete', tone: 'danger' }))) return;
+    try {
+      const res = await fetch(`/api/recruitment/appointment-orders/${row.id}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Failed to delete');
+      toast.success('Appointment order deleted');
+      await fetchRecords();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to delete');
     }
   };
 
@@ -167,11 +186,7 @@ export default function AppointmentTab() {
     { key: 'offerLetter', label: 'Offer', render: (row) => row.offerLetter?.offerNo ?? '—' },
     {
       key: 'status', label: 'Status',
-      render: (row) => {
-        const colors: Record<string, string> = { Draft: '#f3f4f6', Generated: '#dbeafe', Sent: '#fef3c7', Accepted: '#dcfce7', Declined: '#fee2e2', Expired: '#fee2e2' };
-        const textColors: Record<string, string> = { Draft: '#6b7280', Generated: '#1e40af', Sent: '#92400e', Accepted: '#166534', Declined: '#991b1b', Expired: '#991b1b' };
-        return <span className="px-2 py-0.5 text-xs font-medium rounded-full" style={{ backgroundColor: colors[row.status] ?? '#f3f4f6', color: textColors[row.status] ?? '#6b7280' }}>{row.status}</span>;
-      },
+      render: (row) => <StatusBadge tone={APPT_TONES[row.status as keyof typeof APPT_TONES] ?? (row.status === 'Generated' ? 'info' : 'neutral')} dot>{row.status}</StatusBadge>,
     },
     { key: 'createdAt', label: 'Created', render: (row) => new Date(row.createdAt).toLocaleDateString() },
   ];
@@ -191,7 +206,6 @@ export default function AppointmentTab() {
         data={f.filtered}
         loading={loading}
         emptyMessage={tabs.value ? `No ${tabs.value} appointment orders.` : undefined}
-        onEdit={handleEdit}
         onDelete={handleDelete}
         renderRowActions={(row) => (
           <div className="flex items-center gap-1">
@@ -201,13 +215,15 @@ export default function AppointmentTab() {
               onGenerate={() => generatePdf(row.id)}
               generating={pdfBusy === row.id}
             />
-            {row.status === 'Draft' && (
-              <button onClick={() => updateStatus(row.id, 'Sent')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Send</button>
+            {(row.status === 'Draft' || row.status === 'Generated') && (
+              <ActionChip tone="warning" disabled={statusBusy === row.id || !row.generatedPdfUrl} onClick={() => void updateStatus(row.id, 'Sent')}>
+                {statusBusy === row.id ? 'Sending…' : 'Send'}
+              </ActionChip>
             )}
             {row.status === 'Sent' && (
               <>
-                <button onClick={() => updateStatus(row.id, 'Accepted')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>Accept</button>
-                <button onClick={() => updateStatus(row.id, 'Declined')} className="text-xs font-medium px-2 py-1 rounded" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>Decline</button>
+                <ActionChip tone="success" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Accepted')}>Accept</ActionChip>
+                <ActionChip tone="danger" disabled={statusBusy === row.id} onClick={() => void updateStatus(row.id, 'Declined')}>Decline</ActionChip>
               </>
             )}
           </div>

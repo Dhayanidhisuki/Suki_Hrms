@@ -10,6 +10,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { candidateOtherDocumentSchema } from '@/lib/validations/recruitment';
+import { saveUploadedFile } from '@/lib/file-storage';
+
+const MAX_BYTES = 10 * 1024 * 1024;
 
 const include = {
   otherDocType: { select: { id: true, docCode: true, docName: true, mandatory: true } },
@@ -33,7 +36,18 @@ export async function POST(
   { params }: { params: Promise<{ candidateId: string }> }
 ) {
   const { candidateId } = await params;
-  const body = await request.json();
+
+  // The document is uploaded as multipart (file + fields); a JSON body still works for a record with no file.
+  let body: Record<string, unknown>;
+  let file: File | null = null;
+  if ((request.headers.get('content-type') ?? '').includes('multipart/form-data')) {
+    const form = await request.formData();
+    body = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string'));
+    const f = form.get('file');
+    file = f && typeof f !== 'string' && f.size > 0 ? f : null;
+  } else {
+    body = await request.json();
+  }
   const parsed = candidateOtherDocumentSchema.safeParse({ ...body, candidateId: parseInt(candidateId) });
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
@@ -45,13 +59,23 @@ export async function POST(
   const docType = await prisma.otherJoiningDocType.findUnique({ where: { id: parsed.data.otherDocTypeId } });
   if (!docType) return NextResponse.json({ error: 'Document type not found' }, { status: 404 });
 
+  let storedPath: string | null = null;
+  if (file) {
+    if (file.size > MAX_BYTES) return NextResponse.json({ error: 'The file is larger than 10 MB.' }, { status: 400 });
+    try {
+      storedPath = await saveUploadedFile(Buffer.from(await file.arrayBuffer()), `recruitment/${candidate.id}/other`, file.name);
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save the file' }, { status: 400 });
+    }
+  }
+
   const record = await prisma.candidateOtherDocument.create({
     data: {
       candidateId: parsed.data.candidateId,
       otherDocTypeId: parsed.data.otherDocTypeId,
       documentName: parsed.data.documentName,
-      fileName: parsed.data.fileName ?? null,
-      filePath: parsed.data.filePath ?? null,
+      fileName: file ? file.name.slice(0, 200) : parsed.data.fileName ?? null,
+      filePath: storedPath ?? parsed.data.filePath ?? null,
       verificationStatus: parsed.data.verificationStatus ?? 'Pending',
       remarks: parsed.data.remarks ?? null,
     },

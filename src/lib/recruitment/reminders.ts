@@ -16,7 +16,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { EVT, employeeEmail, fmtDate, sendRecruitmentEmail } from './mailer';
-import { sendInterviewEmails } from './interview-mail';
+import { notifyInterviewerInApp, sendInterviewEmails } from './interview-mail';
 import { setCandidateStatus } from './status-transitions';
 
 const OFFER_REMINDER_AFTER_DAYS = Number(process.env.RECRUITMENT_OFFER_REMINDER_DAYS) || 3;
@@ -89,6 +89,7 @@ export async function runRecruitmentReminders(): Promise<ReminderRun> {
       });
       out.evaluationReminders += 1;
     }
+    await notifyInterviewerInApp(s.id, 'evaluation-pending');
   }
 
   // 3. Offers: expire the lapsed, remind the quiet
@@ -102,8 +103,10 @@ export async function runRecruitmentReminders(): Promise<ReminderRun> {
     }
     const vars = { OfferNo: o.offerNo, OfferValidUntil: fmtDate(o.validUntil), JoiningDate: fmtDate(o.joiningDate) };
     const sentDay = o.sentAt ? new Date(Date.UTC(o.sentAt.getFullYear(), o.sentAt.getMonth(), o.sentAt.getDate())) : null;
-    const lapsesTomorrow = o.validUntil && o.validUntil.getTime() === tomorrow.getTime();
-    if (lapsesTomorrow && (await claim('offer-expiring', 'OfferLetter', o.id, tomorrow))) {
+    // Within the last day or two of validity — a window, not one exact date, so a run missed the day
+    // before still reminds today. The claim is keyed by the lapse date, so it goes out once.
+    const lapsesSoon = o.validUntil && o.validUntil.getTime() >= today.getTime() && o.validUntil.getTime() <= tomorrow.getTime();
+    if (lapsesSoon && o.validUntil && (await claim('offer-expiring', 'OfferLetter', o.id, o.validUntil))) {
       await sendRecruitmentEmail({ candidateId: o.candidateId, event: EVT.OFFER_REMINDER, vars, triggeredBy: 'Reminder' });
       out.offerReminders += 1;
     } else if (sentDay && today.getTime() - sentDay.getTime() >= OFFER_REMINDER_AFTER_DAYS * DAY && (await claim('offer-reminder', 'OfferLetter', o.id, sentDay))) {
@@ -115,11 +118,12 @@ export async function runRecruitmentReminders(): Promise<ReminderRun> {
   // 4. Joining approaching
   const joinOn = dayStart(JOINING_REMINDER_DAYS_BEFORE);
   const joining = await prisma.offerLetter.findMany({
-    where: { status: 'Accepted', joiningDate: { gte: joinOn, lt: new Date(joinOn.getTime() + DAY) } },
+    // Joining within the next N days (not only exactly N), so a missed run does not skip the reminder.
+    where: { status: { in: ['Accepted', 'Closed'] }, acceptedAt: { not: null }, candidate: { convertedEmployeeId: null }, joiningDate: { gte: today, lt: new Date(joinOn.getTime() + DAY) } },
     select: { id: true, candidateId: true, offerNo: true, joiningDate: true },
   });
   for (const o of joining) {
-    if (await claim('joining-reminder', 'OfferLetter', o.id, joinOn)) {
+    if (o.joiningDate && (await claim('joining-reminder', 'OfferLetter', o.id, o.joiningDate))) {
       await sendRecruitmentEmail({ candidateId: o.candidateId, event: EVT.JOINING_REMINDER, vars: { OfferNo: o.offerNo, JoiningDate: fmtDate(o.joiningDate) }, triggeredBy: 'Reminder' });
       out.joiningReminders += 1;
     }

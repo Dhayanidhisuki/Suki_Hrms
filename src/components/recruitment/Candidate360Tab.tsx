@@ -14,6 +14,8 @@ import { StatusBadge, Stepper, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { STAGE_STEPS, completedStageKeys, isTerminalCode, nextStepFor, stageGroupFor } from './pipelineSteps';
 import { useStageActions } from './useStageActions';
+import FileActions from './FileActions';
+import { SYSTEM_STAGES } from '@/lib/recruitment/status-flow';
 
 interface Candidate360 {
   id: number;
@@ -36,14 +38,15 @@ interface Candidate360 {
   jobPosting?: { id: number; title: string };
   sourceChannel?: { id: number; channelName: string };
   detail?: { address?: string; totalExperience?: string; currentCompany?: string; currentCTC?: string; expectedCTC?: string; noticePeriod?: string; highestQualification?: string; skills?: string; gender?: string; bloodGroup?: string; maritalStatus?: string; nationality?: string; languages?: string; spouseName?: string };
-  documents?: { id: number; documentType?: { documentName: string }; fileName: string; filePath: string; status: string; remarks?: string | null; uploadedAt: string; verifiedAt?: string | null }[];
+  documents?: { id: number; documentType?: { documentName: string }; fileName: string; filePath: string; fileUrl?: string | null; storagePath?: string | null; status: string; remarks?: string | null; uploadedAt: string; verifiedAt?: string | null }[];
+  otherDocuments?: { id: number; documentName: string; fileName: string | null; filePath: string | null; verificationStatus: string; otherDocType?: { docName: string } }[];
   activityLogs?: { id: number; action: string; fromStatus?: string | null; toStatus?: string | null; remarks?: string | null; createdAt: string }[];
   callInterviews?: { id: number; callOutcome: string; callDate: string; callTime: string; remarks?: string | null; nextAction?: string | null }[];
   interviewSchedules?: { id: number; interviewLevel?: { levelName: string }; interviewType?: { typeName: string }; scheduledDate: string; scheduledTime: string; startTime?: string; mode: string; status: string; interviewer?: { firstName: string; lastName: string }; evaluationSummary?: { totalScore: number; maxScore?: number | null; result: string; recommendation?: string | null } }[];
   bgvRecords?: { id: number; bgvStep?: { stepName: string }; status: string; remarks?: string | null }[];
   checklistItems?: { id: number; checklistMaster?: { itemName: string }; status: string }[];
-  offerLetters?: { id: number; offerNo: string; status: string; proposedSalary?: number | null }[];
-  appointmentOrders?: { id: number; apptNo: string; status: string }[];
+  offerLetters?: { id: number; offerNo: string; status: string; proposedSalary?: number | null; generatedPdfUrl?: string | null }[];
+  appointmentOrders?: { id: number; apptNo: string; status: string; generatedPdfUrl?: string | null }[];
   joining?: { id: number; joiningStatus: string; joiningDate?: string | null };
   internships?: { id: number; internId: string; status: string }[];
   communications?: { id: number; eventType: string; subject: string; toEmail?: string; status: string; errorMessage?: string | null; attachmentName?: string | null; triggeredBy?: string | null; sentAt: string }[];
@@ -128,10 +131,9 @@ function Candidate360Inner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ statusId }),
       });
-      if (res.ok) {
-        const json = await res.json();
-        setData((d) => d ? { ...d, currentStatus: json.status } : d);
-      }
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) setData((d) => d ? { ...d, currentStatus: json.status } : d);
+      else toast.error(json.error ?? 'Could not change the stage');
     } finally {
       setStatusUpdating(false);
     }
@@ -255,7 +257,7 @@ function Candidate360Inner() {
               title="Change stage manually"
             >
               <option value="">Change stage…</option>
-              {statuses.map((st) => <option key={st.id} value={st.id}>{st.statusName}</option>)}
+              {statuses.filter((st) => !SYSTEM_STAGES.includes(st.statusCode)).map((st) => <option key={st.id} value={st.id}>{st.statusName}</option>)}
             </select>
           </div>
         </div>
@@ -498,9 +500,10 @@ function Candidate360Inner() {
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{d.documentType?.documentName ?? 'Unknown'}</span>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.fileName ?? 'No filename'}</p>
                     </div>
-                    <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: d.status === 'Verified' ? '#dcfce7' : d.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: d.status === 'Verified' ? '#166534' : d.status === 'Rejected' ? '#991b1b' : '#92400e' }}>
-                      {d.status}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <FileActions url={d.storagePath ? d.fileUrl : null} fileName={d.fileName} title={d.documentType?.documentName ?? 'Document'} />
+                      <StatusBadge tone={d.status === 'Verified' ? 'success' : d.status === 'Rejected' ? 'danger' : 'warning'}>{d.status}</StatusBadge>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -549,7 +552,10 @@ function Candidate360Inner() {
                   <div key={o.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{o.offerNo}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: o.status === 'Accepted' ? '#dcfce7' : o.status === 'Rejected' ? '#fee2e2' : '#fef3c7', color: o.status === 'Accepted' ? '#166534' : o.status === 'Rejected' ? '#991b1b' : '#92400e' }}>{o.status}</span>
+                      <div className="flex items-center gap-3">
+                        <FileActions url={o.generatedPdfUrl} fileName={`${o.offerNo.replaceAll('/', '-')}.pdf`} title={`Offer Letter ${o.offerNo}`} />
+                        <StatusBadge tone={o.status === 'Accepted' ? 'success' : o.status === 'Rejected' || o.status === 'Expired' ? 'danger' : 'warning'}>{o.status}</StatusBadge>
+                      </div>
                     </div>
                     {o.proposedSalary && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Proposed CTC: ₹{o.proposedSalary.toLocaleString()}</p>}
                   </div>
@@ -565,7 +571,10 @@ function Candidate360Inner() {
                   <div key={a.id} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex justify-between">
                       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{a.apptNo}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: a.status === 'Accepted' ? '#dcfce7' : a.status === 'Declined' ? '#fee2e2' : '#fef3c7', color: a.status === 'Accepted' ? '#166534' : a.status === 'Declined' ? '#991b1b' : '#92400e' }}>{a.status}</span>
+                      <div className="flex items-center gap-3">
+                        <FileActions url={a.generatedPdfUrl} fileName={`${a.apptNo.replaceAll('/', '-')}.pdf`} title={`Appointment Order ${a.apptNo}`} />
+                        <StatusBadge tone={a.status === 'Accepted' ? 'success' : a.status === 'Declined' || a.status === 'Expired' ? 'danger' : 'warning'}>{a.status}</StatusBadge>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -587,6 +596,30 @@ function Candidate360Inner() {
               </div>
             ) : (
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No joining record yet.</p>
+            )}
+
+            <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Other Joining Documents ({data.otherDocuments?.length ?? 0})</h3>
+            {(data.otherDocuments?.length ?? 0) === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No other joining documents uploaded.</p>
+            ) : (
+              <div className="space-y-2">
+                {data.otherDocuments!.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{d.otherDocType?.docName ?? d.documentName}</span>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{d.fileName ?? 'No file'}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <FileActions
+                        url={d.filePath?.startsWith(`recruitment/${data.id}/`) ? `/api/recruitment/candidates/${data.id}/other-documents/${d.id}/file` : null}
+                        fileName={d.fileName}
+                        title={d.otherDocType?.docName ?? d.documentName}
+                      />
+                      <StatusBadge tone={d.verificationStatus === 'Verified' ? 'success' : d.verificationStatus === 'Rejected' ? 'danger' : 'warning'}>{d.verificationStatus}</StatusBadge>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
 
             <h3 className="text-sm font-semibold pt-3" style={{ color: 'var(--text-primary)' }}>Joining Checklist ({data.checklistItems?.length ?? 0})</h3>
