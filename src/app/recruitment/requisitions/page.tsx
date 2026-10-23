@@ -53,7 +53,7 @@ interface Requisition {
   designation: { name: string };
   location: { name: string } | null;
   jobOpenings: { id: number; jobCode: string | null; title: string }[];
-  approvalStep: { level: number; of: number; dueAt: string | null } | null;
+  approvalStep: { level: number; of: number; dueAt: string | null; approver: string; general: boolean } | null;
 }
 
 interface Step {
@@ -62,9 +62,15 @@ interface Step {
   approverType: string;
   approverName: string | null;
   mandatory: boolean;
+  general?: boolean;
   status: string;
   decidedAt: string | null;
   remarks: string | null;
+}
+
+interface Preview {
+  fallback: boolean;
+  levels: { level: number; mandatory: boolean; approver: string; general: boolean; people: string[] }[];
 }
 
 const STATUSES = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Opened', 'Cancelled'];
@@ -99,6 +105,7 @@ export default function RequisitionsPage() {
   const [submitRow, setSubmitRow] = useState<Requisition | null>(null);
   const [trailRow, setTrailRow] = useState<Requisition | null>(null);
   const [trail, setTrail] = useState<Step[]>([]);
+  const [preview, setPreview] = useState<Preview | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -211,12 +218,22 @@ export default function RequisitionsPage() {
     const res = await fetch(`/api/recruitment/requisitions/${r.id}/submit`, { method: 'POST' });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) { toast.error(json.error ?? 'Submit failed'); return; }
+    const who = json.awaiting?.label ? ` Waiting for ${json.awaiting.label}.` : '';
     toast.success(
       json.usedFallback
-        ? 'Submitted. No Approval Matrix rule matched, so it needs one general approval.'
-        : `Submitted for approval (${json.steps} level${json.steps === 1 ? '' : 's'}).`,
+        ? `Submitted. No Approval Matrix rule matched, so it needs one general approval.${who}`
+        : `Submitted for approval (${json.steps} level${json.steps === 1 ? '' : 's'}).${who}`,
     );
     void fetchData();
+  };
+
+  const askSubmit = async (r: Requisition) => {
+    setPreview(null);
+    setSubmitRow(r);
+    try {
+      const res = await fetch(`/api/recruitment/requisitions/${r.id}/approval-preview`);
+      if (res.ok) setPreview(await res.json());
+    } catch { /* the confirmation still works without the preview */ }
   };
 
   const cancel = async (r: Requisition) => {
@@ -259,7 +276,9 @@ export default function RequisitionsPage() {
         <div className="space-y-0.5">
           <StatusBadge tone={statusTone(r.status)} dot>{r.status}</StatusBadge>
           {r.status === 'Pending Approval' && r.approvalStep && (
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Level {r.approvalStep.level} of {r.approvalStep.of}</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Level {r.approvalStep.level} of {r.approvalStep.of} · with {r.approvalStep.approver}
+            </p>
           )}
           {r.status === 'Rejected' && r.rejectionReason && (
             <p className="max-w-[220px] text-xs" style={{ color: 'var(--color-danger-text)' }}>{r.rejectionReason}</p>
@@ -293,7 +312,7 @@ export default function RequisitionsPage() {
         onEdit={(r) => (editable(r) ? openEdit(r) : void showTrail(r))}
         renderRowActions={(r) => (
           <div className="flex items-center gap-2">
-            {editable(r) && <button type="button" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }} onClick={() => setSubmitRow(r)}>Submit</button>}
+            {editable(r) && <button type="button" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }} onClick={() => void askSubmit(r)}>Submit</button>}
             {r.status !== 'Draft' && <button type="button" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }} onClick={() => void showTrail(r)}>Trail</button>}
             {r.status === 'Approved' && r.jobOpenings.length === 0 && (
               <button type="button" className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }} onClick={() => void createOpening(r)}>Create Job Opening</button>
@@ -321,11 +340,39 @@ export default function RequisitionsPage() {
 
       <ConfirmDialog
         title="Submit for approval"
-        message={`Submit ${submitRow?.requisitionNo ?? ''} for approval? You will not be able to edit it while it is pending.`}
+        message={(
+          <span className="block space-y-2">
+            <span className="block">Submit {submitRow?.requisitionNo ?? ''} for approval? You will not be able to edit it while it is pending.</span>
+            {preview && (
+              <span className="block rounded-lg border p-3 text-left text-xs" style={{ borderColor: 'var(--border-main)' }}>
+                <span className="mb-1 block font-medium" style={{ color: 'var(--text-primary)' }}>It will go to</span>
+                <span className="block space-y-0.5" style={{ color: 'var(--text-muted)' }}>
+                  {preview.levels.map((l) => (
+                    <span key={l.level} className="block">
+                      Level {l.level}{l.mandatory ? '' : ' (optional)'}: {l.approver}
+                      {l.general && l.people.length > 0 ? ` — ${l.people.join(', ')}` : ''}
+                    </span>
+                  ))}
+                </span>
+                {preview.fallback && (
+                  <span className="mt-1.5 block" style={{ color: 'var(--color-warning)' }}>
+                    No Recruitment rule in the Approval Matrix matches this requisition, so any of these people can decide it.
+                    Add a rule under Masters → Recruitment Approval to name the approver.
+                  </span>
+                )}
+                {preview.levels.some((l) => l.general && l.people.length === 0) && (
+                  <span className="mt-1.5 block" style={{ color: 'var(--color-danger-text)' }}>
+                    Nobody is currently able to approve this — add a Recruitment rule to the Approval Matrix first.
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+        )}
         confirmLabel="Submit"
         isOpen={submitRow !== null}
-        onConfirm={async () => { if (submitRow) await submit(submitRow); setSubmitRow(null); }}
-        onClose={() => setSubmitRow(null)}
+        onConfirm={async () => { if (submitRow) await submit(submitRow); setSubmitRow(null); setPreview(null); }}
+        onClose={() => { setSubmitRow(null); setPreview(null); }}
       />
       <ConfirmDialog
         title="Cancel requisition"
@@ -356,6 +403,7 @@ export default function RequisitionsPage() {
                       <p className="font-medium">Level {s.level}{s.mandatory ? '' : ' (optional)'}</p>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                         {s.approverName ?? (s.approverType === 'Employee' ? 'Specific approver' : `${s.approverType} approval`)}
+                        {s.general ? ' · no matrix rule matched' : ''}
                         {s.decidedAt ? ` · ${formatDate(s.decidedAt)}` : ''}
                       </p>
                       {s.remarks && <p className="mt-1 text-xs">{s.remarks}</p>}

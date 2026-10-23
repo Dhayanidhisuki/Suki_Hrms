@@ -112,6 +112,7 @@ export function buildRouteRegistry(me: CurrentUser | null): RegistryEntry[] {
     .filter((leaf) => leaf.ready)
     .filter((leaf) => isRoleVisible(leaf, me))
     .filter((leaf) => !leaf.managerOnly || !!me?.isManager)
+    .filter((leaf) => !leaf.interviewerOnly || !!me?.isInterviewer)
     .map((leaf) => {
       const curated = CURATED[leaf.href];
       return {

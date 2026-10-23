@@ -62,6 +62,16 @@ const HR_ONLY_API_RULES: Array<[string, string[]]> = [
   ['/api/admin/organization-chart', ['admin', 'employee']],
 ];
 
+/**
+ * The two recruitment endpoints an assigned interviewer needs — their own
+ * interview list and the scorecard — are open to every signed-in login, not
+ * just HR. A request let through this way is tagged `x-interviewer-only`, and
+ * the handlers then restrict it to interviews assigned to the signed-in
+ * employee (never other candidates' data).
+ */
+const INTERVIEWER_LIST = /^\/api\/recruitment\/interview-schedules\/?$/; // GET only — creating a schedule stays HR-only
+const INTERVIEWER_SCORECARD = /^\/api\/recruitment\/interview-schedules\/\d+\/evaluate\/?$/; // GET form, POST submit
+
 function startsWithSegment(pathname: string, prefix: string) {
   const p = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
   return pathname === p || pathname.startsWith(`${p}/`);
@@ -226,6 +236,9 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Never trust a client-supplied value for the interviewer-only marker.
+  let interviewerOnly = false;
+
   // HR-side gate — superadmin is handled by its own section/routes.
   if (payload.isSuperAdmin !== true) {
     const rules = isApiRoute ? HR_ONLY_API_RULES : HR_ONLY_PAGE_RULES;
@@ -244,6 +257,14 @@ export async function proxy(request: NextRequest) {
       if (roleId !== null && payload.roleCode !== 'security') {
         const modules = await permissionModulesForRole(roleId);
         allowed = rule[1].length === 0 ? modules.length > 0 : rule[1].some((m) => modules.includes(m));
+      }
+      if (
+        !allowed && isApiRoute &&
+        ((request.method === 'GET' && INTERVIEWER_LIST.test(pathname)) ||
+          ((request.method === 'GET' || request.method === 'POST') && INTERVIEWER_SCORECARD.test(pathname)))
+      ) {
+        allowed = true;
+        interviewerOnly = true;
       }
       if (!allowed) {
         if (isApiRoute) {
@@ -274,6 +295,8 @@ export async function proxy(request: NextRequest) {
 
   // Add user info to request headers for downstream route handlers
   const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete('x-interviewer-only');
+  if (interviewerOnly) requestHeaders.set('x-interviewer-only', '1');
   requestHeaders.set('x-user-id', String(payload.userId));
   requestHeaders.set('x-is-superadmin', String(payload.isSuperAdmin === true));
   if (payload.roleId !== undefined) requestHeaders.set('x-role-id', String(payload.roleId));

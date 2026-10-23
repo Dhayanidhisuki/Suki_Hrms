@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { requisitionSchema } from '@/lib/validations/recruitment';
 import { allocateRequisitionNo } from '@/lib/recruitment/requisition-sequence';
 import { latestChain } from '@/lib/recruitment/approval-chain';
+import { resolveApprovers } from '@/lib/recruitment/approval-notify';
 
 const requisitionInclude = {
   department: { select: { id: true, name: true, code: true } },
@@ -55,7 +56,12 @@ export async function GET(request: NextRequest) {
       if (r.status !== 'Pending Approval') return { ...r, approvalStep: null };
       const chain = await latestChain('Requisition', r.id);
       const step = chain.find((s) => s.status === 'Pending');
-      return { ...r, approvalStep: step ? { level: step.approvalLevel, of: chain.length, dueAt: step.dueAt } : null };
+      if (!step) return { ...r, approvalStep: null };
+      const who = await resolveApprovers(step, { companyId: r.companyId, excludeUserId: r.raisedByUserId });
+      return {
+        ...r,
+        approvalStep: { level: step.approvalLevel, of: chain.length, dueAt: step.dueAt, approver: who.label, general: who.general },
+      };
     }),
   );
 

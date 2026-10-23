@@ -86,6 +86,11 @@ export async function GET(request: NextRequest) {
       })) > 0
     : false;
 
+  // Whether this login has been assigned an interview — shows My Interviews in the menu.
+  const isInterviewer = employeeId
+    ? (await prisma.interviewSchedule.count({ where: { interviewerId: employeeId } })) > 0
+    : false;
+
   return NextResponse.json({
     userId: Number(userId),
     email: user?.email ?? null,
@@ -107,6 +112,7 @@ export async function GET(request: NextRequest) {
     essServicesEnabled,
     essServicesHidden,
     isManager,
+    isInterviewer,
     employeeId,
     employeeCode: employee?.employeeCode ?? null,
     employeeName: employee ? `${employee.firstName} ${employee.lastName}`.trim() : null,

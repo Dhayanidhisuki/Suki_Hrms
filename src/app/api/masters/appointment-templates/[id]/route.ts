@@ -9,6 +9,6 @@ export const GET = createGetHandler('appointmentTemplate', {
   include: { department: true, designation: true },
 });
 
-export const PUT = createUpdateHandler('appointmentTemplate', appointmentTemplateSchema);
+export const PUT = createUpdateHandler('appointmentTemplate', appointmentTemplateSchema, { uniqueField: 'templateCode', autoCode: { field: 'templateCode', prefix: 'APT' } });
 
 export const DELETE = createDeleteHandler('appointmentTemplate');

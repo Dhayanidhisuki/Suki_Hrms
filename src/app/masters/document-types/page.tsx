@@ -39,6 +39,7 @@ export default function Page() {
       title="Document Types"
       subtitle="Documents required from candidates during recruitment, and how they are verified."
       noun="Document Type"
+      autoCode="documentCode"
       apiPath="/api/masters/document-types"
       lookups={['department', 'designation']}
       fields={fields}

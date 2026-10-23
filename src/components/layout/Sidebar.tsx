@@ -28,6 +28,8 @@ interface CurrentUser {
   /** Services items (hrefs) an admin hid for this role. */
   essServicesHidden: string[];
   isManager: boolean;
+  /** Has been assigned at least one recruitment interview. */
+  isInterviewer: boolean;
   name?: string | null;
   roleName?: string | null;
   /** Catalog keys the superadmin disabled for this company. */
@@ -56,9 +58,15 @@ function managerApprovalModule(mod: NavModule): NavModule | null {
  * which marks an item as ALSO belonging to the ESS manager's Approval Center
  * view rather than restricting who sees it at all.
  */
-function dropManagerOnlyItems(mod: NavModule, isManager: boolean): NavModule {
-  if (isManager) return mod;
-  return { ...mod, groups: mod.groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.managerOnly) })) };
+function dropManagerOnlyItems(mod: NavModule, isManager: boolean, isInterviewer = false): NavModule {
+  if (isManager && isInterviewer) return mod;
+  return {
+    ...mod,
+    groups: mod.groups.map((g) => ({
+      ...g,
+      items: g.items.filter((i) => (isManager || !i.managerOnly) && (isInterviewer || !i.interviewerOnly)),
+    })),
+  };
 }
 
 /**
@@ -137,6 +145,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             essServicesEnabled: data.essServicesEnabled !== false,
             essServicesHidden: data.essServicesHidden ?? [],
             isManager: !!data.isManager,
+            isInterviewer: !!data.isInterviewer,
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
             disabledModules: data.disabledModules ?? [],
@@ -304,7 +313,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       const performance = navigation.find((mod) => mod.label === "Performance");
       const performanceView = performance ? employeeSelfServiceModule(performance) : null;
       if (performanceView) employeeNav.splice(1, 0, performanceView);
-      return employeeNav.map((mod) => dropManagerOnlyItems(mod, !!me.isManager));
+      return employeeNav.map((mod) => dropManagerOnlyItems(mod, !!me.isManager, !!me.isInterviewer));
     }
 
     return navigation
@@ -325,7 +334,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         if (mod.label === "Services" && !me?.essServicesEnabled) return false;
         return true;
       })
-      .map((mod) => trimServices(dropManagerOnlyItems(mod, !!me?.isManager)));
+      .map((mod) => trimServices(dropManagerOnlyItems(mod, !!me?.isManager, !!me?.isInterviewer)));
   }, [me]);
 
   // Drop entries a flow on Hold (or not this user's to approve) hides, then any

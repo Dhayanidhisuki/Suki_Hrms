@@ -22,6 +22,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { hasPermission } from '@/lib/rbac';
+import { getActor } from '@/lib/recruitment/interview-rules';
+import { listPendingApprovals } from '@/lib/recruitment/pending-approvals';
 
 type CountFn = () => Promise<number>;
 
@@ -156,17 +158,18 @@ export async function GET(request: NextRequest) {
     {
       href: '/approvals/recruitment/hiring',
       permission: null,
-      count: () => prisma.manpowerRequisition.count({ where: { status: 'Pending Approval', deletedAt: null } }),
+      // Same rule as the queue page: only requests this user can actually decide (not their own, not another approver's).
+      count: async () => (await listPendingApprovals(await getActor(request), 'Requisition')).length,
     },
     {
       href: '/approvals/recruitment/interview-override',
       permission: null,
-      count: () => prisma.interviewEvaluationSummary.count({ where: { overrideStatus: 'Pending' } }),
+      count: async () => (await listPendingApprovals(await getActor(request), 'InterviewOverride')).length,
     },
     {
       href: '/approvals/recruitment/final-selection',
       permission: null,
-      count: () => prisma.offerLetter.count({ where: { status: 'Draft' } }),
+      count: async () => (await listPendingApprovals(await getActor(request), 'Selection')).length,
     },
     {
       href: '/approvals/recruitment/offer',

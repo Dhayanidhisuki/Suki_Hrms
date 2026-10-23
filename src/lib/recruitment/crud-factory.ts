@@ -19,6 +19,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
+import { nextAutoCode } from './auto-code';
 import type { ZodSchema } from 'zod';
 
 type ModelName = keyof typeof prisma;
@@ -33,6 +34,12 @@ interface ListOptions {
 
 interface CrudOptions extends ListOptions {
   uniqueField?: string; // for duplicate check on create/update (default: 'code')
+  /**
+   * The master's code is generated, never typed: on create a missing `field` is
+   * filled with the next PREFIX### number; on update a missing `field` keeps the
+   * row's existing code (generating one if an older row has none).
+   */
+  autoCode?: { field: string; prefix: string };
 }
 
 /**
@@ -95,11 +102,14 @@ export function createListHandler(model: ModelName, options: ListOptions = {}) {
 }
 
 export function createHandler(model: ModelName, schema: ZodSchema, options: CrudOptions = {}) {
-  const { uniqueField, include } = options;
+  const { uniqueField, include, autoCode } = options;
   return async function POST(request: NextRequest) {
     const permErr = await checkMasterPermission(request);
     if (permErr) return permErr;
     const body = await request.json();
+    if (autoCode && !String(body?.[autoCode.field] ?? '').trim()) {
+      body[autoCode.field] = await nextAutoCode(String(model), autoCode.field, autoCode.prefix);
+    }
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
@@ -135,12 +145,18 @@ export function createGetHandler(model: ModelName, options: ListOptions = {}) {
 }
 
 export function createUpdateHandler(model: ModelName, schema: ZodSchema, options: CrudOptions = {}) {
-  const { uniqueField, include } = options;
+  const { uniqueField, include, autoCode } = options;
   return async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     const permErr = await checkMasterPermission(request);
     if (permErr) return permErr;
     const { id } = await params;
     const body = await request.json();
+    if (autoCode && !String(body?.[autoCode.field] ?? '').trim()) {
+      // The code is fixed once assigned — keep the row's own; only an older row with none gets one now.
+      const current = await (getModel(model) as unknown as { findFirst(a: object): Promise<Record<string, unknown> | null> })
+        .findFirst({ where: { id: parseInt(id) }, select: { [autoCode.field]: true } });
+      body[autoCode.field] = String(current?.[autoCode.field] ?? '').trim() || await nextAutoCode(String(model), autoCode.field, autoCode.prefix);
+    }
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });

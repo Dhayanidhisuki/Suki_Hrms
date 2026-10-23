@@ -33,9 +33,13 @@ export async function GET(request: NextRequest) {
   const interviewerId = searchParams.get('interviewerId');
   const status = searchParams.get('status');
 
+  // A login without HR permission (an assigned interviewer) only ever sees
+  // its own interviews, whatever filters it sends — see INTERVIEWER_* in proxy.ts.
+  const interviewerOnly = request.headers.get('x-interviewer-only') === '1';
+
   const where: Record<string, unknown> = {};
   if (candidateId) where.candidateId = parseInt(candidateId);
-  if (searchParams.get('mine') === '1') {
+  if (interviewerOnly || searchParams.get('mine') === '1') {
     // "My Interviews" — only the signed-in employee's own assignments.
     const actor = await getActor(request);
     if (!actor.employeeId) {

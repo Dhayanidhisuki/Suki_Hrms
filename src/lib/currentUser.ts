@@ -26,6 +26,8 @@ export interface CurrentUser {
   hasHrAccess: boolean;
   hasEmployeeAccess: boolean;
   isManager: boolean;
+  /** Has been assigned at least one recruitment interview. */
+  isInterviewer?: boolean;
   employeeId: number | null;
   employeeCode: string | null;
   employeeName: string | null;

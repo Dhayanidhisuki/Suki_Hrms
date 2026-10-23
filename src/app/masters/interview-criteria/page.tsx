@@ -47,6 +47,7 @@ export default function Page() {
       title="Interview Criteria"
       subtitle="What is evaluated in each interview — different designations can use different criteria."
       noun="Criteria"
+      autoCode="criteriaCode"
       apiPath="/api/masters/interview-criteria"
       lookups={['interviewType', 'interviewLevel', 'department', 'designation']}
       fields={fields}

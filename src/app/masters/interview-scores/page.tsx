@@ -42,6 +42,7 @@ export default function Page() {
       title="Score & Weightage"
       subtitle="How interview scores are calculated: weighted criteria, passing score and rating scale. The weightages of one level's criteria should add up to 100%."
       noun="Score Configuration"
+      autoCode="configCode"
       apiPath="/api/masters/interview-score-configs"
       lookups={['department', 'designation', 'interviewLevel', 'interviewType', 'interviewCriteria']}
       fields={fields}

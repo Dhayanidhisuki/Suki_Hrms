@@ -28,6 +28,12 @@ export type NavLeaf = {
   /** Hidden entirely unless the logged-in login manages at least one employee. */
   managerOnly?: boolean;
   /**
+   * Hidden unless the logged-in login has been assigned at least one interview
+   * (Recruitment). Lets a plain employee reach My Interviews without any HR
+   * permission.
+   */
+  interviewerOnly?: boolean;
+  /**
    * This is the employee's own screen (not an HR/manager one) on a module
    * that otherwise mixes both — e.g. Performance's My Goals alongside Goal
    * Assignment. A plain ESS-only login gets a filtered copy of the module
@@ -205,7 +211,6 @@ export const navigation: NavModule[] = [
         label: "Interview Config",
         items: [
           { label: "Interview Process", short: "Process", href: "/masters/interview-process", ready: true },
-          { label: "Interview Levels", short: "Levels", href: "/masters/interview-levels", ready: true },
           { label: "Interview Types", short: "Types", href: "/masters/interview-types", ready: true },
           { label: "Interview Criteria", short: "Criteria", href: "/masters/interview-criteria", ready: true },
           { label: "Score & Weightage", short: "Scoring", href: "/masters/interview-scores", ready: true },
@@ -707,6 +712,7 @@ export const navigation: NavModule[] = [
           { label: "Leave Encashment", short: "Encashment", href: "/ess/leave-encashment", ready: true },
           { label: "Holiday Calendar", short: "Holidays", href: "/ess/holiday-calendar", ready: true },
           { label: "My Trainings", href: "/ess/my-trainings", ready: true },
+          { label: "My Interviews", href: "/ess/my-interviews", ready: true, interviewerOnly: true },
           { label: "Remote & Field Work", short: "Remote/Field", href: "/ess/remote-field", ready: true, selfService: true },
         ],
       },

@@ -28,7 +28,10 @@ const STATUS_FILTERS = ['Pending', 'Scheduled', 'Completed', 'Cancelled'];
 const STATUS_TONES = { Pending: 'warning', Scheduled: 'default', Completed: 'success', Cancelled: 'danger' } as const;
 const getScheduleStatus = (r: ScheduleRow) => r.status;
 
-export default function MyInterviewsTab() {
+const defaultEvaluateHref = (id: number) => `/recruitment/interviews?tab=evaluation&scheduleId=${id}`;
+
+/** `evaluateHref` lets the ESS page (/ess/my-interviews) keep the interviewer inside their own screen. */
+export default function MyInterviewsTab({ evaluateHref = defaultEvaluateHref }: { evaluateHref?: (scheduleId: number) => string } = {}) {
   const router = useRouter();
   const toast = useToast();
   const [records, setRecords] = useState<ScheduleRow[]>([]);
@@ -104,7 +107,7 @@ export default function MyInterviewsTab() {
         renderRowActions={(row) => (
           row.status === 'Scheduled' ? (
             <button
-              onClick={() => router.push(`/recruitment/interviews?tab=evaluation&scheduleId=${row.id}`)}
+              onClick={() => router.push(evaluateHref(row.id))}
               className="text-xs font-medium hover:underline"
               style={{ color: 'var(--primary)' }}
             >
@@ -112,7 +115,7 @@ export default function MyInterviewsTab() {
             </button>
           ) : row.status === 'Completed' ? (
             <button
-              onClick={() => router.push(`/recruitment/interviews?tab=evaluation&scheduleId=${row.id}`)}
+              onClick={() => router.push(evaluateHref(row.id))}
               className="text-xs font-medium hover:underline"
               style={{ color: 'var(--primary)' }}
             >

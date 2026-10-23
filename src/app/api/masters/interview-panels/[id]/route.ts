@@ -2,6 +2,6 @@ import { createGetHandler, createUpdateHandler, createDeleteHandler } from '@/li
 import { interviewPanelSchema } from '@/lib/validations/recruitment';
 
 export const GET = createGetHandler('interviewPanel');
-export const PUT = createUpdateHandler('interviewPanel', interviewPanelSchema, { uniqueField: 'panelCode' });
+export const PUT = createUpdateHandler('interviewPanel', interviewPanelSchema, { uniqueField: 'panelCode', autoCode: { field: 'panelCode', prefix: 'PNL' } });
 export const DELETE = createDeleteHandler('interviewPanel');
 

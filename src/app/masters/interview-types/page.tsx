@@ -35,6 +35,7 @@ export default function Page() {
       title="Interview Types"
       subtitle="What kind of interview is conducted — mode, duration and what must be captured."
       noun="Interview Type"
+      autoCode="typeCode"
       apiPath="/api/masters/interview-types"
       fields={fields}
       columns={columns}

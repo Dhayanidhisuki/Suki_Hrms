@@ -50,6 +50,7 @@ export default function Page() {
       title="Email Templates"
       subtitle="Recruitment emails sent automatically at each stage. Use {{Placeholders}} for candidate and interview details."
       noun="Email Template"
+      autoCode="templateCode"
       apiPath="/api/masters/email-templates"
       lookups={['department', 'designation']}
       fields={fields}

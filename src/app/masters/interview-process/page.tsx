@@ -28,6 +28,7 @@ interface ProcessLevel {
 
 interface ProcessRow {
   id: number;
+  processCode: string | null;
   processName: string;
   departmentId: number;
   designationId: number;
@@ -63,7 +64,6 @@ export default function InterviewProcessPage() {
   const [departments, setDepartments] = useState<OrgOption[]>([]);
   const [designations, setDesignations] = useState<OrgOption[]>([]);
   const [interviewTypes, setInterviewTypes] = useState<InterviewTypeOpt[]>([]);
-  const [interviewLevels, setInterviewLevels] = useState<InterviewLevelOpt[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ProcessRow | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, FieldValue | undefined>>({});
@@ -82,12 +82,10 @@ export default function InterviewProcessPage() {
       fetch('/api/org-options?table=Department').then((r) => r.json()),
       fetch('/api/org-options?table=Designation').then((r) => r.json()),
       fetch('/api/masters/interview-types?limit=100').then((r) => r.json()),
-      fetch('/api/masters/interview-levels?limit=100').then((r) => r.json()),
-    ]).then(([depts, desigs, types, levs]) => {
+    ]).then(([depts, desigs, types]) => {
       setDepartments(Array.isArray(depts) ? depts : []);
       setDesignations(Array.isArray(desigs) ? desigs : []);
       setInterviewTypes(types?.data ?? []);
-      setInterviewLevels(levs?.data ?? []);
     });
   }, []);
 
@@ -110,20 +108,23 @@ export default function InterviewProcessPage() {
 
   const openAdd = () => {
     setEditing(null);
-    setInitialValues({ employmentType: '', levels: [] as unknown as FieldValue });
+    setInitialValues({ processCode: '', employmentType: '', levelCount: '', levels: [] as unknown as FieldValue });
     setFormOpen(true);
   };
 
   const openEdit = (row: ProcessRow) => {
     setEditing(row);
     setInitialValues({
+      processCode: row.processCode ?? '',
       processName: row.processName,
       departmentId: row.departmentId,
       designationId: row.designationId,
       employmentType: row.employmentType ?? '',
-      levels: (row.levels ?? []).map((l) => ({
+      levelCount: (row.levels ?? []).length || '',
+      levels: (row.levels ?? []).map((l, i) => ({
         ...(l.id !== undefined ? { id: l.id } : {}),
         interviewLevelId: l.interviewLevelId,
+        levelLabel: `Level ${i + 1}`,
         interviewTypeId: l.interviewTypeId,
         sequence: l.sequence,
         mandatory: l.mandatory,
@@ -136,11 +137,14 @@ export default function InterviewProcessPage() {
 
   const submit = async (values: Record<string, string | number | boolean>) => {
     const rawLevels = (values.levels as unknown as RepeaterRow[]) ?? [];
+    if (rawLevels.some((l) => !l.interviewTypeId)) {
+      throw new Error('Choose an interview type for every level.');
+    }
     const levels = rawLevels
-      .filter((l) => l.interviewLevelId && l.interviewTypeId)
-      .map((l) => ({
+      .map((l, i) => ({
         ...(l.id !== undefined ? { id: l.id } : {}),
-        interviewLevelId: Number(l.interviewLevelId),
+        // An existing level keeps its record; a new one is just "Level n" (made on save).
+        ...(l.interviewLevelId ? { interviewLevelId: Number(l.interviewLevelId) } : { levelNo: i + 1 }),
         interviewTypeId: Number(l.interviewTypeId),
         sequence: Number(l.sequence || 1),
         mandatory: Boolean(l.mandatory ?? true),
@@ -151,6 +155,7 @@ export default function InterviewProcessPage() {
       throw new Error(`Round weightages must add up to 100% (currently ${Math.round(totalWeightage)}%).`);
     }
     const payload = {
+      ...(values.processCode ? { processCode: String(values.processCode).trim() } : {}),
       processName: String(values.processName).trim(),
       departmentId: Number(values.departmentId),
       designationId: Number(values.designationId),
@@ -174,16 +179,39 @@ export default function InterviewProcessPage() {
     fetchData();
   };
 
-  const onFieldChange = (name: string, value: string | number | boolean) => {
-    if (name !== 'levels') return;
-    const rows = (value as unknown as RepeaterRow[]).map((r) => ({
+  // Levels are numbered Level 1 … N: label, sequence and (for new rows) the level number follow the row's position.
+  const numbered = (rows: RepeaterRow[]): RepeaterRow[] =>
+    rows.map((r, i) => ({
       ...r,
+      levelLabel: `Level ${i + 1}`,
+      sequence: i + 1,
       passScore: r.weightage === '' || r.weightage === undefined ? '' : 100 - Number(r.weightage),
     }));
-    return { levels: rows } as unknown as Record<string, string | number | boolean | undefined>;
+
+  const onFieldChange = (name: string, value: string | number | boolean, values: Record<string, string | number | boolean | undefined>) => {
+    type Updates = Record<string, string | number | boolean | undefined>;
+    if (name === 'levelCount') {
+      // "Number of levels": show exactly that many level rows (keeping what is already filled in), weightage split equally.
+      const n = Math.max(0, Math.min(10, Math.floor(Number(value) || 0)));
+      if (n === 0) return { levels: [] } as unknown as Updates;
+      const current = (values.levels as unknown as RepeaterRow[] | undefined) ?? [];
+      const base = Math.floor(10000 / n) / 100;
+      const last = Math.round((100 - base * (n - 1)) * 100) / 100;
+      const rows = Array.from({ length: n }, (_, i) => ({
+        ...(current[i] ?? { interviewTypeId: '', mandatory: true }),
+        weightage: i === n - 1 ? last : base,
+      }));
+      return { levels: numbered(rows), ...(n !== Number(value) ? { levelCount: n } : {}) } as unknown as Updates;
+    }
+    if (name === 'levels') {
+      // Add / Remove on the rows keeps the count box in step.
+      const rows = numbered(value as unknown as RepeaterRow[]);
+      return { levels: rows, levelCount: rows.length } as unknown as Updates;
+    }
   };
 
   const columns: Column<ProcessRow>[] = [
+    { key: 'processCode', label: 'Process ID', render: (row) => row.processCode ?? '—' },
     { key: 'processName', label: 'Process Name', className: 'font-medium' },
     { key: 'department', label: 'Department', render: (row) => row.department?.name ?? '—' },
     { key: 'designation', label: 'Designation', render: (row) => row.designation?.name ?? '—' },
@@ -203,10 +231,13 @@ export default function InterviewProcessPage() {
   ];
 
   const fields: FieldDef[] = [
+    // Generated by the server (PRC001 …): left out of the Add form, locked on Edit.
+    { name: 'processCode', label: 'Process ID', type: 'text', disabled: true, helpText: 'Generated automatically' },
     { name: 'processName', label: 'Process Name', type: 'text', required: true, placeholder: 'e.g. Senior Developer Hiring Process' },
     { name: 'departmentId', label: 'Department', type: 'select', required: true, options: departments.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })) },
     { name: 'designationId', label: 'Designation', type: 'select', required: true, options: designations.map((d) => ({ label: `${d.code} — ${d.name}`, value: d.id })) },
     { name: 'employmentType', label: 'Employment Type', type: 'text', placeholder: 'e.g. Full-time, Contract' },
+    { name: 'levelCount', label: 'Number of levels', type: 'number', required: true, min: 1, max: 10, helpText: 'Type how many levels this process has — that many appear below' },
     {
       name: 'levels',
       label: 'Interview Levels',
@@ -216,12 +247,13 @@ export default function InterviewProcessPage() {
       repeaterConfig: {
         addLabel: 'Add Level',
         columns: [
-          { name: 'interviewLevelId', label: 'Level', type: 'select', required: true, options: interviewLevels.map((l) => ({ label: l.levelName, value: l.id })) },
+          { name: 'levelLabel', label: 'Level', type: 'text', disabled: true },
           { name: 'interviewTypeId', label: 'Type', type: 'select', required: true, options: interviewTypes.map((t) => ({ label: t.typeName, value: t.id })) },
-          { name: 'sequence', label: 'Seq', type: 'number', defaultValue: 1 },
+          { name: 'sequence', label: 'Seq', type: 'number', hidden: true },
           { name: 'weightage', label: 'Weightage %', type: 'number', required: true },
           { name: 'passScore', label: 'Pass %', type: 'number', disabled: true, helpText: '100 − Weightage' },
           { name: 'mandatory', label: 'Mandatory', type: 'checkbox', defaultValue: true, hidden: true },
+          { name: 'interviewLevelId', label: 'Level record', type: 'number', hidden: true },
         ],
       },
     },
@@ -259,7 +291,7 @@ export default function InterviewProcessPage() {
 
       <FormModal
         title={editing ? 'Edit Process' : 'Add Process'}
-        fields={fields}
+        fields={editing ? fields : fields.filter((f) => f.name !== 'processCode')}
         initialValues={initialValues}
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}

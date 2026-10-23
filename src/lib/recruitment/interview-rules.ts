@@ -67,13 +67,16 @@ export async function resolveProcess(candidate: {
   createdAt: Date;
 }): Promise<ResolvedProcess | null> {
   if (!candidate.departmentId || !candidate.designationId) return null;
+  // "Effective from" is a date: a process that starts today covers a candidate who applied earlier today.
+  const appliedOn = candidate.createdAt;
+  const endOfApplyDay = new Date(Date.UTC(appliedOn.getUTCFullYear(), appliedOn.getUTCMonth(), appliedOn.getUTCDate(), 23, 59, 59, 999));
   const process = await prisma.interviewProcess.findFirst({
     where: {
       departmentId: candidate.departmentId,
       designationId: candidate.designationId,
       isActive: true,
       deletedAt: null,
-      effectiveFrom: { lte: candidate.createdAt },
+      effectiveFrom: { lte: endOfApplyDay },
     },
     orderBy: { effectiveFrom: 'desc' },
     include: { levels: { include: { interviewLevel: true }, orderBy: { sequence: 'asc' } } },
@@ -213,6 +216,21 @@ export async function assertCanSchedule(
     );
     if (blocking) {
       throw new RuleError(`${blocking.levelName} (mandatory) must be passed before ${level.levelName} can be scheduled.`, 409);
+    }
+  }
+
+  // With no interview process every level is offered, and the master can hold two
+  // levels for the same step (same sequence, e.g. L2 and LEVEL_2) — passing or
+  // scheduling one of them covers the step.
+  if (!proc) {
+    const siblings = await prisma.interviewLevel.findMany({
+      where: { sequenceNo: level.sequenceNo, id: { not: level.id }, isActive: true, deletedAt: null },
+      select: { id: true, levelName: true },
+    });
+    for (const sib of siblings) {
+      const sp = progress.get(sib.id);
+      if (sp?.passed) throw new RuleError(`The candidate has already passed step ${level.sequenceNo} (${sib.levelName}).`, 409);
+      if (sp?.hasOpen) throw new RuleError(`Step ${level.sequenceNo} already has an interview scheduled (${sib.levelName}).`, 409);
     }
   }
 

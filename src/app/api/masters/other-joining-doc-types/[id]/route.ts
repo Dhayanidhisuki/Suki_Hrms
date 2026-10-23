@@ -6,5 +6,5 @@ import { createGetHandler, createUpdateHandler, createDeleteHandler } from '@/li
 import { otherJoiningDocTypeSchema } from '@/lib/validations/recruitment';
 
 export const GET = createGetHandler('otherJoiningDocType');
-export const PUT = createUpdateHandler('otherJoiningDocType', otherJoiningDocTypeSchema);
+export const PUT = createUpdateHandler('otherJoiningDocType', otherJoiningDocTypeSchema, { uniqueField: 'docCode', autoCode: { field: 'docCode', prefix: 'OJD' } });
 export const DELETE = createDeleteHandler('otherJoiningDocType');

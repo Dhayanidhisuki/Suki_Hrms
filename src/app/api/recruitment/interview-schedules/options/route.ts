@@ -42,24 +42,30 @@ export async function GET(request: NextRequest) {
   const typeById = new Map(types.map((t) => [t.id, t]));
   const levelById = new Map(levels.map((l) => [l.id, l]));
 
+  // No process: the master may hold two levels for one step (same sequence, e.g. L2 and
+  // LEVEL_2). A step counts as done / in progress when any of its levels is.
+  const siblingOf = (l: (typeof source)[number], pick: 'passed' | 'hasOpen') =>
+    !proc && source.some((o) => o.interviewLevelId !== l.interviewLevelId && o.sequence === l.sequence && progress.get(o.interviewLevelId)?.[pick]);
+
   const out = [];
   let blockedBy: string | null = null;
   for (const l of source) {
     const prog = progress.get(l.interviewLevelId);
+    const stepPassed = Boolean(prog?.passed) || siblingOf(l, 'passed');
     const lv = levelById.get(l.interviewLevelId);
     const type = typeById.get(l.interviewTypeId);
     let state: State = 'available';
     let reason: string | null = null;
 
     if (!l.isActive) { state = 'blocked'; reason = 'Level is inactive'; }
-    else if (prog?.passed) state = 'passed';
-    else if (prog?.hasOpen) { state = 'open'; reason = 'Interview already scheduled'; }
+    else if (stepPassed) state = 'passed';
+    else if (prog?.hasOpen || siblingOf(l, 'hasOpen')) { state = 'open'; reason = 'Interview already scheduled'; }
     else if (prog?.lastResult === 'Fail') { state = 'failed'; reason = 'Candidate failed this level'; }
     else if (prog?.lastResult === 'Re-interview' && !lv?.allowReinterview) { state = 'blocked'; reason = 'Re-interview not allowed'; }
     else if (lv?.maxAttempts && (prog?.attempts ?? 0) >= lv.maxAttempts) { state = 'exhausted'; reason = `Maximum ${lv.maxAttempts} attempt(s) reached`; }
     else if (blockedBy) { state = 'blocked'; reason = `Pass ${blockedBy} first`; }
 
-    if (l.mandatory && !prog?.passed && !blockedBy) blockedBy = l.levelName;
+    if (l.mandatory && !stepPassed && !blockedBy) blockedBy = l.levelName;
 
     const panel = await eligibleInterviewerIds(candidate, l.interviewLevelId);
     const emps = panel.restricted

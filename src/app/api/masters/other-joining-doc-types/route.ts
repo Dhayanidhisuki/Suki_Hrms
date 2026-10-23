@@ -13,5 +13,5 @@ export const GET = createListHandler('otherJoiningDocType', {
 });
 
 export const POST = createHandler('otherJoiningDocType', otherJoiningDocTypeSchema, {
-  uniqueField: 'docCode',
+  uniqueField: 'docCode', autoCode: { field: 'docCode', prefix: 'OJD' },
 });

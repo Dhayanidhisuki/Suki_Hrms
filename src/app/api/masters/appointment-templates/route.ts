@@ -13,5 +13,5 @@ export const GET = createListHandler('appointmentTemplate', {
 });
 
 export const POST = createHandler('appointmentTemplate', appointmentTemplateSchema, {
-  uniqueField: 'templateCode',
+  uniqueField: 'templateCode', autoCode: { field: 'templateCode', prefix: 'APT' },
 });

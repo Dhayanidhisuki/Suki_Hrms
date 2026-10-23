@@ -215,6 +215,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const snapshot = parseSnapshot(schedule.processSnapshot);
   const actor = await getActor(request);
 
+  // A login without HR permission may open only an interview assigned to it.
+  if (request.headers.get('x-interviewer-only') === '1' && !(actor.employeeId !== null && actor.employeeId === schedule.interviewerId)) {
+    return bad('You can only open interviews assigned to you.', 403);
+  }
+
   return NextResponse.json({
     schedule: {
       id: schedule.id,

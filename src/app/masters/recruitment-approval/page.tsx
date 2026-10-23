@@ -49,6 +49,7 @@ export default function Page() {
       title="Recruitment Approval Matrix"
       subtitle="Who must approve recruitment, selection and offers, by department, designation and salary range."
       noun="Approval Rule"
+      autoCode="matrixCode"
       apiPath="/api/masters/recruitment-approval-matrix"
       lookups={['department', 'designation', 'employee']}
       fields={fields}

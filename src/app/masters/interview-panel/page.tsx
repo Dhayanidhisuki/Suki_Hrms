@@ -28,6 +28,7 @@ export default function Page() {
       title="Interview Panel"
       subtitle="Which employees may interview for a department, designation and level."
       noun="Panel Member"
+      autoCode="panelCode"
       apiPath="/api/masters/interview-panels"
       lookups={['department', 'designation', 'interviewLevel', 'interviewType', 'employee']}
       fields={fields}

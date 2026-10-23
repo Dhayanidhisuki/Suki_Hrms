@@ -36,6 +36,7 @@ export default function Page() {
       title="Offer Letter Templates"
       subtitle="Reusable offer-letter templates by employment category, with version and effective dates."
       noun="Offer Template"
+      autoCode="templateCode"
       apiPath="/api/masters/offer-templates"
       lookups={['department', 'designation', 'grade', 'site']}
       fields={fields}

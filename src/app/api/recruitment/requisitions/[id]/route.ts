@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requisitionSchema } from '@/lib/validations/recruitment';
 import { latestChain } from '@/lib/recruitment/approval-chain';
+import { GENERAL_APPROVER_LABEL } from '@/lib/recruitment/approval-notify';
 
 const include = {
   department: { select: { id: true, name: true, code: true } },
@@ -34,7 +35,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       id: s.id,
       level: s.approvalLevel,
       approverType: s.approverType,
-      approverName: s.approverId ? name.get(s.approverId) ?? null : null,
+      approverName: s.approverType === 'Employee' && s.approverId ? name.get(s.approverId) ?? null : GENERAL_APPROVER_LABEL,
+      // No Approval Matrix rule matched this request, so the general pool decides it.
+      general: s.matrixId == null,
       mandatory: s.mandatory,
       status: s.status,
       dueAt: s.dueAt,

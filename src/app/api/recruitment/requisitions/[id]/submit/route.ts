@@ -7,7 +7,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { startChain } from '@/lib/recruitment/approval-chain';
+import { activeStep, latestChain, startChain } from '@/lib/recruitment/approval-chain';
+import { notifyRequisitionAwaiting } from '@/lib/recruitment/approval-notify';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -36,9 +37,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return chain;
   });
 
+  // Tell the first-level approver(s); the answer also says who the request is waiting on.
+  const chain = await latestChain('Requisition', req.id);
+  const first = activeStep(chain);
+  const awaiting = first ? await notifyRequisitionAwaiting(req.id, first, chain.length) : null;
+
   return NextResponse.json({
     message: 'Submitted for approval',
     steps: result.steps,
+    awaiting: awaiting ? { label: awaiting.label, general: awaiting.general, people: awaiting.people.map((p) => p.name) } : null,
     // True when no Approval Matrix rule matched, so a single general approval step was used.
     usedFallback: result.fallback,
   });

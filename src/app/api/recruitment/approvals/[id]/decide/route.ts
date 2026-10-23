@@ -12,10 +12,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { approvalDecisionSchema } from '@/lib/validations/recruitment';
-import { ApprovalError, decideStep } from '@/lib/recruitment/approval-chain';
+import { ApprovalError, activeStep, decideStep, latestChain } from '@/lib/recruitment/approval-chain';
 import { getActor } from '@/lib/recruitment/interview-rules';
 import { setCandidateStatus } from '@/lib/recruitment/status-transitions';
 import { EVT, sendRecruitmentEmail, userEmail } from '@/lib/recruitment/mailer';
+import { notifyRequisitionAwaiting, notifyRequisitionDecided } from '@/lib/recruitment/approval-notify';
 import { applyOutcome, computePassTarget, notifyOutcome, resultForRecommendation, type FinalResult } from '@/lib/recruitment/evaluation-outcome';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -113,6 +114,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
       return res;
     });
+
+    // Requisition: hand over to the next level's approver, or tell the requester how it ended.
+    if (step.entityType === 'Requisition') {
+      if (outcome.state === 'InProgress') {
+        const chain = await latestChain('Requisition', step.entityId);
+        const next = activeStep(chain);
+        if (next) await notifyRequisitionAwaiting(step.entityId, next, chain.length);
+      } else {
+        await notifyRequisitionDecided(step.entityId, outcome.state, remarks ?? null);
+      }
+    }
 
     if (override && outcome.state !== 'InProgress') await notifyOutcome(override.schedule.candidateId, effective, passTarget);
 

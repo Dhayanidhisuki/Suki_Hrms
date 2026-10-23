@@ -7,19 +7,23 @@ import { prisma } from '@/lib/prisma';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { interviewProcessSchema } from '@/lib/validations/recruitment';
 import { z } from 'zod';
+import { resolveLevelId } from '@/lib/recruitment/process-levels';
+import { AUTO_CODE_PREFIX, nextAutoCode } from '@/lib/recruitment/auto-code';
 
 const processLevelSchema = z.object({
   id: z.coerce.number().int().positive().optional(),
-  interviewLevelId: z.coerce.number().int().positive(),
+  // A row names either an existing Level record or just its number (Level 1 … N).
+  interviewLevelId: z.coerce.number().int().positive().optional(),
+  levelNo: z.coerce.number().int().min(1).max(20).optional(),
   interviewTypeId: z.coerce.number().int().positive(),
   sequence: z.coerce.number().int().min(0),
   mandatory: z.boolean().default(true),
   weightage: z.coerce.number().min(0).max(100).default(0),
 });
 
-const updateProcessSchema = interviewProcessSchema.extend({
-  levels: z.array(processLevelSchema).default([]),
-});
+const updateProcessSchema = interviewProcessSchema
+  .extend({ levels: z.array(processLevelSchema).default([]) })
+  .refine((v) => v.levels.every((l) => l.interviewLevelId || l.levelNo), { message: 'Each level needs a level number', path: ['levels'] });
 
 const includeLevels = { levels: { include: { interviewLevel: true, interviewType: true } } };
 
@@ -48,6 +52,20 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { levels, ...processData } = parsed.data;
   const processId = parseInt(id);
 
+  // Process ID: generated once and then fixed. Older processes have none until they are saved,
+  // so one is generated now; a code passed in by another caller must still be unique.
+  const current = await prisma.interviewProcess.findFirst({ where: { id: processId, deletedAt: null }, select: { processCode: true } });
+  if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!processData.processCode && !current.processCode) {
+    processData.processCode = await nextAutoCode('interviewProcess', 'processCode', AUTO_CODE_PREFIX.interviewProcess);
+  } else if (!processData.processCode) {
+    delete processData.processCode; // keep the existing code
+  }
+  if (processData.processCode && processData.processCode !== current.processCode) {
+    const taken = await prisma.interviewProcess.findFirst({ where: { processCode: processData.processCode, deletedAt: null, NOT: { id: processId } }, select: { id: true } });
+    if (taken) return NextResponse.json({ error: `Process ID "${processData.processCode}" already exists.` }, { status: 409 });
+  }
+
   const total = levels.reduce((s, l) => s + l.weightage, 0);
   if (levels.length && Math.round(total) !== 100) {
     return NextResponse.json(
@@ -68,11 +86,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
     // Update existing + create new
     for (const level of levels) {
+      const interviewLevelId = await resolveLevelId(tx, level);
       if (level.id) {
         await tx.interviewProcessLevel.update({
           where: { id: level.id },
           data: {
-            interviewLevelId: level.interviewLevelId,
+            interviewLevelId,
             interviewTypeId: level.interviewTypeId,
             sequence: level.sequence,
             mandatory: level.mandatory,
@@ -84,7 +103,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         await tx.interviewProcessLevel.create({
           data: {
             processId,
-            interviewLevelId: level.interviewLevelId,
+            interviewLevelId,
             interviewTypeId: level.interviewTypeId,
             sequence: level.sequence,
             mandatory: level.mandatory,
