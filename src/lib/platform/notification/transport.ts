@@ -49,7 +49,7 @@ export function getTransport(channel: string): NotificationTransport {
       t = {
         async send(d: DeliveryRow): Promise<TransportResult> {
           const { isMailConfigured } = await import('@/lib/email/mailTransport');
-          if (isMailConfigured()) {
+          if (await isMailConfigured()) {
             const { smtpTransport } = await import('@/lib/email/smtpTransport');
             return smtpTransport.send(d);
           }

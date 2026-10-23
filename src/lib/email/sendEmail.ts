@@ -39,7 +39,7 @@ export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | {
 
   try {
     await transporter.sendMail({
-      from: mailFrom(),
+      from: await mailFrom(),
       to: input.to,
       ...(input.cc ? { cc: input.cc } : {}),
       ...(input.bcc ? { bcc: input.bcc } : {}),

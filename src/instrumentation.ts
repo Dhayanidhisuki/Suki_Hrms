@@ -32,11 +32,13 @@ export async function register() {
   // Real email for the notification engine when a provider is configured
   // (MS365 XOAUTH2 or classic SMTP); otherwise it keeps logging to console.
   const { isMailConfigured } = await import('./lib/email/mailTransport');
-  if (isMailConfigured()) {
+  if (await isMailConfigured()) {
     const { setTransport } = await import('./lib/platform/notification/transport');
     const { smtpTransport } = await import('./lib/email/smtpTransport');
     setTransport('EMAIL', smtpTransport);
-    console.log('[notification] EMAIL transport →', process.env.MS365_TENANT_ID ? 'MS365 XOAUTH2' : `SMTP ${process.env.SMTP_HOST}`);
+    const { resolveMailConfig } = await import('./lib/email/mailConfig');
+    const mail = await resolveMailConfig();
+    console.log('[notification] EMAIL transport →', mail?.provider === 'MS365' ? 'MS365 XOAUTH2' : `SMTP ${mail?.provider === 'SMTP' ? mail.smtp.host : ''}`, `(${mail?.source})`);
   }
 
   const { startAnnouncementScheduler } = await import('./lib/platform/announcement/scheduler');

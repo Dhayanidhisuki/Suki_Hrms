@@ -6512,7 +6512,6 @@ model RecruitmentApplicationSequence {
   @@map("RecruitmentApplicationSequence")
 }
 
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Recruitment, Onboarding, Portal & ESS models.
 //
@@ -7477,6 +7476,9 @@ model InterviewPanel {
 
 model InterviewProcess {
   id             Int       @id @default(autoincrement())
+  // Typed by the user (e.g. PRC-DEV-01). Unique among live processes — enforced by the
+  // API and by a filtered unique index in the migration (nullable for older rows).
+  processCode    String?   @db.NVarChar(30)
   processName    String    @db.NVarChar(200)
   departmentId   Int
   designationId  Int
@@ -7953,7 +7955,6 @@ model WfhRequest {
   @@index([status])
   @@map("WfhRequest")
 }
-
 
 model SkillLevel {
   id          Int       @id @default(autoincrement())
@@ -9438,4 +9439,35 @@ model ChatMessage {
 
   @@index([groupId, id])
   @@map("ChatMessage")
+}
+
+// Admin > Email Configuration > Mail Server — the outgoing mail provider
+// (SMTP or Microsoft 365) used by every module's email, Recruitment included.
+// Secrets (SMTP password, MS365 client secret) are stored encrypted with
+// ENCRYPTION_KEY (lib/crypto.ts) and are never returned by the API. When no
+// active row exists the SMTP_* / MS365_* environment variables apply as before.
+model MailSettings {
+  id                   Int       @id @default(autoincrement())
+  companyId            Int       @unique
+  provider             String    @default("NONE") @db.NVarChar(10) // NONE | SMTP | MS365
+  fromName             String?   @db.NVarChar(100)
+  fromAddress          String?   @db.NVarChar(200)
+  smtpHost             String?   @db.NVarChar(200)
+  smtpPort             Int?
+  smtpSecure           Boolean   @default(false)
+  smtpUser             String?   @db.NVarChar(200)
+  smtpPasswordEnc      String?   @db.NVarChar(Max)
+  ms365TenantId        String?   @db.NVarChar(100)
+  ms365ClientId        String?   @db.NVarChar(100)
+  ms365ClientSecretEnc String?   @db.NVarChar(Max)
+  ms365Mailbox         String?   @db.NVarChar(200)
+  isActive             Boolean   @default(false)
+  lastTestAt           DateTime?
+  lastTestOk           Boolean?
+  lastTestError        String?   @db.NVarChar(500)
+  updatedByUserId      Int?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@map("MailSettings")
 }

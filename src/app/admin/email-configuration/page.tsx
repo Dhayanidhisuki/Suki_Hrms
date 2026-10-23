@@ -1,8 +1,8 @@
 /**
  * Administration > Email Configuration — per-event channel toggles over the
  * platform notification engine (NotificationEvent.emailEnabled / inApp etc.
- * via PUT /api/platform/notification/events/[id]). SMTP credentials are an
- * environment-level concern, not stored in this app.
+ * via PUT /api/platform/notification/events/[id]) plus the Mail Server the
+ * email goes out through (SMTP or Microsoft 365, /api/admin/mail-settings).
  */
 
 'use client';
@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Alert, StatusBadge, Checkbox, DataTable, PageHeader, SectionCard, Spinner, StatusPillTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useColumnFilters } from '@/components/MasterFilterColumns';
+import MailServerCard from '@/components/admin/MailServerCard';
 
 interface NotificationEvent {
   id: number;
@@ -104,8 +105,10 @@ export default function EmailConfigurationPage() {
         description="Which notification events send email (and in-app/SMS) — the switchboard for every alert the platform raises."
       />
 
+      <MailServerCard />
+
       <Alert tone="info">
-        SMTP / sender credentials are environment-level (server config), not managed here. Channel toggles apply per event.
+        Channel toggles apply per event. The mail server above is what every enabled email goes out through.
       </Alert>
 
       <SectionCard title="Notification Events">

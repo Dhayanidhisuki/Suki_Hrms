@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email/sendEmail';
 import { isMailConfigured } from '@/lib/email/mailTransport';
+import { MAIL_NOT_CONFIGURED } from '@/lib/recruitment/mailer';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,8 +18,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   let status: 'Sent' | 'Failed' = 'Failed';
   let error: string | null = null;
-  if (!isMailConfigured()) {
-    error = 'Mail server not configured (set SMTP_* or MS365_* in .env)';
+  if (!(await isMailConfigured())) {
+    error = MAIL_NOT_CONFIGURED;
   } else {
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const res = await sendEmail({

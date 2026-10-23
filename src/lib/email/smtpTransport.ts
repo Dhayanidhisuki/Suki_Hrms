@@ -51,7 +51,7 @@ export const smtpTransport: NotificationTransport = {
       }
 
       const info = await transporter.sendMail({
-        from: mailFrom(),
+        from: await mailFrom(),
         to,
         subject: d.renderedSubject ?? d.eventCode,
         text,

@@ -13,6 +13,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { findRecruitmentTab, type RecruitmentTabDef } from './tabDefs';
+import MailStatusBanner from './MailStatusBanner';
 
 function PillStrip<T extends { readonly key: string; readonly label: string }>({
   tabs,
@@ -146,6 +147,8 @@ export default function RecruitmentTabs({
           {subtitle}
         </p>
       </div>
+
+      <MailStatusBanner />
 
       <PillStrip tabs={tabs} active={tab.key} onSelect={selectTab} />
 

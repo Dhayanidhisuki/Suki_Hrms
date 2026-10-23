@@ -17,6 +17,9 @@ import { isMailConfigured, mailFrom } from '@/lib/email/mailTransport';
 
 /* ---------------------------------------------------------------- events */
 
+/** What a recruitment email's log says when no mail provider is set up. */
+export const MAIL_NOT_CONFIGURED = 'Mail server not configured — set it up in Admin → Email Configuration → Mail Server';
+
 export const EVT = {
   APPLICATION_RECEIVED: 'Application Received',
   CALL_INVITATION: 'Call Interview Invitation',
@@ -36,6 +39,7 @@ export const EVT = {
   OFFER_LETTER: 'Offer Letter',
   OFFER_REMINDER: 'Offer Reminder',
   OFFER_ACCEPTANCE: 'Offer Acceptance',
+  APPOINTMENT_ORDER: 'Appointment Order',
   JOINING_REMINDER: 'Joining Reminder',
   JOINING_CONFIRMATION: 'Joining Confirmation',
   CANCELLATION: 'Recruitment Cancellation',
@@ -83,6 +87,7 @@ export const DEFAULT_TEMPLATES: Record<string, { subject: string; body: string }
   [EVT.OFFER_LETTER]: { subject: 'Offer letter — {{Designation}} — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nWe are pleased to offer you the position of {{Designation}} in {{Department}}. Please find your offer letter ({{OfferNo}}) attached. Your proposed joining date is {{JoiningDate}}.\n\nKindly confirm your acceptance by replying to this email.' + SIGN },
   [EVT.OFFER_REMINDER]: { subject: 'Reminder: your offer ({{OfferNo}}) — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nThis is a reminder about the offer ({{OfferNo}}) we sent you for {{Designation}}. It is valid until {{OfferValidUntil}}. Please let us know your decision.' + SIGN },
   [EVT.OFFER_ACCEPTANCE]: { subject: 'Offer accepted — {{CandidateName}} ({{OfferNo}})', body: '{{CandidateName}} ({{ApplicationNo}}) has accepted offer {{OfferNo}} for {{Designation}} in {{Department}}. Joining date: {{JoiningDate}}.' + SIGN },
+  [EVT.APPOINTMENT_ORDER]: { subject: 'Appointment order — {{Designation}} — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nPlease find your appointment order ({{AppointmentNo}}) for the position of {{Designation}} in {{Department}} attached. Your joining date is {{JoiningDate}}.\n\nKindly confirm your acceptance by replying to this email.' + SIGN },
   [EVT.JOINING_REMINDER]: { subject: 'Joining reminder — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nWe look forward to welcoming you on {{JoiningDate}} as {{Designation}} in {{Department}}. Please bring your original documents.' + SIGN },
   [EVT.JOINING_CONFIRMATION]: { subject: 'Welcome to {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nWelcome aboard! Your joining as {{Designation}} in {{Department}} has been confirmed. Your employee details are being set up.' + SIGN },
   [EVT.CANCELLATION]: { subject: 'Your application has been closed — {{CompanyName}}', body: 'Dear {{CandidateName}},\n\nYour application ({{ApplicationNo}}) for {{Designation}} has been closed. Thank you for your time.' + SIGN },
@@ -127,7 +132,7 @@ export async function buildVars(candidateId: number, extra: Record<string, strin
     InterviewLevel: '', InterviewType: '', InterviewDate: '', InterviewTime: '', InterviewerName: '', MeetingLink: '',
     JoiningDate: '', OfferNo: '', OfferValidUntil: '', DocumentList: '',
     CompanyName: await companyName(),
-    HRContact: mailFrom().replace(/^.*<|>.*$/g, '') || '',
+    HRContact: (await mailFrom()).replace(/^.*<|>.*$/g, '') || '',
     ...extra,
   };
   return { vars, email: c?.email ?? null, departmentId: c?.departmentId ?? null, designationId: c?.designationId ?? null };
@@ -186,8 +191,8 @@ export async function sendRecruitmentEmail(input: SendRecruitmentEmailInput): Pr
 
     let status: 'Sent' | 'Failed' = 'Failed';
     let error: string | null = null;
-    if (!isMailConfigured()) {
-      error = 'Mail server not configured (set SMTP_* or MS365_* in .env)';
+    if (!(await isMailConfigured())) {
+      error = MAIL_NOT_CONFIGURED;
     } else {
       const res = await sendEmail({
         to,

@@ -1,6 +1,7 @@
 // Send a SAMPLE visitor-pass mail (the branded template) to a given address.
-// Uses the same MS365 XOAUTH2 transport as the app, so what you get is what
-// visitors get. Run: node scripts/test-visitor-mail.mjs <email>
+// Uses the same provider resolution as the app — SMTP_* from .env, with the
+// MS365 XOAUTH2 vars as fallback — so what you get is what visitors get.
+// Run: node scripts/test-visitor-mail.mjs <email>
 import { readFileSync } from 'fs';
 import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
@@ -14,29 +15,47 @@ for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
 const to = process.argv[2];
 if (!to || !to.includes('@')) { console.error('Usage: node scripts/test-visitor-mail.mjs <email>'); process.exit(1); }
 
-const tokenRes = await fetch(
-  `https://login.microsoftonline.com/${process.env.MS365_TENANT_ID}/oauth2/v2.0/token`,
-  {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'client_credentials',
-      client_id: process.env.MS365_CLIENT_ID,
-      client_secret: process.env.MS365_CLIENT_SECRET,
-      scope: 'https://outlook.office365.com/.default',
-    }),
-  },
-);
-const token = await tokenRes.json();
-if (!token.access_token) { console.error('Token fetch failed:', token); process.exit(1); }
+// Same resolution as src/lib/email/mailConfig.ts: SMTP_* from the env, else
+// MS365_* XOAUTH2 when those vars are present.
+async function buildTransport() {
+  const e = process.env;
+  if (e.SMTP_HOST) {
+    return nodemailer.createTransport({
+      host: e.SMTP_HOST,
+      port: Number(e.SMTP_PORT || 587),
+      secure: e.SMTP_SECURE === 'true',
+      auth: e.SMTP_USER ? { user: e.SMTP_USER, pass: e.SMTP_PASSWORD || '' } : undefined,
+    });
+  }
+  if (e.MS365_TENANT_ID && e.MS365_CLIENT_ID && e.MS365_CLIENT_SECRET) {
+    const tokenRes = await fetch(
+      `https://login.microsoftonline.com/${e.MS365_TENANT_ID}/oauth2/v2.0/token`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: e.MS365_CLIENT_ID,
+          client_secret: e.MS365_CLIENT_SECRET,
+          scope: 'https://outlook.office365.com/.default',
+        }),
+      },
+    );
+    const token = await tokenRes.json();
+    if (!token.access_token) { console.error('Token fetch failed:', token); process.exit(1); }
+    return nodemailer.createTransport({
+      host: 'smtp.office365.com',
+      port: 587,
+      secure: false,
+      requireTLS: true,
+      auth: { type: 'OAuth2', user: e.MS365_MAILBOX || e.SMTP_FROM, accessToken: token.access_token },
+    });
+  }
+  console.error('No mail provider in .env — set SMTP_* (or MS365_*) first.');
+  process.exit(1);
+}
 
-const transport = nodemailer.createTransport({
-  host: 'smtp.office365.com',
-  port: 587,
-  secure: false,
-  requireTLS: true,
-  auth: { type: 'OAuth2', user: process.env.MS365_MAILBOX || process.env.SMTP_FROM, accessToken: token.access_token },
-});
+const transport = await buildTransport();
 
 // ---- same branded template as src/lib/visitor-mail.ts ----
 const company = 'Suki Software Solutions Pvt Ltd';
