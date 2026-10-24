@@ -1,23 +1,35 @@
 /**
- * GET /api/employees/export — CSV export of the Employee Master list,
- * honoring the same search/status/department/designation/type filters as
- * the list view. Gated by employee.export (distinct from employee.view —
- * being able to see the list doesn't imply being able to extract it).
+ * GET /api/employees/export — Excel export of the Employee Master: the Bulk
+ * Upload template's sheets and columns, filled with every visible employee's
+ * data (see lib/employee-bulk-export.ts), honoring the same search/status/
+ * department/designation/type/unit filters and the same company + data
+ * scope as the list view (GET /api/employees).
+ *
+ * Gated by employee.export (distinct from employee.view — being able to see
+ * the list doesn't imply being able to extract it). PAN/Aadhaar are written
+ * in full only when the caller also holds employee.kyc.reveal — the same
+ * permission POST .../kyc/reveal requires — and each employee whose numbers
+ * were included gets a kyc_revealed activity entry, as a single reveal does.
+ * Everyone else gets the masked values.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
+import { getCompanyId } from '@/lib/companyScope';
+import { scopeContextFromHeaders, visibleEmployeeWhere } from '@/lib/employee/scope';
+import { tryDecryptField, maskValue } from '@/lib/crypto';
+import { buildEmployeeExportWorkbook } from '@/lib/employee-bulk-export';
 
-function csvEscape(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const str = String(value);
-  return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-}
+const named = { select: { name: true } } as const;
+const managerRef = { select: { employeeCode: true, oldEmployeeCode: true } } as const;
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'employee.export');
   if (permErr) return permErr;
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
 
   const { searchParams } = new URL(request.url);
   const search = searchParams.get('search') ?? '';
@@ -25,20 +37,27 @@ export async function GET(request: NextRequest) {
   const departmentId = searchParams.get('departmentId');
   const designationId = searchParams.get('designationId');
   const employeeTypeId = searchParams.get('employeeTypeId');
+  const unitId = searchParams.get('unitId');
 
   const jobInfoFilter =
-    departmentId || designationId || employeeTypeId
+    departmentId || designationId || employeeTypeId || unitId
       ? {
           some: {
             effectiveTo: null,
             ...(departmentId ? { departmentId: parseInt(departmentId) } : {}),
             ...(designationId ? { designationId: parseInt(designationId) } : {}),
             ...(employeeTypeId ? { employeeTypeId: parseInt(employeeTypeId) } : {}),
+            ...(unitId ? { unitId: parseInt(unitId) } : {}),
           },
         }
       : undefined;
 
+  const ctx = scopeContextFromHeaders(request.headers);
+  const scopeWhere = await visibleEmployeeWhere(ctx.userId, scope.companyId, { isSuperAdmin: ctx.isSuperAdmin });
+
   const where = {
+    AND: [scopeWhere],
+    companyId: scope.companyId,
     deletedAt: null,
     ...(status ? { status } : {}),
     ...(jobInfoFilter ? { jobInfos: jobInfoFilter } : {}),
@@ -54,48 +73,88 @@ export async function GET(request: NextRequest) {
       : {}),
   };
 
-  const employees = await prisma.employee.findMany({
-    where,
-    orderBy: { employeeCode: 'asc' },
-    include: {
-      company: { select: { name: true } },
-      reportingManager: { select: { firstName: true, lastName: true, employeeCode: true } },
-      jobInfos: {
-        where: { effectiveTo: null },
-        take: 1,
-        include: {
-          department: { select: { name: true } },
-          designation: { select: { name: true } },
-          employeeType: { select: { name: true } },
-          unit: { select: { name: true } },
+  const [employees, revealErr] = await Promise.all([
+    prisma.employee.findMany({
+      where,
+      orderBy: { employeeCode: 'asc' },
+      include: {
+        company: named,
+        reportingManager: managerRef,
+        secondReportingManager: managerRef,
+        jobInfos: {
+          where: { effectiveTo: null },
+          take: 1,
+          include: {
+            unit: named,
+            department: named,
+            subDepartment: named,
+            designation: named,
+            employeeType: named,
+            category: named,
+            grade: named,
+            level: named,
+          },
         },
+        personalDetails: true,
+        contactDetails: true,
+        passport: true,
+        educations: { orderBy: { id: 'asc' } },
+        experiences: { orderBy: { fromDate: 'asc' } },
+        dependents: { orderBy: { id: 'asc' } },
+        emergencyContacts: { orderBy: { id: 'asc' } },
+        employeeBenefits: { where: { isActive: true }, include: { benefitRate: { select: { code: true } } } },
+        assetAllocations: { where: { returnedDate: null }, include: { assetMaster: named } },
+        skills: { orderBy: { id: 'asc' } },
+        kyc: true,
+        bankDetail: true,
       },
-    },
-  });
+    }),
+    checkSpecificPermission(request, 'employee.kyc.reveal'),
+  ]);
+  const kycFull = revealErr === null;
 
-  const header = [
-    'Employee Code', 'Reference Code', 'First Name', 'Last Name', "Father's Name",
-    'Company', 'Unit', 'Department', 'Designation', 'Employee Type',
-    'Reporting Manager', 'Status', 'Is Active', 'Join Date',
-  ];
-
+  const revealedIds: number[] = [];
   const rows = employees.map((e) => {
-    const job = e.jobInfos[0];
-    return [
-      e.oldEmployeeCode, e.employeeCode, e.firstName, e.lastName, e.fatherName,
-      e.company?.name, job?.unit?.name, job?.department?.name, job?.designation?.name, job?.employeeType?.name,
-      e.reportingManager ? `${e.reportingManager.firstName} ${e.reportingManager.lastName} (Ref: ${e.reportingManager.employeeCode})` : '',
-      e.status, e.isActive ? 'Yes' : 'No', job?.joinDate ? job.joinDate.toISOString().slice(0, 10) : '',
-    ];
+    const pan = tryDecryptField(e.kyc?.panNumberEnc);
+    const aadhaar = tryDecryptField(e.kyc?.aadhaarNumberEnc);
+    if (kycFull && (pan || aadhaar)) revealedIds.push(e.id);
+    return {
+      ...e,
+      panNumber: kycFull ? pan : maskValue(pan),
+      aadhaarNumber: kycFull ? aadhaar : maskValue(aadhaar),
+    };
   });
 
-  const csv = [header, ...rows].map((row) => row.map(csvEscape).join(',')).join('\r\n');
-  const filename = `employee-master-${new Date().toISOString().slice(0, 10)}.csv`;
+  if (revealedIds.length > 0) {
+    await prisma.employeeActivity.createMany({
+      data: revealedIds.map((employeeId) => ({
+        employeeId,
+        activityType: 'kyc_revealed',
+        module: 'kyc',
+        performedByUserId: ctx.userId || null,
+        remarks: 'Sensitive KYC fields (PAN/Aadhaar) were included in full in an Employee Master export',
+        source: 'web',
+      })),
+    });
+  }
 
-  return new NextResponse(csv, {
+  const filters = [
+    search && `Search "${search}"`,
+    status && `Status ${status}`,
+    departmentId && `Department #${departmentId}`,
+    designationId && `Designation #${designationId}`,
+    employeeTypeId && `Employee Type #${employeeTypeId}`,
+    unitId && `Unit #${unitId}`,
+  ].filter((f): f is string => Boolean(f));
+
+  const wb = buildEmployeeExportWorkbook(rows, { generatedAt: new Date(), filters, kycFull });
+  const buffer: Buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const filename = `employee-master-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+  return new NextResponse(new Uint8Array(buffer), {
     status: 200,
     headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${filename}"`,
     },
   });

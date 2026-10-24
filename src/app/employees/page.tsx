@@ -228,6 +228,37 @@ function EmployeeListPageInner() {
   }, [search, departmentId, designationId, employeeTypeId, unitId, status]);
   const exportHref = `/api/employees/export${exportQuery ? `?${exportQuery}` : ''}`;
 
+  // Download in place — fetch the workbook and save it through a temporary
+  // link, so no blank tab opens and an API error surfaces as a toast instead
+  // of a JSON page.
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch(exportHref);
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error ?? 'Export failed');
+      }
+      const blob = await res.blob();
+      const filename =
+        res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ??
+        `employee-master-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const columns: Column<EmployeeListItem>[] = [
     // Reference Code (the system-generated EMP001, EMP002, …) leads; the
     // company's own Employee Code follows.
@@ -291,8 +322,8 @@ function EmployeeListPageInner() {
         description={`${pagination.total} employee${pagination.total !== 1 ? 's' : ''}`}
         actions={
           <>
-            <Button variant="secondary" onClick={() => window.open(exportHref, '_blank')} leftIcon={<Icon name="export" size={16} />}>
-              Export CSV
+            <Button variant="secondary" onClick={handleExport} loading={exporting} leftIcon={<Icon name="export" size={16} />}>
+              {exporting ? 'Exporting…' : 'Export Excel'}
             </Button>
             <Link href="/employees/bulk-upload">
               <Button variant="secondary">Bulk Upload</Button>

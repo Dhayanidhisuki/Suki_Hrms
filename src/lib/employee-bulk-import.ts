@@ -47,7 +47,7 @@ export interface BulkImportMasters {
   reportingManagers: EmployeeRef[];
 }
 
-const DEVICE_ID_COL = 'Device ID (Biometric)';
+export const DEVICE_ID_COL = 'Device ID (Biometric)';
 
 // ── shared cell helpers ─────────────────────────────────────────────────────
 
