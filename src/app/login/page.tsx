@@ -2,9 +2,11 @@
  * Login page — /login
  * Email + password form. On success, redirects to home.
  *
- * Layout matches the split reference: white sign-in column on the left,
- * blue brand panel on the right with a tilted tablet. The tablet screen is
- * a miniature of this HRMS app (sidebar, top bar, KPI cards, employee list).
+ * Animated GradientWaves backdrop (React Bits) on deep navy with a wide
+ * two-column card: brand panel (headline, animated HR scene from
+ * ./HrIllustration, module chips) on the left, sign-in form on the right; the
+ * Log In button carries a periodic shimmer.
+ * Everything fits one viewport — no page scroll at 100% zoom.
  * "Remember for 30 days" extends both the JWT expiry and the cookie max-age.
  */
 
@@ -16,9 +18,10 @@ import Link from 'next/link';
 import { SukiHrmsWordmark } from '@/components/ui/SukiHrmsWordmark';
 import { Checkbox, useToast } from '@/components/ui';
 import { clearCurrentUser } from '@/lib/currentUser';
+import GradientWaves from '@/components/ui/GradientWaves';
+import { HrIllustration } from './HrIllustration';
 
 const BLUE = '#1d6fbf';
-const BLUE_DEEP = '#0c4ea3';
 const INK = '#1f2a37';
 const MUTED = '#6b7280';
 // The login page is always blue, whatever theme the user last picked, so the
@@ -74,311 +77,283 @@ export default function LoginPage() {
   };
 
   const field =
-    'flex h-12 w-full items-center gap-3 rounded-lg border border-gray-200 bg-white px-3.5 transition focus-within:border-[#1d6fbf] focus-within:ring-2 focus-within:ring-[#1d6fbf]/15';
+    'group/field flex h-12 w-full items-center gap-3 rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 text-gray-400 transition hover:border-gray-300 focus-within:border-[#1d6fbf] focus-within:bg-white focus-within:text-[#1d6fbf] focus-within:ring-4 focus-within:ring-[#1d6fbf]/10';
 
   return (
-    <div data-login-page className="min-h-screen bg-[#e8edf2] p-3 sm:p-4">
-      <div className="mx-auto flex min-h-[calc(100vh-1.5rem)] overflow-hidden rounded-[28px] bg-white shadow-[0_20px_60px_-30px_rgba(15,23,42,0.35)] sm:min-h-[calc(100vh-2rem)]">
-        {/* ── Left: form ───────────────────────────────────────────── */}
-        <section className="relative flex w-full flex-col justify-center px-6 py-8 sm:px-10 md:w-[44%] md:px-12 lg:px-14">
-          <div className="mx-auto flex w-full max-w-[400px] flex-col">
-            <SukiHrmsWordmark
-              accent="#2090FF"
-              gradient="light"
-              style={LOGIN_LOGO_GRADIENT}
-              className="mb-8 h-16 w-auto self-start text-[#2090FF]"
-            />
-            <h1 className="text-[26px] font-bold tracking-tight" style={{ color: INK }}>
-              Log in to your account
-            </h1>
-            <p className="mt-1.5 text-sm" style={{ color: MUTED }}>
-              Please enter your details
-            </p>
+    <div
+      data-login-page
+      className="relative flex h-[100dvh] items-center justify-center overflow-hidden px-4"
+      style={{ background: 'linear-gradient(180deg, #020617 0%, #06244a 55%, #0b3a75 100%)' }}
+    >
+      <LoginBackdrop />
 
-            <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-              <div>
-                <label htmlFor="login-email" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
-                  Email
-                </label>
-                <div className={field}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                    <rect x="3" y="5" width="18" height="14" rx="2" />
-                    <path d="m3 7 9 6 9-6" />
-                  </svg>
-                  <input
-                    id="login-email"
-                    type="text"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter your email"
-                    className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
-                    style={{ color: INK }}
-                    autoComplete="email"
-                  />
-                </div>
-              </div>
+      {/* ── Sign-in card ─────────────────────────────────────────── */}
+      <section className="login-card-in login-card-ring relative z-10 grid max-h-[calc(100dvh-2rem)] w-full max-w-[520px] overflow-hidden rounded-[28px] bg-white shadow-[0_40px_100px_-24px_rgba(2,12,40,0.75),0_0_0_1px_rgba(255,255,255,0.08)] md:h-[min(calc(100dvh-4rem),820px)] md:max-w-[1360px] md:grid-cols-[1.05fr_1fr] lg:w-[71vw]">
+        <BrandPanel />
 
-              <div>
-                <label htmlFor="login-password" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
-                  Password
-                </label>
-                <div className={field}>
-                  <input
-                    id="login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
-                    style={{ color: INK }}
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((s) => !s)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="shrink-0 p-0.5 transition hover:opacity-70"
-                    style={{ color: MUTED }}
-                  >
-                    {showPassword ? (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                        <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-                        <path d="m2 2 20 20" />
-                      </svg>
-                    ) : (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-              </div>
+        <div className="flex min-h-0 flex-col overflow-y-auto bg-white px-8 py-8 sm:px-12 sm:py-10 lg:px-16">
+        <div className="m-auto flex w-full max-w-[420px] flex-col">
+        <SukiHrmsWordmark
+          accent="#2090FF"
+          gradient="light"
+          style={LOGIN_LOGO_GRADIENT}
+          className="mb-6 h-14 w-auto self-start text-[#2090FF] md:hidden"
+        />
+        <span className="mb-3 inline-flex items-center gap-1.5 self-start rounded-full border border-[#1d6fbf]/15 bg-[#1d6fbf]/[0.06] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: BLUE }}>
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" />
+          Welcome back
+        </span>
+        <h1 className="text-[30px] font-bold leading-tight tracking-[-0.02em]" style={{ color: INK }}>
+          Log in to your account
+        </h1>
+        <p className="mt-2 text-sm" style={{ color: MUTED }}>
+          Enter your work email and password to continue.
+        </p>
 
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
-                  <Checkbox
-                    checked={remember}
-                    onChange={setRemember}
-                  />
-                  Remember for 30 days
-                </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-[13px] font-semibold transition hover:underline"
-                  style={{ color: BLUE }}
-                >
-                  Forgot password
-                </Link>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="h-12 w-full rounded-lg text-sm font-semibold text-white transition hover:brightness-105 disabled:opacity-60"
-                style={{ background: BLUE }}
-              >
-                {loading ? 'Signing in…' : 'Log In'}
-              </button>
-            </form>
-
-            <div className="my-5 flex items-center gap-3">
-              <span className="h-px flex-1 bg-gray-200" />
-              <span className="text-[11px] font-semibold tracking-wide" style={{ color: '#9ca3af' }}>OR</span>
-              <span className="h-px flex-1 bg-gray-200" />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => toast.info('SmartCard sign-in is not enabled. Use your email and password.')}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white text-sm font-semibold transition hover:bg-gray-50"
-              style={{ color: INK }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          <div>
+            <label htmlFor="login-email" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
+              Email
+            </label>
+            <div className={field}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-colors">
                 <rect x="3" y="5" width="18" height="14" rx="2" />
-                <path d="M3 10h18" />
-                <path d="M7 15h4" />
+                <path d="m3 7 9 6 9-6" />
               </svg>
-              Log in with SmartCard
-            </button>
+              <input
+                id="login-email"
+                type="text"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your email"
+                className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
+                style={{ color: INK }}
+                autoComplete="email"
+              />
+            </div>
+          </div>
 
-            <p className="mt-8 text-center text-xs leading-5" style={{ color: '#9ca3af' }}>
-            By signing in, you agree to your organisation&apos;s{' '}
-            <button
-              type="button"
-              onClick={() => toast.info('Your organisation’s HR policy applies. Contact your administrator for the terms of use.')}
-              className="font-medium underline underline-offset-2"
+          <div>
+            <label htmlFor="login-password" className="mb-1.5 block text-[13px] font-semibold" style={{ color: INK }}>
+              Password
+            </label>
+            <div className={field}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-colors">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
+                style={{ color: INK }}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="shrink-0 p-0.5 transition hover:opacity-70"
+                style={{ color: MUTED }}
+              >
+                {showPassword ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                    <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                    <path d="m2 2 20 20" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex cursor-pointer select-none items-center gap-2.5 text-[13px]" style={{ color: MUTED }}>
+              <Checkbox
+                checked={remember}
+                onChange={setRemember}
+              />
+              Remember for 30 days
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-[13px] font-semibold transition hover:underline"
               style={{ color: BLUE }}
             >
-              Terms of Use
-            </button>
-            </p>
+              Forgot password
+            </Link>
           </div>
-        </section>
 
-        {/* ── Right: brand panel + tilted tablet ───────────────────── */}
-        <section
-          className="relative hidden min-w-0 flex-1 overflow-hidden md:block"
-          style={{ background: `linear-gradient(165deg, #2f86e8 0%, ${BLUE} 38%, ${BLUE_DEEP} 100%)` }}
+          <button
+            type="submit"
+            disabled={loading}
+            className="login-shine group relative flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(12,78,163,0.95),inset_0_1px_0_rgba(255,255,255,0.25)] transition hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:pointer-events-none disabled:opacity-70"
+            style={{ background: `linear-gradient(135deg, #3b92f0, ${BLUE} 60%, #155a9e)` }}
+          >
+            {loading && (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="animate-spin">
+                <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2.5" />
+                <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+              </svg>
+            )}
+            {loading ? 'Signing in…' : 'Log In'}
+            {!loading && (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="transition group-hover:translate-x-0.5">
+                <path d="M5 12h14" />
+                <path d="m13 6 6 6-6 6" />
+              </svg>
+            )}
+          </button>
+        </form>
+
+        <p className="mt-8 border-t border-gray-100 pt-6 text-center text-xs leading-5" style={{ color: '#9ca3af' }}>
+        By signing in, you agree to your organisation&apos;s{' '}
+        <button
+          type="button"
+          onClick={() => toast.info('Your organisation’s HR policy applies. Contact your administrator for the terms of use.')}
+          className="font-medium underline underline-offset-2"
+          style={{ color: BLUE }}
         >
-          <div aria-hidden className="absolute -right-24 -top-32 h-[420px] w-[520px] rounded-full bg-white/10" />
-          <div aria-hidden className="absolute -left-20 bottom-[-120px] h-[360px] w-[420px] rounded-full bg-black/10" />
+          Terms of Use
+        </button>
+        </p>
+        </div>
+        </div>
+      </section>
 
-          <div className="absolute left-10 top-10 z-10 max-w-[520px] xl:left-14 xl:top-12">
-            <h2 className="text-[32px] font-semibold leading-[1.2] text-white xl:text-[38px]">
-              Suki HRMS is a Seamless,
-              <br />
-              Intuitive &amp; Cloud-Based Platform
-            </h2>
-            <p className="mt-4 max-w-[420px] text-sm text-white/80">
-              Attendance, leave, payroll and approvals — one workspace for your whole team.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-semibold text-white/90">
-              {['Employees', 'Workforce', 'Payroll', 'Approvals'].map((name) => (
-                <span key={name} className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
-                  {name}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <HrmsTablet />
-        </section>
-      </div>
+      <style>{`
+        @keyframes login-card-in { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: none; } }
+        .login-card-in { animation: login-card-in 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+        .login-card-ring::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 20;
+          background: linear-gradient(140deg, rgba(255,255,255,0.9), rgba(147,197,253,0.35) 40%, rgba(255,255,255,0.05) 70%, rgba(103,232,249,0.4));
+          -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+        .login-shine::before { content: ''; position: absolute; inset: 0; transform: translateX(-120%);
+          background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,0.35) 50%, transparent 65%); }
+        @keyframes login-shine { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+        .login-shine::before { animation: login-shine 4s ease-in-out 1.2s infinite; }
+        .login-shine:hover::before { animation-duration: 1.4s; }
+        .login-tile { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
+        .login-tile:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -16px rgba(12,78,163,0.45); border-color: rgba(29,111,191,0.18); }
+        @media (prefers-reduced-motion: reduce) { .login-card-in { animation: none; } .login-shine::before { display: none; } .login-tile:hover { transform: none; } }
+      `}</style>
     </div>
   );
 }
 
 /**
- * Tilted tablet whose screen is a miniature of the real HRMS shell:
- * black sidebar, search top bar, KPI cards and an employee records table.
+ * Backdrop: animated gradient waves only.
  */
-function HrmsTablet() {
-  const nav = [
-    { label: 'Dashboard', active: true },
-    { label: 'Employees', active: false },
-    { label: 'Workforce', active: false },
-    { label: 'Leave', active: false },
-    { label: 'Payroll', active: false },
-    { label: 'Approvals', active: false },
-    { label: 'Recruitment', active: false },
-    { label: 'Reports', active: false },
-  ];
-  const people = [
-    { name: 'Ananya Rao', dept: 'HR', status: 'Present', tone: 'ok' as const },
-    { name: 'Liam Chen', dept: 'Finance', status: 'Present', tone: 'ok' as const },
-    { name: 'Sophia Patel', dept: 'Ops', status: 'On Leave', tone: 'leave' as const },
-    { name: 'Noah Kim', dept: 'IT', status: 'Present', tone: 'ok' as const },
-    { name: 'Emma Johnson', dept: 'Sales', status: 'Half Day', tone: 'half' as const },
-  ];
-
+function LoginBackdrop() {
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute bottom-[-22%] right-[-12%] w-[85%] max-w-[860px] xl:bottom-[-14%] xl:right-[-6%]"
-      style={{ transform: 'perspective(1400px) rotateY(-18deg) rotateX(6deg) rotateZ(-2deg)', transformOrigin: '70% 60%' }}
-    >
-      <div className="rounded-[28px] bg-[#111827] p-2.5 shadow-[0_50px_90px_-24px_rgba(4,20,50,0.7)]">
-        <div className="mb-2 flex justify-center">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#3a4454]" />
-        </div>
-        <div className="flex overflow-hidden rounded-[18px] bg-[#f4f7fb]" style={{ aspectRatio: '16 / 10.2' }}>
-          {/* sidebar — matches the live app's black rail */}
-          <div className="flex w-[27%] min-w-[108px] flex-col bg-black px-2.5 py-3 text-white">
-            <div className="mb-3 flex items-center gap-1.5 px-1">
-              <span className="flex h-5 w-5 items-center justify-center rounded-md text-[9px] font-bold text-white" style={{ background: BLUE }}>
-                S
-              </span>
-              <span className="text-[9px] font-semibold tracking-wide">Suki HRMS</span>
-            </div>
-            <div className="mb-2 h-5 rounded-md bg-white/10" />
-            <p className="mb-1 px-1 text-[7px] font-semibold uppercase tracking-wider text-slate-500">General</p>
-            <div className="space-y-0.5">
-              {nav.slice(0, 5).map((item) => (
-                <div
-                  key={item.label}
-                  className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[8px]"
-                  style={item.active ? { background: 'rgba(32,144,255,0.22)', color: '#fff' } : { color: '#94a3b8' }}
-                >
-                  <span className="h-1.5 w-1.5 rounded-sm" style={{ background: item.active ? BLUE : '#475569' }} />
-                  {item.label}
-                </div>
-              ))}
-            </div>
-            <p className="mb-1 mt-2 px-1 text-[7px] font-semibold uppercase tracking-wider text-slate-500">Modules</p>
-            <div className="space-y-0.5">
-              {nav.slice(5).map((item) => (
-                <div key={item.label} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[8px] text-slate-400">
-                  <span className="h-1.5 w-1.5 rounded-sm bg-slate-600" />
-                  {item.label}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* main */}
-          <div className="flex min-w-0 flex-1 flex-col p-2.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 flex-1 items-center rounded-md bg-white px-2 text-[8px] text-slate-400 shadow-sm">
-                Search employees, leave, payroll
-              </div>
-              <span className="h-5 w-5 rounded-full bg-slate-200" />
-              <span className="flex h-6 w-6 items-center justify-center rounded-full text-[8px] font-bold text-white" style={{ background: BLUE }}>
-                A
-              </span>
-            </div>
-
-            <p className="mt-2.5 text-[13px] font-bold text-slate-900">Welcome back</p>
-            <p className="text-[8px] text-slate-400">Today&apos;s people operations</p>
-
-            <div className="mt-2 grid grid-cols-4 gap-1.5">
-              {[
-                { label: 'Headcount', value: '248', hint: '+12 joined' },
-                { label: 'Present', value: '231', hint: '93% marked' },
-                { label: 'Approvals', value: '18', hint: 'leave · OT' },
-                { label: 'Salary', value: '₹42L', hint: 'this month' },
-              ].map((card) => (
-                <div key={card.label} className="rounded-lg bg-white px-2 py-1.5 shadow-sm">
-                  <p className="text-[7px] text-slate-400">{card.label}</p>
-                  <p className="text-[12px] font-bold leading-tight text-slate-900">{card.value}</p>
-                  <p className="text-[7px]" style={{ color: BLUE }}>{card.hint}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-2 min-h-0 flex-1 overflow-hidden rounded-lg bg-white shadow-sm">
-              <div className="flex items-center justify-between border-b border-slate-100 px-2 py-1.5">
-                <p className="text-[9px] font-semibold text-slate-800">Employee Records</p>
-                <p className="text-[7px] text-slate-400">Recently active</p>
-              </div>
-              <div className="grid grid-cols-[1.4fr_0.8fr_0.8fr] gap-1 border-b border-slate-100 px-2 py-1 text-[7px] font-semibold uppercase tracking-wide text-slate-400">
-                <span>Name</span>
-                <span>Dept</span>
-                <span>Status</span>
-              </div>
-              {people.map((row) => (
-                <div key={row.name} className="grid grid-cols-[1.4fr_0.8fr_0.8fr] items-center gap-1 border-b border-slate-50 px-2 py-1 text-[8px]">
-                  <span className="truncate font-medium text-slate-800">{row.name}</span>
-                  <span className="text-slate-500">{row.dept}</span>
-                  <span
-                    className="w-fit rounded-full px-1.5 py-0.5 text-[7px] font-semibold"
-                    style={{
-                      background: row.tone === 'ok' ? '#dcfce7' : row.tone === 'leave' ? '#fef3c7' : '#e0e7ff',
-                      color: row.tone === 'ok' ? '#166534' : row.tone === 'leave' ? '#b45309' : '#3730a3',
-                    }}
-                  >
-                    {row.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+    <div aria-hidden className="pointer-events-none absolute inset-0">
+      <GradientWaves
+        className="!absolute inset-0"
+        horizonColor="#06b6d4"
+        waveColor="#3b82f6"
+        crestColor="#ffffff"
+        speed={0.25}
+        amplitude={2.2}
+        relief={1}
+        lightAngle={130}
+        mouseInteraction
+        swellOnClick
+        waveScale={0.5}
+        swell={30}
+        turbulence={16}
+      />
     </div>
   );
+}
+
+/** Left half of the card: logo, pitch, animated HR scene and the four core modules. */
+function BrandPanel() {
+  const modules = [
+    { icon: 'users', name: 'Employees', hint: 'Profiles, documents & lifecycle', tint: 'linear-gradient(135deg, #3b92f0, #1d6fbf)' },
+    { icon: 'clock', name: 'Workforce', hint: 'Attendance, shifts & leave', tint: 'linear-gradient(135deg, #22d3ee, #0891b2)' },
+    { icon: 'wallet', name: 'Payroll', hint: 'Salary runs & statutory', tint: 'linear-gradient(135deg, #818cf8, #4f46e5)' },
+    { icon: 'check', name: 'Approvals', hint: 'One inbox for every request', tint: 'linear-gradient(135deg, #34d399, #059669)' },
+  ] as const;
+
+  return (
+    <aside
+      className="relative hidden min-h-0 flex-col gap-5 overflow-hidden border-r border-[#dbe7f6] p-10 md:flex lg:p-12"
+      style={{ background: 'linear-gradient(160deg, #f3f8ff 0%, #e3eefc 100%)' }}
+    >
+      <div aria-hidden className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#2090ff]/10 blur-2xl" />
+      <div aria-hidden className="absolute -bottom-28 -left-20 h-80 w-80 rounded-full bg-[#06b6d4]/10 blur-2xl" />
+      <div
+        aria-hidden
+        className="absolute inset-0 opacity-60"
+        style={{
+          backgroundImage: 'radial-gradient(rgba(29,111,191,0.16) 1px, transparent 1px)',
+          backgroundSize: '18px 18px',
+          maskImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #000 10%, transparent 70%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #000 10%, transparent 70%)',
+        }}
+      />
+
+      <SukiHrmsWordmark
+        accent="#2090FF"
+        gradient="light"
+        style={LOGIN_LOGO_GRADIENT}
+        className="relative h-14 w-auto shrink-0 self-start text-[#2090FF]"
+      />
+
+      <div className="relative shrink-0">
+        <h2 className="text-[28px] font-bold leading-[1.12] tracking-[-0.025em] lg:text-[34px]" style={{ color: INK }}>
+          Seamless, intuitive &amp;{' '}
+          <span className="whitespace-nowrap bg-clip-text text-transparent" style={{ backgroundImage: 'linear-gradient(90deg, #1d6fbf, #0891b2)' }}>
+            cloud-based HR.
+          </span>
+        </h2>
+        <p className="mt-2 max-w-[440px] text-sm leading-6" style={{ color: MUTED }}>
+          Attendance, leave, payroll and approvals — one workspace for your whole team.
+        </p>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+        <HrIllustration className="h-full max-h-[400px] w-full" />
+      </div>
+
+      <div className="relative grid shrink-0 grid-cols-2 gap-2">
+        {modules.map((m) => (
+          <div key={m.name} title={m.hint} className="login-tile flex items-center gap-2 rounded-xl border border-white bg-white/80 px-2.5 py-2 shadow-[0_6px_18px_-12px_rgba(12,78,163,0.35)] backdrop-blur-sm">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]" style={{ background: m.tint }}>
+              <ModuleIcon name={m.icon} />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-[12px] font-semibold" style={{ color: INK }}>{m.name}</span>
+              <span className="block truncate text-[10.5px]" style={{ color: MUTED }}>{m.hint}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <p className="relative shrink-0 flex items-center gap-1.5 text-[11px]" style={{ color: '#9ca3af' }}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+        © {new Date().getFullYear()} Suki HRMS · Secure sign-in
+      </p>
+    </aside>
+  );
+}
+
+function ModuleIcon({ name }: { name: 'clock' | 'wallet' | 'check' | 'users' }) {
+  const common = { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (name === 'clock') return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+  if (name === 'wallet') return <svg {...common}><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M16 12h2" /><path d="M3 10h18" /></svg>;
+  if (name === 'check') return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg>;
+  return <svg {...common}><circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5a3 3 0 0 1 0 6" /><path d="M18 20a6 6 0 0 0-3-5.2" /></svg>;
 }
