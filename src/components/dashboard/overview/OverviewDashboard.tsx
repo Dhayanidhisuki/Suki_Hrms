@@ -18,7 +18,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DashboardExport } from '@/components/dashboard/filters/DashboardExport';
+import { DashboardFilterBar, FilterScopeNote } from '@/components/dashboard/filters/DashboardFilterBar';
+import { HideScope, Hideable } from '@/components/dashboard/hide/Hideable';
+import { DrillDialog, chartDrill, type DrillState } from '@/components/dashboard/drill/DrillDialog';
+import { withBack } from '@/components/layout/BackToDashboardBar';
+import { ALL_FILTERS, orgQuery, rangeQuery, useDashboardFilters, useOrgMatcher } from '@/components/dashboard/filters/useDashboardFilters';
 import {
   ReportBulletChart,
 } from '@/components/ui/ReportCharts';
@@ -50,8 +56,21 @@ type OverviewPayload = Omit<OverviewData, 'attendanceToday' | 'salaryCost' | 'st
     openingHeadcount?: number;
     closingHeadcount?: number;
     averageHeadcount?: number;
+    exits?: Array<{ employeeId: number; employeeCode: string; name: string; department: string; exitDate: string }>;
   };
+  leaveToday?: LeaveTodayRow[];
 };
+
+interface LeaveTodayRow {
+  employeeId: number;
+  employeeCode: string;
+  name: string;
+  department: string;
+  leaveType: string;
+  from: string;
+  to: string;
+  halfDay: boolean;
+}
 
 // ── formatting ───────────────────────────────────────────────────────────────
 
@@ -90,9 +109,48 @@ function runMonth(year: number, month: number) {
     .toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** "Full view →" on a summary tile — opens the matching HR / Payroll Overview section. */
+function FullViewLink({ href, onData }: { href: string; onData?: () => void }) {
+  return (
+    <span className="flex items-center gap-3">
+      {onData && (
+        <button type="button" onClick={onData} className="cursor-pointer text-[11px] font-semibold hover:underline" style={{ color: 'var(--text-secondary)' }}>
+          View data
+        </button>
+      )}
+      <Link href={href} className="text-[11px] font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+        Full view →
+      </Link>
+    </span>
+  );
+}
+
 // ── page ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Admin Overview (menu: Dashboard → Admin Overview). The global filter bar
+ * reads the URL, so the page body sits in a Suspense boundary.
+ */
 export default function OverviewDashboard() {
+  return (
+    <Suspense fallback={null}>
+      <OverviewDashboardInner />
+    </Suspense>
+  );
+}
+
+function OverviewDashboardInner() {
+  const { filters, setFilter, setRange, reset, params } = useDashboardFilters();
+  const org = useOrgMatcher(filters);
+  // Global Date range → the Overtime panel's From/To.
+  const otRange = useMemo(() => ({ from: filters.from, to: filters.to }), [filters.from, filters.to]);
+  const orgMatch = org.isActive ? org.matchCode : undefined;
+  const exportRef = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each KPI's rows have their own shape
+  const [drill, setDrill] = useState<DrillState<any> | null>(null);
+  // Org filters go to every request below; the payload comes back scoped.
+  const oq = orgQuery(filters);
+
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +196,7 @@ export default function OverviewDashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/dashboard/overview');
+        const res = await fetch(`/api/dashboard/overview?${rangeQuery(filters)}${oq ? `&${oq}` : ''}`);
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
           // The permission gate returns `required` and `roleId` alongside the
@@ -161,11 +219,12 @@ export default function OverviewDashboard() {
       }
     })();
     return () => { cancelled = true; };
-  }, [attempt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the range is filters.from / filters.to
+  }, [attempt, oq, filters.from, filters.to]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/payroll/runs')
+    fetch(`/api/payroll/runs${oq ? `?${oq}` : ''}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((j) => {
         if (!cancelled) setPayrollRuns((j.data ?? []).slice(0, 5));
@@ -175,7 +234,7 @@ export default function OverviewDashboard() {
         if (!cancelled) setPayrollRuns([]);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [oq]);
 
   const retry = useCallback(() => {
     setLoading(true);
@@ -233,8 +292,6 @@ export default function OverviewDashboard() {
   const asOf = new Date(data.asOf).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
-  // Rate denominator: marked rows minus weekly-offs and holidays.
-  const countedToday = attendanceToday.counted ?? attendanceToday.marked;
 
   // Employer PF = EPF (pfEmployer) + EPS (epsEmployer, its own column).
   const pfEmployerTotal = statutory ? statutory.pfEmployer + (statutory.epsEmployer ?? 0) : 0;
@@ -248,9 +305,199 @@ export default function OverviewDashboard() {
   const statutoryEmployerShare = statutoryTotal - statutoryEmployeeShare;
 
   const hasAttrition = attrition.months.some((m) => m.exits > 0);
+  const punchedIn = (attendanceToday as { punchedIn?: number }).punchedIn ?? null;
+  const leaveToday = data.leaveToday ?? [];
+
+  // ── KPI drill-downs: the filtered records, plus the owning page with the
+  //    same filters applied. ──────────────────────────────────────────────
+  // The day snapshots are taken on the range's end date (the API caps it at today).
+  const todayIso = (data as { range?: { to: string } | null }).range?.to ?? data.asOf.slice(0, 10);
+  /** "today" or the snapshot date when the range ends earlier. */
+  const dayLabel = todayIso === new Date().toISOString().slice(0, 10) ? 'today' : `on ${todayIso}`;
+  /** The dashboard's own filter params, for links back into HR / Payroll Overview. */
+  const dashQs = (section: string) => {
+    const q = new URLSearchParams(params.toString());
+    q.set('section', section);
+    return q.toString();
+  };
+  /** The same filters under the names module pages read (lib/dashboardOrgFilter). */
+  const orgParams = (empKey = 'employeeId') => {
+    const q = new URLSearchParams();
+    if (filters.unit) q.set('unitId', filters.unit);
+    if (filters.department) q.set('departmentId', filters.department);
+    if (filters.shift) q.set('shiftId', filters.shift);
+    if (filters.employee) q.set(empKey, filters.employee);
+    return q;
+  };
+  /** A global Unit / Department filter's name (the chart's pickers use names). */
+  const orgName = (pick: 'unit' | 'department') => {
+    const id = filters[pick];
+    if (!id) return undefined;
+    for (const e of org.dir.byId.values()) {
+      if (String(pick === 'unit' ? e.unitId : e.departmentId) === id) return pick === 'unit' ? e.unit : e.department;
+    }
+    return undefined;
+  };
+  const empName = (e: { firstName: string; lastName?: string | null }) => `${e.firstName} ${e.lastName ?? ''}`.trim();
+
+  const openHeadcount = () => {
+    type Emp = {
+      id: number; employeeCode: string; firstName: string; lastName: string | null; status?: string; isActive?: boolean;
+      jobInfos?: Array<{ department?: { name: string } | null; designation?: { name: string } | null; unit?: { name: string } | null }>;
+    };
+    const linkQ = orgParams();
+    linkQ.delete('employeeId');
+    linkQ.set('status', 'active');
+    const base = {
+      title: 'Total Headcount',
+      subtitle: 'Active employees matching the dashboard filters',
+      fullPageHref: filters.employee ? `/employees/${filters.employee}` : `/employees?${linkQ}`,
+      fullPageLabel: 'Open Employees',
+    };
+    const columns = [
+      { label: 'Emp Code', value: (e: Emp) => e.employeeCode },
+      { label: 'Employee', value: (e: Emp) => empName(e) },
+      { label: 'Department', value: (e: Emp) => e.jobInfos?.[0]?.department?.name ?? '—' },
+      { label: 'Designation', value: (e: Emp) => e.jobInfos?.[0]?.designation?.name ?? '—' },
+      { label: 'Unit', value: (e: Emp) => e.jobInfos?.[0]?.unit?.name ?? '—' },
+    ];
+    setDrill({ ...base, columns, rows: null, loading: true });
+    const apiQ = orgParams();
+    apiQ.delete('employeeId');
+    fetch(`/api/employees?limit=2000&${apiQ}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j: { data?: Emp[] }) => {
+        // Same "active" rule as the headcount figure: active flag on, not a leaver.
+        const rows = (j.data ?? [])
+          .filter((e) => e.isActive !== false && !['terminated', 'resigned'].includes(e.status ?? ''))
+          .filter((e) => !filters.employee || String(e.id) === filters.employee)
+          .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+        setDrill({ ...base, columns, rows });
+      })
+      .catch((e) => setDrill({ ...base, columns, rows: [], error: e instanceof Error ? e.message : 'Could not load employees' }));
+  };
+
+  const openPunchedIn = () => {
+    type Row = {
+      employeeId: number; status: string; inTime: string | null; outTime: string | null; lateMinutes: number | null;
+      employee?: { employeeCode: string; firstName: string; lastName: string | null } | null;
+    };
+    const q = orgParams('onlyEmployeeId');
+    q.set('date', todayIso);
+    const time = (t: string | null) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+    const base = {
+      title: 'Total Punched In',
+      subtitle: `Employees with an in-punch on ${todayIso}`,
+      fullPageHref: `/workforce/attendance/daily?${q}`,
+      fullPageLabel: 'Open Daily Attendance',
+      emptyMessage: 'Nobody matching the filters has punched in today.',
+    };
+    const columns = [
+      { label: 'Emp Code', value: (r: Row) => r.employee?.employeeCode ?? '—' },
+      { label: 'Employee', value: (r: Row) => (r.employee ? empName(r.employee) : '—') },
+      { label: 'In', value: (r: Row) => time(r.inTime) },
+      { label: 'Out', value: (r: Row) => time(r.outTime) },
+      { label: 'Late', value: (r: Row) => (r.lateMinutes ? `${r.lateMinutes}m` : '—'), align: 'right' as const },
+      { label: 'Status', value: (r: Row) => r.status },
+    ];
+    setDrill({ ...base, columns, rows: null, loading: true });
+    fetch(`/api/workforce/attendance/daily?date=${todayIso}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j: { data?: Row[] }) => {
+        const rows = (j.data ?? []).filter((r) => r.inTime && (!orgMatch || (!!r.employee && orgMatch(r.employee.employeeCode))));
+        setDrill({ ...base, columns, rows });
+      })
+      .catch((e) => setDrill({ ...base, columns, rows: [], error: e instanceof Error ? e.message : 'Could not load attendance' }));
+  };
+
+  const openLeaveToday = () =>
+    setDrill({
+      title: 'On Leave',
+      subtitle: `Approved leave covering ${todayIso}`,
+      rows: leaveToday,
+      columns: [
+        { label: 'Emp Code', value: (l: LeaveTodayRow) => l.employeeCode },
+        { label: 'Employee', value: (l: LeaveTodayRow) => l.name },
+        { label: 'Department', value: (l: LeaveTodayRow) => l.department },
+        { label: 'Leave Type', value: (l: LeaveTodayRow) => `${l.leaveType}${l.halfDay ? ' (½ day)' : ''}` },
+        { label: 'From', value: (l: LeaveTodayRow) => l.from },
+        { label: 'To', value: (l: LeaveTodayRow) => l.to },
+      ],
+      emptyMessage: 'Nobody matching the filters is on approved leave today.',
+      fullPageHref: `/dashboard/hr?${dashQs('leave')}`,
+      fullPageLabel: 'Open HR Overview · Leave',
+    });
+
+  const openApprovals = () => {
+    type Row = { queue: string; count: number; href: string };
+    // The queues read the same filters (components/approvals/useDashboardScope).
+    const aq = orgParams('onlyEmployeeId').toString();
+    const withQ = (u: string) => withBack(aq ? `${u}?${aq}` : u);
+    const rows: Row[] = [
+      { queue: 'Leave', count: pendingApprovals.leave, href: withQ('/approvals/workforce/leave') },
+      { queue: 'Overtime', count: pendingApprovals.overtime, href: withQ('/approvals/workforce/overtime') },
+      { queue: 'Comp-off', count: pendingApprovals.compOff, href: withQ('/approvals/workforce/overtime') },
+    ];
+    setDrill({
+      title: 'Pending Approvals',
+      subtitle: 'Requests from employees matching the dashboard filters',
+      rows,
+      columns: [
+        { label: 'Queue', value: (r: Row) => r.queue },
+        { label: 'Pending', value: (r: Row) => r.count, align: 'right' as const },
+        {
+          label: 'Open',
+          value: (r: Row) => (
+            <Link href={r.href} className="font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+              Open queue →
+            </Link>
+          ),
+          align: 'right' as const,
+        },
+      ],
+      fullPageHref: withQ('/approvals/workforce/leave'),
+      fullPageLabel: 'Open Leave Approvals',
+    });
+  };
+
+  const openSalaryCost = () => {
+    type Row = (typeof salaryCost)[number];
+    setDrill({
+      title: 'Monthly Salary Cost',
+      subtitle: 'Last 6 payroll runs · paid lines of the filtered employees',
+      rows: [...salaryCost].reverse(),
+      columns: [
+        { label: 'Run', value: (r: Row) => r.label },
+        { label: 'Gross', value: (r: Row) => inr(r.gross), align: 'right' as const },
+        { label: 'Total Earnings', value: (r: Row) => inr(earningsOf(r)), align: 'right' as const },
+        { label: 'OT', value: (r: Row) => inr(r.ot), align: 'right' as const },
+        { label: 'Net', value: (r: Row) => inr(r.net), align: 'right' as const },
+      ],
+      fullPageHref: `/dashboard/payroll?${dashQs('cost')}`,
+      fullPageLabel: 'Open Payroll Overview · Salary Cost',
+    });
+  };
+
+  const openAttrition = () => {
+    type Row = NonNullable<OverviewPayload['attrition']['exits']>[number];
+    setDrill({
+      title: 'Attrition',
+      subtitle: `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} in the selected dates${hasAttrition ? ` · ${attrition.rate}% of avg headcount` : ''}`,
+      rows: attrition.exits ?? [],
+      columns: [
+        { label: 'Emp Code', value: (r: Row) => r.employeeCode },
+        { label: 'Employee', value: (r: Row) => r.name },
+        { label: 'Department', value: (r: Row) => r.department },
+        { label: 'Exit Date', value: (r: Row) => r.exitDate },
+      ],
+      emptyMessage: 'No exits in the selected dates for the current filters.',
+      fullPageHref: `/dashboard/hr?${dashQs('attrition')}`,
+      fullPageLabel: 'Open HR Overview · Attrition',
+    });
+  };
 
   return (
-    <div className="w-full space-y-5">
+    <div ref={exportRef} className="w-full space-y-5">
       {/* Greeting */}
       <div className="flex items-center gap-3">
         <EmployeeAvatar
@@ -260,6 +507,9 @@ export default function OverviewDashboard() {
           size={40}
         />
         <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
+            Dashboard · Admin Overview
+          </p>
           <h1 className="text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
             Welcome back{firstName ? `, ${firstName}` : ''}
           </h1>
@@ -267,37 +517,59 @@ export default function OverviewDashboard() {
             Today&apos;s people operations
           </p>
         </div>
+        <div className="ml-auto">
+          <DashboardExport targetRef={exportRef} fileName="admin-overview" />
+        </div>
       </div>
 
-      {/* KPI row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <DashboardFilterBar filters={filters} setFilter={setFilter} setRange={setRange} reset={reset} />
+      <FilterScopeNote filters={filters} applies={ALL_FILTERS} />
+
+      <HideScope scope="Admin Overview">
+
+      {/* KPI row — every card opens a drill-down of the filtered records. */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <Hideable title="Total Headcount">
         <DashboardStatCard
           label="Total Headcount"
           value={headcount.total}
           count={headcount.total}
           hint={`${headcount.byDepartment.length} department${headcount.byDepartment.length === 1 ? '' : 's'}`}
-          href="/employees"
+          onClick={openHeadcount}
         />
+        </Hideable>
+        <Hideable title="Total Punched In">
         <DashboardStatCard
-          label="Present Today"
-          value={attendanceToday.marked > 0 ? attendanceToday.present : '—'}
-          count={attendanceToday.marked > 0 ? attendanceToday.present : undefined}
+          label="Total Punched In"
+          value={punchedIn ?? '—'}
+          count={punchedIn ?? undefined}
           hint={
-            attendanceToday.marked > 0 && attendanceToday.rate != null
-              ? `${attendanceToday.rate}% of ${nf.format(countedToday)} due (excl. week-off/holiday)`
-              : attendanceToday.marked > 0
-                ? 'Week-off / holiday for everyone marked'
-                : 'Attendance not marked for today yet'
+            punchedIn == null
+              ? 'Punch data unavailable'
+              : `of ${nf.format(headcount.total)} active employee${headcount.total === 1 ? '' : 's'} · ${dayLabel}`
           }
-          href="/workforce/attendance/daily"
+          onClick={openPunchedIn}
         />
+        </Hideable>
+        <Hideable title="On Leave">
+        <DashboardStatCard
+          label="On Leave"
+          value={leaveToday.length}
+          count={leaveToday.length}
+          hint={leaveToday.length ? `${leaveToday.filter((l) => l.halfDay).length} half day · approved leave · ${dayLabel}` : `No approved leave · ${dayLabel}`}
+          onClick={openLeaveToday}
+        />
+        </Hideable>
+        <Hideable title="Pending Approvals">
         <DashboardStatCard
           label="Pending Approvals"
           value={pendingApprovals.total}
           count={pendingApprovals.total}
           hint={`${pendingApprovals.leave} leave · ${pendingApprovals.overtime} OT · ${pendingApprovals.compOff} comp-off`}
-          href="/approvals"
+          onClick={openApprovals}
         />
+        </Hideable>
+        <Hideable title="Monthly Salary Cost">
         <DashboardStatCard
           label="Monthly Salary Cost"
           value={latestCost ? inrShort(earningsOf(latestCost)) : '—'}
@@ -310,10 +582,12 @@ export default function OverviewDashboard() {
                 : `${latestCost.label} gross · excl. ${inrShort(latestCost.ot)} OT`
               : 'No payroll run calculated yet'
           }
-          href="/payroll/outputs/summary"
+          onClick={openSalaryCost}
         />
+        </Hideable>
+        <Hideable title="Attrition">
         <DashboardStatCard
-          label="Attrition (12 mo)"
+          label="Attrition"
           value={hasAttrition ? `${attrition.rate}%` : '—'}
           count={hasAttrition ? attrition.rate : undefined}
           format={(n) => `${n.toFixed(1)}%`}
@@ -322,28 +596,43 @@ export default function OverviewDashboard() {
               ? attrition.averageHeadcount != null
                 ? `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} ÷ avg headcount ${nf.format(attrition.averageHeadcount)}`
                 : `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} vs headcount today`
-              : 'No exit records in the last 12 months'
+              : 'No exits in the selected dates'
           }
-          href="/employees/separation/exit-interview"
+          onClick={openAttrition}
         />
+        </Hideable>
       </div>
 
-      {/* Lead row: the period trend beside today's live gauge */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <AttendanceOverviewChart overview={data.attendanceOverview} />
-
-        <AttendanceTodayPanel today={attendanceToday} asOf={data.asOf} />
-      </div>
+      {/* Attendance: the period trend and the day snapshot in one container. */}
+      <Hideable title="Attendance">
+        <section className="card p-5">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <AttendanceOverviewChart
+              key={oq}
+              bare
+              overview={data.attendanceOverview}
+              orgQuery={oq}
+              period={{ from: filters.from, to: filters.to }}
+              presetDepartment={orgName('department')}
+              presetUnit={orgName('unit')}
+            />
+            <div className="border-t pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0" style={{ borderColor: 'var(--border-main)' }}>
+              <AttendanceTodayPanel bare key={`${oq}|${todayIso}`} today={attendanceToday} asOf={`${todayIso}T00:00:00.000Z`} orgMatch={orgMatch} />
+            </div>
+          </div>
+        </section>
+      </Hideable>
 
       {/* Headcount + overtime */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-        <DepartmentHeadcountPanel headcount={headcount} />
-        <OvertimePanel asOf={data.asOf} />
+        <Hideable title="Department Headcount"><DepartmentHeadcountPanel headcount={headcount} orgMatch={orgMatch} /></Hideable>
+        <Hideable title="Overtime"><OvertimePanel asOf={data.asOf} range={otRange} orgMatch={orgMatch} /></Hideable>
       </div>
 
       {/* Leave / cost / attrition */}
       <div className="grid gap-5 lg:grid-cols-3">
-        <Panel title="Leave Applications by Status" caption="Last 6 months">
+        <Hideable title="Leave Applications by Status">
+        <Panel title="Leave Applications by Status" caption="Selected dates" action={<FullViewLink href={`/dashboard/hr?${dashQs('leave')}`} onData={() => setDrill(chartDrill('Leave Applications by Status', leaveByStatus, [{ key: 'label', label: 'Month' }, { key: 'approved', label: 'Approved', align: 'right' }, { key: 'pending', label: 'Pending', align: 'right' }, { key: 'rejected', label: 'Rejected', align: 'right' }], { subtitle: 'Selected dates · filtered employees' }))} />}>
           {leaveByStatus.length === 0 ? (
             <PanelEmpty
               message="No leave applications on record yet."
@@ -352,7 +641,15 @@ export default function OverviewDashboard() {
             />
           ) : (
             <>
-              <div style={{ height: 240 }}>
+              <div
+                style={{ height: 240 }}
+                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                title="Click to see the data behind this chart"
+                onClick={() => setDrill(chartDrill('Leave Applications by Status', leaveByStatus, [{ key: 'label', label: 'Month' }, { key: 'approved', label: 'Approved', align: 'right' }, { key: 'pending', label: 'Pending', align: 'right' }, { key: 'rejected', label: 'Rejected', align: 'right' }], { subtitle: 'Selected dates · filtered employees' }))}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDrill(chartDrill('Leave Applications by Status', leaveByStatus, [{ key: 'label', label: 'Month' }, { key: 'approved', label: 'Approved', align: 'right' }, { key: 'pending', label: 'Pending', align: 'right' }, { key: 'rejected', label: 'Rejected', align: 'right' }], { subtitle: 'Selected dates · filtered employees' })); } }}
+              >
                 <ReportBulletChart
                   data={leaveByStatus.map((r) => ({
                     ...r,
@@ -384,8 +681,10 @@ export default function OverviewDashboard() {
             </>
           )}
         </Panel>
+        </Hideable>
 
-        <Panel title="Salary Cost Trend" caption="Total earnings (gross + OT & other) · last 6 payroll runs">
+        <Hideable title="Salary Cost Trend">
+        <Panel title="Salary Cost Trend" caption="Total earnings (gross + OT & other) · runs in the selected dates" action={<FullViewLink href={`/dashboard/payroll?${dashQs('cost')}`} onData={openSalaryCost} />}>
           {salaryCost.length === 0 ? (
             <PanelEmpty
               message="No payroll run has been created yet."
@@ -423,17 +722,27 @@ export default function OverviewDashboard() {
             </>
           )}
         </Panel>
+        </Hideable>
 
-        <Panel title="Attrition" caption="Exits per month · last 12 months">
+        <Hideable title="Attrition">
+        <Panel title="Attrition" caption="Exits per month · selected dates" action={<FullViewLink href={`/dashboard/hr?${dashQs('attrition')}`} onData={() => setDrill(chartDrill('Attrition · exits per month', attrition.months, [{ key: 'label', label: 'Month' }, { key: 'exits', label: 'Exits', align: 'right' }], { subtitle: 'Selected dates · filtered employees' }))} />}>
           {!hasAttrition ? (
             <PanelEmpty
-              message="No exit records in the last 12 months — headcount is stable."
+              message="No exits in the selected dates — headcount is stable."
               href="/employees/separation/exit-interview"
               linkLabel="Open exit interviews"
             />
           ) : (
             <>
-              <div style={{ height: 240 }}>
+              <div
+                style={{ height: 240 }}
+                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                title="Click to see the exits behind this chart"
+                onClick={openAttrition}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAttrition(); } }}
+              >
                 <ReportBulletChart
                   data={attrition.months}
                   xKey="label"
@@ -445,7 +754,7 @@ export default function OverviewDashboard() {
                 />
               </div>
               <p className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {attrition.totalExits12m} exit{attrition.totalExits12m === 1 ? '' : 's'} in 12 months
+                {attrition.totalExits12m} exit{attrition.totalExits12m === 1 ? '' : 's'} in the selected dates
                 {attrition.averageHeadcount != null
                   ? ` · ${attrition.rate}% of avg headcount ${nf.format(attrition.averageHeadcount)}`
                   : ''}
@@ -461,12 +770,15 @@ export default function OverviewDashboard() {
             </>
           )}
         </Panel>
+        </Hideable>
       </div>
 
       {/* Statutory / payroll pipeline */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <Hideable title="Statutory Summary">
         <Panel
           title="Statutory Summary"
+          action={<FullViewLink href={`/dashboard/payroll?${dashQs('statutory')}`} />}
           caption={settledRun ? `${settledRun.label} · payable to authorities` : 'No payroll run'}
         >
           {!statutory || statutoryTotal === 0 ? (
@@ -554,7 +866,9 @@ export default function OverviewDashboard() {
             </Link>
           </p>
         </Panel>
+        </Hideable>
 
+        <Hideable title="Payroll Processing Status">
         <Panel
           title="Payroll Processing Status"
           caption={payrollRuns && payrollRuns.length > 0
@@ -639,7 +953,7 @@ export default function OverviewDashboard() {
               </div>
               <p className="mt-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 <Link
-                  href="/dashboard/payroll-processing-status"
+                  href={`/dashboard/payroll?${dashQs('processing')}`}
                   className="font-semibold hover:underline"
                   style={{ color: 'var(--primary)' }}
                 >
@@ -697,7 +1011,7 @@ export default function OverviewDashboard() {
               )}
               <p className="mt-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 <Link
-                  href="/dashboard/payroll-processing-status"
+                  href={`/dashboard/payroll?${dashQs('processing')}`}
                   className="font-semibold hover:underline"
                   style={{ color: 'var(--primary)' }}
                 >
@@ -707,6 +1021,7 @@ export default function OverviewDashboard() {
             </>
           )}
         </Panel>
+        </Hideable>
       </div>
 
       <OverlayModal
@@ -758,6 +1073,10 @@ export default function OverviewDashboard() {
           </Link>
         </p>
       </OverlayModal>
+
+      </HideScope>
+
+      <DrillDialog state={drill} onClose={() => setDrill(null)} />
 
       <p className="pb-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
         Live data from your HRMS database · as on {asOf}

@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateReportTablePdf } from '@/lib/reportTablePdf';
+import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -28,15 +29,27 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });
   }
 
-  const monthStart = new Date(Date.UTC(year, month - 1, 1));
-  const monthEnd = new Date(Date.UTC(year, month, 1));
+  // Optional ?from=&to= (YYYY-MM-DD, the dashboard's range) replaces the
+  // month window: applications overlapping it, days clipped to it, balances
+  // for the range end's year. Absent → the month, as before.
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  const rf = searchParams.get('from');
+  const rt = searchParams.get('to');
+  const ranged = !!rf && !!rt && iso.test(rf) && iso.test(rt) && rf <= rt;
+  const monthStart = ranged ? new Date(`${rf}T00:00:00Z`) : new Date(Date.UTC(year, month - 1, 1));
+  // Exclusive end: the day after the range end.
+  const monthEnd = ranged ? new Date(new Date(`${rt}T00:00:00Z`).getTime() + 86400000) : new Date(Date.UTC(year, month, 1));
+  const balanceYear = ranged ? Number(rt!.slice(0, 4)) : year;
+  // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=);
+  // absent, both queries are exactly as before.
+  const orgWhere = employeeOrgWhere(parseOrgFilter(searchParams));
 
   // Leave applications in this month.
   const applications = await prisma.leaveApplication.findMany({
     where: {
       fromDate: { lt: monthEnd },
       toDate: { gte: monthStart },
-      employee: { companyId: scope.companyId, deletedAt: null },
+      employee: { companyId: scope.companyId, deletedAt: null, ...orgWhere },
     },
     include: {
       employee: { select: { employeeCode: true, firstName: true, lastName: true } },
@@ -47,7 +60,7 @@ export async function GET(request: NextRequest) {
   // Leave balances — for the selected year only (LeaveBalance is keyed per
   // year; without this every year's closing was summed together).
   const balances = await prisma.leaveBalance.findMany({
-    where: { year, employee: { companyId: scope.companyId, deletedAt: null }, leaveMaster: { isActive: true, deletedAt: null } },
+    where: { year: balanceYear, employee: { companyId: scope.companyId, deletedAt: null, ...orgWhere }, leaveMaster: { isActive: true, deletedAt: null } },
     include: {
       employee: { select: { employeeCode: true, firstName: true, lastName: true } },
       leaveMaster: { select: { code: true, name: true } },

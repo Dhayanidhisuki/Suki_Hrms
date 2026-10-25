@@ -1,5 +1,7 @@
 "use client";
 
+import { BackToDashboardBar } from "./BackToDashboardBar";
+
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
@@ -59,7 +61,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onMenuClick={handleMenuClick} />
-        <main className="min-w-0 flex-1 overflow-x-auto px-4 py-4 md:py-5">{children}</main>
+        <main className="min-w-0 flex-1 overflow-x-auto px-4 py-4 md:py-5">
+            <BackToDashboardBar />
+            {children}
+          </main>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-main)] px-4 py-3 text-[11px] text-[var(--text-muted)] md:px-5">
           <span>© {new Date().getFullYear()} Suki Software Solutions Pvt Ltd. All rights reserved</span>
           <span className="flex items-center gap-5">

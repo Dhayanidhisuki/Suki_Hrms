@@ -22,6 +22,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { netSalaryCapError } from '@/lib/loanLimit';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
@@ -123,7 +124,7 @@ export async function GET(request: NextRequest) {
       : [],
     prisma.loanType.findMany({
       where: { deletedAt: null, isActive: true },
-      select: { id: true, code: true, name: true, minAmount: true, maxAmount: true },
+      select: { id: true, code: true, name: true, minAmount: true, maxAmount: true, maxPercentOfNetSalary: true },
       orderBy: { name: 'asc' },
     }),
   ]);
@@ -164,6 +165,8 @@ export async function POST(request: NextRequest) {
   if (loanType.maxAmount && principal > Number(loanType.maxAmount)) {
     return NextResponse.json({ error: `Amount exceeds maximum (${loanType.maxAmount}) for this loan type` }, { status: 400 });
   }
+  const capError = await netSalaryCapError(loanType, employeeId, principal);
+  if (capError) return NextResponse.json({ error: capError }, { status: 400 });
   const existingOpen = await prisma.loan.findFirst({
     where: { employeeId, loanTypeId, status: { in: ['pending', 'approved', 'active'] } },
   });

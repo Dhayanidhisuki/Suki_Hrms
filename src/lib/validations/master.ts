@@ -93,6 +93,7 @@ export const loanTypeSchema = simpleMasterSchema.extend({
   code: z.string().max(20).optional(),
   minAmount: optionalNumber(z.coerce.number().min(0)),
   maxAmount: optionalNumber(z.coerce.number().min(0)),
+  maxPercentOfNetSalary: optionalNumber(z.coerce.number().gt(0).max(100)),
 }).refine((v) => v.minAmount == null || v.maxAmount == null || v.minAmount <= v.maxAmount, {
   message: 'Minimum Slab cannot exceed Maximum Slab',
   path: ['minAmount'],
@@ -239,6 +240,7 @@ export const shiftMasterSchema = z.object({
   startTime: z.string().min(1).max(8),
   endTime: z.string().min(1).max(8),
   graceMinutes: z.number().int().min(0).default(0),
+  punchToleranceMinutes: z.preprocess((v) => (v === '' ? 180 : v), z.coerce.number().int().min(1).max(720)).default(180),
   // KUN BRD review (2026-09-10): night/snacks/meals allowances.
   nightAllowed: z.boolean().default(false),
   bufferMinutes: z.preprocess((v) => (v === '' ? 0 : v), z.coerce.number().int().min(0)).default(0),

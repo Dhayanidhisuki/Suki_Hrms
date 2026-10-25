@@ -654,6 +654,9 @@ model ShiftMaster {
   startTime                  String    @db.NVarChar(8) // "09:00" (HH:mm)
   endTime                    String    @db.NVarChar(8) // "18:00" (HH:mm)
   graceMinutes               Int       @default(0)
+  // Max distance (minutes) between a punch-in and this shift's start for the
+  // biometric sync to match the punch to this shift.
+  punchToleranceMinutes      Int       @default(180)
   // KUN BRD review (2026-09-10): night/snacks/meals allowances for this shift.
   nightAllowed               Boolean   @default(false)
   bufferMinutes              Int       @default(0)
@@ -942,6 +945,8 @@ model LoanType {
   // KUN BRD review (2026-09-10): min/max amount this loan type may be sanctioned for.
   minAmount   Decimal?  @db.Decimal(18, 2)
   maxAmount   Decimal?  @db.Decimal(18, 2)
+  // Salary advance cap: max % of the employee's monthly net salary.
+  maxPercentOfNetSalary Decimal? @db.Decimal(5, 2)
   description String?   @db.NVarChar(500)
   isActive    Boolean   @default(true)
   deletedAt   DateTime?

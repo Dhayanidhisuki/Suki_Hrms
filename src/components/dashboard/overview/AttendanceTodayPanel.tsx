@@ -136,7 +136,13 @@ const STATUS_ROWS: Array<{ key: StatusKey; label: string; color?: string }> = [
 export function AttendanceTodayPanel({
   today,
   asOf,
+  orgMatch,
+  bare = false,
 }: {
+  /** Global Unit / Department / Shift / Employee filter on Admin Overview, by employee code. */
+  orgMatch?: (employeeCode: string) => boolean;
+  /** Rendered inside a shared container (no card of its own). */
+  bare?: boolean;
   /** The payload's attendanceToday slice (may carry the newer other/off/counted fields). */
   today: OverviewData['attendanceToday'] & { other?: number; off?: number; counted?: number };
   asOf: string;
@@ -212,7 +218,9 @@ export function AttendanceTodayPanel({
         unmarked: today.unmarked,
         rate: today.rate,
       }
-    : remote;
+    : orgMatch && rowsMap[date]
+      ? summarize(rowsMap[date].filter((r) => !!r.employee && orgMatch(r.employee.employeeCode)))
+      : remote;
 
   const gaugeSegments: GaugeSegment[] = day
     ? [
@@ -233,7 +241,11 @@ export function AttendanceTodayPanel({
 
   // Per-employee rows for the viewed date — null until fetched (today fetches
   // lazily, remote dates arrive with the summary fetch above).
-  const dayRows = rowsMap[date] ?? null;
+  // The daily endpoint is company-wide; narrow to the global filter here.
+  const allDayRows = rowsMap[date] ?? null;
+  const dayRows = allDayRows && orgMatch
+    ? allDayRows.filter((r) => !!r.employee && orgMatch(r.employee.employeeCode))
+    : allDayRows;
 
   const countFor = (key: StatusKey): number => {
     if (!day) return 0;
@@ -269,6 +281,7 @@ export function AttendanceTodayPanel({
 
   return (
     <Panel
+      bare={bare}
       title="Attendance"
       caption={viewingToday ? 'Track real-time attendance' : dateLabel}
       action={

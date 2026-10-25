@@ -113,10 +113,28 @@ function dayStatusLabel(r: OtDayRow): string {
   return PAYABLE_LABEL[r.payableStatus] ?? r.payableStatus;
 }
 
-export function OvertimePanel({ asOf }: { asOf: string }) {
+export function OvertimePanel({
+  asOf,
+  range,
+  orgMatch,
+}: {
+  asOf: string;
+  /** Global Date on Admin Overview — resets the From/To pickers when it changes. */
+  range?: { from: string; to: string };
+  /** Global Unit / Department / Shift / Employee filter, by employee code. */
+  orgMatch?: (employeeCode: string) => boolean;
+}) {
   const todayIso = asOf.slice(0, 10);
-  const [from, setFrom] = useState(`${todayIso.slice(0, 7)}-01`);
-  const [to, setTo] = useState(todayIso);
+  const [from, setFrom] = useState(range?.from ?? `${todayIso.slice(0, 7)}-01`);
+  const [to, setTo] = useState(range?.to ?? todayIso);
+  // A new global Date resets the range (state adjusted during render, not in an effect).
+  const rangeKey = range ? `${range.from}|${range.to}` : null;
+  const [appliedRange, setAppliedRange] = useState(rangeKey);
+  if (range && rangeKey !== appliedRange) {
+    setAppliedRange(rangeKey);
+    setFrom(range.from);
+    setTo(range.to);
+  }
   const [employee, setEmployee] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState('all');
   // Detail dialog: one line per employee, or one line per day (date, OT raw, payable, status).
@@ -178,8 +196,8 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
   );
 
   const employees = useMemo(
-    () => Array.from(new Set(allRows.map(empKey))).sort(),
-    [allRows]
+    () => Array.from(new Set(allRows.filter((r) => !orgMatch || orgMatch(r.employeeCode)).map(empKey))).sort(),
+    [allRows, orgMatch]
   );
 
   const scoped = useMemo(
@@ -189,9 +207,10 @@ export function OvertimePanel({ asOf }: { asOf: string }) {
           r.date >= from &&
           r.date <= to &&
           (employee === ALL || empKey(r) === employee) &&
+          (!orgMatch || orgMatch(r.employeeCode)) &&
           (statusFilter === 'all' || r.payableStatus === statusFilter)
       ),
-    [allRows, from, to, employee, statusFilter]
+    [allRows, from, to, employee, statusFilter, orgMatch]
   );
 
   /** OT share by department — the donut slices. */

@@ -24,6 +24,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
@@ -148,7 +149,9 @@ function useOtQueue(scope: 'manager' | 'hr' | 'actioned') {
     fetchData();
   }, [fetchData]);
 
-  return { records, loading, visible, refetch: fetchData };
+  // Opened from the dashboard's Pending Approvals dialog: only its selection.
+  const scoped = useDashboardScope(records, otOrg);
+  return { records: scoped, loading, visible, refetch: fetchData };
 }
 
 /** Two-option radio card for OT vs Comp-Off — same values the API expects. */
@@ -646,6 +649,8 @@ function OvertimeApprovalInner() {
         title="OT Approval"
         description="Overtime is queued automatically once a day has eligible minutes. Weekly-off / holiday work by employees who are not eligible for overtime is queued too, as a Comp-Off day. Reporting Managers review first, then HR settles it as Paid OT or Comp-Off."
       />
+
+      <DashboardScopeBanner />
 
       <KPIGrid columns={3}>
         <KPICard label="Awaiting Manager" value={counts.manager.count} subtitle={formatHoursMinutes(counts.manager.minutes)} tone="warning" />

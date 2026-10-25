@@ -31,6 +31,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { employeeOrgSql, employeeOrgWhere, hasOrgFilter, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 const UNASSIGNED = 'Unassigned';
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -128,9 +129,13 @@ export async function GET(request: NextRequest) {
   const periodFilter = month
     ? Prisma.sql`r.[year] = ${year} AND r.[month] = ${month}`
     : Prisma.sql`r.[year] = ${year}`;
+  // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=)
+  // rides on the same employee condition, so every query below follows it.
+  const org = parseOrgFilter(sp);
+  const orgSql = employeeOrgSql(org);
   const employeeFilter = includeLeavers
-    ? Prisma.sql`e.[deletedAt] IS NULL`
-    : Prisma.sql`e.[deletedAt] IS NULL AND e.[status] = 'active'`;
+    ? Prisma.sql`e.[deletedAt] IS NULL${orgSql}`
+    : Prisma.sql`e.[deletedAt] IS NULL AND e.[status] = 'active'${orgSql}`;
 
   // Last 6 calendar months of payroll, independent of the year/month slicer
   // above — the mockup's "Payroll Trend (Last 6 Months)" reads as a rolling
@@ -386,7 +391,7 @@ export async function GET(request: NextRequest) {
       select: { id: true, year: true, month: true, status: true, updatedAt: true },
     }),
     prisma.bonusRecord.findMany({
-      where: { companyId, status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } },
+      where: { companyId, status: { in: ['PENDING', 'APPROVED', 'REJECTED'] }, ...(hasOrgFilter(org) ? { employee: employeeOrgWhere(org) } : {}) },
       orderBy: { updatedAt: 'desc' },
       take: 5,
       select: {
@@ -397,7 +402,7 @@ export async function GET(request: NextRequest) {
       },
     }),
     prisma.employee.findMany({
-      where: { companyId, deletedAt: null },
+      where: { companyId, deletedAt: null, ...employeeOrgWhere(org) },
       orderBy: { createdAt: 'desc' },
       take: 5,
       select: { firstName: true, lastName: true, createdAt: true },

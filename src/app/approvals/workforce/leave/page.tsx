@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import { workedOnColumns } from '@/lib/compOffLeave';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
@@ -72,7 +73,9 @@ function useLeaveQueue(scope: 'manager' | 'hr' | 'actioned') {
     fetchData();
   }, [fetchData]);
 
-  return { records, loading, visible, refetch: fetchData };
+  // Opened from the dashboard's Pending Approvals dialog: only its selection.
+  const scoped = useDashboardScope(records, leaveOrg);
+  return { records: scoped, loading, visible, refetch: fetchData };
 }
 
 function LeaveQueueSection({ title, scope, description, highlightKey }: { title: string; scope: 'manager' | 'hr'; description: string; highlightKey?: number }) {
@@ -296,6 +299,8 @@ function LeaveApprovalPageInner() {
         title="Leave Approval"
         description="Two-stage approval: Manager review, then HR finalization."
       />
+
+      <DashboardScopeBanner />
 
       <LeaveQueueSection
         title="Pending My Approval (Reporting Manager)"

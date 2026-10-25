@@ -14,6 +14,7 @@ export function Panel({
   action,
   children,
   className = '',
+  bare = false,
 }: {
   title: string;
   caption?: string;
@@ -21,9 +22,11 @@ export function Panel({
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  /** No card of its own — for a panel placed inside a shared container. */
+  bare?: boolean;
 }) {
   return (
-    <section className={`card flex flex-col p-5 ${className}`}>
+    <section className={`${bare ? '' : 'card p-5 '}flex flex-col ${className}`}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
           {title}

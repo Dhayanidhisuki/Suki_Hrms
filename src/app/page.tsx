@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { verifyTokenNode } from "@/lib/jwt";
 import { hasAnyPermission, hasAnyPermissionInModule, hasPermission } from "@/lib/rbac";
 import OverviewDashboard from "@/components/dashboard/overview/OverviewDashboard";
+import { isReportingManagerRole } from "@/lib/dashboardRole";
 
 export default async function Home() {
   const cookieStore = await cookies();
@@ -26,6 +27,11 @@ export default async function Home() {
   // self-service dashboard instead. /api/dashboard/overview enforces the same
   // rule server-side (employees.view); this redirect is what stops the page
   // from rendering an error card at them.
+  // A Reporting Manager's dashboard is My Dashboard (their team + self),
+  // even though the role holds HR permissions.
+  if (await isReportingManagerRole(payload.roleId)) {
+    redirect("/ess/dashboard");
+  }
   if (payload.roleId === undefined || !(await hasAnyPermission(payload.roleId))) {
     redirect("/ess/dashboard");
   }
@@ -34,6 +40,12 @@ export default async function Home() {
   // would only get a 403 card here. Land it on its own module's dashboard.
   if (!(await hasPermission(payload.roleId, { module: "employee", action: "view" }))) {
     redirect((await hasAnyPermissionInModule(payload.roleId, "visitor")) ? "/dashboard/security" : "/ess/dashboard");
+  }
+
+  // Admin Overview is for roles with Administration access. An HR Admin's
+  // dashboard is HR Overview (the menu shows only that, too).
+  if (!(await hasAnyPermissionInModule(payload.roleId, 'admin'))) {
+    redirect('/dashboard/hr');
   }
 
   return <OverviewDashboard />;

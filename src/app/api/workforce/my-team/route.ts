@@ -50,7 +50,29 @@ export async function GET(request: NextRequest) {
     orderBy: { firstName: 'asc' },
   });
 
+  // Additive: each report's day today (attendance row + approved leave
+  // covering today) for the manager's My Dashboard team panel.
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const ids = reports.map((e) => e.id);
+  const [todayRows, leaveRows] = ids.length
+    ? await Promise.all([
+        prisma.dailyAttendance.findMany({
+          where: { employeeId: { in: ids }, date: today },
+          select: { employeeId: true, status: true, inTime: true, outTime: true, lateMinutes: true },
+        }),
+        prisma.leaveApplication.findMany({
+          where: { employeeId: { in: ids }, status: 'approved', fromDate: { lte: today }, toDate: { gte: today } },
+          select: { employeeId: true, isHalfDay: true, leaveMaster: { select: { name: true } } },
+        }),
+      ])
+    : [[], []];
+  const rowOf = new Map(todayRows.map((r) => [r.employeeId, r]));
+  const leaveOf = new Map(leaveRows.map((l) => [l.employeeId, l]));
+
   const data = reports.map((e) => {
+    const t = rowOf.get(e.id);
+    const l = leaveOf.get(e.id);
     const available = e.leaveBalances.reduce((sum, b) => sum + Number(b.closingBalance), 0);
     const used = e.leaveBalances.reduce((sum, b) => sum + Number(b.availed), 0);
     return {
@@ -62,6 +84,13 @@ export async function GET(request: NextRequest) {
       department: e.jobInfos[0]?.department?.name ?? null,
       leaveAvailable: Number(available.toFixed(1)),
       leaveUsed: Number(used.toFixed(1)),
+      today: {
+        status: t?.status ?? null,
+        inTime: t?.inTime ?? null,
+        outTime: t?.outTime ?? null,
+        lateMinutes: t?.lateMinutes ?? 0,
+        leave: l ? `${l.leaveMaster?.name ?? 'Leave'}${l.isHalfDay ? ' (½ day)' : ''}` : null,
+      },
       leaveByType: e.leaveBalances
         .map((b) => ({
           leaveMasterId: b.leaveMaster.id,

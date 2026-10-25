@@ -28,6 +28,8 @@ interface CurrentUser {
   /** Services items (hrefs) an admin hid for this role. */
   essServicesHidden: string[];
   isManager: boolean;
+  /** "Reporting Manager" role: dashboard is My Dashboard, not the HR overviews. */
+  isReportingManagerRole?: boolean;
   /** Has been assigned at least one recruitment interview. */
   isInterviewer: boolean;
   name?: string | null;
@@ -58,6 +60,17 @@ function managerApprovalModule(mod: NavModule): NavModule | null {
  * which marks an item as ALSO belonging to the ESS manager's Approval Center
  * view rather than restricting who sees it at all.
  */
+/** Drops adminOnly leaves (Admin / Payroll Overview) for a role without Administration access. */
+function dropAdminOnlyItems(mod: NavModule, hasAdminAccess: boolean): NavModule {
+  if (hasAdminAccess) return mod;
+  const groups = mod.groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => !i.adminOnly) }))
+    .filter((g) => g.items.length > 0);
+  // The module header links to its first remaining page (HR Overview), not "/".
+  const first = groups[0]?.items[0]?.href;
+  return { ...mod, groups, href: first && mod.groups.some((g) => g.items.some((i) => i.adminOnly && i.href === mod.href)) ? first : mod.href };
+}
+
 function dropManagerOnlyItems(mod: NavModule, isManager: boolean, isInterviewer = false): NavModule {
   if (isManager && isInterviewer) return mod;
   return {
@@ -145,6 +158,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             essServicesEnabled: data.essServicesEnabled !== false,
             essServicesHidden: data.essServicesHidden ?? [],
             isManager: !!data.isManager,
+            isReportingManagerRole: !!data.isReportingManagerRole,
             isInterviewer: !!data.isInterviewer,
             name: data.employeeName || data.email || null,
             roleName: data.roleCode ?? null,
@@ -263,7 +277,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
               .map((g) => ({ ...g, items: g.items.filter((i) => !hiddenEss.has(i.href)) }))
               .filter((g) => g.items.length > 0),
           };
-    const employeeModules = ["Dashboard", "Services", "Profile", "Visitors"];
+    const employeeModules = ["Dashboard", "Services", "Profile", "Visitors", "Notifications"];
     const isEmployeeModule = (mod: NavModule) =>
       mod.label === "Dashboard"
         ? mod.href.includes("/ess/")
@@ -320,6 +334,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       .filter((mod) => {
         if (mod.label === "Superadmin") return false;
         if (moduleOff(mod)) return false;
+        // A Reporting Manager's dashboard is My Dashboard (the ESS module) —
+        // the company-wide Dashboard module (Admin / HR / Payroll Overview) is hidden.
+        if (me?.isReportingManagerRole && mod.key === "dashboard") return false;
         if (mod.label === "Administration") return me ? me.hasAdminAccess : false;
         const needs = MODULE_PERMISSIONS[mod.label];
         if (needs && !needs.some((m) => me?.permissionModules.includes(m))) return false;
@@ -334,7 +351,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         if (mod.label === "Services" && !me?.essServicesEnabled) return false;
         return true;
       })
-      .map((mod) => trimServices(dropManagerOnlyItems(mod, !!me?.isManager, !!me?.isInterviewer)));
+      .map((mod) => dropAdminOnlyItems(trimServices(dropManagerOnlyItems(mod, !!me?.isManager, !!me?.isInterviewer)), !!me?.hasAdminAccess))
+      .filter((mod) => mod.groups.length > 0);
   }, [me]);
 
   // Drop entries a flow on Hold (or not this user's to approve) hides, then any

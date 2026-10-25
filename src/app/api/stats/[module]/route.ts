@@ -22,6 +22,7 @@ import { hasAnyPermissionInModule } from '@/lib/rbac';
 import { getCompanyId } from '@/lib/companyScope';
 import { currentHeadcounts } from '@/lib/master-headcount';
 import type { ModuleStats } from '@/lib/kpiUtils';
+import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 const EMPTY = { total: 0, active: 0, inactive: 0, pending: 0, approved: 0, rejected: 0 };
 
@@ -143,9 +144,12 @@ export async function GET(
 
     switch (module) {
       case 'employees': {
+        // Optional ?unitId=&departmentId=&shiftId= (dashboard drill-down links
+        // into Employees) narrow the counts; absent, they are company-wide as before.
+        const org = employeeOrgWhere({ ...parseOrgFilter(request.nextUrl.searchParams), employeeId: undefined });
         const [active, inactive] = await Promise.all([
-          prisma.employee.count({ where: { companyId, isActive: true, deletedAt: null } }),
-          prisma.employee.count({ where: { companyId, isActive: false, deletedAt: null } }),
+          prisma.employee.count({ where: { companyId, isActive: true, deletedAt: null, ...org } }),
+          prisma.employee.count({ where: { companyId, isActive: false, deletedAt: null, ...org } }),
         ]);
         stats = { ...EMPTY, total: active + inactive, active, inactive };
         break;

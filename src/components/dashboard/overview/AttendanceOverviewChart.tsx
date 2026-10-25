@@ -413,11 +413,56 @@ function EmployeeTick({
   );
 }
 
-export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOverview }) {
-  const [granularity, setGranularity] = useState<AttendanceGranularity>('week');
+export function AttendanceOverviewChart({
+  overview,
+  orgQuery = '',
+  period,
+  presetDepartment,
+  presetUnit,
+  bare = false,
+}: {
+  overview?: AttendanceOverview;
+  /** Admin Overview's global org filter as query params, for the lazy employee fetch. */
+  orgQuery?: string;
+  /**
+   * Admin Overview's global Date range. When set it replaces the
+   * Week/Month/Year switch: up to ~5 weeks shows weeks, up to ~13 months
+   * shows months, anything longer shows years — always clipped to the range.
+   */
+  period?: { from: string; to: string };
+  /** Global Department / Unit names: the chart's own pickers start on them. */
+  presetDepartment?: string;
+  presetUnit?: string;
+  /** Rendered inside a shared container (no card of its own). */
+  bare?: boolean;
+}) {
+  const [granState, setGranularity] = useState<AttendanceGranularity>('week');
+  const DAY = 86400000;
+  const rangeStart = period ? new Date(`${period.from}T00:00:00Z`).getTime() : 0;
+  const rangeEnd = period ? new Date(`${period.to}T00:00:00Z`).getTime() : 0;
+  const spanDays = period ? Math.round((rangeEnd - rangeStart) / DAY) + 1 : 0;
+  const granularity: AttendanceGranularity = period ? (spanDays <= 35 ? 'week' : spanDays <= 400 ? 'month' : 'year') : granState;
+  /** Does a bucket's period (week start / YYYY-MM / YYYY) overlap the global range? */
+  const inPeriod = (sort: string) => {
+    if (!period) return true;
+    let start: number;
+    let end: number;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sort)) {
+      start = new Date(`${sort}T00:00:00Z`).getTime();
+      end = start + 6 * DAY;
+    } else if (/^\d{4}-\d{2}$/.test(sort)) {
+      const [y, m] = sort.split('-').map(Number);
+      start = Date.UTC(y, m - 1, 1);
+      end = Date.UTC(y, m, 0);
+    } else {
+      start = Date.UTC(Number(sort), 0, 1);
+      end = Date.UTC(Number(sort), 11, 31);
+    }
+    return start <= rangeEnd && end >= rangeStart;
+  };
   const [dimension, setDimension] = useState<AttendanceDimension>('department');
-  const [department, setDepartment] = useState(ALL);
-  const [unit, setUnit] = useState(ALL);
+  const [department, setDepartment] = useState(presetDepartment || ALL);
+  const [unit, setUnit] = useState(presetUnit || ALL);
   const [employee, setEmployee] = useState(ALL);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   // Period bar clicked in the series view — drives the breakdown dialog.
@@ -449,7 +494,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
     if (employeeFetchStarted.current) return;
     employeeFetchStarted.current = true;
     setLoadingEmployees(true);
-    fetch('/api/dashboard/attendance-overview?groupBy=employee')
+    fetch(`/api/dashboard/attendance-overview?groupBy=employee${orgQuery ? `&${orgQuery}` : ''}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => { if (json) setByEmployee(json); })
       .catch(() => { employeeFetchStarted.current = false; })
@@ -466,13 +511,16 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
   const employees = byEmployee?.employees ?? [];
 
   const chartData = useMemo<ChartRow[]>(
-    () => rollUp(active?.buckets ?? [], granularity, department, unit, employee),
-    [active, granularity, department, unit, employee]
+    () => rollUp(active?.buckets ?? [], granularity, department, unit, employee).filter((r) => inPeriod(r.sort)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inPeriod reads `period`
+    [active, granularity, department, unit, employee, period?.from, period?.to]
   );
 
   const scopeLabel = [
-    department === ALL ? 'All departments' : department,
-    unit === ALL ? 'all units' : unit,
+    // Under a global filter the payload itself is narrowed, so "All" here
+    // means all of the filtered employees, not the whole company.
+    department === ALL ? (orgQuery ? 'All filtered departments' : 'All departments') : department,
+    unit === ALL ? (orgQuery ? 'filtered units' : 'all units') : unit,
     ...(employee === ALL ? [] : [employee]),
   ].join(' · ');
 
@@ -486,13 +534,14 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
   const empPeriod = useMemo(() => {
     let best: { sort: string; label: string } | null = null;
     for (const b of active?.buckets ?? []) {
-      if (b.g !== granularity) continue;
+      if (b.g !== granularity || !inPeriod(b.sort)) continue;
       if (department !== ALL && b.department !== department) continue;
       if (unit !== ALL && b.unit !== unit) continue;
       if (!best || b.sort > best.sort) best = { sort: b.sort, label: b.label };
     }
     return best;
-  }, [active, granularity, department, unit]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inPeriod reads `period`
+  }, [active, granularity, department, unit, period?.from, period?.to]);
 
   const employeeRows = useMemo<EmployeeRow[]>(() => {
     if (!employeeWise || !empPeriod || !active) return [];
@@ -726,7 +775,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
   );
 
   return (
-    <section className="flex flex-col card p-6">
+    <section className={bare ? 'flex flex-col' : 'flex flex-col card p-6'}>
       <div className="mb-1 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-[var(--text-primary)]">
@@ -739,6 +788,11 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
           </p>
         </div>
 
+        {period ? (
+          <span className="rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+            {`${GRANULARITY_TITLE[granularity]} · ${period.from} → ${period.to}`}
+          </span>
+        ) : (
         <div className="inline-flex rounded-md border border-[var(--border-main)] bg-[var(--bg-subtle)] p-0.5">
           {(['week', 'month', 'year'] as const).map((option) => (
             <button
@@ -755,6 +809,7 @@ export function AttendanceOverviewChart({ overview }: { overview?: AttendanceOve
             </button>
           ))}
         </div>
+        )}
       </div>
 
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">

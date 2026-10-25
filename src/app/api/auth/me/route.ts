@@ -13,6 +13,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { isReportingManagerRole } from '@/lib/dashboardRole';
 import { prisma } from '@/lib/prisma';
 import { hasAnyPermission, hasAnyPermissionInModule, hasPermission, permissionModulesForRole } from '@/lib/rbac';
 import { disabledModuleKeys } from '@/lib/moduleCatalog';
@@ -112,6 +113,8 @@ export async function GET(request: NextRequest) {
     essServicesEnabled,
     essServicesHidden,
     isManager,
+    /** Role is "Reporting Manager": dashboard is My Dashboard, not the HR overviews. */
+    isReportingManagerRole: await isReportingManagerRole(roleId ? Number(roleId) : null),
     isInterviewer,
     employeeId,
     employeeCode: employee?.employeeCode ?? null,

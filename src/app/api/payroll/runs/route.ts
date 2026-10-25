@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { createPayrollRunSchema } from '@/lib/validations/payroll';
+import { employeeOrgWhere, hasOrgFilter, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -16,14 +17,20 @@ export async function GET(request: NextRequest) {
   if ('error' in scope) return scope.error;
 
   // Optional ?limit=N (newest first). Absent/invalid → every run, as before.
-  const limitRaw = Number(new URL(request.url).searchParams.get('limit'));
+  const sp = new URL(request.url).searchParams;
+  const limitRaw = Number(sp.get('limit'));
   const take = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : undefined;
+  // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=):
+  // every run is still listed, but the line and hold counts cover only the
+  // matching employees. Absent, the counts are exactly as before.
+  const org = parseOrgFilter(sp);
+  const lineOrg = hasOrgFilter(org) ? { employee: employeeOrgWhere(org) } : {};
 
   const runs = await prisma.payrollRun.findMany({
     where: { companyId: scope.companyId },
     orderBy: [{ year: 'desc' }, { month: 'desc' }],
     ...(take ? { take } : {}),
-    include: { _count: { select: { lines: true } } },
+    include: { _count: { select: { lines: hasOrgFilter(org) ? { where: lineOrg } : true } } },
   });
 
   // Additive: number of HOLD lines per run, so list views can show "On Hold"
@@ -31,7 +38,7 @@ export async function GET(request: NextRequest) {
   const holdGroups = runs.length
     ? await prisma.payrollLine.groupBy({
         by: ['payrollRunId'],
-        where: { payrollRunId: { in: runs.map((r) => r.id) }, status: 'HOLD' },
+        where: { payrollRunId: { in: runs.map((r) => r.id) }, status: 'HOLD', ...lineOrg },
         _count: { _all: true },
       })
     : [];

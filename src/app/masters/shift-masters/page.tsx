@@ -15,6 +15,7 @@ interface ShiftMaster {
   mealsAllowed: boolean;
   snacksMealsDurationMinutes: number | null;
   breakMinutes: number;
+  punchToleranceMinutes: number;
   nightAllowanceAmount: number | null;
   nightAllowanceFromHour: number | null;
   snacksAllowanceAmount: number | null;
@@ -51,6 +52,7 @@ const baseFields: FieldDef[] = [
   { name: 'startTime', label: 'Start Time', type: 'text', required: true, placeholder: '09:00', helpText: 'HH:mm format' },
   { name: 'endTime', label: 'End Time', type: 'text', required: true, placeholder: '18:00', helpText: 'HH:mm format' },
   { name: 'graceMinutes', label: 'Grace Minutes', type: 'number', defaultValue: 0, min: 0 },
+  { name: 'punchToleranceMinutes', label: 'Punch-in Tolerance (min)', type: 'number', defaultValue: 180, min: 1, helpText: 'A punch-in is matched to the nearest shift start within this many minutes. Outside every shift tolerance, HR is notified.' },
   { name: 'bufferMinutes', label: 'Buffer Minutes', type: 'number', defaultValue: 0, min: 0, helpText: 'Extra minutes tolerated beyond the shift window.' },
   { name: 'breakMinutes', label: 'Break Minutes', type: 'number', defaultValue: 0, min: 0, helpText: 'Lunch/tea break deducted from working duration.' },
   { name: 'nightAllowed', label: 'Night Allowed', type: 'checkbox', defaultValue: false, helpText: 'This shift qualifies for night-shift allowance.' },
@@ -105,7 +107,7 @@ export default function ShiftMastersPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleAdd = () => { setEditingId(null); setInitialValues({ isActive: true, graceMinutes: 0, breakMinutes: 0 }); setModalOpen(true); };
+  const handleAdd = () => { setEditingId(null); setInitialValues({ isActive: true, graceMinutes: 0, breakMinutes: 0, punchToleranceMinutes: 180 }); setModalOpen(true); };
   const handleEdit = (row: ShiftMaster) => {
     setEditingId(row.id);
     setInitialValues({
@@ -114,6 +116,7 @@ export default function ShiftMastersPage() {
       startTime: row.startTime,
       endTime: row.endTime,
       graceMinutes: row.graceMinutes,
+      punchToleranceMinutes: row.punchToleranceMinutes ?? 180,
       bufferMinutes: row.bufferMinutes,
       breakMinutes: row.breakMinutes,
       nightAllowed: row.nightAllowed,

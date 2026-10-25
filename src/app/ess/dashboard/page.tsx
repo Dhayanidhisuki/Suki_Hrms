@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { ReportBarChart, ReportMultiLineChart } from '@/components/ui/ReportCharts';
 import { Button, KPICard, OverlayModal, PageHeader, SearchableSelect, SectionCard, StatusBadge, Tabs, useToast } from '@/components/ui';
+import { MyTeamTodayPanel } from '@/components/ess/MyTeamTodayPanel';
 import Icon from '@/components/layout/NavIcons';
 import { handleExport } from '@/lib/export-utils';
 import { fetchCurrentUser } from '@/lib/currentUser';
@@ -262,10 +263,16 @@ export default function EssDashboardPage() {
   // reporting-manager-only enhancement — a plain employee keeps the original
   // Current Month/Last Month dropdown and plain-line chart.
   const [isManager, setIsManager] = useState(false);
+  // The Reporting Manager role sees its team panel even with nobody reporting yet.
+  const [isRmRole, setIsRmRole] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    fetchCurrentUser().then((me) => { if (!cancelled) setIsManager(!!me?.isManager); });
+    fetchCurrentUser().then((me) => {
+      if (cancelled) return;
+      setIsManager(!!me?.isManager);
+      setIsRmRole(!!me?.isReportingManagerRole);
+    });
     return () => { cancelled = true; };
   }, []);
 
@@ -522,6 +529,9 @@ export default function EssDashboardPage() {
           )
         }
       />
+
+      {/* A reporting manager sees the team first, then their own cards below. */}
+      {(isManager || isRmRole) && <MyTeamTodayPanel showEmpty={isRmRole} />}
 
       {/* Row 1: profile card + attendance flag chart */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

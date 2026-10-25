@@ -17,6 +17,7 @@ export default function LoanTypesPage() {
       detailFields={[
         { name: 'minAmount', label: 'Minimum Slab', type: 'number', min: 0, placeholder: 'e.g. 5000' },
         { name: 'maxAmount', label: 'Maximum Slab', type: 'number', min: 0, placeholder: 'e.g. 100000' },
+        { name: 'maxPercentOfNetSalary', label: 'Max % of Monthly Net Salary', type: 'number', min: 0, placeholder: 'e.g. 50 (salary advance cap)' },
       ]}
       extraColumns={[
         {
@@ -24,8 +25,14 @@ export default function LoanTypesPage() {
           label: 'Slab (Min / Max)',
           render: (row) => `${(row.minAmount as number | null) ?? '—'} / ${(row.maxAmount as number | null) ?? '—'}`,
         },
+        {
+          key: 'maxPercentOfNetSalary',
+          label: 'Max % of Net Salary',
+          render: (row) => (row.maxPercentOfNetSalary != null ? `${row.maxPercentOfNetSalary}%` : '—'),
+        },
       ]}
       extraInitialValues={(row) => ({
+        maxPercentOfNetSalary: (row.maxPercentOfNetSalary as number | null | undefined) ?? '',
         minAmount: (row.minAmount as number | null | undefined) ?? '',
         maxAmount: (row.maxAmount as number | null | undefined) ?? '',
       })}

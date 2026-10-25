@@ -304,7 +304,30 @@ export default function DailyAttendancePage() {
     return () => clearInterval(t);
   }, []);
 
-  const [records, setRecords] = useState<AttendanceRow[]>([]);
+  const [allRecords, setRecords] = useState<AttendanceRow[]>([]);
+  // Dashboard drill-down links (?unitId=&departmentId=&shiftId=&onlyEmployeeId=)
+  // narrow the whole page — KPIs and table — to the dashboard's selection,
+  // matched on the employee's current placement. "Show everyone" clears it.
+  const scopeDir = useEmployeeDirectory();
+  const [dashScope, setDashScope] = useState<{ unitId?: number; departmentId?: number; shiftId?: number; employeeId?: number } | null>(null);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const n = (k: string) => (Number(p.get(k)) > 0 ? Number(p.get(k)) : undefined);
+    const s = { unitId: n('unitId'), departmentId: n('departmentId'), shiftId: n('shiftId'), employeeId: n('onlyEmployeeId') };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL after mount
+    if (Object.values(s).some((v) => v !== undefined)) setDashScope(s);
+  }, []);
+  const records = useMemo(() => {
+    if (!dashScope) return allRecords;
+    return allRecords.filter((r) => {
+      const o = scopeDir.byId.get(r.employeeId);
+      if (dashScope.employeeId !== undefined && r.employeeId !== dashScope.employeeId) return false;
+      if (dashScope.unitId !== undefined && o?.unitId !== dashScope.unitId) return false;
+      if (dashScope.departmentId !== undefined && o?.departmentId !== dashScope.departmentId) return false;
+      if (dashScope.shiftId !== undefined && o?.shiftId !== dashScope.shiftId) return false;
+      return true;
+    });
+  }, [allRecords, dashScope, scopeDir]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [shiftMasters, setShiftMasters] = useState<ShiftMasterOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1090,6 +1113,24 @@ export default function DailyAttendancePage() {
           </div>
         }
       />
+
+      {dashScope && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+        >
+          <span className="font-semibold">Dashboard selection</span>
+          <span>· {records.length} of {allRecords.length} employees for this day</span>
+          <button
+            type="button"
+            onClick={() => setDashScope(null)}
+            className="ml-auto cursor-pointer font-semibold hover:underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            Show everyone
+          </button>
+        </div>
+      )}
 
       {!loading && records.length > 0 && (
         <section aria-label="Day KPIs" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

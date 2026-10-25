@@ -56,10 +56,10 @@ export interface PayrollMonthSlice {
  * the ones that 404 (no payroll run that month). Kept client-side on purpose —
  * the endpoint itself is unchanged.
  */
-export async function fetchPayrollYear(year: number): Promise<PayrollMonthSlice[]> {
+export async function fetchPayrollYear(year: number, extraQuery = ''): Promise<PayrollMonthSlice[]> {
   const settled = await Promise.all(
     MONTH_NAMES.map((_, i) =>
-      fetch(`/api/reports/payroll-summary?year=${year}&month=${i + 1}`)
+      fetch(`/api/reports/payroll-summary?year=${year}&month=${i + 1}${extraQuery ? `&${extraQuery}` : ''}`)
         .then(async (r) => (r.ok ? ({ month: i + 1, report: (await r.json()) as PayrollSummaryReport }) : null))
         .catch(() => null)
     )

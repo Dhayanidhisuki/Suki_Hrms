@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, OverlayModal, SearchableSelect, Spinner, useToast } from '@/components/ui';
 
-type LoanTypeOpt = { id: number; code: string; name: string; minAmount: string | null; maxAmount: string | null };
+type LoanTypeOpt = { id: number; code: string; name: string; minAmount: string | null; maxAmount: string | null; maxPercentOfNetSalary?: string | null };
 export type OnBehalfOptions = { canApproveNow: boolean; employees: { id: number; label: string }[]; loanTypes: LoanTypeOpt[] };
 
 const inr = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -63,7 +63,7 @@ export default function ApplyLoanOnBehalfModal({
   const emi = amount > 0 && months > 0 ? Math.round((amount / months) * 100) / 100 : null;
   const limits = useMemo(() => {
     if (!loanType) return null;
-    const parts = [loanType.minAmount && `min ₹${inr(Number(loanType.minAmount))}`, loanType.maxAmount && `max ₹${inr(Number(loanType.maxAmount))}`].filter(Boolean);
+    const parts = [loanType.minAmount && `min ₹${inr(Number(loanType.minAmount))}`, loanType.maxAmount && `max ₹${inr(Number(loanType.maxAmount))}`, loanType.maxPercentOfNetSalary && `up to ${Number(loanType.maxPercentOfNetSalary)}% of the employee's monthly net salary`].filter(Boolean);
     return parts.length ? parts.join(' · ') : null;
   }, [loanType]);
 

@@ -28,6 +28,12 @@ export type NavLeaf = {
   /** Hidden entirely unless the logged-in login manages at least one employee. */
   managerOnly?: boolean;
   /**
+   * Only for roles with Administration access (Company Admin). An HR Admin
+   * sees the Dashboard module as HR Overview alone; the server redirects the
+   * same way if the URL is opened directly.
+   */
+  adminOnly?: boolean;
+  /**
    * Hidden unless the logged-in login has been assigned at least one interview
    * (Recruitment). Lets a plain employee reach My Interviews without any HR
    * permission.
@@ -82,33 +88,35 @@ export const navigation: NavModule[] = [
     key: "dashboard",
     icon: "home",
     href: "/",
+    // Each page holds what used to be several child pages as sections
+    // (?section=…); the old /dashboard/* child URLs redirect into them.
     groups: [
       {
         label: "Overview",
         items: [
-          { label: "My Dashboard", href: "/", ready: true },
-          { label: "Notifications", href: "/notifications", ready: true },
+          { label: "Admin Overview", href: "/", ready: true, adminOnly: true },
+          { label: "HR Overview", href: "/dashboard/hr", ready: true },
+          { label: "Payroll Overview", href: "/dashboard/payroll", ready: true, adminOnly: true },
         ],
       },
+    ],
+  },
+
+  // My Dashboard (the employee's own, with My Team for managers) sits right
+  // under Dashboard — first in the menu for employees and managers.
+  {
+    label: "Dashboard",
+    icon: "home",
+    href: "/ess/dashboard",
+    short: "My Dashboard",
+    groups: [
       {
-        label: "HR",
+        label: "Overview",
         items: [
-          { label: "Financial Year Summary", short: "FY Summary", href: "/dashboard/fy-summary", ready: true },
-          { label: "Headcount (Department-wise)", short: "Headcount by Dept", href: "/dashboard/headcount", ready: true },
-          { label: "Attrition", href: "/dashboard/attrition", ready: true },
-          { label: "Attendance Summary", href: "/dashboard/attendance-summary", ready: true },
-          { label: "Leave Summary", href: "/dashboard/leave-summary", ready: true },
-          { label: "Payroll Status", href: "/dashboard/payroll-status", ready: true },
-        ],
-      },
-      {
-        label: "Payroll",
-        items: [
-          { label: "Payroll Processing Status", short: "Processing Status", href: "/dashboard/payroll-processing-status", ready: true },
-          { label: "Salary Cost", href: "/dashboard/salary-cost", ready: true },
-          { label: "Salary Dashboard", short: "Salary BI", href: "/dashboard/salary-bi", ready: true },
-          { label: "Statutory Summary", href: "/dashboard/statutory-summary", ready: true },
-          { label: "Pending Salary", href: "/dashboard/pending-salary", ready: true },
+          { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
+          { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
+          { label: "Announcements", href: "/ess/announcements", ready: true },
+          { label: "Chat", href: "/ess/chat", ready: true },
         ],
       },
     ],
@@ -676,24 +684,6 @@ export const navigation: NavModule[] = [
   },
 
   {
-    label: "Dashboard",
-    icon: "home",
-    href: "/ess/dashboard",
-    short: "My Dashboard",
-    groups: [
-      {
-        label: "Overview",
-        items: [
-          { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
-          { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
-          { label: "Announcements", href: "/ess/announcements", ready: true },
-          { label: "Chat", href: "/ess/chat", ready: true },
-        ],
-      },
-    ],
-  },
-
-  {
     label: "Services",
     icon: "services",
     href: "/ess/services",
@@ -928,6 +918,19 @@ export const navigation: NavModule[] = [
           { label: "WhatsApp Configuration", short: "WhatsApp", href: "/admin/whatsapp-configuration", ready: true },
           { label: "Utility Settings", short: "Utilities", href: "/admin/utility-settings", ready: true },
         ],
+      },
+    ],
+  },
+
+  // Last in the menu for every login (HR-side and ESS alike).
+  {
+    label: "Notifications",
+    icon: "bell",
+    href: "/notifications",
+    groups: [
+      {
+        label: "Inbox",
+        items: [{ label: "All Notifications", href: "/notifications", ready: true }],
       },
     ],
   },

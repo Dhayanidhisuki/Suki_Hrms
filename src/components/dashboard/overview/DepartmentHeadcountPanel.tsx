@@ -47,8 +47,11 @@ function nameOf(e: EmployeeListRow): string {
 
 export function DepartmentHeadcountPanel({
   headcount,
+  orgMatch,
 }: {
   headcount: OverviewData['headcount'];
+  /** Global Unit / Department / Shift / Employee filter on Admin Overview, by employee code. */
+  orgMatch?: (employeeCode: string) => boolean;
 }) {
   const [dept, setDept] = useState<string | null>(null);
   const [employees, setEmployees] = useState<EmployeeListRow[] | null>(null);
@@ -77,11 +80,11 @@ export function DepartmentHeadcountPanel({
   const members = useMemo(() => {
     if (!dept || !employees) return [];
     return employees
-      .filter((e) => deptOf(e) === dept)
+      .filter((e) => deptOf(e) === dept && (!orgMatch || (!!e.employeeCode && orgMatch(e.employeeCode))))
       .sort((a, b) =>
         (a.employeeCode ?? '').localeCompare(b.employeeCode ?? '') || nameOf(a).localeCompare(nameOf(b))
       );
-  }, [dept, employees]);
+  }, [dept, employees, orgMatch]);
 
   const accent = useAccent();
   const colors = useMemo(() => sliceColors(accent), [accent]);

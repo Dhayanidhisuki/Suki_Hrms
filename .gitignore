@@ -29,6 +29,7 @@ check-user21.js
 
 # next.js
 /.next/
+/.next-3002/
 /out/
 
 # production

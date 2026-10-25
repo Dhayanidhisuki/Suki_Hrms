@@ -12,6 +12,10 @@ export interface EmployeeOrg {
   designation: string;
   employeeType: string;
   unit: string;
+  /** Fixed shift on the current job record; null for rotational / unassigned. */
+  shiftId: number | null;
+  departmentId: number | null;
+  unitId: number | null;
 }
 
 export interface EmployeeDirectory {
@@ -28,10 +32,11 @@ interface RawEmployee {
   firstName: string;
   lastName: string;
   jobInfos?: {
-    department?: { name: string } | null;
+    department?: { id?: number; name: string } | null;
     designation?: { name: string } | null;
     employeeType?: { name: string } | null;
-    unit?: { name: string } | null;
+    unit?: { id?: number; name: string } | null;
+    shiftMasterId?: number | null;
   }[];
 }
 
@@ -60,6 +65,9 @@ function load(): Promise<Omit<EmployeeDirectory, 'loading'>> {
             designation: job?.designation?.name ?? '',
             employeeType: job?.employeeType?.name ?? '',
             unit: job?.unit?.name ?? '',
+            shiftId: job?.shiftMasterId ?? null,
+            departmentId: job?.department?.id ?? null,
+            unitId: job?.unit?.id ?? null,
           };
           byId.set(e.id, org);
           byCode.set(e.employeeCode, org);

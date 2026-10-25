@@ -36,6 +36,9 @@ interface LoanType {
   description: string | null;
   minAmount: string | null;
   maxAmount: string | null;
+  maxPercentOfNetSalary: string | null;
+  /** This employee's ceiling (master % of their net salary, capped by max slab); null = none. */
+  maxAllowed: number | null;
 }
 
 interface Installment {
@@ -266,7 +269,8 @@ export default function EssLoansPage() {
                 <input
                   className="form-control"
                   type="number"
-                  min="0"
+                  min={selectedType?.minAmount ?? '0'}
+                  max={selectedType?.maxAllowed ?? undefined}
                   step="0.01"
                   placeholder="Amount"
                   value={form.principal}
@@ -289,9 +293,10 @@ export default function EssLoansPage() {
                   onChange={(e) => setForm({ ...form, remarks: e.target.value })}
                 />
               </div>
-              {selectedType && (selectedType.minAmount || selectedType.maxAmount) && (
+              {selectedType && (selectedType.minAmount || selectedType.maxAllowed != null || selectedType.maxAmount) && (
                 <div className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Permissible range: {selectedType.minAmount ? money(selectedType.minAmount) : 'No min'} – {selectedType.maxAmount ? money(selectedType.maxAmount) : 'No max'}
+                  Permissible range: {selectedType.minAmount ? money(selectedType.minAmount) : 'No min'} – {selectedType.maxAllowed != null ? money(selectedType.maxAllowed) : selectedType.maxAmount ? money(selectedType.maxAmount) : 'No max'}
+                  {selectedType.maxPercentOfNetSalary && selectedType.maxAllowed != null && ` (up to ${Number(selectedType.maxPercentOfNetSalary)}% of your monthly net salary)`}
                 </div>
               )}
               <div className="mt-4">

@@ -16,6 +16,7 @@ import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { chainStart } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateInstallmentSchedule } from '@/lib/loanCalculation';
+import { currentNetSalary, loanCap } from '@/lib/loanLimit';
 import { z } from 'zod';
 import { flowOnHoldResponse } from '@/lib/approvalFlowAccess';
 
@@ -78,6 +79,20 @@ export async function POST(request: NextRequest) {
   }
   if (loanType.maxAmount && principal > Number(loanType.maxAmount)) {
     return NextResponse.json({ error: `Amount exceeds maximum (${loanType.maxAmount}) for this loan type` }, { status: 400 });
+  }
+
+  if (loanType.maxPercentOfNetSalary != null) {
+    const netSalary = await currentNetSalary(ownEmployeeId);
+    if (netSalary == null) {
+      return NextResponse.json({ error: 'No salary on record — contact HR to apply for this loan type' }, { status: 400 });
+    }
+    const cap = loanCap(loanType, netSalary);
+    if (cap != null && principal > cap) {
+      return NextResponse.json(
+        { error: `Amount exceeds your limit of ${cap} (${loanType.maxPercentOfNetSalary}% of monthly net salary) for this loan type` },
+        { status: 400 },
+      );
+    }
   }
 
   const existingOpen = await prisma.loan.findFirst({

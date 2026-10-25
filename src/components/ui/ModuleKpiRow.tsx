@@ -1,6 +1,7 @@
 "use client";
 
 import { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { AnimatedCountUp } from "./AnimatedCountUp";
 import KPICard, { type KPITone, type KPITrendDirection } from "./KPICard";
 
@@ -35,6 +36,7 @@ export function ModuleKpiRow({
   variant = "default",
   columns = 4,
   className = "",
+  wrapItem,
 }: {
   items: ModuleKpiItem[];
   /** simple = label + number only, equal 4-col grid (History Card) */
@@ -42,6 +44,11 @@ export function ModuleKpiRow({
   /** Grid columns — use 2 for chart-beside KPI panels, 5 for a 5-card row */
   columns?: 2 | 4 | 5;
   className?: string;
+  /**
+   * Opt-in: wraps each default-variant card (e.g. to add a hide button). The
+   * wrapper must carry the key. Absent, cards render exactly as before.
+   */
+  wrapItem?: (item: ModuleKpiItem, card: ReactNode) => ReactNode;
 }) {
   if (variant === "simple") {
     const lgCols = columns === 4 ? "lg:grid-cols-4" : columns === 5 ? "lg:grid-cols-5" : "";
@@ -91,7 +98,7 @@ export function ModuleKpiRow({
       {items.map((item) => {
         const Icon = item.icon;
         const tone = toneFromBadge(item.badge?.type);
-        return (
+        const card = (
           <KPICard
             key={item.id}
             label={item.label}
@@ -111,6 +118,7 @@ export function ModuleKpiRow({
             }
           />
         );
+        return wrapItem ? wrapItem(item, card) : card;
       })}
     </div>
   );

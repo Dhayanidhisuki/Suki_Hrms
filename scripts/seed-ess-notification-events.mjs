@@ -7,6 +7,11 @@
  * approved or rejected; they had to reopen the page to find out.
  *
  *   node scripts/seed-ess-notification-events.mjs
+ *   node scripts/seed-ess-notification-events.mjs --only=SHIFT_CHANGE_UNMATCHED
+ *
+ * --only seeds just the listed event code(s), comma-separated, so adding one
+ * new event does not reset templates or channel toggles HR has edited on the
+ * others.
  *
  * Idempotent: events upsert on (companyId, code), templates on
  * (companyId, code, versionNo=1).
@@ -122,6 +127,22 @@ EVENTS.push({
   body: `Dear {{Recipient.FirstName|default:Colleague}},\n\n{{Employee.FullName|default:An employee}} ({{Employee.Code|default:—}}) has attendance punched on {{Request.Period|default:—}}, a day covered by approved leave application #{{Request.Id|default:—}}.\n\nPlease decide whether the day counts as present (leave restored) or the leave stands: {{Link.RequestDetail}}` + SIGN,
 });
 EVENTS.push({
+  code: 'SHIFT_CHANGE_UNMATCHED',
+  name: 'Punch-in outside every shift tolerance',
+  moduleCode: 'ATTN',
+  category: 'TRANSACTIONAL',
+  defaultPriority: 'NORMAL',
+  defaultRecipients: 'ROLE:hr-admin',
+  contextSchemaJson: ctx,
+  link: '/workforce/attendance/daily',
+  subject: 'Punch matches no shift — {{Employee.FullName|default:—}} ({{Request.Period|default:—}})',
+  body: `Dear {{Recipient.FirstName|default:Colleague}},
+
+{{Employee.FullName|default:An employee}} ({{Employee.Code|default:—}}) has a punch on {{Request.Period|default:—}} that is not within the punch-in tolerance of any shift. {{Request.Reason|default:}}
+
+The day is left as a missing punch. Please set the shift and correct the punch: {{Link.RequestDetail}}` + SIGN,
+});
+EVENTS.push({
   code: 'LEAVE_CONFLICT_RESOLVED',
   name: 'Leave-day punch decided by HR',
   moduleCode: 'LEAV',
@@ -154,13 +175,21 @@ function toHtml(text) {
   return '<p>' + esc(text).split('\n\n').map((p) => p.replace(/\n/g, '<br>')).join('</p><p>') + '</p>';
 }
 
+const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+const ONLY = onlyArg ? new Set(onlyArg.slice('--only='.length).split(',').map((c) => c.trim()).filter(Boolean)) : null;
+const SELECTED = ONLY ? EVENTS.filter((e) => ONLY.has(e.code)) : EVENTS;
+if (ONLY && SELECTED.length !== ONLY.size) {
+  console.error(`Unknown event code in --only: ${[...ONLY].filter((c) => !EVENTS.some((e) => e.code === c)).join(', ')}`);
+  process.exit(1);
+}
+
 try {
   const companies = await prisma.company.findMany({ where: { deletedAt: null }, select: { id: true, code: true } });
   let events = 0;
   let templates = 0;
 
   for (const company of companies) {
-    for (const e of EVENTS) {
+    for (const e of SELECTED) {
       const eventData = {
         name: e.name,
         moduleCode: e.moduleCode,
@@ -210,7 +239,7 @@ try {
         templates++;
       }
     }
-    console.log(`${company.code}: ${EVENTS.length} ESS events, ${EVENTS.length * 2} templates`);
+    console.log(`${company.code}: ${SELECTED.length} ESS events, ${SELECTED.length * 2} templates`);
   }
   console.log(`Done: ${events} event upserts, ${templates} template upserts across ${companies.length} companies.`);
 } finally {

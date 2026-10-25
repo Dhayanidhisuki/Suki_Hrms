@@ -21,6 +21,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import type { OrgFilter } from '@/lib/dashboardOrgFilter';
 
 const PRESENT_STATUSES = ['Present', 'HalfDay', 'OnDuty'];
 const ABSENT_STATUSES = ['Absent', 'LOP'];
@@ -58,7 +59,9 @@ const UNASSIGNED = 'Unassigned';
 export async function attendanceOverview(
   companyId: number,
   today: Date,
-  groupBy: AttendanceGroupBy = 'department'
+  groupBy: AttendanceGroupBy = 'department',
+  /** Optional dashboard filter (current job placement); `{}` = every employee. */
+  org: OrgFilter = {}
 ) {
   const byEmployee = groupBy === 'employee';
   // Three calendar years back, so the yearly view has something to compare.
@@ -83,6 +86,10 @@ export async function attendanceOverview(
       AND e.[deletedAt] IS NULL
       AND a.[date] >= ${scanStart}
       AND a.[date] <= ${today}
+      ${org.unitId !== undefined ? Prisma.sql`AND j.[unitId] = ${org.unitId}` : Prisma.empty}
+      ${org.departmentId !== undefined ? Prisma.sql`AND j.[departmentId] = ${org.departmentId}` : Prisma.empty}
+      ${org.shiftId !== undefined ? Prisma.sql`AND j.[shiftMasterId] = ${org.shiftId}` : Prisma.empty}
+      ${org.employeeId !== undefined ? Prisma.sql`AND e.[id] = ${org.employeeId}` : Prisma.empty}
     GROUP BY
       DATEPART(year, a.[date]),
       DATEPART(month, a.[date]),

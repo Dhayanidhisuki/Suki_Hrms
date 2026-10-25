@@ -99,7 +99,14 @@ function EmployeeListPageInner() {
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
-  const { stats } = useModuleStats('employees');
+  // Dashboard drill-down links carry unit / department / shift; the cards then
+  // count the same narrowed set the list shows.
+  const statsScope = new URLSearchParams();
+  for (const k of ['unitId', 'departmentId', 'shiftId']) {
+    const v = params.get(k);
+    if (v) statsScope.set(k, v);
+  }
+  const { stats } = useModuleStats(statsScope.size ? `employees?${statsScope}` : 'employees');
 
   // The URL is the single source of truth (same pattern as Attendance
   // Overview) — no separate state/URL-sync effect, so every value below is
@@ -109,6 +116,8 @@ function EmployeeListPageInner() {
   const designationId = params.get('designationId') ?? '';
   const employeeTypeId = params.get('employeeTypeId') ?? '';
   const unitId = params.get('unitId') ?? '';
+  // Set by dashboard drill-down links only (no picker on this page).
+  const shiftId = params.get('shiftId') ?? '';
   const status = params.get('status') ?? '';
   const search = params.get('search') ?? '';
   const sortBy = params.get('sortBy') ?? '';
@@ -185,6 +194,7 @@ function EmployeeListPageInner() {
       if (designationId) p.set('designationId', designationId);
       if (employeeTypeId) p.set('employeeTypeId', employeeTypeId);
       if (unitId) p.set('unitId', unitId);
+      if (shiftId) p.set('shiftId', shiftId);
       if (status) p.set('status', status);
       if (sortBy) {
         p.set('sortBy', sortBy);
@@ -205,7 +215,7 @@ function EmployeeListPageInner() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [search, departmentId, designationId, employeeTypeId, unitId, status, sortBy, sortDir, page, toast, fetchSeqRef]);
+  }, [search, departmentId, designationId, employeeTypeId, unitId, shiftId, status, sortBy, sortDir, page, toast, fetchSeqRef]);
 
   useEffect(() => {
     fetchEmployees();

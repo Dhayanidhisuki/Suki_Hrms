@@ -27,6 +27,7 @@ export function DashboardStatCard({
   format,
   hint,
   href,
+  onClick,
 }: {
   label: string;
   value: string | number;
@@ -37,6 +38,8 @@ export function DashboardStatCard({
   hint?: React.ReactNode;
   /** Where the card drills to on click — the screen owning this KPI's data. */
   href?: string;
+  /** Opens a drill-down dialog instead of navigating (takes precedence over href). */
+  onClick?: () => void;
 }) {
   const accent = (
     <span
@@ -65,6 +68,19 @@ export function DashboardStatCard({
     </>
   );
 
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title={`Show ${label} details`}
+        className={`${CARD_CLASS} w-full cursor-pointer text-left`}
+        style={CARD_STYLE}
+      >
+        {body}
+      </button>
+    );
+  }
   if (href) {
     return (
       <Link

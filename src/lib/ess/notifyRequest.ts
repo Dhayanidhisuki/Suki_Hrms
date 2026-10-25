@@ -27,7 +27,7 @@ export type EssRequestKind =
   | 'VISITOR_PASS'
   | 'BENEFIT';
 
-export type EssRequestAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'CONFLICT' | 'CONFLICT_RESOLVED';
+export type EssRequestAction = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'CONFLICT' | 'CONFLICT_RESOLVED' | 'UNMATCHED';
 
 export interface EssNotifyOptions {
   /**
@@ -86,6 +86,19 @@ export async function notifyEssRequest(opts: EssNotifyOptions): Promise<void> {
     // Deliberately not rethrown: see the note at the top of this file.
     console.error(`[ess-notify] ${eventCode} failed for employee ${opts.employeeId}`, err);
   }
+}
+
+/** A punch-in that matched no shift within any Shift Master tolerance — HR resolves it with a mis-punch correction. */
+export async function notifyUnmatchedPunch(companyId: number, employeeId: number, date: Date, time: string): Promise<void> {
+  await notifyEssRequest({
+    companyId,
+    kind: 'SHIFT_CHANGE',
+    action: 'UNMATCHED',
+    employeeId,
+    period: formatPeriod(date),
+    reason: `Punch-in at ${time} is outside every shift's punch-in tolerance`,
+    linkPath: '/workforce/attendance/daily',
+  });
 }
 
 /** "12 Sep 2026 – 14 Sep 2026", or a single date when both ends match. */

@@ -51,6 +51,7 @@ import {
   resolveDailyShiftWithOverride,
   resolveEmployeeShiftConfig,
   type EmployeeShiftConfig,
+  type DailyShift,
 } from './biometricConversion';
 import { isWeeklyOffForEmployee, isHolidayOrYearlyLeave } from './weeklyOff';
 
@@ -195,7 +196,7 @@ export async function reconcileAttendanceDay(
   db: Db,
   employeeId: number,
   date: Date,
-  opts: { companyId: number; userId: number | null; shiftConfig?: EmployeeShiftConfig }
+  opts: { companyId: number; userId: number | null; shiftConfig?: EmployeeShiftConfig; shiftOverride?: DailyShift }
 ): Promise<MergeOutcome> {
   const [sourceDays, existing, summary, lastHistory] = await Promise.all([
     db.attendanceSourceDay.findMany({ where: { employeeId, date } }),
@@ -263,14 +264,15 @@ export async function reconcileAttendanceDay(
   // status/minutes from the merged pair using the existing engine — no new
   // attendance math lives here.
   const config = opts.shiftConfig ?? (await resolveEmployeeShiftConfig(employeeId));
-  const shift = await resolveDailyShiftWithOverride(employeeId, date, config);
+  const shift = opts.shiftOverride ?? (await resolveDailyShiftWithOverride(employeeId, date, config));
   const derived = deriveStatusAndMinutes(
     bio?.hours ?? null,
     inPick.time,
     outPick.time,
     shift,
     config.otThresholdMinutes,
-    config.maxOtMinutesPerDay,
+    // Raw OT is stored uncapped; the OT plan's daily cap applies to payable OT (otPayable.ts).
+    null,
     config.overtimeAllowed
   );
 

@@ -66,11 +66,14 @@ export async function GET(request: NextRequest) {
   const designationId = searchParams.get('designationId');
   const employeeTypeId = searchParams.get('employeeTypeId');
   const unitId = searchParams.get('unitId');
+  // Optional (dashboard drill-down links): current job's shift. Absent → no change.
+  const shiftIdRaw = Number(searchParams.get('shiftId'));
+  const shiftId = Number.isInteger(shiftIdRaw) && shiftIdRaw > 0 ? shiftIdRaw : null;
   const sortBy = searchParams.get('sortBy');
   const sortDir = searchParams.get('sortDir');
 
   const jobInfoFilter =
-    departmentId || designationId || employeeTypeId || unitId
+    departmentId || designationId || employeeTypeId || unitId || shiftId
       ? {
           some: {
             effectiveTo: null,
@@ -78,6 +81,7 @@ export async function GET(request: NextRequest) {
             ...(designationId ? { designationId: parseInt(designationId) } : {}),
             ...(employeeTypeId ? { employeeTypeId: parseInt(employeeTypeId) } : {}),
             ...(unitId ? { unitId: parseInt(unitId) } : {}),
+            ...(shiftId ? { shiftMasterId: shiftId } : {}),
           },
         }
       : undefined;

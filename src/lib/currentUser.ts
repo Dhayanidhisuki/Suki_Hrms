@@ -26,6 +26,8 @@ export interface CurrentUser {
   hasHrAccess: boolean;
   hasEmployeeAccess: boolean;
   isManager: boolean;
+  /** Role is "Reporting Manager": the dashboard is My Dashboard, not the HR overviews. */
+  isReportingManagerRole?: boolean;
   /** Has been assigned at least one recruitment interview. */
   isInterviewer?: boolean;
   employeeId: number | null;

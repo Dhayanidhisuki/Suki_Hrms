@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { employeeOrgWhere, hasOrgFilter, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
@@ -31,8 +32,11 @@ export async function GET(request: NextRequest) {
   });
   if (!run) return NextResponse.json({ error: 'No payroll run for this period' }, { status: 404 });
 
+  // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=):
+  // only the matching employees' lines; absent, every line as before.
+  const org = parseOrgFilter(searchParams);
   const lines = await prisma.payrollLine.findMany({
-    where: { payrollRunId: run.id },
+    where: { payrollRunId: run.id, ...(hasOrgFilter(org) ? { employee: employeeOrgWhere(org) } : {}) },
     include: {
       employee: {
         select: {

@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 /** Employee.status values that mean the person has left (schema: active | on-leave | terminated | resigned). */
 const EXITED_EMPLOYEE_STATUSES = ['terminated', 'resigned'];
@@ -162,11 +163,14 @@ export async function GET(request: NextRequest) {
   }
 
   // Active employee — same definition as /api/dashboard/overview's headcount.
+  // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=)
+  // narrows the snapshot; absent, nothing changes.
   const where: Record<string, unknown> = {
     companyId: scope.companyId,
     deletedAt: null,
     isActive: true,
     status: { notIn: EXITED_EMPLOYEE_STATUSES },
+    ...employeeOrgWhere(parseOrgFilter(searchParams)),
   };
   if (asOfDate) {
     // Employee has no exitDate column — the exit date lives on ExitInterview.

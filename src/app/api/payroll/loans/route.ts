@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { netSalaryCapError } from '@/lib/loanLimit';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { chainStart } from '@/lib/approvalChainEngine';
 import { getCompanyId } from '@/lib/companyScope';
@@ -60,6 +61,9 @@ export async function POST(request: NextRequest) {
   if (loanType.maxAmount && parsed.data.principal > Number(loanType.maxAmount)) {
     return NextResponse.json({ error: `Principal exceeds maximum (${loanType.maxAmount}) for this loan type` }, { status: 400 });
   }
+
+  const capError = await netSalaryCapError(loanType, parsed.data.employeeId, parsed.data.principal);
+  if (capError) return NextResponse.json({ error: capError }, { status: 400 });
 
   // Validate employee belongs to this company.
   const employee = await prisma.employee.findFirst({

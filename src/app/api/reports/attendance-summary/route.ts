@@ -9,6 +9,95 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
+import type { Prisma } from '@prisma/client';
+
+const DAY = 86400000;
+
+/** ?from=&to= → UTC-day bounds (to capped at today), or null. */
+function parseDayRange(from: string | null, to: string | null) {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (!from || !to || !iso.test(from) || !iso.test(to)) return null;
+  let start = new Date(`${from}T00:00:00Z`);
+  let end = new Date(`${to}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  if (start > end) [start, end] = [end, start];
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (end > today) end = today;
+  if (start > end) start = end;
+  return { start, end };
+}
+
+/**
+ * The monthly report's shape, aggregated from DailyAttendance over
+ * [start, end]: Absent days (½ per half day), LOP days, payable = days in
+ * range − absent − LOP (the monthly summary's own definition), and the OT /
+ * late / early-out minutes recorded on those days.
+ */
+async function rangeReport(companyId: number, start: Date, end: Date, org: Prisma.EmployeeWhereInput) {
+  const rows = await prisma.dailyAttendance.findMany({
+    where: { date: { gte: start, lte: end }, employee: { companyId, deletedAt: null, ...org } },
+    select: {
+      employeeId: true, status: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true,
+      employee: {
+        select: {
+          employeeCode: true, firstName: true, lastName: true,
+          jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
+        },
+      },
+    },
+  });
+  const days = Math.round((end.getTime() - start.getTime()) / DAY) + 1;
+  type Acc = { code: string; name: string; dept: string; absent: number; lop: number; ot: number; late: number; early: number };
+  const byEmp = new Map<number, Acc>();
+  for (const r of rows) {
+    const e = byEmp.get(r.employeeId) ?? {
+      code: r.employee.employeeCode,
+      name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
+      dept: r.employee.jobInfos[0]?.department?.name ?? 'Unknown',
+      absent: 0, lop: 0, ot: 0, late: 0, early: 0,
+    };
+    if (r.status === 'Absent') e.absent += 1;
+    else if (r.status === 'HalfDay') e.absent += 0.5;
+    else if (r.status === 'LOP') e.lop += 1;
+    e.ot += Number(r.otMinutesCalculated ?? 0);
+    e.late += Number(r.lateMinutes ?? 0);
+    e.early += Number(r.earlyOutMinutes ?? 0);
+    byEmp.set(r.employeeId, e);
+  }
+  const employees = [...byEmp.values()].map((e) => {
+    const payable = Math.max(0, days - e.absent - e.lop);
+    return {
+      employeeCode: e.code, name: e.name, totalWorkingDays: days, payableDays: payable, lopDays: e.lop, absentDays: e.absent,
+      payableToDate: payable, otMinutes: e.ot, lateMinutes: e.late, earlyOutMinutes: e.early, status: 'DAILY',
+    };
+  });
+  const sum = (f: (x: (typeof employees)[number]) => number) => employees.reduce((s, x) => s + f(x), 0);
+  const byDept = new Map<string, { count: number; lopDays: number; otMinutes: number; lateMinutes: number }>();
+  for (const e of byEmp.values()) {
+    const d = byDept.get(e.dept) ?? { count: 0, lopDays: 0, otMinutes: 0, lateMinutes: 0 };
+    d.count++; d.lopDays += e.lop; d.otMinutes += e.ot; d.lateMinutes += e.late;
+    byDept.set(e.dept, d);
+  }
+  return {
+    period: {
+      year: end.getUTCFullYear(), month: end.getUTCMonth() + 1, calendarDays: days, daysElapsed: days,
+      from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10),
+    },
+    headcount: employees.length,
+    totals: {
+      headcount: employees.length,
+      absentDays: sum((e) => e.absentDays), payableToDate: sum((e) => e.payableDays), personDaysToDate: employees.length * days,
+      totalWorkingDays: employees.length * days, payableDays: sum((e) => e.payableDays), lopDays: sum((e) => e.lopDays),
+      otMinutesTotal: sum((e) => e.otMinutes), lateMinutesTotal: sum((e) => e.lateMinutes), earlyOutMinutesTotal: sum((e) => e.earlyOutMinutes),
+      permissionHours: 0, permissionExcessHours: 0, holidayWorkedDays: 0,
+    },
+    statusCounts: { DAILY: employees.length },
+    byDepartment: [...byDept.entries()].map(([department, d]) => ({ department, ...d })),
+    employees,
+  };
+}
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -20,6 +109,14 @@ export async function GET(request: NextRequest) {
   const year = parseInt(searchParams.get('year') ?? '0');
   const month = parseInt(searchParams.get('month') ?? '0');
   const format = searchParams.get('format');
+
+  // Optional ?from=&to= (YYYY-MM-DD, the dashboard's date range): the same
+  // response shape built from daily attendance for exactly those days, so a
+  // range need not be a whole processed month. Absent → monthly, as before.
+  const range = parseDayRange(searchParams.get('from'), searchParams.get('to'));
+  if (range && format !== 'csv') {
+    return NextResponse.json(await rangeReport(scope.companyId, range.start, range.end, employeeOrgWhere(parseOrgFilter(searchParams))));
+  }
 
   if (!year || !month) {
     return NextResponse.json({ error: 'year and month are required' }, { status: 400 });

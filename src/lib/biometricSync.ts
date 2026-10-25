@@ -24,8 +24,10 @@
 
 import { prisma } from './prisma';
 import { fetchDeviceDailyAttendance, type ParsedDeviceDay } from './biometricApi';
+import { regroupEmployeeDays, type MatchedDay, type MatchShift, type UnmatchedPunch } from './shiftPunchMatching';
+import { parseShiftTime } from './attendanceCalc';
 import { upsertDailyAttendanceWithHistory, isProtectedFromDeviceOverwrite, recordLeaveConflict } from './attendanceHistory';
-import { notifyLeaveConflict, type LeaveConflictNotice } from './ess/notifyRequest';
+import { notifyLeaveConflict, notifyUnmatchedPunch, type LeaveConflictNotice } from './ess/notifyRequest';
 import { isAttendanceLocked } from './attendanceFreeze';
 import { buildWeeklyOffResolver, buildHolidayLookup } from './weeklyOff';
 import {
@@ -35,6 +37,7 @@ import {
   resolveEmployeeShiftConfig,
   refreshMonthlySummary,
   type EmployeeShiftConfig,
+  type DailyShift,
 } from './biometricConversion';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
 import { isBiometricSyncEnabledForCompany } from './attendanceSourceToggles';
@@ -138,11 +141,55 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
   const unmatched = new Map<string, UnmatchedDeviceUser>();
 
   try {
-    const days: ParsedDeviceDay[] = await fetchDeviceDailyAttendance(rangeStart, rangeEnd);
-    counts.rowsFetched = days.length;
+    const fetchedDays: ParsedDeviceDay[] = await fetchDeviceDailyAttendance(rangeStart, rangeEnd);
+    counts.rowsFetched = fetchedDays.length;
 
     const lookup = await buildEmployeeLookup(opts.companyId);
     const shiftConfigs = new Map<number, EmployeeShiftConfig>();
+
+    // Pair punches by shift, not by calendar date (see shiftPunchMatching.ts):
+    // the check-in goes to the nearest shift start within that shift's
+    // tolerance and the last punch of that shift is its check-out, even when
+    // it falls on the next date.
+    const shiftMasters = await prisma.shiftMaster.findMany({ where: { isActive: true, deletedAt: null } });
+    const matchShifts: MatchShift[] = shiftMasters.map((s) => {
+      const start = parseShiftTime(s.startTime);
+      const end = parseShiftTime(s.endTime);
+      return { id: s.id, startMinutes: start, standardMinutes: end > start ? end - start : 24 * 60 - start + end, toleranceMinutes: s.punchToleranceMinutes };
+    });
+    const matchedShiftInfo = new Map<number, DailyShift>(
+      shiftMasters.map((s) => {
+        const start = parseShiftTime(s.startTime);
+        const end = parseShiftTime(s.endTime);
+        return [s.id, { shiftMasterId: s.id, startMinutes: start, endMinutes: end, standardMinutes: end > start ? end - start : 24 * 60 - start + end, graceMinutes: s.graceMinutes }];
+      })
+    );
+    let days: MatchedDay[] = fetchedDays;
+    const unmatchedPunches: { employeeId: number; punch: UnmatchedPunch }[] = [];
+    if (matchShifts.length > 0) {
+      const perEmployee = new Map<number, ParsedDeviceDay[]>();
+      const unknown: ParsedDeviceDay[] = [];
+      for (const d of fetchedDays) {
+        const id = resolveDeviceUser(lookup, d.userid);
+        if (!id) {
+          unknown.push(d);
+          continue;
+        }
+        perEmployee.set(id, [...(perEmployee.get(id) ?? []), d]);
+      }
+      days = [...unknown];
+      for (const [id, list] of perEmployee) {
+        let cfg = shiftConfigs.get(id);
+        if (!cfg) {
+          cfg = await resolveEmployeeShiftConfig(id);
+          shiftConfigs.set(id, cfg);
+        }
+        const config = cfg;
+        const r = regroupEmployeeDays(list, matchShifts, (date) => resolveDailyShift(config, date).shiftMasterId);
+        days.push(...r.days);
+        for (const p of r.unmatched) unmatchedPunches.push({ employeeId: id, punch: p });
+      }
+    }
     const touchedMonths = new Set<string>();
 
     // Weekly-off / holiday flags: resolved once for the run, not per day.
@@ -182,7 +229,8 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
       }
       // Override-aware: an approved shift change / roster override for the
       // day must be what late, early-out and OT are measured against.
-      const shift = await resolveDailyShiftWithOverride(employeeId, day.date, config);
+      const matched = day.matchedShiftId !== undefined ? matchedShiftInfo.get(day.matchedShiftId) : undefined;
+      const shift = matched ?? (await resolveDailyShiftWithOverride(employeeId, day.date, config));
 
       const inTime = day.firstIn?.at ?? null;
       // A single punch is not a pair — keep it as the in-punch and flag the day.
@@ -203,6 +251,7 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
           companyId: opts.companyId,
           userId: opts.triggeredByUserId ?? null,
           shiftConfig: config,
+          shiftOverride: matched,
         });
         if (outcome === 'created') counts.daysCreated += 1;
         else if (outcome === 'updated') counts.daysUpdated += 1;
@@ -240,7 +289,7 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
           continue;
         }
 
-        const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, config.otThresholdMinutes, config.maxOtMinutesPerDay, config.overtimeAllowed);
+        const derived = deriveStatusAndMinutes(null, inTime, outTime, shift, config.otThresholdMinutes, null, config.overtimeAllowed); // raw OT uncapped; the plan's daily cap applies to payable OT
 
         if (isHalfDayLeave) {
           // Half-day leave: the worked half's punches merge into the day; it
@@ -292,6 +341,12 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
       }
 
       touchedMonths.add(`${employeeId}:${day.date.getUTCFullYear()}-${day.date.getUTCMonth() + 1}`);
+    }
+
+    // Tell HR about punches no shift could claim (they stay MissingPunch).
+    for (const u of unmatchedPunches) {
+      const hm = `${String(u.punch.at.getUTCHours()).padStart(2, '0')}:${String(u.punch.at.getUTCMinutes()).padStart(2, '0')}`;
+      await notifyUnmatchedPunch(opts.companyId, u.employeeId, u.punch.date, hm);
     }
 
     for (const key of touchedMonths) {

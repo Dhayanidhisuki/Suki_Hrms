@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { attendanceOverview, type AttendanceGroupBy } from '@/lib/attendanceOverview';
+import { parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
 function startOfDay(d: Date) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -27,6 +28,8 @@ export async function GET(request: NextRequest) {
   const groupBy: AttendanceGroupBy =
     requested === 'unit' || requested === 'employee' ? requested : 'department';
 
-  const data = await attendanceOverview(scope.companyId, startOfDay(new Date()), groupBy);
+  // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=).
+  const org = parseOrgFilter(request.nextUrl.searchParams);
+  const data = await attendanceOverview(scope.companyId, startOfDay(new Date()), groupBy, org);
   return NextResponse.json(data);
 }
