@@ -57,7 +57,12 @@
 #   hrmsdemo        deploy to the HRMS demo only (added 2026-10-06)
 #   acehrms         deploy to ACE HRMS only (ACE Electricals, added 2026-10-16)
 #   both            deploy to Suki HRMS and Kun HRMS (not the demo, not ACE)
-#   all             deploy to all four
+#   all             deploy to Suki HRMS, Kun HRMS and the demo (NOT ACE)
+#
+# Which branch may deploy where (changed 2026-10-25):
+#   main   suki-hrms, kun-hrms, hrmsdemo, both, all
+#   ace    acehrms only (ACE runs its own code line, the `ace` branch)
+#   any other branch: none only
 #
 # The same variable picks whose ops jobs appear on an OPS_ONLY=1 pipeline.
 # Kun HRMS's ops jobs are named `kun-hrms:<task>`; the broker routes on that
@@ -91,8 +96,9 @@ variables:
       Which deployment this pipeline updates. none = build and scan only,
       deploy nothing. suki-hrms = hrms.sukierp.com. kun-hrms =
       kunhrms.sukierp.com. hrmsdemo = hrmsdemo.sukierp.com. acehrms =
-      acehrms.sukierp.com. both = Suki HRMS and Kun HRMS. all = all four.
-      Deploys only from the default branch.
+      acehrms.sukierp.com. both = Suki HRMS and Kun HRMS. all = Suki HRMS,
+      Kun HRMS and the demo (not ACE). Branch main may deploy everything
+      except acehrms; branch ace may deploy acehrms only.
       With OPS_ONLY=1 it picks whose database/ops jobs are offered.
   REGISTRY: registry.sukierp.com
   # Registry paths are lowercase; the GitLab namespace (RoshiniV) is not.
@@ -115,10 +121,11 @@ default:
 
 # ---------------------------------------------------------------------------
 # BUILD -- one image, pushed to the registry, tagged with the commit SHA.
-# :latest is published ONLY from the default branch on a deliberately-triggered
-# pipeline, because :latest is what the deploy agent watches. Two guards: a
-# merge request cannot publish it, and neither can a "Run pipeline" against a
-# feature branch.
+# :latest is published only on a deliberately-triggered pipeline (Run pipeline,
+# API, trigger or schedule) with DEPLOY_TARGET set, because :latest is what the
+# deploy agent watches. A merge request pipeline cannot publish it, and each
+# branch may only publish its own deployments: main -> suki-hrms, kun-hrms,
+# hrmsdemo; ace -> acehrms (changed 2026-10-25). Any other branch: none.
 # ---------------------------------------------------------------------------
 build:
   stage: build
@@ -153,17 +160,28 @@ build:
         *) echo "FAIL: DEPLOY_TARGET='$DEPLOY_TARGET' -- use none, suki-hrms, kun-hrms, hrmsdemo, acehrms, both or all"; exit 1 ;;
       esac
       if [ "${DEPLOY_TARGET:-none}" != "none" ]; then
-        if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ] \
-           || [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
-          echo "FAIL: DEPLOY_TARGET=$DEPLOY_TARGET, but only the default branch"
-          echo "      ($CI_DEFAULT_BRANCH) may deploy. Re-run with DEPLOY_TARGET=none,"
-          echo "      or run the pipeline on $CI_DEFAULT_BRANCH."
+        if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+          echo "FAIL: DEPLOY_TARGET=$DEPLOY_TARGET, but a merge request pipeline"
+          echo "      cannot deploy. Use Run pipeline on the branch instead."
           exit 1
         fi
+        # Each branch deploys only its own sites, so ACE code never reaches
+        # Suki/Kun/demo and main code never reaches ACE.
+        BRANCH="${CI_COMMIT_BRANCH:-$CI_COMMIT_REF_NAME}"
+        case "$BRANCH:$DEPLOY_TARGET" in
+          "$CI_DEFAULT_BRANCH":suki-hrms|"$CI_DEFAULT_BRANCH":kun-hrms|"$CI_DEFAULT_BRANCH":hrmsdemo|"$CI_DEFAULT_BRANCH":both|"$CI_DEFAULT_BRANCH":all) ;;
+          ace:acehrms) ;;
+          *)
+            echo "FAIL: branch '$BRANCH' may not deploy DEPLOY_TARGET=$DEPLOY_TARGET."
+            echo "      $CI_DEFAULT_BRANCH: suki-hrms, kun-hrms, hrmsdemo, both or all."
+            echo "      ace: acehrms only. Any other branch: none."
+            exit 1 ;;
+        esac
+        echo "deploying branch: $BRANCH @ $CI_COMMIT_SHORT_SHA"
         case "$DEPLOY_TARGET" in suki-hrms|both|all) TAGS="$TAGS,$IMAGE_BASE/app:latest" ;; esac
         case "$DEPLOY_TARGET" in kun-hrms|both|all)  TAGS="$TAGS,$IMAGE_BASE/kun-app:latest" ;; esac
         case "$DEPLOY_TARGET" in hrmsdemo|all)       TAGS="$TAGS,$IMAGE_BASE/hrmsdemo-app:latest" ;; esac
-        case "$DEPLOY_TARGET" in acehrms|all)        TAGS="$TAGS,$IMAGE_BASE/acehrms-app:latest" ;; esac
+        case "$DEPLOY_TARGET" in acehrms)            TAGS="$TAGS,$IMAGE_BASE/acehrms-app:latest" ;; esac
         echo "DEPLOY_TARGET=$DEPLOY_TARGET -- publishing: $TAGS"
       else
         echo "DEPLOY_TARGET=none -- publishing the SHA tag only; nothing will deploy"
@@ -355,8 +373,8 @@ gitleaks:
       done
 
 # One verify job per deployment, created only when this pipeline actually moved
-# that deployment's :latest (i.e. DEPLOY_TARGET named it, on the default
-# branch). The job NAME is what the broker routes on: `deploy:verify` asks the
+# that deployment's :latest (i.e. DEPLOY_TARGET named it, on a branch allowed
+# to deploy it). The job NAME is what the broker routes on: `deploy:verify` asks the
 # suki-hrms stack, `kun-hrms:deploy:verify` the kun-hrms stack,
 # `hrmsdemo:deploy:verify` the hrmsdemo stack, `acehrms:deploy:verify` the
 # acehrms stack.
@@ -402,7 +420,7 @@ gitleaks:
   rules:
     - if: $OPS_ONLY == "1"
       when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && ($DEPLOY_TARGET == "acehrms" || $DEPLOY_TARGET == "all")
+    - if: $CI_COMMIT_BRANCH == "ace" && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger|schedule)$/ && $DEPLOY_TARGET == "acehrms"
 
 # ---------------------------------------------------------------------------
 # OPS -- database, seed and rollback jobs, in the pipeline where developers
@@ -472,7 +490,7 @@ gitleaks:
 .acehrms_ops_rules: &acehrms_ops_rules
   - if: $OPS_ONLY != "1"
     when: never
-  - if: $DEPLOY_TARGET != "acehrms" && $DEPLOY_TARGET != "all"
+  - if: $DEPLOY_TARGET != "acehrms"
     when: never
   - if: $CI_PIPELINE_SOURCE == "schedule"
     when: never
@@ -605,7 +623,7 @@ gitleaks:
 
 # --- ACE HRMS (ACE Electricals, added 2026-10-16). The same table again,
 #     against the acehrms stack and its own database (acehrms on the 202 host
-#     SQL Server). Offered when OPS_ONLY=1 and DEPLOY_TARGET is acehrms or all.
+#     SQL Server). Offered when OPS_ONLY=1 and DEPLOY_TARGET is acehrms.
 #     The broker strips the `acehrms:` prefix and looks the rest up in
 #     /etc/stack-ops/acehrms.tasks.
 .acehrms_ops_request: &acehrms_ops_request
