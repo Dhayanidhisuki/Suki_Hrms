@@ -49,3 +49,12 @@ export async function netSalaryCapError(
   }
   return null;
 }
+
+/**
+ * A loan type is a salary advance when its master name says so ("Salary
+ * Advance", "Advance"). Payroll itemises its deduction as "Salary Advance"
+ * on the payslip; every other type deducts under "Loan".
+ */
+export function isSalaryAdvance(loanType: { name: string }): boolean {
+  return /advance/i.test(loanType.name);
+}

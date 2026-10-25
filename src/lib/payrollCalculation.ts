@@ -53,6 +53,7 @@ import { computeLomMinutes } from './attendanceCalc';
 import { computeEmployeeOtForMonth } from './payroll/otCalculation';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from './permissionExcuse';
 import { priceLapsedLeavePay } from './lapsedLeavePay';
+import { isSalaryAdvance } from './loanLimit';
 
 function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -206,12 +207,14 @@ export async function calculatePayrollRun(payrollRunId: number) {
   // Well-known catalog components used for itemized PF/ESI payslip lines —
   // isSystemDefined, so every company's catalog is guaranteed to have them
   // (seeded by bootstrap-admin via src/lib/defaultSalaryComponents.ts).
-  const [pfComponent, esiComponent, otComponent, lomComponent, otIncentiveComponent] = await Promise.all([
+  const [pfComponent, esiComponent, otComponent, lomComponent, otIncentiveComponent, loanComponent, advanceComponent] = await Promise.all([
     prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'PF' } } }),
     prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'ESI' } } }),
     prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'OT_PAY' } } }),
     prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'LOM' } } }),
     prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'OT_INCENTIVE' } } }),
+    prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'LOAN' } } }),
+    prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'SALARY_ADVANCE' } } }),
   ]);
 
   // Resolve the OT component: prefer the OTPlan's configured payComponent,
@@ -826,10 +829,15 @@ export async function calculatePayrollRun(payrollRunId: number) {
     // next pending installment. The deduction is split into principal and
     // interest; only the total is added to autoDeductionsTotal. The loan's
     // running totals and installment status are updated by deductNextInstallment.
+    // On the payslip a salary advance shows as "Salary Advance" and any other
+    // loan as "Loan" (one row each, summed across that employee's loans).
     let loanDeductionTotal = 0;
+    let loanItemised = 0;
+    let advanceItemised = 0;
     const activeLoans = await prisma.loan.findMany({
       where: { employeeId: emp.id, status: 'active' },
       include: {
+        loanType: { select: { name: true } },
         installments: {
           where: { status: 'pending' },
           orderBy: { installmentNumber: 'asc' },
@@ -848,14 +856,15 @@ export async function calculatePayrollRun(payrollRunId: number) {
       const result = await deductNextInstallment(loan.id, payrollRunId);
       if (result) {
         loanDeductionTotal += result.total;
-        // Add as an auto-component row if a LOAN salary component exists.
-        const loanComp = await prisma.salaryComponent.findUnique({
-          where: { companyId_code: { companyId, code: 'LOAN' } },
-        });
-        if (loanComp) {
-          autoComponentRows.push({ salaryComponentId: loanComp.id, amount: result.total });
-        }
+        if (isSalaryAdvance(loan.loanType)) advanceItemised += result.total;
+        else loanItemised += result.total;
       }
+    }
+    // Itemised when the catalog row exists; either way the amount is deducted.
+    if (loanItemised > 0 && loanComponent) autoComponentRows.push({ salaryComponentId: loanComponent.id, amount: loanItemised });
+    if (advanceItemised > 0) {
+      const comp = advanceComponent ?? loanComponent;
+      if (comp) autoComponentRows.push({ salaryComponentId: comp.id, amount: advanceItemised });
     }
     autoDeductionsTotal += loanDeductionTotal;
 

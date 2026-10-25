@@ -25,6 +25,8 @@ interface LoanTypeOption {
   name: string;
   minAmount: string | null;
   maxAmount: string | null;
+  /** Salary-advance cap: max % of the employee's monthly net salary. */
+  maxPercentOfNetSalary?: string | null;
 }
 
 const MONTH_OPTIONS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -156,12 +158,12 @@ export default function LoansPage() {
     },
     {
       name: 'loanTypeId', label: 'Loan Type', type: 'select', required: true, span: 'full',
-      options: loanTypes.map((t) => ({
-        value: t.id,
-        label: t.minAmount || t.maxAmount
-          ? `${t.name} (${t.minAmount ? inr(Number(t.minAmount)) : '0'} – ${t.maxAmount ? inr(Number(t.maxAmount)) : 'no limit'})`
-          : t.name,
-      })),
+      options: loanTypes.map((t) => {
+        const pct = t.maxPercentOfNetSalary ? `up to ${Number(t.maxPercentOfNetSalary)}% of net salary` : null;
+        const max = t.maxAmount ? inr(Number(t.maxAmount)) : pct ?? 'no limit';
+        const range = t.minAmount || t.maxAmount || pct ? `${t.minAmount ? inr(Number(t.minAmount)) : '0'} – ${max}` : null;
+        return { value: t.id, label: range ? `${t.name} (${range}${t.maxAmount && pct ? `, ${pct}` : ''})` : t.name };
+      }),
     },
     { name: 'principal', label: 'Principal Amount (₹)', type: 'number', required: true, min: 1, step: '0.01' },
     { name: 'interestRate', label: 'Interest Rate (% p.a.)', type: 'number', min: 0, max: 100, step: '0.01', defaultValue: 0, helpText: '0 = interest-free' },

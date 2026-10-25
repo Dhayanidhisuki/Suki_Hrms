@@ -22,7 +22,7 @@ export interface DefaultSalaryComponent {
   isSystemDefined: boolean;
 }
 
-const SYSTEM_DEFINED_CODES = new Set(['BASIC', 'PF', 'ESI', 'ARREAR_GROSS', 'ARREAR_PF', 'ARREAR_ESI', 'BONUS', 'COMPOFF_ENCASH']);
+const SYSTEM_DEFINED_CODES = new Set(['BASIC', 'PF', 'ESI', 'ARREAR_GROSS', 'ARREAR_PF', 'ARREAR_ESI', 'BONUS', 'COMPOFF_ENCASH', 'LOAN', 'SALARY_ADVANCE']);
 
 // [code, name, type] — the original 35 rows are from payroll.rpt's
 // COMPONENT / DEFAULT_LABLE / LOGIC_TYPE columns (no formulas seeded, spec
@@ -107,6 +107,12 @@ const RAW: [string, string, DefaultSalaryComponent['type']][] = [
   ['PETROL', 'Petrol Allowance', 'earning'],
   ['OT_WEEKLY_INC', 'OT Weekly Incentive', 'earning'],
   ['EMP_REFERRAL', 'Employee Referral', 'earning'],
+
+  // Loan installments recovered in payroll (payrollCalculation.ts): a salary
+  // advance type deducts under SALARY_ADVANCE, every other loan type under
+  // LOAN, so the payslip names which one was recovered.
+  ['LOAN', 'Loan', 'deduction'],
+  ['SALARY_ADVANCE', 'Salary Advance', 'deduction'],
 ];
 
 export const DEFAULT_SALARY_COMPONENTS: DefaultSalaryComponent[] = RAW.map(([code, name, type]) => ({
