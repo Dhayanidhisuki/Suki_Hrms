@@ -1,20 +1,12 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import SlabPage from '@/components/SlabPage';
-import type { Column, FieldDef } from '@/components/ui';
-
-const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. PT-KA', helpText: 'Unique code for this state PT config' },
-  { name: 'state', label: 'State', type: 'text', required: true, placeholder: 'e.g. Karnataka' },
-  { name: 'slabCode', label: 'PT Slab Code', type: 'text', required: true, placeholder: 'e.g. PT-KA-1', helpText: 'Links to ProfessionalTaxSlab.code' },
-  { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },
-  { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active' },
-  { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
-];
+import type { Column, FieldDef, FieldOption } from '@/components/ui';
 
 interface StatePtConfigRow {
   id: number;
-  code: string; // SlabPage requires this field; we use state as the code
+  code: string;
   state: string;
   slabCode: string;
   effectiveFrom: string;
@@ -24,13 +16,44 @@ interface StatePtConfigRow {
 }
 
 const columns: Column<StatePtConfigRow>[] = [
-  { key: 'state', label: 'State', sortable: true, className: 'font-medium' },
-  { key: 'slabCode', label: 'Slab Code' },
+  { key: 'code', label: 'Code', sortable: true, className: 'font-medium' },
+  { key: 'state', label: 'State', sortable: true },
+  { key: 'slabCode', label: 'PT Slab' },
 ];
 
 const FILTER_COLUMNS = [{ key: 'state', label: 'States' }];
 
+interface PtSlabRow { code: string; minSalary: number | string; maxSalary: number | string | null; monthlyAmount: number | string; isActive: boolean }
+
 export default function StatePtConfigsPage() {
+  // PT slab codes for the "PT Slab" pick-list — payroll uses the slab whose code matches.
+  const [slabOptions, setSlabOptions] = useState<FieldOption[]>([]);
+  useEffect(() => {
+    fetch('/api/masters/professional-tax-slabs?limit=500')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { data?: PtSlabRow[] } | null) => {
+        setSlabOptions(
+          (j?.data ?? [])
+            .filter((s) => s.isActive)
+            .map((s) => ({
+              value: s.code,
+              label: `${s.code} — ₹${Number(s.minSalary).toLocaleString('en-IN')}${s.maxSalary == null ? '+' : `–${Number(s.maxSalary).toLocaleString('en-IN')}`} → ₹${Number(s.monthlyAmount).toLocaleString('en-IN')}/month`,
+            }))
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  // Code is assigned by the server on save (SPT001, SPT002…) — not asked for on Add, shown read-only on Edit.
+  const fields = (isEditing: boolean): FieldDef[] => [
+    ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+    { name: 'state', label: 'State', type: 'text', required: true, placeholder: 'e.g. Karnataka' },
+    { name: 'slabCode', label: 'PT Slab', type: 'select', required: true, options: slabOptions, helpText: 'Professional Tax slab applied to employees working in this state' },
+    { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },
+    { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active' },
+    { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
+  ];
+
   return (
     <SlabPage<StatePtConfigRow>
       title="State PT Configs"

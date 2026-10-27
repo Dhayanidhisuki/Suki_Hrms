@@ -6,7 +6,7 @@
  * "explain this" answers from the assistant and better voice-search recall.
  */
 
-import type { NavLeaf } from '@/components/layout/navigation';
+import { expandTabs, type NavLeaf } from '@/components/layout/navigation';
 import type { CurrentUser } from '@/lib/currentUser';
 import { visibleModulesFor } from './navVisibility';
 
@@ -105,7 +105,7 @@ function isRoleVisible(leaf: NavLeaf, me: CurrentUser | null): boolean {
 export function buildRouteRegistry(me: CurrentUser | null): RegistryEntry[] {
   const modules = visibleModulesFor(me);
   const leaves = modules.flatMap((mod) =>
-    mod.groups.flatMap((group) => group.items.map((item) => ({ ...item, module: mod.label, group: group.label })))
+    mod.groups.flatMap((group) => group.items.flatMap((item) => expandTabs(item).map((leaf) => ({ ...leaf, module: mod.label, group: group.label }))))
   );
 
   return leaves

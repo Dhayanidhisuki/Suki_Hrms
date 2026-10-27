@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextSequentialCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { assetMasterSchema } from '@/lib/validations/master';
 
@@ -32,11 +33,15 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
-  const parsed = assetMasterSchema.safeParse(body);
+  // Code is server-generated (AST001, AST002…) — whatever the client sent is ignored.
+  const taken = await prisma.assetMaster.findMany({ select: { code: true } });
+  const code = nextSequentialCode(taken.map((r) => r.code), 'AST');
+  const parsed = assetMasterSchema.safeParse({ ...body, code });
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.assetMaster.findUnique({ where: { code: parsed.data.code } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  // A soft-deleted row still holds its code (the column is unique), so it blocks reuse too.
+  if (existing) return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
 
   const record = await prisma.assetMaster.create({ data: parsed.data });
   return NextResponse.json(record, { status: 201 });

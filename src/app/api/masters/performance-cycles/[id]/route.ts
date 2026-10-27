@@ -33,7 +33,10 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     });
     if (!existing) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
-    const parsed = performanceCycleSchema.safeParse(await request.json().catch(() => null));
+    // Code is fixed once created — keep the stored one whatever the client sends.
+    const stored = await prisma.performanceCycle.findFirst({ where: { id }, select: { code: true } });
+    const incoming = await request.json().catch(() => null);
+    const parsed = performanceCycleSchema.safeParse(incoming && stored ? { ...incoming, code: stored.code } : incoming);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }

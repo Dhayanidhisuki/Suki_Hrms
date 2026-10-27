@@ -332,10 +332,15 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
           onSearchChange={setSearch}
           renderRowActions={(row) =>
             row.source === 'holiday' ? (
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>View only</span>
+              <span className="whitespace-nowrap text-xs" style={{ color: 'var(--text-muted)' }}>View only</span>
             ) : (
-              <button onClick={onGoToYearlyCalendar} className="text-xs font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-                Managed on Yearly Leave Calendar →
+              <button
+                onClick={onGoToYearlyCalendar}
+                title="Managed on the Yearly Leave Calendar tab"
+                className="whitespace-nowrap text-xs font-medium hover:underline"
+                style={{ color: 'var(--primary)' }}
+              >
+                Edit in calendar →
               </button>
             )
           }
@@ -949,7 +954,7 @@ export default function HolidaysPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
       <PageHeader
-        eyebrow="Masters · Time Office"
+        eyebrow="Masters · Time & Attendance"
         title="Holiday Master"
         description="Declared holidays, department-wise weekly offs and the colour-coded yearly leave calendar — all of which drive attendance status, OT eligibility and comp-off."
       />

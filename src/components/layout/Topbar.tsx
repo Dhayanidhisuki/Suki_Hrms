@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import NotificationDropdown from "./NotificationDropdown";
+import ChatButton from "./ChatButton";
 import TopbarCalendar from "./TopbarCalendar";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { fetchCurrentUser, clearCurrentUser, type CurrentUser as FullCurrentUser } from "@/lib/currentUser";
@@ -24,6 +25,9 @@ import { ProfileDrawerContent } from "@/components/profile/ProfileDrawerContent"
 
 interface TopbarProps {
   onMenuClick: () => void;
+  chatOpen: boolean;
+  chatUnread: number;
+  onChatToggle: () => void;
 }
 
 interface CurrentUser {
@@ -51,7 +55,7 @@ const initials = (me: CurrentUser | null): string => {
     .join("");
 };
 
-export default function Topbar({ onMenuClick }: TopbarProps) {
+export default function Topbar({ onMenuClick, chatOpen, chatUnread, onChatToggle }: TopbarProps) {
   const router = useRouter();
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [fullMe, setFullMe] = useState<FullCurrentUser | null>(null);
@@ -206,7 +210,9 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
       <div className="flex shrink-0 items-center gap-2.5">
         <ThemeSwitcher />
 
-        <div className="relative hidden lg:block" ref={calRef}>
+        {/* The docked chat panel takes ~440px of the row, so the clock and the
+            profile name step aside while it is open. */}
+        <div className={`relative hidden ${chatOpen ? "" : "lg:block"}`} ref={calRef}>
           <button
             type="button"
             onClick={() => setCalOpen((v) => !v)}
@@ -221,6 +227,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
           {calOpen && <TopbarCalendar />}
         </div>
 
+        <ChatButton open={chatOpen} unread={chatUnread} onToggle={onChatToggle} />
         <NotificationDropdown />
 
         <div className="relative" ref={profileRef}>
@@ -232,7 +239,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-white shadow-xs">
               {initials(me)}
             </span>
-            <span className="hidden text-left sm:block">
+            <span className={`hidden text-left ${chatOpen ? "" : "sm:block"}`}>
               <span
                 className="block max-w-[200px] truncate text-xs font-bold leading-tight text-[var(--text-primary)]"
                 title={me?.email ?? undefined}
@@ -244,7 +251,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
                 {me && !me.isSuperAdmin && me.companyName ? ` · ${me.companyName}` : ""}
               </span>
             </span>
-            <ChevronDown className="hidden h-3 w-3 text-[var(--text-muted)] sm:block" />
+            <ChevronDown className={`hidden h-3 w-3 text-[var(--text-muted)] ${chatOpen ? "" : "sm:block"}`} />
           </button>
 
           {profileOpen && (

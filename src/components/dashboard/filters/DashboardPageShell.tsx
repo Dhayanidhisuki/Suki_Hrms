@@ -55,8 +55,14 @@ function ShellInner({ title, description, exportName, children, details }: Props
 
   return (
     <div ref={exportRef} className="space-y-4">
-      <PageHeader eyebrow="Dashboard" title={title} description={description} actions={<DashboardExport targetRef={exportRef} fileName={exportName} />} />
-      <DashboardFilterBar filters={filters} setFilter={setFilter} setRange={setRange} reset={reset} />
+      <PageHeader eyebrow="Dashboard" title={title} description={description} />
+      <DashboardFilterBar
+        filters={filters}
+        setFilter={setFilter}
+        setRange={setRange}
+        reset={reset}
+        actions={<DashboardExport targetRef={exportRef} fileName={exportName} />}
+      />
       <HideScope scope={title}>{children(filters, setOpenKey)}</HideScope>
 
       {details.length > 0 && (

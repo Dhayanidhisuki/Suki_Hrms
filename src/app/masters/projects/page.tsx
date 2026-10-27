@@ -44,6 +44,7 @@ export default function ProjectsPage() {
         mastersGroup="org"
         addLabel="Add Project"
         codeLabel="Project Code"
+        autoCode
         detailFields={detailFields}
         refreshKey={refreshKey}
         extraColumns={[

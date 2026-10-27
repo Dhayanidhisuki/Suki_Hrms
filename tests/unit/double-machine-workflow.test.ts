@@ -11,9 +11,17 @@ import { describe, it, expect } from 'vitest';
 import { planTransition, CAN_APPROVE, CAN_HOLD, CAN_RETURN } from '@/lib/payroll/doubleMachineWorkflow';
 
 describe('planTransition', () => {
-  it('approves from draft, process or hold', () => {
-    for (const from of ['draft', 'process', 'hold']) {
+  // Maker–checker (2026-10-13): HR submits first, so only a submitted row —
+  // or one the Admin put on hold — can be approved.
+  it('approves from submitted or hold', () => {
+    for (const from of ['submitted', 'hold']) {
       expect(planTransition('approve', from)).toEqual({ to: 'complete', activity: 'double_machine_approved' });
+    }
+  });
+
+  it('refuses to approve a row that was never submitted', () => {
+    for (const from of ['draft', 'process']) {
+      expect(planTransition('approve', from)).toHaveProperty('error');
     }
   });
 

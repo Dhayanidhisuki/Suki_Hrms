@@ -2,6 +2,6 @@ import { createGetHandler, createUpdateHandler, createDeleteHandler } from '@/li
 import { sourcingChannelSchema } from '@/lib/validations/recruitment';
 
 export const GET = createGetHandler('sourcingChannel');
-export const PUT = createUpdateHandler('sourcingChannel', sourcingChannelSchema, { uniqueField: 'channelCode' });
+export const PUT = createUpdateHandler('sourcingChannel', sourcingChannelSchema, { uniqueField: 'channelCode', autoCode: { field: 'channelCode', prefix: 'SRC' } });
 export const DELETE = createDeleteHandler('sourcingChannel');
 

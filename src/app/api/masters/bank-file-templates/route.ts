@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextSequentialCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { bankFileTemplateSchema } from '@/lib/validations/master';
@@ -40,10 +41,18 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = bankFileTemplateSchema.safeParse(await request.json().catch(() => null));
+  // Code is server-generated (BFT001, BFT002…) — whatever the client sent is ignored.
+  const taken = await prisma.bankFileTemplate.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
+  const code = nextSequentialCode(taken.map((r) => r.code), 'BFT');
+  const incoming = await request.json().catch(() => null);
+  const parsed = bankFileTemplateSchema.safeParse(incoming ? { ...incoming, code } : incoming);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
+
+  // (company, code) is unique.
+  const clash = await prisma.bankFileTemplate.findFirst({ where: { companyId: scope.companyId, code: parsed.data.code } });
+  if (clash) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
 
   const record = await prisma.bankFileTemplate.create({
     data: { ...parsed.data, companyId: scope.companyId },

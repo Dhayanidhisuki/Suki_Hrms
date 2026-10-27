@@ -3,12 +3,18 @@
  *       logins are listed as implicit members of every GROUP).
  * PATCH /api/chat/groups/[id] { name?, description?, isArchived? } — group
  *       admin or HR / Admin.
+ * DELETE /api/chat/groups/[id] — company Admin / superadmin only, GROUP kind
+ *       only. Removes the group, its members and messages for good (and any
+ *       attachment files); archiving is the reversible option.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { canAdminGroup, canModerate, describeUsers, getChatActor, loadAccessibleGroup } from '@/lib/chat';
+import { canAdminGroup, canModerate, describeUsers, getChatActor, loadAccessibleGroup, type ChatActor } from '@/lib/chat';
+import { deleteStoredFile } from '@/lib/file-storage';
+
+const canDeleteGroup = (actor: ChatActor, kind: string) => kind === 'GROUP' && (actor.isSuperAdmin || actor.hasAdminAccess);
 
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -39,6 +45,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     createdAt: group.createdAt,
     createdBy: creator ? { userId: creator.userId, name: creator.name } : null,
     canAdmin: canAdminGroup(actor, group, member),
+    canDelete: canDeleteGroup(actor, group.kind),
     isMember: !!member,
     myUserId: actor.userId,
     hrSeesAll: group.kind === 'GROUP',
@@ -67,4 +74,26 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     select: { id: true, name: true, description: true, isArchived: true },
   });
   return NextResponse.json(updated);
+}
+
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const r = await getChatActor(request);
+  if ('error' in r) return r.error;
+  const { actor } = r;
+  const { id } = await params;
+  const hit = await loadAccessibleGroup(actor, parseInt(id));
+  if (!hit) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!canDeleteGroup(actor, hit.group.kind)) return NextResponse.json({ error: 'Only an Admin can delete a group' }, { status: 403 });
+
+  const groupId = hit.group.id;
+  const files = await prisma.chatMessage.findMany({ where: { groupId, attachmentPath: { not: null } }, select: { attachmentPath: true } });
+  // Relations are NoAction, so children go first.
+  await prisma.$transaction([
+    prisma.chatMessage.deleteMany({ where: { groupId } }),
+    prisma.chatGroupMember.deleteMany({ where: { groupId } }),
+    prisma.chatGroup.delete({ where: { id: groupId } }),
+  ]);
+  // Best effort — a missing file must not undo a delete that already happened.
+  await Promise.all(files.map((f) => deleteStoredFile(f.attachmentPath!).catch(() => undefined)));
+  return NextResponse.json({ ok: true });
 }

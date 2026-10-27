@@ -21,6 +21,9 @@ function fakeDb(existing: Row | null, otEligible = true) {
   const writes: { update?: Row; create?: Row; history?: Row } = {};
   const db = {
     jobInfo: { findFirst: async () => ({ overtimeAllowed: otEligible }) },
+    // No company → no Masters > Approval Chain, so a queued day starts at
+    // the plain pending_manager stage these tests assert.
+    employee: { findUnique: async () => null },
     dailyAttendance: {
       findUnique: async () => existing,
       create: async ({ data }: { data: Row }) => { writes.create = data; return data; },

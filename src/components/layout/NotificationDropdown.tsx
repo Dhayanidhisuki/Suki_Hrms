@@ -1,7 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  Bell, CalendarDays, Check, Clock, FileText, Filter, Megaphone, MessageCircle, RotateCcw, UserCheck, Wallet, X,
+  type LucideIcon,
+} from 'lucide-react';
 import Icon from './NavIcons';
 import { useToast } from '../ui/Toast';
 import {
@@ -13,6 +17,8 @@ import {
 } from '@/lib/notificationMeta';
 
 const PAGE_SIZE = 10;
+/** The All tab shows a little more history than the unread list. */
+const ALL_PAGE_SIZE = 20;
 /** How often the bell re-checks the inbox without a page reload. */
 const POLL_MS = 60_000;
 
@@ -20,10 +26,36 @@ const TOASTED_IDS_KEY = 'hrms_notif_toasted_ids';
 // Bounded so the sessionStorage entry can't grow without limit across a long day.
 const MAX_REMEMBERED = 200;
 
-type Tab = 'incoming' | 'cleared';
+type Tab = 'all' | 'unread';
+
+/**
+ * Notifications carry no sender, so the avatar is the module the event came
+ * from. First prefix match wins — longer prefixes first.
+ */
+const CATEGORIES: { key: string; label: string; prefixes: string[]; icon: LucideIcon; color: string }[] = [
+  { key: 'leave', label: 'Leave', prefixes: ['LEAVE_', 'COMP_OFF_'], icon: CalendarDays, color: '#0ea5e9' },
+  { key: 'attendance', label: 'Attendance', prefixes: ['PERMISSION_', 'MISPUNCH_', 'OT_', 'SHIFT_CHANGE_', 'WFH_', 'ON_DUTY_', 'ATTENDANCE_'], icon: Clock, color: '#8b5cf6' },
+  { key: 'visitor', label: 'Visitor & Gate', prefixes: ['VISITOR_', 'GNR_', 'GATE_'], icon: UserCheck, color: '#14b8a6' },
+  { key: 'announcement', label: 'Announcements', prefixes: ['ANNOUNCEMENT_'], icon: Megaphone, color: '#f59e0b' },
+  { key: 'payroll', label: 'Payroll', prefixes: ['PAYSLIP_', 'PAYROLL_', 'LOAN_', 'ADVANCE_', 'SALARY_'], icon: Wallet, color: '#22c55e' },
+  { key: 'chat', label: 'Chat', prefixes: ['CHAT_'], icon: MessageCircle, color: '#6366f1' },
+  { key: 'document', label: 'Documents', prefixes: ['DOCUMENT_'], icon: FileText, color: '#64748b' },
+];
+const OTHER = { key: 'other', label: 'Other', prefixes: [], icon: Bell, color: '#94a3b8' };
+
+const categoryOf = (code: string) => CATEGORIES.find((c) => c.prefixes.some((p) => code.startsWith(p))) ?? OTHER;
+
+/** Small status mark on the avatar's corner, from the event's outcome. */
+function statusMark(code: string): { icon: LucideIcon; color: string } | null {
+  if (code.endsWith('_APPROVED') || code.endsWith('_AUTHORIZED') || code.endsWith('_RESOLVED')) return { icon: Check, color: 'var(--color-success)' };
+  if (code.endsWith('_REJECTED')) return { icon: X, color: 'var(--color-danger)' };
+  if (code.endsWith('_RETURNED')) return { icon: RotateCcw, color: 'var(--color-warning)' };
+  if (code.endsWith('_SUBMITTED') || code.endsWith('_CONFLICT') || code.endsWith('_OVERDUE')) return { icon: Clock, color: 'var(--color-warning)' };
+  return null;
+}
 
 /** Reference-style empty state: circled check, headline, sub-line. */
-function AllCaughtUp({ cleared }: { cleared: boolean }) {
+function AllCaughtUp({ unreadTab, filtered }: { unreadTab: boolean; filtered: boolean }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
       <span
@@ -36,10 +68,10 @@ function AllCaughtUp({ cleared }: { cleared: boolean }) {
         </svg>
       </span>
       <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-        {cleared ? 'Nothing cleared yet' : "You're all caught up!"}
+        {filtered ? 'Nothing of this type' : unreadTab ? "You're all caught up!" : 'No notifications yet'}
       </p>
       <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-        {cleared ? 'Notifications you read move here.' : 'New updates will appear here.'}
+        {filtered ? 'Try another filter.' : 'New updates will appear here.'}
       </p>
     </div>
   );
@@ -49,12 +81,14 @@ export default function NotificationDropdown() {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>('incoming');
+  const [tab, setTab] = useState<Tab>('all');
+  const [filter, setFilter] = useState<string | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
-  const [cleared, setCleared] = useState<InAppNotification[] | null>(null);
+  const [allRows, setAllRows] = useState<InAppNotification[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [clearedLoading, setClearedLoading] = useState(false);
+  const [allLoading, setAllLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -76,10 +110,11 @@ export default function NotificationDropdown() {
   const openNotification = useCallback(
     (n: InAppNotification) => {
       const target = routeFor(n);
-      setOpen(false);
+      if (target) setOpen(false);
       if (!n.isRead) {
-        // Optimistic: drop it from the list and the count now, confirm in the background.
+        // Optimistic: out of the unread list, read in the All list, confirm in the background.
         setNotifications((prev) => prev.filter((x) => x.id !== n.id));
+        setAllRows((prev) => prev?.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)) ?? prev);
         setTotal((t) => Math.max(0, t - 1));
         void fetch(`/api/platform/notification/inbox/${n.id}/read`, { method: 'POST' }).catch(() => {});
       }
@@ -120,17 +155,19 @@ export default function NotificationDropdown() {
         // Pop a toast for whichever of these haven't been shown yet this session —
         // this is what makes every notification surface "like a mobile push"
         // instead of waiting for the reader to open the bell. The View button
-        // jumps straight to the module the event came from.
+        // jumps straight to the module the event came from. Chat messages are
+        // skipped: the chat popup (ChatMessageToaster) already shows them.
         const freshlyToasted: number[] = [];
         for (const n of rows) {
           if (toastedIdsRef.current.has(n.id)) continue;
+          toastedIdsRef.current.add(n.id);
+          freshlyToasted.push(n.id);
+          if (n.eventCode.startsWith('CHAT_')) continue;
           const target = routeFor(n);
           toast[toastMethodFor(n.eventCode)](n.title || eventLabel(n.eventCode), {
             body: n.body ?? eventLabel(n.eventCode),
             action: target ? { label: 'View', onClick: () => openNotification(n) } : undefined,
           });
-          toastedIdsRef.current.add(n.id);
-          freshlyToasted.push(n.id);
         }
         if (freshlyToasted.length > 0) {
           try {
@@ -151,20 +188,20 @@ export default function NotificationDropdown() {
     [toast, openNotification],
   );
 
-  // The Cleared tab — read history, loaded lazily the first time it's opened.
-  const clearedSeqRef = useRef(0);
-  const fetchCleared = useCallback(async (silent = false) => {
-    const seq = ++clearedSeqRef.current;
-    if (!silent) setClearedLoading(true);
+  // The All tab — read and unread together, loaded when the bell first opens.
+  const allSeqRef = useRef(0);
+  const fetchAll = useCallback(async (silent = false) => {
+    const seq = ++allSeqRef.current;
+    if (!silent) setAllLoading(true);
     try {
-      const res = await fetch(`/api/platform/notification/inbox?read=1&limit=${PAGE_SIZE}`);
+      const res = await fetch(`/api/platform/notification/inbox?limit=${ALL_PAGE_SIZE}`);
       const json = await res.json().catch(() => null);
-      if (seq !== clearedSeqRef.current) return;
-      if (res.ok) setCleared(json?.data ?? []);
+      if (seq !== allSeqRef.current) return;
+      if (res.ok) setAllRows(json?.data ?? []);
     } catch {
-      // cleared list stays as-is
+      // list stays as-is
     } finally {
-      if (seq === clearedSeqRef.current) setClearedLoading(false);
+      if (seq === allSeqRef.current) setAllLoading(false);
     }
   }, []);
 
@@ -177,7 +214,7 @@ export default function NotificationDropdown() {
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         fetchNotifications(true);
-        if (cleared !== null) fetchCleared(true);
+        if (allRows !== null) fetchAll(true);
       }
     }, POLL_MS);
     const onVisible = () => {
@@ -188,6 +225,7 @@ export default function NotificationDropdown() {
     function handleClick(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
+        setFilterOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClick);
@@ -196,73 +234,82 @@ export default function NotificationDropdown() {
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('mousedown', handleClick);
     };
-  }, [fetchNotifications, fetchCleared, cleared]);
+  }, [fetchNotifications, fetchAll, allRows]);
 
-  const markRead = async (id: number) => {
-    const res = await fetch(`/api/platform/notification/inbox/${id}/read`, { method: 'POST' });
-    if (!res.ok) return;
-    fetchNotifications(true);
-    if (cleared !== null) fetchCleared(true);
+  const toggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    setFilterOpen(false);
+    // Fresh All list every time the bell opens — it is not polled while closed.
+    if (next) void fetchAll(allRows !== null);
   };
 
   const markAllRead = async () => {
     const res = await fetch('/api/platform/notification/inbox/read-all', { method: 'POST' });
     if (!res.ok) return;
-    setCleared(null); // force a reload next time the Cleared tab opens
+    setAllRows((prev) => prev?.map((x) => ({ ...x, isRead: true })) ?? prev);
     fetchNotifications(true);
-  };
-
-  const switchTab = (t: Tab) => {
-    setTab(t);
-    if (t === 'cleared' && cleared === null) void fetchCleared();
   };
 
   const countText = total > 99 ? '99+' : total > 0 ? String(total) : null;
   const hasUnread = total > 0;
 
+  const rows = useMemo(() => {
+    const source = tab === 'unread' ? notifications : allRows ?? [];
+    return filter ? source.filter((n) => categoryOf(n.eventCode).key === filter) : source;
+  }, [tab, notifications, allRows, filter]);
+  // Filter choices: only the types present in what is loaded.
+  const presentCategories = useMemo(() => {
+    const keys = new Set([...notifications, ...(allRows ?? [])].map((n) => categoryOf(n.eventCode).key));
+    return [...CATEGORIES, OTHER].filter((c) => keys.has(c.key));
+  }, [notifications, allRows]);
+  const listLoading = tab === 'unread' ? loading : allLoading && allRows === null;
+
   const renderRow = (n: InAppNotification) => {
-    const target = routeFor(n);
+    const cat = categoryOf(n.eventCode);
+    const mark = statusMark(n.eventCode);
+    const CatIcon = cat.icon;
+    const title = n.title || eventLabel(n.eventCode);
     return (
-      <div
+      <button
         key={n.id}
-        className="group border-b px-3 py-2.5 last:border-b-0"
-        style={{ borderColor: 'var(--border-main)' }}
+        type="button"
+        onClick={() => openNotification(n)}
+        title={routeFor(n) ? `Open ${title}` : n.isRead ? title : 'Mark as read'}
+        className="relative flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-[color:var(--bg-hover)]"
+        style={{ backgroundColor: n.isRead ? undefined : 'var(--bg-subtle)' }}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {!n.isRead && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: 'var(--color-info)' }} />}
-              <span className="truncate">{n.title || eventLabel(n.eventCode)}</span>
-            </p>
-            <p className="mt-0.5 line-clamp-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {eventLabel(n.eventCode)} · {relativeTime(n.createdAt)}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {!n.isRead && (
-              <button
-                type="button"
-                onClick={() => markRead(n.id)}
-                className="rounded-md px-1.5 py-1 text-[10px] font-medium opacity-0 transition group-hover:opacity-100"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Mark read
-              </button>
-            )}
-            {target && (
-              <button
-                type="button"
-                onClick={() => openNotification(n)}
-                title={`Open ${target}`}
-                className="rounded-md px-2 py-1 text-[10px] font-bold text-white transition hover:opacity-90"
-                style={{ backgroundColor: 'var(--primary)' }}
-              >
-                View
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+        <span className="relative mt-0.5 shrink-0">
+          <span
+            className="grid h-10 w-10 place-items-center rounded-full"
+            style={{ backgroundColor: `color-mix(in srgb, ${cat.color} 16%, transparent)`, color: cat.color }}
+          >
+            <CatIcon size={18} />
+          </span>
+          {mark && (
+            <span
+              className="absolute -bottom-0.5 -right-0.5 grid h-4 w-4 place-items-center rounded-full ring-2"
+              style={{ backgroundColor: mark.color, color: '#fff', ['--tw-ring-color' as string]: 'var(--bg-card)' }}
+            >
+              <mark.icon size={9} strokeWidth={3} />
+            </span>
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-start justify-between gap-3">
+            <span className={`truncate text-sm ${n.isRead ? 'font-medium' : 'font-semibold'}`} style={{ color: 'var(--text-primary)' }}>
+              {title}
+            </span>
+            {!n.isRead && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--color-info)' }} aria-label="Unread" />}
+          </span>
+          <span className="mt-0.5 flex items-baseline justify-between gap-3">
+            <span className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+              {n.body || eventLabel(n.eventCode)}
+            </span>
+            <span className="shrink-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>{relativeTime(n.createdAt)}</span>
+          </span>
+        </span>
+      </button>
     );
   };
 
@@ -271,7 +318,7 @@ export default function NotificationDropdown() {
       <button
         type="button"
         aria-label={hasUnread ? `Notifications, ${total} unread` : 'Notifications'}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleOpen}
         className="relative grid h-11 w-11 place-items-center rounded-full border transition hover:bg-[color:var(--bg-hover)]"
         style={{ borderColor: hasUnread ? 'var(--color-danger)' : 'var(--border-main)', color: hasUnread ? 'var(--text-primary)' : 'var(--text-muted)' }}
       >
@@ -290,16 +337,26 @@ export default function NotificationDropdown() {
 
       {open && (
         <div
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border shadow-lg"
+          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border shadow-xl"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
         >
-          {/* Header: Incoming / Cleared tabs + mark-all action */}
-          <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
-            <div className="flex items-center gap-1" role="tablist">
+          {/* Title + mark-all */}
+          <div className="flex items-center justify-between px-5 pb-2 pt-4">
+            <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Notifications</h3>
+            {hasUnread && (
+              <button type="button" onClick={markAllRead} className="text-xs font-medium transition hover:underline" style={{ color: 'var(--color-info)' }}>
+                Mark all as read
+              </button>
+            )}
+          </div>
+
+          {/* All / Unread tabs + type filter */}
+          <div className="relative mx-5 flex items-end justify-between border-b" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="flex items-end gap-6" role="tablist">
               {(
                 [
-                  { key: 'incoming', label: 'Incoming' },
-                  { key: 'cleared', label: 'Cleared' },
+                  { key: 'all', label: 'All' },
+                  { key: 'unread', label: 'Unread' },
                 ] as const
               ).map((t) => (
                 <button
@@ -307,59 +364,64 @@ export default function NotificationDropdown() {
                   type="button"
                   role="tab"
                   aria-selected={tab === t.key}
-                  onClick={() => switchTab(t.key)}
-                  className="rounded-lg px-2.5 py-1 text-xs font-semibold transition"
+                  onClick={() => setTab(t.key)}
+                  className="-mb-px border-b-2 px-1 pb-2.5 text-sm transition"
                   style={
                     tab === t.key
-                      ? { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }
-                      : { color: 'var(--text-muted)' }
+                      ? { borderColor: 'var(--text-primary)', color: 'var(--text-primary)', fontWeight: 600 }
+                      : { borderColor: 'transparent', color: 'var(--text-muted)' }
                   }
                 >
                   {t.label}
-                  {t.key === 'incoming' && total > 0 && (
-                    <span className="ml-1.5 rounded-full px-1.5 text-[10px] font-bold" style={{ backgroundColor: 'var(--color-danger)', color: '#fff' }}>
-                      {countText}
-                    </span>
-                  )}
+                  {t.key === 'unread' && total > 0 && <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>({countText})</span>}
                 </button>
               ))}
             </div>
-            {tab === 'incoming' && notifications.length > 0 && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                title="Mark all as read"
-                aria-label="Mark all as read"
-                className="rounded-lg p-1.5 transition hover:bg-[color:var(--bg-hover)]"
-                style={{ color: 'var(--primary)' }}
+            <button
+              type="button"
+              onClick={() => setFilterOpen((v) => !v)}
+              title="Filter by type"
+              aria-label="Filter by type"
+              aria-expanded={filterOpen}
+              className="mb-1.5 rounded-lg p-1.5 transition hover:bg-[color:var(--bg-hover)]"
+              style={{ color: filter ? 'var(--primary)' : 'var(--text-secondary)' }}
+            >
+              <Filter size={17} />
+            </button>
+            {filterOpen && (
+              <div
+                className="absolute right-0 top-full z-10 mt-1 w-48 overflow-hidden rounded-xl border py-1 shadow-lg"
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m3 12 4 4L17 6" />
-                  <path d="m13 16 2 2 6-6" />
-                  <path d="m13 8 2 2 4-4" />
-                </svg>
-              </button>
+                {[{ key: null as string | null, label: 'All types' }, ...presentCategories.map((c) => ({ key: c.key as string | null, label: c.label }))].map((c) => (
+                  <button
+                    key={c.key ?? 'all'}
+                    type="button"
+                    onClick={() => {
+                      setFilter(c.key);
+                      setFilterOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium transition hover:bg-[color:var(--bg-hover)]"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {c.label}
+                    {filter === c.key && <Check size={13} style={{ color: 'var(--primary)' }} />}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
           {/* Body */}
-          <div className="max-h-96 overflow-y-auto">
-            {tab === 'incoming' ? (
-              loading ? (
-                <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>
-              ) : error ? (
-                <div className="px-3 py-4 text-sm" style={{ color: 'var(--color-danger)' }}>{error}</div>
-              ) : notifications.length === 0 ? (
-                <AllCaughtUp cleared={false} />
-              ) : (
-                notifications.map(renderRow)
-              )
-            ) : clearedLoading || cleared === null ? (
+          <div className="scroll-thin max-h-[26rem] space-y-1 overflow-y-auto px-2 py-2">
+            {listLoading ? (
               <div className="px-3 py-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading...</div>
-            ) : cleared.length === 0 ? (
-              <AllCaughtUp cleared />
+            ) : tab === 'unread' && error ? (
+              <div className="px-3 py-4 text-sm" style={{ color: 'var(--color-danger)' }}>{error}</div>
+            ) : rows.length === 0 ? (
+              <AllCaughtUp unreadTab={tab === 'unread'} filtered={!!filter} />
             ) : (
-              cleared.map(renderRow)
+              rows.map(renderRow)
             )}
           </div>
 
@@ -370,7 +432,7 @@ export default function NotificationDropdown() {
               setOpen(false);
               router.push('/notifications');
             }}
-            className="flex w-full items-center justify-center gap-1 border-t px-3 py-2 text-xs font-semibold transition hover:bg-[color:var(--bg-hover)]"
+            className="flex w-full items-center justify-center gap-1 border-t px-3 py-2.5 text-xs font-semibold transition hover:bg-[color:var(--bg-hover)]"
             style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
           >
             View all notifications

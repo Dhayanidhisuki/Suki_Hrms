@@ -97,7 +97,8 @@ export default function KraMasterPage() {
   }, []);
 
   const fields: FieldDef[] = useMemo(() => [
-    { name: 'code', label: 'KRA Code', type: 'text', required: true, maxLength: 30, placeholder: 'e.g. KRA-REV' },
+    // Code is assigned by the server on save (KRA001…) — the form shows it read-only on Edit only.
+    { name: 'code', label: 'KRA Code', type: 'text', disabled: true, helpText: 'Generated automatically' },
     { name: 'name', label: 'KRA Name', type: 'text', required: true, placeholder: 'e.g. Revenue Achievement' },
     { name: 'description', label: 'Description', type: 'textarea', required: true },
     { name: 'category', label: 'Category', type: 'text', required: true, placeholder: 'e.g. Financial, Operational, People' },
@@ -271,7 +272,7 @@ export default function KraMasterPage() {
       </SectionCard>
       <FormModal
         title={editingId ? 'Edit KRA' : 'Add KRA'}
-        fields={fields}
+        fields={editingId ? fields : fields.filter((f) => f.name !== 'code')}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

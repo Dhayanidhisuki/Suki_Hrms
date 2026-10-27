@@ -31,7 +31,10 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     const existing = await prisma.kra.findFirst({ where: { id, companyId: scope.companyId }, select: { id: true } });
     if (!existing) return NextResponse.json({ error: 'KRA not found' }, { status: 404 });
 
-    const parsed = kraSchema.safeParse(await request.json().catch(() => null));
+    // Code is fixed once created — keep the stored one whatever the client sends.
+    const stored = await prisma.kra.findFirst({ where: { id }, select: { code: true } });
+    const incoming = await request.json().catch(() => null);
+    const parsed = kraSchema.safeParse(incoming && stored ? { ...incoming, code: stored.code } : incoming);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }

@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextSequentialCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
 import { projectSchema } from '@/lib/validations/employee-master';
@@ -53,7 +54,11 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  const parsed = projectSchema.safeParse(await request.json().catch(() => null));
+  // Code is server-generated (PRJ001, PRJ002…) — whatever the client sent is ignored.
+  const taken = await prisma.project.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
+  const code = nextSequentialCode(taken.map((r) => r.code), 'PRJ');
+  const incoming = await request.json().catch(() => null);
+  const parsed = projectSchema.safeParse(incoming ? { ...incoming, code } : incoming);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

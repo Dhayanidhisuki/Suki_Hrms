@@ -26,7 +26,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const existing = await prisma.gratuityPolicy.findFirst({ where: { id: parseInt(id), companyId: scope.companyId } });
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const parsed = gratuityPolicySchema.safeParse(await request.json().catch(() => null));
+  // Code is fixed once created — keep the stored one whatever the client sends.
+  const stored = await prisma.gratuityPolicy.findFirst({ where: { id: parseInt(id) }, select: { code: true } });
+  const incoming = await request.json().catch(() => null);
+  const parsed = gratuityPolicySchema.safeParse(incoming && stored ? { ...incoming, code: stored.code } : incoming);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }

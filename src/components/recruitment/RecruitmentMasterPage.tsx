@@ -31,14 +31,14 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useMastersPermissions } from '@/hooks/useMastersPermissions';
 import { handleExport } from '@/lib/export-utils';
 
-export type LookupKey = 'department' | 'designation' | 'designationLevel' | 'grade' | 'site' | 'interviewType' | 'interviewLevel' | 'interviewCriteria' | 'employee';
+export type LookupKey = 'department' | 'designation' | 'designationLevel' | 'grade' | 'site' | 'interviewType' | 'interviewLevel' | 'interviewCriteria' | 'employee' | 'recruitmentStatus';
 export type LookupMap = Record<LookupKey, FieldOption[]>;
 
 export type MasterRow = { id: number; isActive: boolean } & Record<string, unknown>;
 
 const EMPTY_LOOKUPS: LookupMap = {
   department: [], designation: [], designationLevel: [], grade: [], site: [],
-  interviewType: [], interviewLevel: [], interviewCriteria: [], employee: [],
+  interviewType: [], interviewLevel: [], interviewCriteria: [], employee: [], recruitmentStatus: [],
 };
 
 async function fetchJson(url: string): Promise<unknown> {
@@ -70,6 +70,11 @@ const LOADERS: Record<LookupKey, () => Promise<FieldOption[]>> = {
       value: Number(r.id),
       label: `${r.employeeCode ?? ''} ${r.firstName ?? ''} ${r.lastName ?? ''}`.trim(),
     })),
+  // Keyed by statusCode (not id) — SLA Config matches a candidate's current status by code.
+  recruitmentStatus: async () =>
+    rows(await fetchJson('/api/masters/recruitment-status?limit=500'))
+      .filter((r) => r.isActive && !r.isTerminal)
+      .map((r) => ({ value: String(r.statusCode), label: `${r.statusName} (${r.statusCode})` })),
 };
 
 export const labelOf = (opts: FieldOption[], id: unknown): string => {

@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkMasterPermission } from '@/lib/rbac-masters';
 import { wouldCreateCycle } from '@/lib/reportingManager';
 import { recordReportingChange } from '@/lib/employee/resolveJob';
 
@@ -25,6 +26,8 @@ interface EmployeeNode {
 }
 
 export async function GET(request: NextRequest) {
+  const permErr = await checkMasterPermission(request);
+  if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
   const { companyId } = scope;
@@ -159,6 +162,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const permErr = await checkMasterPermission(request);
+  if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
   const { companyId } = scope;

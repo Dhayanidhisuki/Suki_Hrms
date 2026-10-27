@@ -29,6 +29,8 @@ export interface ChatGroupDetail {
   createdAt: string;
   createdBy: { userId: number; name: string } | null;
   canAdmin: boolean;
+  /** Company Admin only — permanent delete. */
+  canDelete?: boolean;
   isMember: boolean;
   myUserId: number;
   hrSeesAll: boolean;

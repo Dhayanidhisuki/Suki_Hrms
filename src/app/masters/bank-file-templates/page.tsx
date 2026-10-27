@@ -3,8 +3,7 @@
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
 
-const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. HDFC-RTGS' },
+const baseFields: FieldDef[] = [
   { name: 'name', label: 'Template Name', type: 'text', required: true, placeholder: 'e.g. HDFC RTGS Format' },
   { name: 'bankName', label: 'Bank Name', type: 'text', required: true, placeholder: 'e.g. HDFC Bank' },
   { name: 'fileFormat', label: 'File Format', type: 'select', required: true, defaultValue: 'CSV', options: [
@@ -19,6 +18,12 @@ const fields: FieldDef[] = [
   { name: 'footerRow', label: 'Include Footer Row', type: 'checkbox', defaultValue: false },
   { name: 'footerTemplate', label: 'Footer Template', type: 'textarea', helpText: 'Footer row template (e.g. total count and amount)' },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
+];
+
+// Code is assigned by the server on save (BFT001, BFT002…) — not asked for on Add, shown read-only on Edit.
+const fields = (isEditing: boolean): FieldDef[] => [
+  ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+  ...baseFields,
 ];
 
 interface BankFileTemplateRow {

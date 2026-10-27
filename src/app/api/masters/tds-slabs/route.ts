@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextSequentialCode } from '@/lib/master-code';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { tdsSlabSchema, validateSlabOverlap } from '@/lib/validations/master';
 
@@ -32,7 +33,10 @@ export async function POST(request: NextRequest) {
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const body = await request.json();
-  const parsed = tdsSlabSchema.safeParse(body);
+  // Code is server-generated (TDS001, TDS002…) — whatever the client sent is ignored.
+  const taken = await prisma.tDSSlab.findMany({ select: { code: true } });
+  const code = nextSequentialCode(taken.map((r) => r.code), 'TDS');
+  const parsed = tdsSlabSchema.safeParse({ ...body, code });
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   // App-layer overlap validation (Q5)

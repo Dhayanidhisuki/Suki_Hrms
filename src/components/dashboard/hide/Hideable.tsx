@@ -235,7 +235,7 @@ export function Hideable({ title, children, className = '' }: { title: string; c
       <MinusButton
         title={title}
         onClick={() => hide(id, title)}
-        className="absolute -right-2 -top-2 z-10 opacity-60 shadow-sm group-hover:opacity-100 focus-visible:opacity-100"
+        className="absolute -right-2 -top-2 z-10 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-60"
       />
     </div>
   );

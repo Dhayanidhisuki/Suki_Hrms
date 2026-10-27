@@ -517,12 +517,15 @@ function OverviewDashboardInner() {
             Today&apos;s people operations
           </p>
         </div>
-        <div className="ml-auto">
-          <DashboardExport targetRef={exportRef} fileName="admin-overview" />
-        </div>
       </div>
 
-      <DashboardFilterBar filters={filters} setFilter={setFilter} setRange={setRange} reset={reset} />
+      <DashboardFilterBar
+        filters={filters}
+        setFilter={setFilter}
+        setRange={setRange}
+        reset={reset}
+        actions={<DashboardExport targetRef={exportRef} fileName="admin-overview" />}
+      />
       <FilterScopeNote filters={filters} applies={ALL_FILTERS} />
 
       <HideScope scope="Admin Overview">

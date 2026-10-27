@@ -65,8 +65,6 @@ export default function LoginPage() {
       }
 
       clearCurrentUser();
-      // Pluto's web-drop entrance plays once per login (AssistantWidget reads this).
-      try { sessionStorage.setItem('pluto-intro-pending', '1'); } catch { /* storage blocked */ }
       router.push('/');
       router.refresh();
     } catch (err) {

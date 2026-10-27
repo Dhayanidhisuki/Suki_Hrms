@@ -308,7 +308,7 @@ export default function JdMasterPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="HR Masters" />
       <PageHeader
-        eyebrow="HR Masters"
+        eyebrow="Employee & Job"
         title="JD Master"
         description="Job descriptions per department + designation — the document a job posting is raised against. Every edit keeps a version snapshot."
         actions={

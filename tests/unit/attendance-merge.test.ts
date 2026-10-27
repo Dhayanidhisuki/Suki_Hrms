@@ -51,6 +51,8 @@ const { state, fakeDb } = vi.hoisted(() => {
       findFirst: async () => ({ overtimeAllowed: true }),
       findMany: async () => [],
     },
+    // No company → no Masters > Approval Chain on OT / LOM queuing.
+    employee: { findUnique: async () => null },
     oTPlan: { findFirst: async () => null },
     shiftMaster: { findUnique: async () => null },
     shiftRotationPlan: { findUnique: async () => null },
@@ -153,7 +155,8 @@ describe('reconcileAttendanceDay — source selection', () => {
     expect(w.data.outTime).toEqual(at('18:10'));
     expect(w.data.inSource).toBe('app');
     expect(w.data.outSource).toBe('biometric');
-    expect(w.data.source).toBe('biometric+app');
+    // Joined in SOURCE_PRIORITY order (app, hrms, biometric).
+    expect(w.data.source).toBe('app+biometric');
     // GPS follows the app IN endpoint; the biometric OUT carries none.
     expect(w.data.inLatitude).toBeCloseTo(13.05);
     expect(w.data.outLatitude).toBeNull();

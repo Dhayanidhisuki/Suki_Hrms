@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, LogOut, Search, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { navIcon } from "./navIconMap";
-import { navigation, allNavLeaves, type NavModule, type NavLeaf } from "./navigation";
+import { navigation, allNavLeaves, leafHrefs, type NavModule, type NavLeaf } from "./navigation";
 import { clearCurrentUser, fetchCurrentUser } from "@/lib/currentUser";
 
 interface SidebarProps {
@@ -215,31 +215,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     };
   }, [me?.hasHrAccess, me?.isManager]);
 
-  // Unread chat messages → badge on ESS > Chat, for every login (not only HR / managers).
-  useEffect(() => {
-    if (!me) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/chat/unread");
-        if (!res.ok || cancelled) return;
-        const json = await res.json();
-        if (cancelled) return;
-        setPendingCounts((prev) => ({ ...prev, "/ess/chat": json?.total ?? 0 }));
-      } catch {
-        // Badge just stays at its last known value.
-      }
-    };
-    load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") load();
-    }, COUNTS_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [me]);
-
   // ⌘K focuses module search, expanding the rail first if it is collapsed.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -337,6 +312,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         // A Reporting Manager's dashboard is My Dashboard (the ESS module) —
         // the company-wide Dashboard module (Admin / HR / Payroll Overview) is hidden.
         if (me?.isReportingManagerRole && mod.key === "dashboard") return false;
+        // The reverse for admins: the company-wide Dashboard is theirs, so the
+        // personal one is hidden. Announcements are managed under Administration.
+        if (me?.hasAdminAccess && mod.href === "/ess/dashboard") return false;
         if (mod.label === "Administration") return me ? me.hasAdminAccess : false;
         const needs = MODULE_PERMISSIONS[mod.label];
         if (needs && !needs.some((m) => me?.permissionModules.includes(m))) return false;
@@ -396,8 +374,11 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
     for (const mod of visibleNavigation) {
       for (const group of mod.groups) {
         for (const leaf of group.items) {
-          if (!canSeeLeaf(leaf) || !matchesPath(leaf.href)) continue;
-          const cand = { key: leaf.href + leaf.label, len: leaf.href.length, inModule: mod.href === activeModule };
+          if (!canSeeLeaf(leaf)) continue;
+          // A combined link (tabs) is lit on any of its tab pages.
+          const hit = leafHrefs(leaf).filter(matchesPath).sort((a, b) => b.length - a.length)[0];
+          if (!hit) continue;
+          const cand = { key: leaf.href + leaf.label, len: hit.length, inModule: mod.href === activeModule };
           if (!best || cand.len > best.len || (cand.len === best.len && cand.inModule && !best.inModule)) best = cand;
         }
       }
@@ -415,7 +396,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   // discoverable-but-forbidden entries that implied a broken permission
   // check even though the underlying pages/APIs were correctly gated.
   const visibleLeafHrefs = useMemo(
-    () => new Set(visibleNavigation.flatMap((mod) => mod.groups.flatMap((g) => g.items.map((i) => i.href)))),
+    () => new Set(visibleNavigation.flatMap((mod) => mod.groups.flatMap((g) => g.items.flatMap(leafHrefs)))),
     [visibleNavigation]
   );
 
@@ -429,6 +410,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       .filter(
         (leaf) =>
           leaf.label.toLowerCase().includes(term) ||
+          (leaf.parent ?? "").toLowerCase().includes(term) ||
           leaf.module.toLowerCase().includes(term) ||
           leaf.group.toLowerCase().includes(term),
       )

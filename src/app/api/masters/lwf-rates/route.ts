@@ -45,6 +45,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  // (company, state, effectiveFrom) is unique.
+  const clash = await prisma.lwfRate.findFirst({ where: { companyId: scope.companyId, state: parsed.data.state, effectiveFrom: parsed.data.effectiveFrom } });
+  if (clash) return NextResponse.json({ error: 'An LWF rate for this state already starts on this date' }, { status: 409 });
+
   const record = await prisma.lwfRate.create({
     data: { ...parsed.data, companyId: scope.companyId },
   });

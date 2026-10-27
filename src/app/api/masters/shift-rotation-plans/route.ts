@@ -47,7 +47,8 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.shiftRotationPlan.findUnique({ where: { code: parsed.data.code } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  // A soft-deleted row still holds its code (the column is unique), so it blocks reuse too.
+  if (existing) return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
 
   const { shiftMasterIds, ...planData } = parsed.data;
   const record = await prisma.$transaction(async (tx) => {

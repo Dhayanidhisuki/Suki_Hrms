@@ -48,9 +48,10 @@ export async function PUT(
   const existing = await prisma.department.findFirst({
     where: { code: parsed.data.code, NOT: { id: parseInt(id) } },
   });
-  if (existing && existing.deletedAt === null) {
+  // A soft-deleted row still holds its code (the column is unique), so it blocks reuse too.
+  if (existing) {
     return NextResponse.json(
-      { error: 'Code already exists' },
+      { error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' },
       { status: 409 }
     );
   }

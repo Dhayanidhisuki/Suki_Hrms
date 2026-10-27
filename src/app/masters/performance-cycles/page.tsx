@@ -35,7 +35,8 @@ interface Cycle {
 const STATUS_TONE = { DRAFT: 'neutral', ACTIVE: 'success', CLOSED: 'danger' } as const;
 
 const fields: FieldDef[] = [
-  { name: 'code', label: 'Cycle Code', type: 'text', required: true, maxLength: 30, placeholder: 'e.g. FY2026-27' },
+  // Code is assigned by the server on save (PC001…) — the form shows it read-only on Edit only.
+  { name: 'code', label: 'Cycle Code', type: 'text', disabled: true, helpText: 'Generated automatically' },
   { name: 'name', label: 'Cycle Name', type: 'text', required: true, placeholder: 'e.g. FY 2026–27 Annual Performance Review' },
   {
     name: 'cycleType', label: 'Cycle Type', type: 'select', required: true, defaultValue: 'ANNUAL',
@@ -190,7 +191,7 @@ export default function PerformanceCyclesPage() {
       </SectionCard>
       <FormModal
         title={editingId ? 'Edit Cycle' : 'Add Cycle'}
-        fields={fields}
+        fields={editingId ? fields : fields.filter((f) => f.name !== 'code')}
         initialValues={initialValues}
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

@@ -29,6 +29,7 @@ export default function Page() {
       title="Recruitment Status"
       subtitle="The controlled status lifecycle a candidate moves through."
       noun="Status"
+      autoCode="statusCode"
       apiPath="/api/masters/recruitment-status"
       fields={fields}
       columns={columns}

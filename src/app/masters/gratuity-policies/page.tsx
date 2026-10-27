@@ -3,8 +3,7 @@
 import SlabPage from '@/components/SlabPage';
 import type { Column, FieldDef } from '@/components/ui';
 
-const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. GRAT-2026' },
+const baseFields: FieldDef[] = [
   { name: 'policyName', label: 'Policy Name', type: 'text', required: true, placeholder: 'e.g. Standard Gratuity Policy' },
   { name: 'multiplierNumerator', label: 'Multiplier Numerator', type: 'number', required: true, step: '0.01', min: 0, defaultValue: 15, helpText: 'e.g. 15 in the 15/26 formula' },
   { name: 'multiplierDenominator', label: 'Multiplier Denominator', type: 'number', required: true, step: '0.01', min: 0, defaultValue: 26, helpText: 'e.g. 26 in the 15/26 formula' },
@@ -13,6 +12,12 @@ const fields: FieldDef[] = [
   { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },
   { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active' },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
+];
+
+// Code is assigned by the server on save (GRT001, GRT002…) — not asked for on Add, shown read-only on Edit.
+const fields = (isEditing: boolean): FieldDef[] => [
+  ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+  ...baseFields,
 ];
 
 interface GratuityPolicyRow {

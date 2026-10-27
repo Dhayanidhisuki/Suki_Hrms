@@ -28,7 +28,8 @@ export async function PUT(
   if (!parsed.data.code) return NextResponse.json({ error: 'code is required' }, { status: 400 });
 
   const existing = await prisma.leaveMaster.findFirst({ where: { code: parsed.data.code, NOT: { id: parseInt(id), deletedAt: null } } });
-  if (existing && existing.deletedAt === null) return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  // A soft-deleted row still holds its code (the column is unique), so it blocks reuse too.
+  if (existing) return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
 
   const nameConflict = await prisma.leaveMaster.findFirst({ where: { name: parsed.data.name, deletedAt: null, NOT: { id: parseInt(id) } } });
   if (nameConflict) return NextResponse.json({ error: 'A leave type with this name already exists' }, { status: 409 });

@@ -8,7 +8,23 @@ import type { IconName } from "./NavIcons";
  * resolves to the placeholder screen until its module is built.
  */
 
+/** One page inside a combined sidebar link (see NavLeaf.tabs). */
+export type NavTab = {
+  label: string;
+  /** Compact tab text; falls back to `label`. */
+  short?: string;
+  href: string;
+  /** Match only this exact path, not pages below it (e.g. /employees, not /employees/123). */
+  exact?: boolean;
+};
+
 export type NavLeaf = {
+  /**
+   * One sidebar link over several existing pages: the link opens the first
+   * tab, and the Masters layout shows these as a tab strip on each page.
+   * Sidebar highlighting and search treat every tab href as this link.
+   */
+  tabs?: NavTab[];
   /** Full BRD name. Used for page titles, breadcrumbs and search results. */
   label: string;
   /** Compact name shown in the sidebar rail. Falls back to `label`. */
@@ -116,7 +132,7 @@ export const navigation: NavModule[] = [
           { label: "Employee Dashboard", href: "/ess/dashboard", ready: true },
           { label: "My Team", href: "/ess/team", ready: true, managerOnly: true },
           { label: "Announcements", href: "/ess/announcements", ready: true },
-          { label: "Chat", href: "/ess/chat", ready: true },
+          // Chat opens from the Topbar icon as a side panel, not from the rail.
         ],
       },
     ],
@@ -127,149 +143,174 @@ export const navigation: NavModule[] = [
     key: "masters",
     icon: "masters",
     href: "/masters",
+    // Regrouped 2026-10-26 (approved proposal, artifact "Masters Menu
+    // Restructure"): 71 links in 11 groups → 30 links in 8 groups. A leaf
+    // with `tabs` is one sidebar link over several existing pages — it opens
+    // the first tab's page, and src/app/masters/layout.tsx shows the tab
+    // strip on each of them. No page, route or API moved: every href below
+    // is the page's original URL.
+    //
+    // Off the menu (pages, APIs and data kept; nothing reads their tables):
+    // Income Tax Slabs (TDS uses TDS Slabs), Attendance Policy (saved but
+    // never applied), Designation Levels (duplicates Levels), Interview
+    // Criteria (scoring uses Score & Weightage), Appointment Templates,
+    // Internship Policy. Re-add a line here to bring one back.
+    //
+    // Gate Locations stays off the menu (removed 2026-10-07) — the Visitor
+    // gate-scan dropdown (src/components/visitor/GateScanBox.tsx) still reads
+    // its API. Business Unit / Location (Employee Master BRD §5) stay out
+    // because Unit already serves that role (2026-09-15).
     groups: [
       {
         label: "Organization",
         items: [
-          { label: "Departments", href: "/masters/departments", ready: true },
-          { label: "Sub Departments", href: "/masters/sub-departments", ready: true },
-          { label: "Branch / Unit", href: "/masters/units", ready: true },
-          { label: "Site Master", href: "/masters/sites", ready: true },
-          // Gate Locations removed from Masters nav 2026-10-07 (unused empty
-          // master per admin) — the API route and page still exist because
-          // the Visitor module's gate-scan dropdown
-          // (src/components/visitor/GateScanBox.tsx) still reads from it.
-          // Employee Master BRD §5 also defines Business Unit and Location,
-          // but Unit already serves that role in this app — kept out of the
-          // menu to avoid two masters for the same concept (2026-09-15).
-          { label: "Cost Centres", href: "/masters/cost-centres", ready: true },
-          { label: "Projects", href: "/masters/projects", ready: true },
-          // Reporting Structure is now a real module (org chart, manager
-          // approval stages, bulk reassign) — see /masters/reporting-structure.
+          { label: "Departments", href: "/masters/departments", ready: true, tabs: [
+            { label: "Departments", href: "/masters/departments" },
+            { label: "Sub Departments", href: "/masters/sub-departments" },
+          ] },
+          { label: "Units & Sites", href: "/masters/units", ready: true, tabs: [
+            { label: "Branch / Unit", href: "/masters/units" },
+            { label: "Site Master", short: "Sites", href: "/masters/sites" },
+          ] },
+          { label: "Cost Centres & Projects", href: "/masters/cost-centres", ready: true, tabs: [
+            { label: "Cost Centres", href: "/masters/cost-centres" },
+            { label: "Projects", href: "/masters/projects" },
+          ] },
+          // Reporting Structure is a real module (org chart, manager approval
+          // stages, bulk reassign) — see /masters/reporting-structure.
           { label: "Reporting Structure", short: "Reporting", href: "/masters/reporting-structure", ready: true },
         ],
       },
       {
-        label: "Employee",
+        label: "Employee & Job",
         items: [
-          { label: "Employee Types", href: "/masters/employee-types", ready: true },
-          { label: "Employee Categories", href: "/masters/categories", ready: true },
+          { label: "Employee Types & Categories", href: "/masters/employee-types", ready: true, tabs: [
+            { label: "Employee Types", href: "/masters/employee-types" },
+            { label: "Employee Categories", href: "/masters/categories" },
+            { label: "Employee ID", href: "/masters/employee-id-config" },
+          ] },
+          // Designation -> Grade -> Level is a real dependency chain (a Grade
+          // sits under a Designation, migration 000022).
+          { label: "Designation · Grade · Level", href: "/masters/designations", ready: true, tabs: [
+            { label: "Designations", href: "/masters/designations" },
+            { label: "Grades", href: "/masters/grades" },
+            { label: "Levels", href: "/masters/levels" },
+          ] },
+          { label: "JD Master", href: "/masters/jd-master", ready: true },
+          { label: "Asset Masters", href: "/masters/asset-masters", ready: true },
         ],
       },
       {
-        // Designation -> Grade -> Level is a real dependency chain (a Grade
-        // sits under a Designation, migration 000022) — its own group so it
-        // reads top-to-bottom instead of sitting flat among unrelated
-        // Employee items. Split back into separate sidebar entries
-        // (2026-09-21) — each goes straight to its own page instead of a
-        // shared tab strip.
-        label: "Designation",
+        label: "Time & Attendance",
         items: [
-          { label: "Designations", href: "/masters/designations", ready: true },
-          { label: "Grades", href: "/masters/grades", ready: true },
-          { label: "Levels", href: "/masters/levels", ready: true },
-        ],
-      },
-      {
-        label: "Workforce",
-        items: [
-          { label: "Shift Master", href: "/masters/shift-masters", ready: true },
-          { label: "Shift Rotation Plans", href: "/masters/shift-rotation-plans", ready: true },
-          { label: "OT Plans", href: "/masters/ot-plans", ready: true },
-          { label: "OT Incentive Slabs", href: "/masters/ot-incentive-slabs", ready: true },
+          { label: "Shifts", href: "/masters/shift-masters", ready: true, tabs: [
+            { label: "Shift Master", href: "/masters/shift-masters" },
+            { label: "Shift Rotation Plans", short: "Rotation Plans", href: "/masters/shift-rotation-plans" },
+          ] },
+          { label: "Overtime", href: "/masters/ot-plans", ready: true, tabs: [
+            { label: "OT Plans", href: "/masters/ot-plans" },
+            { label: "OT Incentive Slabs", href: "/masters/ot-incentive-slabs" },
+          ] },
           { label: "Leave Master", href: "/masters/leave-masters", ready: true },
           { label: "Holiday Master", href: "/masters/holidays", ready: true },
-          { label: "Attendance Policy", href: "/masters/attendance-policy", ready: true },
-          { label: "Comp-Off Policy", href: "/masters/comp-off-policy", ready: true },
-          { label: "Mis-Punch Policy", href: "/masters/mispunch-policy", ready: true },
+          { label: "Attendance Rules", href: "/masters/comp-off-policy", ready: true, tabs: [
+            { label: "Comp-Off Policy", href: "/masters/comp-off-policy" },
+            { label: "Mis-Punch Policy", href: "/masters/mispunch-policy" },
+          ] },
         ],
       },
       {
-        label: "Payroll & Statutory",
+        label: "Payroll",
         items: [
+          { label: "Pay Components", href: "/masters/salary-components", ready: true, tabs: [
+            { label: "Salary Components", href: "/masters/salary-components" },
+            { label: "Benefit Components", href: "/masters/benefit-rates" },
+            { label: "Common Logic", href: "/masters/common-logic" },
+          ] },
+          { label: "Bonus", href: "/masters/bonus-rates", ready: true, tabs: [
+            { label: "Bonus Rates", href: "/masters/bonus-rates" },
+            { label: "Attendance Bonus Config", short: "Attendance Bonus", href: "/masters/attendance-bonus-config" },
+          ] },
           { label: "Loan Types", href: "/masters/loan-types", ready: true },
-          { label: "Deduction Rates", href: "/masters/deduction-rates", ready: true },
-          { label: "TDS Slabs", href: "/masters/tds-slabs", ready: true },
-          { label: "TDS Regime Config", href: "/masters/tds-regime-config", ready: true },
-          { label: "Professional Tax Slabs", short: "PT Slabs", href: "/masters/professional-tax-slabs", ready: true },
-          { label: "State PT Configs", href: "/masters/state-pt-configs", ready: true },
-          { label: "Income Tax Slabs", href: "/masters/income-tax-slabs", ready: true },
-          { label: "Salary Components", href: "/masters/salary-components", ready: true },
-          { label: "Benefit Components", href: "/masters/benefit-rates", ready: true },
-          { label: "Bonus Rates", href: "/masters/bonus-rates", ready: true },
-          { label: "Attendance Bonus Config", short: "Att Bonus", href: "/masters/attendance-bonus-config", ready: true },
-          { label: "Gratuity Policies", href: "/masters/gratuity-policies", ready: true },
-          { label: "Leave Encashment Config", href: "/masters/leave-encashment-config", ready: true },
-          { label: "Full & Final Config", href: "/masters/full-and-final-config", ready: true },
-          { label: "LWF Rates", href: "/masters/lwf-rates", ready: true },
-          { label: "LOM Config", href: "/masters/lom-config", ready: true },
-          { label: "Approval Chain Configuration", short: "Approval Chain", href: "/masters/approval-chain", ready: true },
-          { label: "Rounding Config", href: "/masters/rounding-config", ready: true },
-          { label: "Payroll Validation Config", short: "Validation", href: "/masters/payroll-validation-config", ready: true },
-          { label: "Payroll Workflow Config", short: "Workflow", href: "/masters/payroll-workflow-config", ready: true },
-          { label: "Payroll Display Config", short: "Display", href: "/masters/payroll-display-config", ready: true },
           { label: "Bank File Templates", href: "/masters/bank-file-templates", ready: true },
-          { label: "Common Logic", href: "/masters/common-logic", ready: true },
-        ],
-      },
-      // Recruitment masters — BRD v6.4 §11/§12/§13. The nav model supports
-      // only Group > Item, so the approved "HR Masters sub-groups" render as
-      // these four sibling groups, followed by the existing HR Masters group.
-      {
-        label: "Interview Config",
-        items: [
-          { label: "Interview Process", short: "Process", href: "/masters/interview-process", ready: true },
-          { label: "Interview Types", short: "Types", href: "/masters/interview-types", ready: true },
-          { label: "Interview Criteria", short: "Criteria", href: "/masters/interview-criteria", ready: true },
-          { label: "Score & Weightage", short: "Scoring", href: "/masters/interview-scores", ready: true },
-          { label: "Interview Panel", short: "Panel", href: "/masters/interview-panel", ready: true },
+          { label: "Payroll Settings", href: "/masters/lom-config", ready: true, tabs: [
+            { label: "LOM Config", short: "LOM", href: "/masters/lom-config" },
+            { label: "Rounding Config", short: "Rounding", href: "/masters/rounding-config" },
+            { label: "Payroll Validation Config", short: "Validation", href: "/masters/payroll-validation-config" },
+            { label: "Payroll Workflow Config", short: "Workflow", href: "/masters/payroll-workflow-config" },
+            { label: "Payroll Display Config", short: "Display", href: "/masters/payroll-display-config" },
+          ] },
         ],
       },
       {
-        label: "Recruitment Setup",
+        label: "Statutory & Tax",
         items: [
-          { label: "Recruitment Status", short: "Status", href: "/masters/recruitment-status", ready: true },
-          { label: "Document Types", short: "Doc Types", href: "/masters/document-types", ready: true },
-          { label: "BGV Steps", short: "BGV", href: "/masters/bgv-steps", ready: true },
-          { label: "SLA Config", short: "SLA", href: "/masters/sla-config", ready: true },
-          { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master", ready: true },
-          { label: "Other Joining Doc Types", short: "Other Docs", href: "/masters/other-joining-doc-types", ready: true },
-          { label: "Designation Levels", short: "Desig. Levels", href: "/masters/designation-levels", ready: true },
-          { label: "Employee ID Config", short: "Emp ID", href: "/masters/employee-id-config", ready: true },
+          { label: "Statutory Rates", href: "/masters/pf-rates", ready: true, tabs: [
+            { label: "PF Rates", short: "PF", href: "/masters/pf-rates" },
+            { label: "ESI Rates", short: "ESI", href: "/masters/esi-rates" },
+            { label: "LWF Rates", short: "LWF", href: "/masters/lwf-rates" },
+            { label: "Deduction Rates", href: "/masters/deduction-rates" },
+          ] },
+          { label: "Professional Tax", href: "/masters/professional-tax-slabs", ready: true, tabs: [
+            { label: "Professional Tax Slabs", short: "PT Slabs", href: "/masters/professional-tax-slabs" },
+            { label: "State PT Configs", href: "/masters/state-pt-configs" },
+          ] },
+          { label: "Income Tax (TDS)", href: "/masters/tds-slabs", ready: true, tabs: [
+            { label: "TDS Slabs", href: "/masters/tds-slabs" },
+            { label: "TDS Regime Config", href: "/masters/tds-regime-config" },
+          ] },
+          { label: "Exit & Settlement", href: "/masters/gratuity-policies", ready: true, tabs: [
+            { label: "Gratuity Policies", short: "Gratuity", href: "/masters/gratuity-policies" },
+            { label: "Leave Encashment Config", short: "Leave Encashment", href: "/masters/leave-encashment-config" },
+            { label: "Full & Final Config", short: "Full & Final", href: "/masters/full-and-final-config" },
+          ] },
         ],
       },
       {
-        label: "Templates",
+        // Recruitment masters — BRD v6.4 §11/§12/§13.
+        label: "Recruitment",
         items: [
-          { label: "Email Templates", short: "Email", href: "/masters/email-templates", ready: true },
-          { label: "Offer Letter Templates", short: "Offer Letter", href: "/masters/offer-templates", ready: true },
-          { label: "Appointment Templates", short: "Appointment", href: "/masters/appointment-templates", ready: true },
-          { label: "Internship Policy", short: "Internship", href: "/masters/internship-policies", ready: true },
+          { label: "Status & SLA", href: "/masters/recruitment-status", ready: true, tabs: [
+            { label: "Recruitment Status", href: "/masters/recruitment-status" },
+            { label: "SLA Config", href: "/masters/sla-config" },
+            { label: "Sourcing Channels", short: "Sourcing", href: "/masters/sourcing-channels" },
+          ] },
+          { label: "Interview Setup", href: "/masters/interview-process", ready: true, tabs: [
+            { label: "Interview Process", short: "Process", href: "/masters/interview-process" },
+            { label: "Interview Types", short: "Types", href: "/masters/interview-types" },
+            { label: "Score & Weightage", href: "/masters/interview-scores" },
+            { label: "Interview Panel", short: "Panel", href: "/masters/interview-panel" },
+          ] },
+          { label: "Joining Documents", href: "/masters/document-types", ready: true, tabs: [
+            { label: "Document Types", href: "/masters/document-types" },
+            { label: "Other Joining Doc Types", short: "Other Joining Docs", href: "/masters/other-joining-doc-types" },
+            { label: "Checklist Master", short: "Checklist", href: "/masters/checklist-master" },
+            { label: "BGV Steps", href: "/masters/bgv-steps" },
+          ] },
+          { label: "Recruitment Templates", href: "/masters/email-templates", ready: true, tabs: [
+            { label: "Email Templates", short: "Email", href: "/masters/email-templates" },
+            { label: "Offer Letter Templates", short: "Offer Letter", href: "/masters/offer-templates" },
+          ] },
         ],
       },
       {
-        label: "Approval Config",
+        label: "Performance",
         items: [
-          { label: "Recruitment Approval Matrix", short: "Recruit. Matrix", href: "/masters/recruitment-approval", ready: true },
-          { label: "Joining Approval Matrix", short: "Joining Matrix", href: "/masters/joining-approval", ready: true },
+          { label: "Performance Setup", href: "/masters/performance-cycles", ready: true, tabs: [
+            { label: "Performance Cycles", href: "/masters/performance-cycles" },
+            { label: "KRA Master", short: "KRA", href: "/masters/kra" },
+            { label: "KPI Master", short: "KPI", href: "/masters/kpi" },
+          ] },
         ],
       },
       {
-        label: "HR Masters",
+        label: "Workflow & System",
         items: [
-          { label: "JD Master", href: "/masters/jd-master", ready: true },
-          { label: "Performance Cycles", href: "/masters/performance-cycles", ready: true },
-          { label: "KRA Master", href: "/masters/kra", ready: true },
-          { label: "KPI Master", href: "/masters/kpi", ready: true },
-        ],
-      },
-      {
-        // Not in the BRD sidebar list, but these pages already exist and work.
-        label: "System",
-        items: [
-          { label: "ESI Rates", href: "/masters/esi-rates", ready: true },
-          { label: "PF Rates", href: "/masters/pf-rates", ready: true },
-          { label: "Asset Masters", href: "/masters/asset-masters", ready: true },
+          { label: "Approval Workflows", href: "/masters/approval-chain", ready: true, tabs: [
+            { label: "Approval Chain Configuration", short: "Approval Chain", href: "/masters/approval-chain" },
+            { label: "Recruitment Approval Matrix", short: "Recruitment Matrix", href: "/masters/recruitment-approval" },
+            { label: "Joining Approval Matrix", short: "Joining Matrix", href: "/masters/joining-approval" },
+          ] },
           { label: "Dropdown Master", href: "/masters/dropdown-master", ready: true },
         ],
       },
@@ -314,47 +355,75 @@ export const navigation: NavModule[] = [
     key: "employees",
     icon: "employee",
     href: "/employees",
+    // Regrouped 2026-10-27 (approved proposal, artifact "Employees Menu
+    // Restructure"): 22 links → 9. Each lifecycle action sits with its own
+    // letter as tabs; src/app/employees/layout.tsx shows the tab strip. No
+    // page, route or API moved: every href below is the page's original URL.
+    // Nothing is off the menu — every page is in use.
     groups: [
       {
         label: "Profile",
         items: [
-          { label: "Employee Master", href: "/employees", ready: true },
-          { label: "Employee Activity", href: "/employees/activity", ready: true },
+          // `exact`: /employees/123, /employees/new and /employees/bulk-upload
+          // sit under /employees but are not this link's tabs.
+          { label: "Employees", href: "/employees", ready: true, tabs: [
+            { label: "Employee Master", href: "/employees", exact: true },
+            { label: "Employee Activity", href: "/employees/activity" },
+          ] },
         ],
       },
       {
         label: "Lifecycle",
         items: [
-          { label: "Confirmation", href: "/employees/lifecycle/confirmation", ready: true },
-          { label: "Transfer", href: "/employees/lifecycle/transfer", ready: true },
-          { label: "Promotion", href: "/employees/lifecycle/promotion", ready: true },
-          { label: "Designation Change", href: "/employees/lifecycle/designation-change", ready: true },
-          { label: "Increment", href: "/employees/lifecycle/increment", ready: true },
+          { label: "Confirmation", href: "/employees/lifecycle/confirmation", ready: true, tabs: [
+            { label: "Confirmation", href: "/employees/lifecycle/confirmation" },
+            { label: "Confirmation Letter", href: "/employees/letters/confirmation-letter" },
+          ] },
+          { label: "Transfer", href: "/employees/lifecycle/transfer", ready: true, tabs: [
+            { label: "Transfer", href: "/employees/lifecycle/transfer" },
+            { label: "Internal Transfer Letter", href: "/employees/letters/internal-transfer-letter" },
+          ] },
+          // Promotion and Designation Change change the same job fields
+          // through the same approval; only the recorded reason differs.
+          { label: "Promotion & Designation", href: "/employees/lifecycle/promotion", ready: true, tabs: [
+            { label: "Promotion", href: "/employees/lifecycle/promotion" },
+            { label: "Designation Change", href: "/employees/lifecycle/designation-change" },
+            { label: "Promotion Letter", href: "/employees/letters/promotion-letter" },
+            { label: "Designation Change Letter", href: "/employees/letters/designation-change-letter" },
+          ] },
+          // Increment is a read-only view of Payroll > Salary Revision.
+          { label: "Increment", href: "/employees/lifecycle/increment", ready: true, tabs: [
+            { label: "Increment", href: "/employees/lifecycle/increment" },
+            { label: "Increment Letter", href: "/employees/letters/increment-letter" },
+          ] },
         ],
       },
       {
         label: "Letters & Certificates",
         items: [
-          { label: "Service Letter", href: "/employees/letters/service-letter", ready: true },
-          { label: "Bonafide Certificate", href: "/employees/letters/bonafide-certificate", ready: true },
-          { label: "Warning Letter", href: "/employees/letters/warning-letter", ready: true },
-          { label: "Show Cause Notice", href: "/employees/letters/show-cause-notice", ready: true },
-          { label: "Confirmation Letter", href: "/employees/letters/confirmation-letter", ready: true },
-          { label: "Promotion Letter", href: "/employees/letters/promotion-letter", ready: true },
-          { label: "Designation Change Letter", href: "/employees/letters/designation-change-letter", ready: true },
-          { label: "Internal Transfer Letter", href: "/employees/letters/internal-transfer-letter", ready: true },
-          { label: "Internship Acceptance", href: "/employees/letters/internship-acceptance", ready: true },
-          { label: "Internship Completion", href: "/employees/letters/internship-completion", ready: true },
-          { label: "Increment Letter", href: "/employees/letters/increment-letter", ready: true },
+          { label: "Certificates", href: "/employees/letters/service-letter", ready: true, tabs: [
+            { label: "Service Letter", href: "/employees/letters/service-letter" },
+            { label: "Bonafide Certificate", href: "/employees/letters/bonafide-certificate" },
+          ] },
+          { label: "Disciplinary", href: "/employees/letters/warning-letter", ready: true, tabs: [
+            { label: "Warning Letter", href: "/employees/letters/warning-letter" },
+            { label: "Show Cause Notice", href: "/employees/letters/show-cause-notice" },
+          ] },
+          { label: "Internship", href: "/employees/letters/internship-acceptance", ready: true, tabs: [
+            { label: "Internship Acceptance", href: "/employees/letters/internship-acceptance" },
+            { label: "Internship Completion", href: "/employees/letters/internship-completion" },
+          ] },
         ],
       },
       {
         label: "Separation",
         items: [
-          { label: "Exit Form", href: "/employees/separation/exit-form", ready: true },
-          { label: "Exit Interview Details", short: "Exit Interview", href: "/employees/separation/exit-interview", ready: true },
-          { label: "No Due Form", href: "/employees/separation/no-due-form", ready: true },
-          { label: "Relieving Letter", href: "/employees/separation/relieving-letter", ready: true },
+          { label: "Exit & Separation", href: "/employees/separation/exit-form", ready: true, tabs: [
+            { label: "Exit Form", href: "/employees/separation/exit-form" },
+            { label: "Exit Interview Details", short: "Exit Interview", href: "/employees/separation/exit-interview" },
+            { label: "No Due Form", href: "/employees/separation/no-due-form" },
+            { label: "Relieving Letter", href: "/employees/separation/relieving-letter" },
+          ] },
         ],
       },
     ],
@@ -937,9 +1006,22 @@ export const navigation: NavModule[] = [
 ];
 
 /** Flat list of every leaf route, used by search and the placeholder screen. */
-export const allNavLeaves: (NavLeaf & { module: string; group: string })[] =
+/**
+ * A combined link (one with `tabs`) as one leaf per tab page, so search and
+ * route lookups still find "PF Rates" or "Sub Departments" by name. `parent`
+ * is the combined link's label. Plain leaves pass through unchanged.
+ */
+export function expandTabs(item: NavLeaf): (NavLeaf & { parent?: string })[] {
+  if (!item.tabs?.length) return [item];
+  return item.tabs.map((tab) => ({ ...item, label: tab.label, short: tab.short, href: tab.href, tabs: undefined, parent: item.label }));
+}
+
+/** Hrefs a leaf answers for: its own, plus every tab page of a combined link. */
+export const leafHrefs = (item: NavLeaf): string[] => (item.tabs?.length ? item.tabs.map((t) => t.href) : [item.href]);
+
+export const allNavLeaves: (NavLeaf & { module: string; group: string; parent?: string })[] =
   navigation.flatMap((mod) =>
     mod.groups.flatMap((group) =>
-      group.items.map((item) => ({ ...item, module: mod.label, group: group.label })),
+      group.items.flatMap((item) => expandTabs(item).map((leaf) => ({ ...leaf, module: mod.label, group: group.label }))),
     ),
   );

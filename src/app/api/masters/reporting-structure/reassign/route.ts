@@ -10,9 +10,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { checkMasterPermission } from '@/lib/rbac-masters';
 import { reassignAllReports } from '@/lib/reportingManager';
 
 export async function POST(request: NextRequest) {
+  const permErr = await checkMasterPermission(request);
+  if (permErr) return permErr;
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
   const { companyId } = scope;

@@ -460,7 +460,7 @@ export default function LeaveMastersPage() {
     <div className="space-y-4">
       <MasterGroupTabs groupLabel="Workforce" />
       <PageHeader
-        eyebrow="Masters · Workforce"
+        eyebrow="Masters · Time & Attendance"
         title="Leave Masters"
         description="The leave types employees can be credited and can apply for — how each accrues, and whether unused balance carries forward."
         actions={<Button variant="primary" onClick={handleAdd}>+ Add Leave Master</Button>}

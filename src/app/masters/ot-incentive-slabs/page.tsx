@@ -4,8 +4,7 @@ import SlabPage from '@/components/SlabPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import type { Column, FieldDef } from '@/components/ui';
 
-const fields: FieldDef[] = [
-  { name: 'code', label: 'Code', type: 'text', required: true, placeholder: 'e.g. OT-SLAB-1' },
+const baseFields: FieldDef[] = [
   { name: 'name', label: 'Slab Name', type: 'text', required: true, placeholder: 'e.g. 0-25 hours' },
   { name: 'minOtHours', label: 'Min OT Hours', type: 'number', required: true, step: '0.01', min: 0, helpText: 'Lower bound (inclusive)' },
   { name: 'maxOtHours', label: 'Max OT Hours', type: 'number', step: '0.01', min: 0, helpText: 'Upper bound (exclusive, blank = no upper limit)' },
@@ -14,6 +13,12 @@ const fields: FieldDef[] = [
   { name: 'effectiveFrom', label: 'Effective From', type: 'date', required: true },
   { name: 'effectiveTo', label: 'Effective To', type: 'date', helpText: 'Leave blank for currently active' },
   { name: 'isActive', label: 'Active', type: 'checkbox', defaultValue: true },
+];
+
+// Code is assigned by the server on save (OTS001, OTS002…) — not asked for on Add, shown read-only on Edit.
+const fields = (isEditing: boolean): FieldDef[] => [
+  ...(isEditing ? [{ name: 'code', label: 'Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
+  ...baseFields,
 ];
 
 interface OTIncentiveSlabRow {

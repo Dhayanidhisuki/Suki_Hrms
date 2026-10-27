@@ -22,7 +22,10 @@ export async function PUT(
   const permErr = await checkMasterPermission(request);
   if (permErr) return permErr;
   const { id } = await params;
-  const parsed = tdsSlabSchema.safeParse(await request.json());
+  // Code is fixed once created — keep the stored one whatever the client sends.
+  const stored = await prisma.tDSSlab.findFirst({ where: { id: parseInt(id) }, select: { code: true } });
+  const incoming = await request.json();
+  const parsed = tdsSlabSchema.safeParse(incoming && stored ? { ...incoming, code: stored.code } : incoming);
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
 
   const existing = await prisma.tDSSlab.findFirst({ where: { code: parsed.data.code, NOT: { id: parseInt(id) } } });

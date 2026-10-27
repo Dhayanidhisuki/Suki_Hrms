@@ -21,14 +21,34 @@ const MESSAGE_POLL_MS = 4000;
 const LIST_POLL_MS = 10000;
 const EDIT_WINDOW_MS = 5 * 60 * 1000;
 
-export default function ChatPage() {
+/**
+ * `page` is the /ess/chat route (selection in the URL so notification links
+ * open a thread). `panel` is the Topbar side panel: selection is local so the
+ * page underneath keeps its URL, and it shows one pane at a time unless
+ * `expanded` gives it room for both.
+ */
+export default function ChatPage({ variant = 'page', expanded = false, openRequest = null }: {
+  variant?: 'page' | 'panel';
+  expanded?: boolean;
+  /** Panel only: open this conversation (a chat popup was clicked). `seq` makes a repeat click on the same chat count. */
+  openRequest?: { groupId: number; seq: number } | null;
+} = {}) {
   const toast = useToast();
   const { confirm } = useConfirm();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const selectedId = Number(params.get('g')) || null;
-  const select = useCallback((id: number | null) => router.replace(id ? `${pathname}?g=${id}` : pathname, { scroll: false }), [router, pathname]);
+  const isPanel = variant === 'panel';
+  const [panelSelectedId, setPanelSelectedId] = useState<number | null>(openRequest?.groupId ?? null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- following an outside request, not derived state
+    if (openRequest) setPanelSelectedId(openRequest.groupId);
+  }, [openRequest]);
+  const selectedId = isPanel ? panelSelectedId : Number(params.get('g')) || null;
+  const select = useCallback((id: number | null) => {
+    if (isPanel) setPanelSelectedId(id);
+    else router.replace(id ? `${pathname}?g=${id}` : pathname, { scroll: false });
+  }, [isPanel, router, pathname]);
 
   const [me, setMe] = useState<ChatMe | null | undefined>(undefined);
   const [groups, setGroups] = useState<ChatGroupRow[] | null>(null);
@@ -67,29 +87,46 @@ export default function ChatPage() {
   if (me === null) {
     return (
       <div className="space-y-4">
-        <PageHeader eyebrow="Self Service" title="Chat" />
+        {!isPanel && <PageHeader eyebrow="Self Service" title="Chat" />}
         <EmptyState title="Chat is not available for this login" description="Chat works for company logins — sign in with your employee or HR account." />
       </div>
     );
   }
 
-  return (
-    <div className="space-y-4">
-      <PageHeader
-        eyebrow="Self Service"
-        title="Chat"
-        description="Team groups and direct messages. You only see the chats you are part of."
-        actions={
-          <>
-            <Button size="sm" variant="secondary" onClick={() => setNewDirect(true)}><MessageSquarePlus className="mr-1 h-4 w-4" />New message</Button>
-            {me.canCreateGroups && <Button size="sm" variant="primary" onClick={() => setNewGroup(true)}><Plus className="mr-1 h-4 w-4" />New group</Button>}
-          </>
-        }
-      />
+  const actions = (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setNewDirect(true)}><MessageSquarePlus className="mr-1 h-4 w-4" />New message</Button>
+      {me.canCreateGroups && <Button size="sm" variant="primary" onClick={() => setNewGroup(true)}><Plus className="mr-1 h-4 w-4" />New group</Button>}
+    </>
+  );
+  // Which pane shows: the page splits at lg+, the panel only when expanded —
+  // otherwise one pane at a time, phone style. Literal class names so
+  // Tailwind sees them.
+  const layout = !isPanel
+    ? { grid: 'lg:grid-cols-[320px_minmax(0,1fr)]', list: selectedId ? 'hidden lg:flex' : 'flex', conv: selectedId ? 'flex' : 'hidden lg:flex', back: 'lg:hidden' }
+    : expanded
+      ? { grid: 'grid-cols-[360px_minmax(0,1fr)]', list: 'flex', conv: 'flex', back: 'hidden' }
+      : { grid: '', list: selectedId ? 'hidden' : 'flex', conv: selectedId ? 'flex' : 'hidden', back: '' };
 
-      <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]" style={{ height: 'calc(100vh - 230px)', minHeight: 480 }}>
+  return (
+    <div className={isPanel ? 'flex h-full min-h-0 flex-col gap-3' : 'space-y-4'}>
+      {isPanel ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
+      ) : (
+        <PageHeader
+          eyebrow="Self Service"
+          title="Chat"
+          description="Team groups and direct messages. You only see the chats you are part of."
+          actions={actions}
+        />
+      )}
+
+      <div
+        className={`grid gap-4 ${layout.grid} ${isPanel ? 'min-h-0 flex-1' : ''}`}
+        style={isPanel ? undefined : { height: 'calc(100vh - 230px)', minHeight: 480 }}
+      >
         {/* Conversation list */}
-        <section className={`flex min-h-0 flex-col overflow-hidden rounded-2xl border ${selectedId ? 'hidden lg:flex' : 'flex'}`} style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <section className={`min-h-0 flex-col overflow-hidden rounded-2xl border ${layout.list}`} style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           <div className="border-b p-3" style={{ borderColor: 'var(--border-main)' }}>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -110,7 +147,7 @@ export default function ChatPage() {
         </section>
 
         {/* Conversation */}
-        <section className={`min-h-0 flex-col overflow-hidden rounded-2xl border ${selectedId ? 'flex' : 'hidden lg:flex'}`} style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+        <section className={`min-h-0 flex-col overflow-hidden rounded-2xl border ${layout.conv}`} style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
           {!selectedId ? (
             <div className="flex flex-1 items-center justify-center p-8">
               <EmptyState title="Pick a chat" description="Choose a group or a person on the left, or start a new one." />
@@ -121,6 +158,7 @@ export default function ChatPage() {
               groupId={selectedId}
               summary={selected}
               onBack={() => select(null)}
+              backClass={layout.back}
               onInfo={() => setInfo(true)}
               onActivity={loadGroups}
               confirm={confirm}
@@ -169,8 +207,8 @@ function GroupRow({ g, active, onClick }: { g: ChatGroupRow; active: boolean; on
 type ConfirmFn = ReturnType<typeof useConfirm>['confirm'];
 type ToastApi = ReturnType<typeof useToast>;
 
-function Conversation({ groupId, summary, onBack, onInfo, onActivity, confirm, toast }: {
-  groupId: number; summary: ChatGroupRow | null; onBack: () => void; onInfo: () => void; onActivity: () => void; confirm: ConfirmFn; toast: ToastApi;
+function Conversation({ groupId, summary, onBack, backClass, onInfo, onActivity, confirm, toast }: {
+  groupId: number; summary: ChatGroupRow | null; onBack: () => void; backClass: string; onInfo: () => void; onActivity: () => void; confirm: ConfirmFn; toast: ToastApi;
 }) {
   const [messages, setMessages] = useState<ChatMessageRow[] | null>(null);
   const [reads, setReads] = useState<{ userId: number; lastReadAt: string | null }[]>([]);
@@ -180,6 +218,9 @@ function Conversation({ groupId, summary, onBack, onInfo, onActivity, confirm, t
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState<{ id: number; body: string } | null>(null);
+  // The chat was deleted, or this login was removed from it (e.g. an old
+  // notification link) — show that plainly instead of an error toast.
+  const [gone, setGone] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const stickToBottom = useRef(true);
@@ -189,6 +230,7 @@ function Conversation({ groupId, summary, onBack, onInfo, onActivity, confirm, t
   // Initial page, then poll for newer messages.
   useEffect(() => {
     let cancelled = false;
+    let isGone = false;
     let lastId = 0;
     const first = async () => {
       try {
@@ -199,11 +241,14 @@ function Conversation({ groupId, summary, onBack, onInfo, onActivity, confirm, t
         requestAnimationFrame(scrollToBottom);
         onActivity();
       } catch (e) {
-        if (!cancelled) { setMessages([]); toast.error(e instanceof Error ? e.message : 'Could not load messages'); }
+        if (cancelled) return;
+        setMessages([]);
+        if (e instanceof Error && e.message === 'Not found') { isGone = true; setGone(true); }
+        else toast.error(e instanceof Error ? e.message : 'Could not load messages');
       }
     };
     const poll = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (isGone || document.visibilityState !== 'visible') return;
       try {
         const p = await api<MessagesPage>(`/api/chat/groups/${groupId}/messages?after=${lastId}`);
         if (cancelled) return;
@@ -301,10 +346,19 @@ function Conversation({ groupId, summary, onBack, onInfo, onActivity, confirm, t
   const isGroup = (summary?.kind ?? 'GROUP') === 'GROUP';
   const archived = !!summary?.isArchived;
 
+  if (gone) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
+        <EmptyState title="This chat is no longer available" description="It may have been deleted, or you are no longer a member." />
+        <Button size="sm" variant="secondary" onClick={onBack}><ArrowLeft className="mr-1 h-4 w-4" />Back to chats</Button>
+      </div>
+    );
+  }
+
   return (
     <>
       <header className="flex items-center gap-3 border-b px-3 py-2.5" style={{ borderColor: 'var(--border-main)' }}>
-        <button type="button" onClick={onBack} className="rounded-lg p-1.5 hover:bg-[var(--bg-hover)] lg:hidden" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
+        <button type="button" onClick={onBack} className={`rounded-lg p-1.5 hover:bg-[var(--bg-hover)] ${backClass}`} aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ backgroundColor: isGroup ? 'var(--primary)' : avatarColor(name) }}>
           {isGroup ? <Users className="h-4 w-4" /> : initials(name)}
         </span>

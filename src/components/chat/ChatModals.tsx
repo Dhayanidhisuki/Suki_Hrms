@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button, MultiSelect, OverlayModal, SearchableSelect, Spinner, StatusBadge, useConfirm, useToast } from '@/components/ui';
-import { Archive, ArchiveRestore, LogOut, UserMinus, UserPlus, Users } from 'lucide-react';
+import { Archive, ArchiveRestore, LogOut, Trash2, UserMinus, UserPlus, Users } from 'lucide-react';
 import { api, avatarColor, initials, jsonInit, type ChatGroupDetail, type ChatPersonOpt } from './chatApi';
 
 const inputClass =
@@ -230,6 +230,22 @@ export function GroupInfoModal({ groupId, open, onClose, onChanged, onLeft }: { 
     }
   };
 
+  const deleteGroup = async () => {
+    if (!detail) return;
+    if (!(await confirm({ title: 'Delete group', message: `Delete "${detail.name ?? 'this group'}" for everyone? All its messages and attachments are removed permanently. This cannot be undone.`, confirmLabel: 'Delete group', tone: 'danger' }))) return;
+    setBusy(true);
+    try {
+      await api(`/api/chat/groups/${groupId}`, { method: 'DELETE' });
+      toast.success('Group deleted');
+      onLeft();
+      onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not delete the group');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const isGroup = detail?.kind === 'GROUP';
   const canLeave = !!detail && isGroup && detail.isMember && detail.createdBy?.userId !== detail.myUserId && !detail.members.find((m) => m.userId === detail.myUserId)?.isHr;
 
@@ -244,6 +260,9 @@ export function GroupInfoModal({ groupId, open, onClose, onChanged, onLeft }: { 
           )}
           {canLeave && (
             <Button variant="ghost" size="sm" onClick={leave} disabled={busy}><LogOut className="mr-1 h-3.5 w-3.5" />Leave group</Button>
+          )}
+          {detail?.canDelete && isGroup && (
+            <Button variant="danger" size="sm" onClick={deleteGroup} disabled={busy}><Trash2 className="mr-1 h-3.5 w-3.5" />Delete group</Button>
           )}
         </div>
         <Button variant="secondary" onClick={onClose}>Close</Button>

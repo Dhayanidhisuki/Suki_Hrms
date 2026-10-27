@@ -107,7 +107,12 @@ export async function PUT(
   }
 
   const updated = await prisma.$transaction(async (tx) => {
-    await tx.employee.update({ where: { id: employeeId }, data: { userId: userId ?? null } });
+    // Only touch the login link when the caller sent userId: bulk upload PUTs a
+    // Job Profile without it, and treating that as "unlink" cut every
+    // re-uploaded employee off from their login. An explicit null still unlinks.
+    if (userId !== undefined) {
+      await tx.employee.update({ where: { id: employeeId }, data: { userId } });
+    }
     const job = await tx.jobInfo.update({ where: { id: currentJob.id }, data: jobInfoFields });
 
     await logActivity(tx, {

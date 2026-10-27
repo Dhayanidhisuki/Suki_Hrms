@@ -71,8 +71,9 @@ export async function POST(request: NextRequest) {
   const existing = await prisma.salaryComponent.findUnique({
     where: { companyId_code: { companyId: scope.companyId, code: parsed.data.code } },
   });
-  if (existing && existing.deletedAt === null) {
-    return NextResponse.json({ error: 'Code already exists' }, { status: 409 });
+  // A soft-deleted row still holds its code (unique per company), so it blocks reuse too.
+  if (existing) {
+    return NextResponse.json({ error: existing.deletedAt ? 'This code belongs to a deleted record — use a different code' : 'Code already exists' }, { status: 409 });
   }
 
   const { percentOfGross, ...componentData } = normalizeSalaryComponentFlags(parsed.data);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { nextSequentialCode } from '@/lib/master-code';
 import { buildPagination, parsePageRequest } from '@/lib/pagination';
 import { checkMasterPermission } from '@/lib/rbac-masters';
 import { getCompanyId } from '@/lib/companyScope';
@@ -53,7 +54,11 @@ export async function POST(request: NextRequest) {
     const scope = getCompanyId(request);
     if ('error' in scope) return scope.error;
 
-    const parsed = kpiSchema.safeParse(await request.json().catch(() => null));
+    // Code is server-generated (KPI001, KPI002…) — whatever the client sent is ignored.
+    const taken = await prisma.kpi.findMany({ where: { companyId: scope.companyId }, select: { code: true } });
+    const code = nextSequentialCode(taken.map((r) => r.code), 'KPI');
+    const incoming = await request.json().catch(() => null);
+    const parsed = kpiSchema.safeParse(incoming ? { ...incoming, code } : incoming);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }

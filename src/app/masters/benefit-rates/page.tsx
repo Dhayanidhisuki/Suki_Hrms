@@ -63,7 +63,8 @@ export default function BenefitRatesPage() {
 
   const fields: FieldDef[] = [
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: companyOptions },
-    { name: 'code', label: 'Benefit Code', type: 'text', required: true, placeholder: 'e.g. CANTEEN' },
+    // Code is assigned by the server on save (BEN001…) — not asked for on Add, shown read-only on Edit.
+    ...(editingId ? [{ name: 'code', label: 'Benefit Code', type: 'text', disabled: true, helpText: 'Generated automatically' } as FieldDef] : []),
     { name: 'name', label: 'Benefit Name', type: 'text', required: true, placeholder: 'e.g. Canteen Token' },
     {
       name: 'calcMode',
