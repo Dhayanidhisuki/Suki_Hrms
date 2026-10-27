@@ -41,10 +41,9 @@ export default function ModuleTabStrip({ moduleKey }: { moduleKey: string }) {
   if (!hit?.leaf.tabs) return null;
 
   return (
+    // No heading line of its own: each page already shows one ("Employees ·
+    // Profile"), and a second one above the tabs read as a doubled header.
     <nav aria-label={`${hit.leaf.label} pages`} className="mb-4">
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-        {hit.module} · {hit.group} · <span style={{ color: 'var(--primary)' }}>{hit.leaf.label}</span>
-      </p>
       <div className="flex flex-wrap items-center gap-1 border-b" style={{ borderColor: 'var(--border-main)' }}>
         {hit.leaf.tabs.map((tab) => {
           const active = isOn(pathname, tab);

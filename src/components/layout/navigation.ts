@@ -366,7 +366,7 @@ export const navigation: NavModule[] = [
         items: [
           // `exact`: /employees/123, /employees/new and /employees/bulk-upload
           // sit under /employees but are not this link's tabs.
-          { label: "Employees", href: "/employees", ready: true, tabs: [
+          { label: "Employee Master", href: "/employees", ready: true, tabs: [
             { label: "Employee Master", href: "/employees", exact: true },
             { label: "Employee Activity", href: "/employees/activity" },
           ] },
@@ -434,57 +434,70 @@ export const navigation: NavModule[] = [
     key: "workforce",
     icon: "workforce",
     href: "/workforce",
+    // Regrouped 2026-10-27 (approved proposal, artifact "Workforce Menu
+    // Restructure"): 19 links in 6 groups → 10 links in 5 groups. A leaf
+    // with `tabs` opens its first tab; src/app/workforce/layout.tsx shows the
+    // tab strip. No page, route or API moved: every href is the page's
+    // original URL.
+    //
+    // Off this menu (pages kept, every old link still works):
+    // OT Approval — the same page as Approval Center → OT Approval.
+    // Comp-Off Approval — re-exports the Comp-off Request screen; also in
+    // Approval Center. Shift Notifications — lists the signed-in user's own
+    // shift-change notices, so it suits self-service, not the HR menu (team
+    // to decide whether it moves to Services).
     groups: [
-      {
-        label: "Overview",
-        items: [
-          { label: "Attendance Overview", href: "/workforce/attendance/overview", ready: true },
-          { label: "Benefits Overview", href: "/workforce/benefits", ready: true },
-        ],
-      },
       {
         label: "Attendance",
         items: [
-          { label: "Daily Attendance", href: "/workforce/attendance/daily", ready: true },
-          { label: "Monthly Attendance", href: "/workforce/attendance/monthly", ready: true },
+          { label: "Attendance Overview", href: "/workforce/attendance/overview", ready: true },
           { label: "Biometric Integration", short: "Biometric", href: "/workforce/attendance/biometric", ready: true },
-          { label: "Time Office Final", href: "/workforce/attendance/time-office-final", ready: true },
-          { label: "Shift Plan", href: "/workforce/shift-plan", ready: true },
+          // Day by day, the month, then the final grid HR checks before payroll.
+          { label: "Daily & Monthly", href: "/workforce/attendance/daily", ready: true, tabs: [
+            { label: "Daily Attendance", href: "/workforce/attendance/daily" },
+            { label: "Monthly Attendance", href: "/workforce/attendance/monthly" },
+            { label: "Time Office Final", href: "/workforce/attendance/time-office-final" },
+          ] },
+        ],
+      },
+      {
+        label: "Shifts",
+        items: [
+          { label: "Shift Planning", href: "/workforce/shift-plan", ready: true, tabs: [
+            { label: "Shift Plan", href: "/workforce/shift-plan" },
+            { label: "Bulk Shift Upload", href: "/workforce/bulk-shift-upload" },
+          ] },
           { label: "Shift Change Request", short: "Shift Change", href: "/workforce/shift-change-request", ready: true },
-          { label: "Shift Notifications", short: "Notifications", href: "/workforce/shift-notifications", ready: true },
-          { label: "Bulk Shift Upload", short: "Bulk Upload", href: "/workforce/bulk-shift-upload", ready: true },
-          { label: "Comp-off Request", short: "Comp-off", href: "/workforce/comp-off-request", ready: true },
         ],
       },
       {
         label: "Leave",
         items: [
-          { label: "Leave Entry", href: "/workforce/leave/entry", ready: true },
-          { label: "Leave Approval", href: "/workforce/leave/approval", ready: true },
-          { label: "Leave History", href: "/workforce/leave/history", ready: true },
-        ],
-      },
-      {
-        label: "Overtime",
-        items: [
-          { label: "OT Approval", href: "/approvals/workforce/overtime", ready: true },
+          { label: "Leave", href: "/workforce/leave/entry", ready: true, tabs: [
+            { label: "Leave Entry", href: "/workforce/leave/entry" },
+            { label: "Leave Approval", href: "/workforce/leave/approval" },
+            { label: "Leave History", href: "/workforce/leave/history" },
+          ] },
         ],
       },
       {
         label: "Requests",
         items: [
-          { label: "Comp-Off Approval", href: "/workforce/comp-off-approval", ready: true },
+          // HR sees every claim here and approves the pending ones.
+          { label: "Comp-Off", href: "/workforce/comp-off-request", ready: true },
           { label: "Permission Policy & Usage", short: "Permission", href: "/workforce/permission", ready: true },
         ],
       },
       {
         label: "Benefits",
         items: [
-          // Benefit components themselves are configured in Masters → Benefit
-          // Components; the KPI card view lives under Overview above.
-          { label: "Performance Incentive", href: "/workforce/benefits/performance-incentive", hiddenForRole: "company-admin", ready: true },
+          // Benefit components themselves are configured in Masters → Pay Components.
+          { label: "Benefits Overview", href: "/workforce/benefits", ready: true },
           // HR enters here; the Company Admin approves from Approvals → Payroll, so it is hidden from that role.
-          { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/workforce/benefits/other-incentives", hiddenForRole: "company-admin", ready: true },
+          { label: "Incentives", href: "/workforce/benefits/performance-incentive", hiddenForRole: "company-admin", ready: true, tabs: [
+            { label: "Performance Incentive", href: "/workforce/benefits/performance-incentive" },
+            { label: "Double Machine & Other Incentives", short: "Other Incentives", href: "/workforce/benefits/other-incentives" },
+          ] },
         ],
       },
     ],

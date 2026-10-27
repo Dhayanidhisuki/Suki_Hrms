@@ -34,10 +34,11 @@ export default function MasterGroupTabs({ groupLabel, moduleLabel = 'Masters' }:
     return () => { cancelled = true; };
   }, []);
 
-  // Masters pages get their tabs from src/app/masters/layout.tsx since the
-  // 2026-10-26 regroup (tabs per combined link, not per sidebar group), so
-  // the per-page calls render nothing rather than a second strip.
-  if (moduleLabel === 'Masters') return null;
+  // Masters (2026-10-26) and Workforce (2026-10-27) pages get their tabs from
+  // their segment layout's ModuleTabStrip (tabs per combined link, not per
+  // sidebar group), so the per-page calls render nothing rather than a
+  // second strip.
+  if (moduleLabel === 'Masters' || moduleLabel === 'Workforce') return null;
 
   const mod = navigation.find((m) => m.label === moduleLabel);
   const group = mod?.groups.find((g) => g.label === groupLabel);
