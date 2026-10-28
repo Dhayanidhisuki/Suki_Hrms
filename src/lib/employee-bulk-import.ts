@@ -308,7 +308,7 @@ function sheetFrom(header: readonly string[], example: readonly (string | number
  * doesn't depend on HR still being on the Bulk Upload page when they fill
  * it in. Mirrors the on-page instructions panel; keep the two in sync.
  */
-const READ_ME_STEPS: (string | number)[][] = [
+export const READ_ME_STEPS: (string | number)[][] = [
   ['STEP', 'WHAT TO DO'],
   [1, 'Start with the Basic sheet — every other sheet is matched to it by the Device ID (Biometric) column.'],
   [2, 'Use the same Device ID (Biometric) on every sheet you fill in for that person — it works for both a brand-new joiner and someone already in the system.'],
@@ -346,24 +346,31 @@ function buildReadMeSheet(): XLSX.WorkSheet {
   return sheet;
 }
 
-export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook {
-  const wb = XLSX.utils.book_new();
+/**
+ * The data sheets in workbook order, with their example rows. Shared by the
+ * plain SheetJS template below and the styled one built server-side
+ * (employee-bulk-template-xlsx.ts), so the two can't drift apart.
+ */
+export const TEMPLATE_SHEETS: { name: string; columns: readonly string[]; example: readonly (string | number)[] }[] = [
+  { name: 'Basic', columns: BASIC_COLUMNS, example: BASIC_EXAMPLE_ROW },
+  { name: 'Job Profile', columns: JOB_PROFILE_COLUMNS, example: JOB_PROFILE_EXAMPLE_ROW },
+  { name: 'Personal & Contact', columns: PERSONAL_COLUMNS, example: PERSONAL_EXAMPLE_ROW },
+  { name: 'Education', columns: EDUCATION_COLUMNS, example: EDUCATION_EXAMPLE_ROW },
+  { name: 'Experience', columns: EXPERIENCE_COLUMNS, example: EXPERIENCE_EXAMPLE_ROW },
+  { name: 'Passport', columns: PASSPORT_COLUMNS, example: PASSPORT_EXAMPLE_ROW },
+  { name: 'Dependents', columns: DEPENDENTS_COLUMNS, example: DEPENDENTS_EXAMPLE_ROW },
+  { name: 'Emergency Contacts', columns: EMERGENCY_CONTACTS_COLUMNS, example: EMERGENCY_CONTACTS_EXAMPLE_ROW },
+  { name: 'Benefits', columns: BENEFITS_COLUMNS, example: BENEFITS_EXAMPLE_ROW },
+  { name: 'Assets', columns: ASSETS_COLUMNS, example: ASSETS_EXAMPLE_ROW },
+  { name: 'Skills', columns: SKILLS_COLUMNS, example: SKILLS_EXAMPLE_ROW },
+  { name: 'KYC & Statutory', columns: KYC_COLUMNS, example: KYC_EXAMPLE_ROW },
+];
 
-  XLSX.utils.book_append_sheet(wb, buildReadMeSheet(), 'Read Me First');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(BASIC_COLUMNS, BASIC_EXAMPLE_ROW), 'Basic');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(JOB_PROFILE_COLUMNS, JOB_PROFILE_EXAMPLE_ROW), 'Job Profile');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(PERSONAL_COLUMNS, PERSONAL_EXAMPLE_ROW), 'Personal & Contact');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(EDUCATION_COLUMNS, EDUCATION_EXAMPLE_ROW), 'Education');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(EXPERIENCE_COLUMNS, EXPERIENCE_EXAMPLE_ROW), 'Experience');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(PASSPORT_COLUMNS, PASSPORT_EXAMPLE_ROW), 'Passport');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(DEPENDENTS_COLUMNS, DEPENDENTS_EXAMPLE_ROW), 'Dependents');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(EMERGENCY_CONTACTS_COLUMNS, EMERGENCY_CONTACTS_EXAMPLE_ROW), 'Emergency Contacts');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(BENEFITS_COLUMNS, BENEFITS_EXAMPLE_ROW), 'Benefits');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(ASSETS_COLUMNS, ASSETS_EXAMPLE_ROW), 'Assets');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(SKILLS_COLUMNS, SKILLS_EXAMPLE_ROW), 'Skills');
-  XLSX.utils.book_append_sheet(wb, sheetFrom(KYC_COLUMNS, KYC_EXAMPLE_ROW), 'KYC & Statutory');
+export const REFERENCE_SHEET = 'Reference Lists';
 
-  const columns = [
+/** The Reference Lists sheet as columns — each a header followed by the company's current values. */
+export function templateReferenceColumns(masters: BulkImportMasters): string[][] {
+  return [
     refSheetColumn('Company', masters.companies, (o) => o.name),
     refSheetColumn('Unit / Branch', masters.units, (o) => o.name),
     refSheetColumn('Department', masters.departments, (o) => o.name),
@@ -381,6 +388,16 @@ export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook
       (e: EmployeeRef) => e.oldEmployeeCode ? `${e.oldEmployeeCode} — ${e.firstName} ${e.lastName}` : `${e.firstName} ${e.lastName}`
     ),
   ];
+}
+
+/** Plain (unstyled) template, built in the browser — the fallback when the styled one can't be fetched. */
+export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+
+  XLSX.utils.book_append_sheet(wb, buildReadMeSheet(), 'Read Me First');
+  for (const s of TEMPLATE_SHEETS) XLSX.utils.book_append_sheet(wb, sheetFrom(s.columns, s.example), s.name);
+
+  const columns = templateReferenceColumns(masters);
   const maxRows = Math.max(...columns.map((c) => c.length));
   const refRows: string[][] = [];
   for (let r = 0; r < maxRows; r++) {
@@ -388,7 +405,7 @@ export function buildTemplateWorkbook(masters: BulkImportMasters): XLSX.WorkBook
   }
   const refSheet = XLSX.utils.aoa_to_sheet(refRows);
   refSheet['!cols'] = columns.map(() => ({ wch: 26 }));
-  XLSX.utils.book_append_sheet(wb, refSheet, 'Reference Lists');
+  XLSX.utils.book_append_sheet(wb, refSheet, REFERENCE_SHEET);
 
   return wb;
 }

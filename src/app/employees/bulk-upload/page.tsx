@@ -48,6 +48,7 @@ import FilePicker from '@/components/ui/FilePicker';
 import { fetchAllMaster, fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import {
   buildTemplateWorkbook,
+  templateReferenceColumns,
   parseImportWorkbook,
   validateBatch,
   buildErrorWorkbook,
@@ -69,6 +70,7 @@ interface RuntimeRow {
   extraErrors: string[]; // failures on optional/repeatable sheets during the actual write
 }
 
+const TEMPLATE_FILENAME = 'employee-bulk-upload-template.xlsx';
 const PHASES: Phase[] = ['basic', 'jobProfile', 'kyc'];
 const PHASE_LABEL: Record<Phase, string> = { basic: 'Basic', jobProfile: 'Job Profile', kyc: 'KYC' };
 
@@ -167,8 +169,24 @@ export default function BulkUploadEmployeesPage() {
     setDownloading(true);
     try {
       const { masters } = await loadMasters();
-      const wb = buildTemplateWorkbook(masters);
-      XLSX.writeFile(wb, 'employee-bulk-upload-template.xlsx');
+      // The styled template is built server-side (exceljs can't run in the
+      // browser); if that fails, fall back to the plain one built here —
+      // same sheets and columns, just unstyled.
+      const res = await fetch('/api/employees/bulk-upload/template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ referenceColumns: templateReferenceColumns(masters) }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        XLSX.writeFile(buildTemplateWorkbook(masters), TEMPLATE_FILENAME);
+        return;
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = TEMPLATE_FILENAME;
+      a.click();
+      URL.revokeObjectURL(url);
     } finally {
       setDownloading(false);
     }
