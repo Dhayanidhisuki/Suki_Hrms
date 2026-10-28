@@ -103,6 +103,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
       <HideableKpiRow
         className="mb-0"
         columns={5}
+        wrapSubtext
         drill={(item) => {
           switch (item.id) {
             case 'headcount':

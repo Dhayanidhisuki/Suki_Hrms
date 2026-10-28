@@ -81,6 +81,13 @@ interface KPICardProps {
   progress?: { max: number; label?: string };
   title?: string;
   className?: string;
+  /**
+   * Opt-in: let the footer line wrap (up to two lines) instead of cutting it
+   * off with "…" — for narrow cards such as a 5-across dashboard row at 100%
+   * zoom. The trend pill ("Unpaid risk") then stays on one line. Absent, the
+   * footer renders exactly as before.
+   */
+  wrapFooter?: boolean;
 }
 
 export default function KPICard({
@@ -101,6 +108,7 @@ export default function KPICard({
   progress,
   title,
   className = '',
+  wrapFooter = false,
 }: KPICardProps) {
   const style = toneStyles[tone];
   const defaultIconName = DEFAULT_ICON_NAMES[tone];
@@ -201,18 +209,24 @@ export default function KPICard({
           </div>
         </div>
       ) : hasFooter ? (
-        <div className="mt-auto flex min-h-[20px] items-center gap-1 pt-3 text-[12px] leading-none">
+        <div
+          className={`mt-auto flex min-h-[20px] gap-1 pt-3 text-[12px] ${
+            wrapFooter ? 'flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug' : 'items-center leading-none'
+          }`}
+        >
           {hasTrend ? (
-            <>
-              <Icon name={trendIconName} className="h-3.5 w-3.5 shrink-0" style={{ color: TREND_COLOR[direction] }} />
+            <span className={`inline-flex items-center gap-1 ${wrapFooter ? 'shrink-0 whitespace-nowrap' : ''}`}>
+              <Icon name={trendIconName} className="h-3.5 w-3.5 shrink-0 self-center" style={{ color: TREND_COLOR[direction] }} />
               <span className="font-medium tabular-nums" style={{ color: TREND_COLOR[direction] }}>
                 {trend!.value}
               </span>
-            </>
+            </span>
           ) : null}
           {footerLabel ? (
             <span
-              className="flex min-w-0 items-center gap-1 truncate font-medium [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0"
+              className={`min-w-0 items-center gap-1 font-medium [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0 ${
+                wrapFooter ? 'line-clamp-2' : 'flex truncate'
+              }`}
               style={{ color: subtitleTone ? toneStyles[subtitleTone].fg : 'var(--text-muted)' }}
             >
               {footerLabel}

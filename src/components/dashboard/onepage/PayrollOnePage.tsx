@@ -197,6 +197,7 @@ export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
       <HideableKpiRow
         className="mb-0"
         columns={5}
+        wrapSubtext
         drill={(item) => (item.id === 'statutory' ? headDrill : monthDrill)}
         items={[
           { id: 'earnings', label: 'Total Earnings', value: inrShort(agg.earnings), icon: Wallet, subtext: `Gross + other earnings · ${slices.length} run${slices.length === 1 ? '' : 's'}` },

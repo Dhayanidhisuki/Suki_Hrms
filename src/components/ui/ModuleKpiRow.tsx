@@ -37,6 +37,7 @@ export function ModuleKpiRow({
   columns = 4,
   className = "",
   wrapItem,
+  wrapSubtext = false,
 }: {
   items: ModuleKpiItem[];
   /** simple = label + number only, equal 4-col grid (History Card) */
@@ -49,6 +50,8 @@ export function ModuleKpiRow({
    * wrapper must carry the key. Absent, cards render exactly as before.
    */
   wrapItem?: (item: ModuleKpiItem, card: ReactNode) => ReactNode;
+  /** Opt-in: card footers wrap to two lines instead of being cut off (narrow 5-across rows). */
+  wrapSubtext?: boolean;
 }) {
   if (variant === "simple") {
     const lgCols = columns === 4 ? "lg:grid-cols-4" : columns === 5 ? "lg:grid-cols-5" : "";
@@ -107,6 +110,7 @@ export function ModuleKpiRow({
             tone={tone}
             icon={Icon ? <Icon /> : undefined}
             subtitle={item.badge ? undefined : item.subtext}
+            wrapFooter={wrapSubtext}
             trend={
               item.badge
                 ? {
