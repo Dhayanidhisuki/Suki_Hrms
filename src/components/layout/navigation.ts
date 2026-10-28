@@ -971,6 +971,8 @@ export const navigation: NavModule[] = [
         items: [
           { label: "Users", href: "/admin/users", ready: true },
           { label: "Roles", href: "/admin/roles", ready: true },
+          // Read-only role × module/page view of menus and grants.
+          { label: "Role Permissions", href: "/admin/role-permissions", ready: true },
           { label: "Permissions", href: "/admin/permissions", ready: true },
           // Employee Master BRD §20: role × data scope.
           { label: "User Scopes", href: "/admin/user-scopes", ready: true },

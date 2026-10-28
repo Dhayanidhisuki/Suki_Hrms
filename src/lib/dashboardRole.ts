@@ -7,11 +7,9 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { looksLikeReportingManager } from '@/lib/dashboardRoleMatch';
 
-export function looksLikeReportingManager(role: { code?: string | null; name?: string | null } | null | undefined): boolean {
-  if (!role) return false;
-  return /^rep-?emp$/i.test(role.code ?? '') || /reporting\s*manager/i.test(role.name ?? '');
-}
+export { looksLikeReportingManager };
 
 export async function isReportingManagerRole(roleId: number | undefined | null): Promise<boolean> {
   if (!roleId) return false;
