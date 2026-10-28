@@ -11,9 +11,13 @@
  * Employee Name — so rows on the repeatable sheets are readable, and an
  * employee without a Device ID is still identifiable. The import keys rows by
  * header name, so these extra columns are ignored on re-upload.
+ *
+ * Written with exceljs in the template's styled layout (addStyledDataSheet),
+ * so this is server-only — the export route is its only caller.
  */
 
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { addStyledDataSheet, addStyledNotesSheet } from '@/lib/employee-bulk-template-xlsx';
 import {
   DEVICE_ID_COL,
   BASIC_COLUMNS,
@@ -173,12 +177,8 @@ class SheetBuilder<C extends readonly string[]> {
     this.rows.push([...values, e.employeeCode, `${e.firstName} ${e.lastName}`.trim()]);
   }
 
-  build(): XLSX.WorkSheet {
-    const header = [...this.columns, ...EXTRA_COLUMNS];
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...this.rows]);
-    sheet['!cols'] = header.map((h) => ({ wch: Math.min(Math.max(String(h).length, 12), 40) }));
-    sheet['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: this.rows.length, c: header.length - 1 } }) };
-    return sheet;
+  addTo(wb: ExcelJS.Workbook, name: string) {
+    addStyledDataSheet(wb, name, [...this.columns, ...EXTRA_COLUMNS], this.rows, { readOnlyColumns: EXTRA_COLUMNS.length });
   }
 }
 
@@ -188,7 +188,8 @@ export interface ExportMeta {
   kycFull: boolean;
 }
 
-export function buildEmployeeExportWorkbook(employees: ExportEmployee[], meta: ExportMeta): XLSX.WorkBook {
+/** Builds the export in the bulk-upload template's styled layout and returns the .xlsx bytes. */
+export async function buildEmployeeExportWorkbook(employees: ExportEmployee[], meta: ExportMeta): Promise<ArrayBuffer> {
   const basic = new SheetBuilder(BASIC_COLUMNS);
   const jobProfile = new SheetBuilder(JOB_PROFILE_COLUMNS);
   const personal = new SheetBuilder(PERSONAL_COLUMNS);
@@ -390,26 +391,26 @@ export function buildEmployeeExportWorkbook(employees: ExportEmployee[], meta: E
     }
   }
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, buildInfoSheet(employees.length, meta), 'Export Info');
-  XLSX.utils.book_append_sheet(wb, basic.build(), 'Basic');
-  XLSX.utils.book_append_sheet(wb, jobProfile.build(), 'Job Profile');
-  XLSX.utils.book_append_sheet(wb, personal.build(), 'Personal & Contact');
-  XLSX.utils.book_append_sheet(wb, education.build(), 'Education');
-  XLSX.utils.book_append_sheet(wb, experience.build(), 'Experience');
-  XLSX.utils.book_append_sheet(wb, passport.build(), 'Passport');
-  XLSX.utils.book_append_sheet(wb, dependents.build(), 'Dependents');
-  XLSX.utils.book_append_sheet(wb, emergency.build(), 'Emergency Contacts');
-  XLSX.utils.book_append_sheet(wb, benefits.build(), 'Benefits');
-  XLSX.utils.book_append_sheet(wb, assets.build(), 'Assets');
-  XLSX.utils.book_append_sheet(wb, skills.build(), 'Skills');
-  XLSX.utils.book_append_sheet(wb, kyc.build(), 'KYC & Statutory');
-  return wb;
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'HRMS';
+  addStyledNotesSheet(wb, 'Export Info', 'Employee Master — Export', infoRows(employees.length, meta));
+  basic.addTo(wb, 'Basic');
+  jobProfile.addTo(wb, 'Job Profile');
+  personal.addTo(wb, 'Personal & Contact');
+  education.addTo(wb, 'Education');
+  experience.addTo(wb, 'Experience');
+  passport.addTo(wb, 'Passport');
+  dependents.addTo(wb, 'Dependents');
+  emergency.addTo(wb, 'Emergency Contacts');
+  benefits.addTo(wb, 'Benefits');
+  assets.addTo(wb, 'Assets');
+  skills.addTo(wb, 'Skills');
+  kyc.addTo(wb, 'KYC & Statutory');
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
-function buildInfoSheet(count: number, meta: ExportMeta): XLSX.WorkSheet {
-  const rows: Cell[][] = [
-    ['Employee Master — Export'],
+function infoRows(count: number, meta: ExportMeta): Cell[][] {
+  return [
     [],
     ['Generated', meta.generatedAt.toISOString().replace('T', ' ').slice(0, 16) + ' UTC'],
     ['Employees', count],
@@ -423,7 +424,4 @@ function buildInfoSheet(count: number, meta: ExportMeta): XLSX.WorkSheet {
     ['', 'Assets lists only currently allocated assets; Benefits lists only active benefits.'],
     ...(meta.kycFull ? [] : [['', 'Masked PAN / Aadhaar will fail validation on re-upload — clear those two columns before uploading.']]),
   ];
-  const sheet = XLSX.utils.aoa_to_sheet(rows);
-  sheet['!cols'] = [{ wch: 16 }, { wch: 110 }];
-  return sheet;
 }
