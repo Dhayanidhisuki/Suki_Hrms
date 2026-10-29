@@ -68,6 +68,8 @@ interface AttendanceRow {
   remarks: string | null;
   inSource: string | null;
   outSource: string | null;
+  /** Feed that wrote the row ('biometric' | 'app' | 'manual' …). */
+  source?: string | null;
   employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
@@ -219,6 +221,16 @@ function initials(e: { firstName: string; lastName: string }): string {
 }
 
 const ENDPOINT_SOURCE_LABELS: Record<string, string> = { app: 'App', biometric: 'Bio', hrms: 'HRMS' };
+
+/**
+ * A punch's tag. The device sync writes rows without per-punch sources
+ * (only the merge path fills inSource/outSource), so fall back to the row's
+ * own feed when it is a device or app feed — manual entries stay untagged.
+ */
+function punchSource(endpoint: string | null, row: { source?: string | null }): string | null {
+  if (endpoint) return endpoint;
+  return row.source === 'biometric' || row.source === 'app' ? row.source : null;
+}
 
 /**
  * Small "App"/"Bio"/"HRMS" tag under a punch time when the merge recorded
@@ -961,7 +973,7 @@ export default function DailyAttendancePage() {
       render: (r) => (
         <span className="inline-flex flex-col whitespace-nowrap">
           {formatWallClockTime(r.inTime)}
-          <SourceTag source={r.inTime ? r.inSource : null} onViewPhoto={r.inSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
+          <SourceTag source={r.inTime ? punchSource(r.inSource, r) : null} onViewPhoto={r.inSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
         </span>
       ),
     },
@@ -973,7 +985,7 @@ export default function DailyAttendancePage() {
           return (
             <span className="inline-flex flex-col whitespace-nowrap">
               {formatWallClockTime(r.outTime)}
-              <SourceTag source={r.outSource} onViewPhoto={r.outSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
+              <SourceTag source={punchSource(r.outSource, r)} onViewPhoto={r.outSource === 'hrms' ? () => fetchHrmsPhotos(r) : undefined} />
             </span>
           );
         }

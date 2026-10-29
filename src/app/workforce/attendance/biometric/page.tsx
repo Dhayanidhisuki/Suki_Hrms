@@ -622,7 +622,7 @@ export default function BiometricAttendancePage() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
       <SectionCard
         title="Latest Updated Attendance Details"
-        description="Latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
+        description="Attendance for the selected date from the device and app syncs, plus manual bulk uploads. New syncs or uploads replace the previous values for the same employee and day."
         actions={<StatusBadge tone="success">{rows.length} records found</StatusBadge>}
       >
         {!loading && (rows.length > 0 || tabs.value) && (

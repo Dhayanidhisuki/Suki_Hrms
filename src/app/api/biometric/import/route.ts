@@ -12,15 +12,18 @@
  * rows through convertImportToDailyAttendance.
  *
  * GET /api/biometric/import?date=YYYY-MM-DD
- * Lists every import row whose wage period covers that calendar date, for
- * the Biometric module's day viewer — one flattened record per employee with
- * that day's hours/in-time/out-time and match status.
+ * The Biometric module's day viewer — one flattened record per employee with
+ * that day's hours/in-time/out-time and match status: the day's device / app
+ * synced attendance (DailyAttendance), plus every import row whose wage
+ * period covers the date and isn't already shown as a synced day.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { scopeContextFromHeaders, visibleEmployeeWhere } from '@/lib/employee/scope';
+import { empId } from '@/lib/employeeId';
 import { convertImportToDailyAttendance } from '@/lib/biometricConversion';
 import {
   biometricImportEnvelopeSchema,
@@ -155,7 +158,46 @@ export async function GET(request: NextRequest) {
     })
     .filter((r): r is NonNullable<typeof r> => r !== null);
 
-  return NextResponse.json({ data, date: dateParam });
+  // The device / app syncs write DailyAttendance directly, never an import
+  // row, so without this the viewer stayed empty after every sync. Shaped
+  // like an import row (decimal HH.MM times, month-name wage period) so the
+  // page renders both the same way; ids are negated to stay distinct.
+  const scopeCtx = scopeContextFromHeaders(request.headers);
+  const empScope = await visibleEmployeeWhere(scopeCtx.userId, scope.companyId, { isSuperAdmin: scopeCtx.isSuperAdmin });
+  const synced = await prisma.dailyAttendance.findMany({
+    where: {
+      date,
+      OR: [{ inTime: { not: null } }, { outTime: { not: null } }],
+      employee: { companyId: scope.companyId, deletedAt: null, AND: [empScope] },
+    },
+    select: {
+      id: true,
+      inTime: true,
+      outTime: true,
+      workingMinutes: true,
+      source: true,
+      updatedAt: true,
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
+    },
+    orderBy: { employee: { oldEmployeeCode: 'asc' } },
+  });
+  const wallClock = (t: Date | null) => (t ? `${t.getUTCHours()}.${String(t.getUTCMinutes()).padStart(2, '0')}` : null);
+  const syncedRows = synced.map((d) => ({
+    id: -d.id,
+    empIdRaw: empId(d.employee),
+    year: date.getUTCFullYear(),
+    attForMonth: date.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }),
+    fromWhere: (d.source ?? 'biometric').toUpperCase(),
+    matchedEmployee: d.employee,
+    processedAt: d.updatedAt,
+    hours: d.workingMinutes ? (d.workingMinutes / 60).toFixed(2) : null,
+    inTimeRaw: wallClock(d.inTime),
+    outTimeRaw: wallClock(d.outTime),
+  }));
+  const syncedEmployeeIds = new Set(synced.map((d) => d.employee.id));
+  const uploadsOnly = data.filter((r) => !r.matchedEmployee || !syncedEmployeeIds.has(r.matchedEmployee.id));
+
+  return NextResponse.json({ data: [...syncedRows, ...uploadsOnly], date: dateParam });
 }
 
 export async function POST(request: NextRequest) {
