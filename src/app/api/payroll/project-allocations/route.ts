@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1') || 1);
   const limit = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') ?? '50') || 50));
   const search = searchParams.get('search') ?? '';
+  const departmentId = parseInt(searchParams.get('departmentId') ?? '');
 
   const where = {
     companyId: scope.companyId,
@@ -61,6 +62,7 @@ export async function GET(request: NextRequest) {
         { lastName: { contains: search } },
       ],
     } : {}),
+    ...(departmentId ? { jobInfos: { some: { effectiveTo: null, departmentId } } } : {}),
   };
 
   const [employees, total, projects] = await Promise.all([

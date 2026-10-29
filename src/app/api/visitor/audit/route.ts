@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const entity = searchParams.get('entity');
+  const action = searchParams.get('action');
   const scans = searchParams.get('scans') === '1';
   const result = searchParams.get('result'); // SUCCESS | DENIED (scan log filter)
   const page = parseInt(searchParams.get('page') ?? '1');
@@ -35,10 +36,17 @@ export async function GET(request: NextRequest) {
   const where = {
     companyId: scope.companyId,
     ...(entity ? { entity } : {}),
+    ...(action ? { action } : {}),
   };
-  const [data, total] = await Promise.all([
+  const [data, total, actions] = await Promise.all([
     prisma.visitorAuditLog.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: { createdAt: 'desc' } }),
     prisma.visitorAuditLog.count({ where }),
+    // Distinct action values across the whole log (not just this page), for the Action filter dropdown.
+    prisma.visitorAuditLog.findMany({ where: { companyId: scope.companyId }, distinct: ['action'], select: { action: true }, orderBy: { action: 'asc' } }),
   ]);
-  return NextResponse.json({ data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+  return NextResponse.json({
+    data,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    filterOptions: { actions: actions.map((a) => a.action) },
+  });
 }

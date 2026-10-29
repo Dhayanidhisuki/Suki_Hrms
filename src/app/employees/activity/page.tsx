@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { DataTable, PageHeader, SectionCard, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import { displayName } from '@/lib/displayName';
 
 interface ActivityItem {
@@ -24,6 +24,7 @@ interface ActivityItem {
 interface ApiResponse {
   data: ActivityItem[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
+  filterOptions: { modules: string[]; activityTypes: string[] };
 }
 
 export default function EmployeeActivityPage() {
@@ -33,22 +34,32 @@ export default function EmployeeActivityPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [moduleFilter, setModuleFilter] = useState('');
+  const [activityTypeFilter, setActivityTypeFilter] = useState('');
+  const [filterOptions, setFilterOptions] = useState<{ modules: string[]; activityTypes: string[] }>({ modules: [], activityTypes: [] });
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: '20',
+        ...(search ? { search } : {}),
+        ...(moduleFilter ? { module: moduleFilter } : {}),
+        ...(activityTypeFilter ? { activityType: activityTypeFilter } : {}),
+      });
       const res = await fetch(`/api/employees/activity?${params}`);
       if (!res.ok) throw new Error('Failed to fetch activity');
       const json: ApiResponse = await res.json();
       setItems(json.data);
       setPagination(json.pagination);
+      setFilterOptions(json.filterOptions);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, search, moduleFilter, activityTypeFilter, toast]);
 
   useEffect(() => {
     fetchData();
@@ -97,6 +108,32 @@ export default function EmployeeActivityPage() {
             setSearch(v);
             setPage(1);
           }}
+          filters={
+            <>
+              <div className="min-w-[160px]">
+                <SearchableSelect
+                  value={moduleFilter}
+                  options={filterOptions.modules.map((m) => ({ label: m, value: m }))}
+                  placeholder="Module"
+                  onChange={(v) => {
+                    setModuleFilter(String(v));
+                    setPage(1);
+                  }}
+                />
+              </div>
+              <div className="min-w-[160px]">
+                <SearchableSelect
+                  value={activityTypeFilter}
+                  options={filterOptions.activityTypes.map((t) => ({ label: t, value: t }))}
+                  placeholder="Activity Type"
+                  onChange={(v) => {
+                    setActivityTypeFilter(String(v));
+                    setPage(1);
+                  }}
+                />
+              </div>
+            </>
+          }
           onPageChange={setPage}
           emptyMessage="No activity recorded yet."
         />

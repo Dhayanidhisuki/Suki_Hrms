@@ -14,7 +14,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, StatusBadge, Alert, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, ConfirmDialog, PageHeader, Button, SearchableSelect, StatusBadge, Alert, useToast, type Column, type FieldDef } from '@/components/ui';
 import { CompanyModulePanel } from '@/components/superadmin/CompanyModulePanel';
 
 interface Company {
@@ -112,6 +112,7 @@ export default function SuperadminCompaniesPage() {
   const [records, setRecords] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
@@ -130,7 +131,7 @@ export default function SuperadminCompaniesPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}) });
+      const params = new URLSearchParams({ page: String(page), limit: '20', ...(search ? { search } : {}), ...(statusFilter ? { isActive: statusFilter } : {}) });
       const res = await fetch(`/api/superadmin/companies?${params}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json: ApiResponse = await res.json();
@@ -141,7 +142,7 @@ export default function SuperadminCompaniesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, toast]);
+  }, [page, search, statusFilter, toast]);
 
   useEffect(() => {
     fetchData();
@@ -472,6 +473,22 @@ export default function SuperadminCompaniesPage() {
           setSearch(v);
           setPage(1);
         }}
+        filters={
+          <div className="min-w-[150px]">
+            <SearchableSelect
+              value={statusFilter}
+              options={[
+                { label: 'Active', value: 'true' },
+                { label: 'Inactive', value: 'false' },
+              ]}
+              placeholder="All Statuses"
+              onChange={(v) => {
+                setStatusFilter(String(v));
+                setPage(1);
+              }}
+            />
+          </div>
+        }
         onPageChange={setPage}
         onEdit={handleEdit}
         onDelete={(row) => setDeleteId(row.id)}

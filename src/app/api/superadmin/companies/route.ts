@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
   const page = parseInt(searchParams.get('page') ?? '1');
   const limit = parseInt(searchParams.get('limit') ?? '20');
   const search = searchParams.get('search') ?? '';
+  const isActive = searchParams.get('isActive'); // 'true' | 'false'
 
   const where = {
     deletedAt: null,
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
           ],
         }
       : {}),
+    ...(isActive === 'true' || isActive === 'false' ? { isActive: isActive === 'true' } : {}),
   };
 
   const [companies, total] = await Promise.all([

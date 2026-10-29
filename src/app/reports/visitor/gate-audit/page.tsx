@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { DataTable, StatusPillTabs, useToast, type Column, type Pagination } from '@/components/ui';
+import { DataTable, SearchableSelect, StatusPillTabs, useToast, type Column, type Pagination } from '@/components/ui';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
 interface AuditRow {
@@ -58,6 +58,8 @@ export default function GateAuditPage() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('audit');
   const [entity, setEntity] = useState('');
+  const [action, setAction] = useState('');
+  const [actionOptions, setActionOptions] = useState<string[]>([]);
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [scans, setScans] = useState<ScanRow[]>([]);
   const [gates, setGates] = useState<GateRow[]>([]);
@@ -75,11 +77,19 @@ export default function GateAuditPage() {
         if (tab !== 'audit') {
           params.set('scans', '1');
           if (tab === 'denied') params.set('result', 'DENIED');
-        } else if (entity) params.set('entity', entity);
+        } else {
+          if (entity) params.set('entity', entity);
+          if (action) params.set('action', action);
+        }
         const res = await fetch(`/api/visitor/audit?${params}`);
         if (!res.ok) throw new Error('Failed to fetch');
         const json = await res.json();
-        if (tab === 'audit') setAudit(json.data); else setScans(json.data);
+        if (tab === 'audit') {
+          setAudit(json.data);
+          setActionOptions(json.filterOptions?.actions ?? []);
+        } else {
+          setScans(json.data);
+        }
         setPagination(json.pagination);
       } else {
         const reportType = { gate: 'gate-register', users: 'user-activity', lifecycle: 'lifecycle', dupdc: 'duplicate-dc' }[tab];
@@ -96,7 +106,7 @@ export default function GateAuditPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, entity, pagination.page, toast]);
+  }, [tab, entity, action, pagination.page, toast]);
 
   // Same fetch-in-effect shape every list screen in this app uses.
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -198,17 +208,27 @@ export default function GateAuditPage() {
       </div>
 
       {tab === 'audit' && (
-        <StatusPillTabs
-          items={[
-            { value: '', label: 'All' },
-            { value: 'VISITOR', label: 'Visitor Passes' },
-            { value: 'GNR', label: 'GNR' },
-            { value: 'REPORT', label: 'Reports' },
-          ]}
-          value={entity}
-          onChange={(v) => { setEntity(v); setPagination((p) => ({ ...p, page: 1 })); }}
-          idPrefix="gate-audit-entity"
-        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <StatusPillTabs
+            items={[
+              { value: '', label: 'All' },
+              { value: 'VISITOR', label: 'Visitor Passes' },
+              { value: 'GNR', label: 'GNR' },
+              { value: 'REPORT', label: 'Reports' },
+            ]}
+            value={entity}
+            onChange={(v) => { setEntity(v); setPagination((p) => ({ ...p, page: 1 })); }}
+            idPrefix="gate-audit-entity"
+          />
+          <div className="min-w-[160px]">
+            <SearchableSelect
+              value={action}
+              options={actionOptions.map((a) => ({ label: a, value: a }))}
+              placeholder="All Actions"
+              onChange={(v) => { setAction(String(v)); setPagination((p) => ({ ...p, page: 1 })); }}
+            />
+          </div>
+        </div>
       )}
 
       {tab === 'audit' && (

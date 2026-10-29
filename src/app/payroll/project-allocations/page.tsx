@@ -14,6 +14,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type Column } from '@/components/ui';
 
 interface Project { id: number; code: string; name: string }
+interface Option { id: number; name: string }
 interface AllocationRow { projectId: number; percentage: number; category: 'PRODUCTION' | 'FAI' }
 interface EmployeeRow {
   id?: number;
@@ -165,6 +166,8 @@ export default function ProjectAllocationsPage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
+  const [departments, setDepartments] = useState<Option[]>([]);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<EmployeeRow[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -173,11 +176,20 @@ export default function ProjectAllocationsPage() {
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    fetch('/api/org-options?table=Department')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((o: Option[]) => setDepartments(o))
+      .catch(() => setDepartments([]));
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/payroll/project-allocations?year=${year}&month=${month}&page=${page}&limit=50&search=${encodeURIComponent(search)}`);
+      const params = new URLSearchParams({ year: String(year), month: String(month), page: String(page), limit: '50', search });
+      if (departmentId) params.set('departmentId', departmentId);
+      const res = await fetch(`/api/payroll/project-allocations?${params}`);
       const json = (await res.json()) as { error?: string } & { data: EmployeeRow[]; projects: Project[]; pagination: { page: number; total: number; totalPages: number } };
       if (!res.ok) throw new Error(json.error ?? 'Load failed');
       setData(json.data);
@@ -188,7 +200,7 @@ export default function ProjectAllocationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [year, month, page, search]);
+  }, [year, month, page, search, departmentId]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
@@ -264,6 +276,15 @@ export default function ProjectAllocationsPage() {
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1); }}
         />
+        <div className="min-w-[160px] text-sm">
+          <span className="block text-[var(--text-muted)]">Department</span>
+          <SearchableSelect
+            value={departmentId ? Number(departmentId) : ''}
+            options={departments.map((d) => ({ label: d.name, value: d.id }))}
+            placeholder="All Departments"
+            onChange={(v) => { setDepartmentId(v === '' ? '' : String(v)); setPage(1); }}
+          />
+        </div>
         <Button variant="secondary" onClick={copyPrev} disabled={copying}>
           {copying ? 'Copying…' : `Copy from ${MONTH_NAMES[month === 1 ? 12 : month - 1]} ${month === 1 ? year - 1 : year}`}
         </Button>
