@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PageHeader, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
+import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
 
@@ -37,6 +38,12 @@ function relativeTime(iso: string): string {
   if (d < 7) return `${d}d ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+const NOTIFICATION_FILTERS: FilterDef<ShiftChangeNotification>[] = [
+  { key: 'newShift', label: 'New Shifts', get: (n) => n.newShiftMaster.code },
+  { key: 'oldShift', label: 'Previous Shifts', get: (n) => n.oldShiftMaster?.code },
+  { key: 'month', label: 'Months', get: (n) => monthKey(n.date), format: formatMonthKey, sort: 'desc' },
+];
 
 const BellIcon = () => <Icon name="bell" size={16} strokeWidth={2} />;
 
@@ -103,7 +110,9 @@ export default function ShiftChangeNotificationsPage() {
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.isRead).length, [notifications]);
   const upcoming = useMemo(() => notifications.filter((n) => new Date(n.date) >= new Date(new Date().toISOString().slice(0, 10))).length, [notifications]);
-  const visible = useMemo(() => (filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications), [notifications, filter]);
+  const tabbed = useMemo(() => (filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications), [notifications, filter]);
+  const dropdowns = useTableFilters(tabbed, NOTIFICATION_FILTERS);
+  const visible = dropdowns.filtered;
 
   // Group by the shift date (not the created time) so the list reads like a schedule.
   const groups = useMemo(() => {
@@ -145,6 +154,11 @@ export default function ShiftChangeNotificationsPage() {
         }
         flush
       >
+        {!loading && !error && notifications.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+            {dropdowns.controls}
+          </div>
+        )}
         {loading ? (
           <div className="px-4 py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Loading…</div>
         ) : error ? (
@@ -155,7 +169,7 @@ export default function ShiftChangeNotificationsPage() {
           <EmptyState
             icon={<BellIcon />}
             title={filter === 'unread' ? 'You’re all caught up' : 'No shift change notifications'}
-            description={filter === 'unread' && notifications.length > 0 ? 'Switch to “All” to see earlier notifications.' : undefined}
+            description={dropdowns.activeCount > 0 ? 'No notifications match these filters.' : filter === 'unread' && notifications.length > 0 ? 'Switch to “All” to see earlier notifications.' : undefined}
           />
         ) : (
           <div className="divide-y" style={{ borderColor: 'var(--border-main)' }}>

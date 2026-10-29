@@ -115,6 +115,7 @@ export default function BulkShiftUploadPage() {
             { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employeeCode)?.department },
             { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employeeCode)?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employeeCode)?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => directory.byCode.get(r.employeeCode)?.unit },
           ] as FilterDef<UploadResult>[])
         : []),
       { key: 'shift', label: 'Shifts', get: (r) => r.shiftCode },

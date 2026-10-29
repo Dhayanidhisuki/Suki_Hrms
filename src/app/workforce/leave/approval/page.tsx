@@ -66,6 +66,7 @@ export default function LeaveApprovalPage() {
             { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(empId(r.employee))?.department },
             { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(empId(r.employee))?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(empId(r.employee))?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => directory.byCode.get(empId(r.employee))?.unit },
           ] as FilterDef<LeaveApplicationRow>[])
         : []),
       { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },

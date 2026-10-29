@@ -269,6 +269,7 @@ export default function BiometricAttendancePage() {
             { key: 'department', label: 'Departments', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.department : '') },
             { key: 'designation', label: 'Designations', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.designation : '') },
             { key: 'employeeType', label: 'Employee Types', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.employeeType : '') },
+            { key: 'unit', label: 'Units', get: (r) => (r.matchedEmployee ? directory.byId.get(r.matchedEmployee.id)?.unit : '') },
           ] as FilterDef<ImportRow>[])
         : []),
       { key: 'source', label: 'Sources', get: (r) => r.fromWhere },

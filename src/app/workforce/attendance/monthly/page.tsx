@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore
 import Link from 'next/link';
 import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
 import { FormModal, KPICard, OverlayModal, useToast, type FieldDef, PageHeader, Button, SearchableSelect, Checkbox, EmptyState, periodStatusTone, toneColors, type BadgeTone } from '@/components/ui';
+import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -391,9 +392,13 @@ export default function MonthlyAttendancePage() {
 
   // Exceptions + Shift: the dimensions the page's own selects don't cover. An employee
   // matches Shift if any day of the month ran on that shift.
+  const directory = useEmployeeDirectory();
   const extraFilterDefs = useMemo<FilterDef<MonthRow>[]>(
     () => [
       EXCEPTION_DEFS,
+      ...(directory.byId.size > 0
+        ? ([{ key: 'unit', label: 'Units', get: (r: MonthRow) => directory.byId.get(r.emp.employeeId)?.unit }] as FilterDef<MonthRow>[])
+        : []),
       ...(shiftNames.size
         ? [
             {
@@ -406,7 +411,7 @@ export default function MonthlyAttendancePage() {
           ]
         : []),
     ],
-    [shiftNames],
+    [shiftNames, directory],
   );
   const extraFilters = useTableFilters(baseFilteredRows, extraFilterDefs);
   const filteredRows = extraFilters.filtered;

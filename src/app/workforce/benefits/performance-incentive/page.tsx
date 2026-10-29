@@ -281,7 +281,10 @@ export default function PerformanceIncentivePage() {
     () => [
       { key: 'designation', label: 'Designations', get: (r) => r.designation?.name },
       ...(directory.byId.size > 0
-        ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType }] as FilterDef<IncentiveRow>[])
+        ? ([
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => directory.byId.get(r.employeeId)?.unit },
+          ] as FilterDef<IncentiveRow>[])
         : []),
       { key: 'manager', label: 'Reporting Managers', get: (r) => (r.reportingManager ? `${r.reportingManager.firstName} ${r.reportingManager.lastName}`.trim() : '') },
     ],

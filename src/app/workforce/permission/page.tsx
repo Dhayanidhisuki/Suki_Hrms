@@ -79,6 +79,7 @@ export default function PermissionPolicyPage() {
         ? ([
             { key: 'designation', label: 'Designations', get: (r) => directory.byId.get(r.employeeId)?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => directory.byId.get(r.employeeId)?.unit },
           ] as FilterDef<UsageRow>[])
         : []),
       USAGE_DEF,

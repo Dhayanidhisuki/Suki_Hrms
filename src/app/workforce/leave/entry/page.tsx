@@ -238,6 +238,7 @@ function orgFilterDefs<T extends { employeeId: number }>(dir: EmployeeDirectory)
     { key: 'department', label: 'Departments', get: (r) => dir.byId.get(r.employeeId)?.department },
     { key: 'designation', label: 'Designations', get: (r) => dir.byId.get(r.employeeId)?.designation },
     { key: 'employeeType', label: 'Employee Types', get: (r) => dir.byId.get(r.employeeId)?.employeeType },
+    { key: 'unit', label: 'Units', get: (r) => dir.byId.get(r.employeeId)?.unit },
   ];
 }
 

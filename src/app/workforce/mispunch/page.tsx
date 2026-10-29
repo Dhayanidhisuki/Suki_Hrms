@@ -97,6 +97,7 @@ function MispunchInner() {
             { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.department },
             { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => directory.byCode.get(r.employee?.employeeCode ?? '')?.unit },
           ] as FilterDef<MispunchRequest>[])
         : []),
       {

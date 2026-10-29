@@ -737,6 +737,7 @@ export default function DailyAttendancePage() {
             { key: 'department', label: 'Departments', get: (r) => org(r)?.department },
             { key: 'designation', label: 'Designations', get: (r) => org(r)?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (r) => org(r)?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => org(r)?.unit },
           ] as FilterDef<AttendanceRow>[])
         : []),
       { key: 'shift', label: 'Shifts', get: (r) => r.shiftMaster?.name },

@@ -123,6 +123,7 @@ export default function TimeOfficeFinalPage() {
             { key: 'department', label: 'Departments', get: (r) => directory.byId.get(r.employeeId)?.department },
             { key: 'designation', label: 'Designations', get: (r) => directory.byId.get(r.employeeId)?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.employeeId)?.employeeType },
+            { key: 'unit', label: 'Units', get: (r) => directory.byId.get(r.employeeId)?.unit },
           ] as FilterDef<TimeOfficeRow>[])
         : []),
       EXCEPTION_DEF,

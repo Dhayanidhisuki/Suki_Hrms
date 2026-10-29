@@ -64,6 +64,7 @@ export default function RegularizationSummaryPage() {
             { key: 'department', label: 'Departments', get: (e) => directory.byId.get(e.employeeId)?.department },
             { key: 'designation', label: 'Designations', get: (e) => directory.byId.get(e.employeeId)?.designation },
             { key: 'employeeType', label: 'Employee Types', get: (e) => directory.byId.get(e.employeeId)?.employeeType },
+            { key: 'unit', label: 'Units', get: (e) => directory.byId.get(e.employeeId)?.unit },
           ] as FilterDef<EmployeeRow>[])
         : []),
       REQUEST_DEF,

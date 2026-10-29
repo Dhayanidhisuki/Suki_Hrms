@@ -533,6 +533,7 @@ export default function CompanyOverviewDashboard({
     () => [
       { key: 'designation', label: 'Designations', get: (r) => r.designation },
       ...(hasDirectory ? ([{ key: 'employeeType', label: 'Employee Types', get: (r) => directory.byId.get(r.id)?.employeeType }] as FilterDef<BreakdownRow>[]) : []),
+      ...(hasDirectory ? ([{ key: 'unit', label: 'Units', get: (r) => directory.byId.get(r.id)?.unit }] as FilterDef<BreakdownRow>[]) : []),
       { key: 'shift', label: 'Shifts', get: (r) => r.shiftLabel },
       {
         key: 'exceptions',
