@@ -10,7 +10,7 @@ import { Button, DataTable, DonutChart, KPICard, KPIGrid, PageHeader, SectionCar
 import { formatDate } from '@/lib/format-date';
 import { exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
-import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { useTableFilters, yearKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 
@@ -74,6 +74,7 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
         { key: 'designation', label: 'Designations', get: (r) => r.designation as string },
         { key: 'employeeType', label: 'Employee Types', get: (r) => r.employeeType as string },
         { key: 'unit', label: 'Units', get: (r) => r.unit as string },
+        { key: 'joinYear', label: 'Join Years', get: (r) => yearKey(r.joinDate as string), sort: 'desc' },
         { key: 'status', label: 'Statuses', get: (r) => r.status as string },
       ];
     }
