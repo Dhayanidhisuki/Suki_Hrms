@@ -5,10 +5,16 @@
  *
  *   GET {BIOMETRIC_API_URL}/api/v1/attendance
  *       ?startDate=dd/MM/yyyy HH:mm:ss&endDate=dd/MM/yyyy HH:mm:ss
- *       &includeEvents=false&includeDaily=true
+ *       &includeEvents=true&includeDaily=true
  *   header X-API-Key: {BIOMETRIC_API_KEY}
  *
- * Response: { "daily-attendance": [ { date, userid, username, firstIn, lastOut?, eventCount } ] }
+ * Response: { "daily-attendance": [ { date, userid, username, firstIn, lastOut?, eventCount } ],
+ *             "event-ta-date":    [ { userid, username, eventdatetime, entryexittype, mastercontrollerid } ] }
+ *   - The daily rollup only covers some enrolled users — on the Suki
+ *     controller the Chennai IDs (E022, E029, …) never appear in it although
+ *     their raw scans do. So the raw events are fetched too, and any
+ *     user/day missing from the rollup is rebuilt from them (first scan in,
+ *     last scan out) — see mergeEventDays. Rollup days are used as-is.
  *   - date / firstIn / lastOut are dd/MM/yyyy[ HH:mm:ss] strings (never
  *     parse these with `new Date(str)` — that reads 04/09 as 9 April).
  *   - lastOut is absent when the person punched only once that day — but this
@@ -112,11 +118,11 @@ export function describeFetchError(err: unknown, url: URL, timeoutMs: number): s
   return `Cannot reach device API at ${url.host}: ${base}`;
 }
 
-function buildAttendanceUrl(base: string, rangeStart: Date, rangeEnd: Date): URL {
+function buildAttendanceUrl(base: string, rangeStart: Date, rangeEnd: Date, includeEvents = false): URL {
   const url = new URL('/api/v1/attendance', base);
   url.searchParams.set('startDate', formatDeviceDateTime(rangeStart, false));
   url.searchParams.set('endDate', formatDeviceDateTime(rangeEnd, true));
-  url.searchParams.set('includeEvents', 'false');
+  url.searchParams.set('includeEvents', String(includeEvents));
   url.searchParams.set('includeDaily', 'true');
   return url;
 }
@@ -203,14 +209,68 @@ export async function fetchDeviceDailyAttendance(rangeStart: Date, rangeEnd: Dat
   const key = process.env.BIOMETRIC_API_KEY;
   if (!base || !key) throw new Error('BIOMETRIC_API_URL / BIOMETRIC_API_KEY are not configured');
 
-  const url = buildAttendanceUrl(base, rangeStart, rangeEnd);
+  const url = buildAttendanceUrl(base, rangeStart, rangeEnd, true);
   const res = await deviceGet(url, key);
   if (!res.ok) throw new Error(`Device API responded ${res.status} ${res.statusText}`);
 
-  const body = (await res.json()) as { 'daily-attendance'?: DeviceDailyRow[] };
+  const body = (await res.json()) as { 'daily-attendance'?: DeviceDailyRow[]; 'event-ta-date'?: DeviceEventRow[] };
   const rows = body['daily-attendance'];
   if (!Array.isArray(rows)) throw new Error('Device API response has no "daily-attendance" array');
 
+  return mergeEventDays(parseDailyRows(rows), Array.isArray(body['event-ta-date']) ? body['event-ta-date'] : []);
+}
+
+export interface DeviceEventRow {
+  userid: string;
+  username?: string;
+  eventdatetime: string; // dd/MM/yyyy HH:mm:ss
+}
+
+/** Scans this close to the first one count as repeats, not an out-punch. */
+const REPEAT_SCAN_WINDOW_MS = 5 * 60 * 1000;
+
+/** "E062" / "062" / "62" all key the same person — mirrors normaliseDeviceUserId in biometricSync.ts. */
+function deviceUserKey(userid: string): string {
+  return userid.trim().toUpperCase().replace(/^E/, '').replace(/^0+(?=\d)/, '');
+}
+
+/**
+ * Adds a day for every user/date that has raw scans but no rollup row:
+ * first scan is the in-punch, last scan the out-punch (none when there was
+ * only one scan, so the day surfaces as a MissingPunch). Rollup days win
+ * wherever both exist, so their behaviour is unchanged.
+ */
+export function mergeEventDays(daily: ParsedDeviceDay[], events: DeviceEventRow[]): ParsedDeviceDay[] {
+  const covered = new Set(daily.map((d) => `${deviceUserKey(d.userid)}|${d.date.toISOString().slice(0, 10)}`));
+  const byDay = new Map<string, { userid: string; username: string; date: Date; scans: DevicePunch[] }>();
+  for (const e of events) {
+    const scan = parseDeviceDateTime(e.eventdatetime);
+    if (!scan || !e.userid) continue;
+    const userid = String(e.userid).trim();
+    const key = `${deviceUserKey(userid)}|${scan.date.toISOString().slice(0, 10)}`;
+    if (covered.has(key)) continue;
+    const day = byDay.get(key) ?? { userid, username: String(e.username ?? '').trim(), date: scan.date, scans: [] };
+    day.scans.push(scan);
+    byDay.set(key, day);
+  }
+  const fromEvents: ParsedDeviceDay[] = [...byDay.values()].map((d) => {
+    const scans = d.scans.sort((a, b) => a.at.getTime() - b.at.getTime());
+    const first = scans[0];
+    const last = scans[scans.length - 1];
+    return {
+      userid: d.userid,
+      username: d.username,
+      date: d.date,
+      firstIn: first,
+      // Re-scans right after arriving (09:36, 09:37) are not an out-punch.
+      lastOut: last.at.getTime() - first.at.getTime() > REPEAT_SCAN_WINDOW_MS ? last : null,
+      eventCount: scans.length,
+    };
+  });
+  return [...daily, ...fromEvents];
+}
+
+function parseDailyRows(rows: DeviceDailyRow[]): ParsedDeviceDay[] {
   const parsed: ParsedDeviceDay[] = [];
   for (const r of rows) {
     const day = parseDeviceDateTime(r.date);
