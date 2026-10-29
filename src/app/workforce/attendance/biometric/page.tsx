@@ -616,7 +616,7 @@ export default function BiometricAttendancePage() {
         <KPICard label="Next Sync" value={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} tone="info" subtitle={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleDateString() : 'Scheduler not running'} />
         <KPICard label="Records" value={rows.length} tone="accent" subtitle={`for ${dmy(date)}`} />
         <KPICard label="Unmatched IDs" value={unmatchedCount} tone={unmatchedCount > 0 ? 'danger' : 'success'} subtitle={unmatchedCount > 0 ? 'Need an Emp ID mapping' : 'All device users matched'} />
-        <KPICard label="Locked Skipped" value={latestRun?.skippedFrozen ?? 0} tone={(latestRun?.skippedFrozen ?? 0) > 0 ? 'warning' : 'neutral'} subtitle="Last run, frozen periods" />
+        <KPICard label="Locked Skipped" value={latestRun?.skippedFrozen ?? 0} tone={(latestRun?.skippedFrozen ?? 0) > 0 ? 'warning' : 'info'} subtitle="Last run, frozen periods" />
       </KPIGrid>
 
       {/* ── Records + unmatched ─────────────────────────────────────────── */}
