@@ -25,7 +25,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
+import { DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -524,6 +524,15 @@ export default function BiometricAttendancePage() {
     return `${d}/${m}/${y}`;
   };
   const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' };
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState<boolean | null>(null);
+  const [uploadOpen, setUploadOpen] = useState<boolean | null>(null);
+  const anyFailedRun = !!sync?.runs.some((r) => r.status === 'failed');
+  const historyShown = historyOpen ?? anyFailedRun;
+  const uploadShown = uploadOpen ?? (!!uploadedFile || !!importResult);
+  const syncState = sync === null ? 'Loading…' : !sync.configured ? 'Not configured' : sync.scheduler?.running ? 'In progress' : latestRun ? (latestRun.status === 'success' ? 'Successful' : 'Failed') : 'Never run';
+  const syncWhen = latestRun ? new Date(latestRun.finishedAt ?? latestRun.startedAt).toLocaleString() : undefined;
+  const unmatchedCount = sync?.unmatched.length ?? 0;
   const th = 'whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium';
   const td = 'px-3 py-2.5 text-sm';
 
@@ -553,62 +562,24 @@ export default function BiometricAttendancePage() {
             <StatusBadge tone={monthTone} size="sm" dot>
               {monthLabel} {monthText}
             </StatusBadge>
-            {monthStatus === 'FROZEN' && (
-              <Button variant="secondary" size="sm" onClick={() => setReopenModalOpen(true)}>
-                Reopen this period
+            <div className="relative">
+              <Button variant="secondary" size="sm" onClick={() => setRangeOpen((v) => !v)} leftIcon={<Icon name="calendar" size={14} />}>
+                Sync range: {dmy(syncRange.start)} → {dmy(syncRange.end)}
               </Button>
-            )}
-          </>
-        }
-      />
-
-      {/* ── Device Sync ─────────────────────────────────────────────────── */}
-      <SectionCard
-        title="Device Sync"
-        description={
-          sync === null
-            ? 'Loading status…'
-            : !sync.configured
-              ? 'Device API is not configured on the server.'
-              : sync.scheduler
-                ? (sync.scheduler.running
-                  ? 'A sync is in progress. '
-                  : latestRun?.startedAt
-                    ? `Last sync: ${new Date(latestRun.finishedAt ?? latestRun.startedAt).toLocaleString()}. `
-                    : 'No sync has run yet. ') +
-                  (sync.scheduler.nextRunAt
-                    ? `Next sync: ${new Date(sync.scheduler.nextRunAt).toLocaleString()}.`
-                    : '')
-                : `Device API ${sync.apiUrl} configured; scheduler starts with the server.`
-        }
-        actions={
-          <>
-            {latestRun ? (
-              latestRun.status === 'success' ? (
-                <StatusBadge tone="success" size="sm"><Icon name="check" size={11} /> Last sync successful</StatusBadge>
-              ) : (
-                <StatusBadge tone="danger" size="sm"><Icon name="close" size={11} /> Last sync failed</StatusBadge>
-              )
-            ) : null}
-            <div className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={inputStyle}>
-              <input
-                type="date"
-                value={syncRange.start}
-                onChange={(e) => setSyncRange((r) => ({ ...r, start: e.target.value }))}
-                className="bg-transparent outline-none"
-                style={{ color: 'var(--text-primary)' }}
-              />
-              <span style={{ color: 'var(--text-muted)' }}>→</span>
-              <input
-                type="date"
-                value={syncRange.end}
-                onChange={(e) => setSyncRange((r) => ({ ...r, end: e.target.value }))}
-                className="bg-transparent outline-none"
-                style={{ color: 'var(--text-primary)' }}
-              />
-              <span style={{ color: 'var(--text-muted)' }}>
-                <Icon name="calendar" size={16} />
-              </span>
+              {rangeOpen && (
+                <div className="absolute right-0 z-20 mt-2 w-72 space-y-3 rounded-xl border p-4 shadow-lg" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Dates the next Sync Now pulls from the device. Defaults to everything since the last successful sync.</p>
+                  <label className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    From
+                    <input type="date" value={syncRange.start} onChange={(e) => setSyncRange((r) => ({ ...r, start: e.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
+                  </label>
+                  <label className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    To
+                    <input type="date" value={syncRange.end} onChange={(e) => setSyncRange((r) => ({ ...r, end: e.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
+                  </label>
+                  <Button variant="primary" size="sm" className="w-full" onClick={() => setRangeOpen(false)}>Done</Button>
+                </div>
+              )}
             </div>
             <Button
               variant="secondary"
@@ -630,11 +601,115 @@ export default function BiometricAttendancePage() {
             >
               Sync Now
             </Button>
+            {monthStatus === 'FROZEN' && (
+              <Button variant="secondary" size="sm" onClick={() => setReopenModalOpen(true)}>
+                Reopen this period
+              </Button>
+            )}
           </>
         }
+      />
+
+      {/* ── Status strip ────────────────────────────────────────────────── */}
+      <KPIGrid columns={5}>
+        <KPICard label="Last Sync" value={syncState} tone={syncState === 'Failed' ? 'danger' : syncState === 'Successful' ? 'success' : 'info'} subtitle={syncWhen} />
+        <KPICard label="Next Sync" value={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} tone="info" subtitle={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleDateString() : 'Scheduler not running'} />
+        <KPICard label="Records" value={rows.length} tone="accent" subtitle={`for ${dmy(date)}`} />
+        <KPICard label="Unmatched IDs" value={unmatchedCount} tone={unmatchedCount > 0 ? 'danger' : 'success'} subtitle={unmatchedCount > 0 ? 'Need an Emp ID mapping' : 'All device users matched'} />
+        <KPICard label="Locked Skipped" value={latestRun?.skippedFrozen ?? 0} tone={(latestRun?.skippedFrozen ?? 0) > 0 ? 'warning' : 'neutral'} subtitle="Last run, frozen periods" />
+      </KPIGrid>
+
+      {/* ── Records + unmatched ─────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <SectionCard
+        title="Latest Updated Attendance Details"
+        description="Latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
+        actions={<StatusBadge tone="success">{rows.length} records found</StatusBadge>}
       >
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
-          {/* Sync history */}
+        {!loading && (rows.length > 0 || tabs.value) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <StatusFilterTabs tabs={tabs} />
+            <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
+          </div>
+        )}
+        <DataTable
+          columns={sNoColumns}
+          data={dropdowns.filtered.map((r, i) => ({ ...r, sNo: i + 1 }))}
+          loading={loading}
+          emptyMessage={dropdowns.activeCount > 0 ? 'No records match these filters.' : tabs.value ? `No ${tabs.value} records for this date.` : 'No attendance data available for this date. Sync the device or upload a file.'}
+        />
+      </SectionCard>
+
+      <div className="self-start">
+          <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+            <div className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
+              <div>
+                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Unmatched Device IDs <span style={{ color: 'var(--primary)' }}>(Latest Run)</span>
+                </h3>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {!sync || sync.unmatched.length === 0
+                    ? 'Every device user matched an employee.'
+                    : "Enter the device ID as the employee's Emp ID to map them; the next sync picks it up."}
+                </p>
+              </div>
+              {sync && sync.unmatched.length > UNMATCHED_PREVIEW && (
+                <Button variant="secondary" size="xs" onClick={() => setShowAllUnmatched((v) => !v)}>
+                  {showAllUnmatched ? 'Show Less' : 'View All'}
+                </Button>
+              )}
+            </div>
+            {sync && sync.unmatched.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
+                      {['S.No', 'Device ID', 'Name', 'Status', 'Days'].map((h) => (
+                        <th key={h} className={th}>
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {unmatchedShown.map((u, i) => (
+                      <tr key={u.userid} style={{ borderTop: '1px solid var(--border-main)', color: 'var(--text-primary)' }}>
+                        <td className={td}>{i + 1}</td>
+                        <td className={`${td} font-mono`}>{u.userid}</td>
+                        <td className={td}>{u.username || '—'}</td>
+                        <td className={td}>
+                          <StatusBadge tone="danger"><Icon name="close" size={11} /> Unmatched</StatusBadge>
+                        </td>
+                        <td className={`${td} tabular-nums`}>{u.days}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+      </div>
+      </div>
+
+      {/* ── Sync history (collapsed unless a run failed) ───────────────── */}
+      <SectionCard
+        title="Sync History"
+        description={
+          sync === null
+            ? 'Loading…'
+            : sync.runs.length === 0
+              ? 'No sync runs yet.'
+              : anyFailedRun
+                ? `${sync.runs.filter((r) => r.status === 'failed').length} of the last ${sync.runs.length} syncs failed.`
+                : `Last ${sync.runs.length} syncs, all successful.`
+        }
+        actions={
+          <Button variant="secondary" size="xs" onClick={() => setHistoryOpen(!historyShown)}>
+            {historyShown ? 'Hide' : 'Show'}
+          </Button>
+        }
+      >
+        {historyShown && (
           <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-center gap-2 px-4 py-3">
               <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
@@ -695,63 +770,21 @@ export default function BiometricAttendancePage() {
               </table>
             </div>
           </div>
-
-          {/* Unmatched device IDs */}
-          <div className="rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
-            <div className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
-              <div>
-                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  Unmatched Device IDs <span style={{ color: 'var(--primary)' }}>(Latest Run)</span>
-                </h3>
-                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  {!sync || sync.unmatched.length === 0
-                    ? 'Every device user matched an employee.'
-                    : "Enter the device ID as the employee's Emp ID to map them; the next sync picks it up."}
-                </p>
-              </div>
-              {sync && sync.unmatched.length > UNMATCHED_PREVIEW && (
-                <Button variant="secondary" size="xs" onClick={() => setShowAllUnmatched((v) => !v)}>
-                  {showAllUnmatched ? 'Show Less' : 'View All'}
-                </Button>
-              )}
-            </div>
-            {sync && sync.unmatched.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
-                      {['S.No', 'Device ID', 'Name', 'Status', 'Days'].map((h) => (
-                        <th key={h} className={th}>
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {unmatchedShown.map((u, i) => (
-                      <tr key={u.userid} style={{ borderTop: '1px solid var(--border-main)', color: 'var(--text-primary)' }}>
-                        <td className={td}>{i + 1}</td>
-                        <td className={`${td} font-mono`}>{u.userid}</td>
-                        <td className={td}>{u.username || '—'}</td>
-                        <td className={td}>
-                          <StatusBadge tone="danger"><Icon name="close" size={11} /> Unmatched</StatusBadge>
-                        </td>
-                        <td className={`${td} tabular-nums`}>{u.days}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
+        )}
       </SectionCard>
 
-      {/* ── Bulk Upload ─────────────────────────────────────────────────── */}
+      {/* ── Bulk Upload (collapsed by default) ──────────────────────────── */}
       <SectionCard
         title="Bulk Upload"
-        description="Download the template, fill in attendance details (EMP_ID, Name, Date, In-Time, Out-Time) one row per employee per day, then upload it back. Working hours and overtime are calculated automatically. Use this for manual entries when the automated device sync is not available."
+        description="Manual entry when the device sync is not available: download the template, fill in EMP_ID, Name, Date, In-Time, Out-Time (one row per employee per day), upload it back."
+        actions={
+          <Button variant="secondary" size="xs" onClick={() => setUploadOpen(!uploadShown)}>
+            {uploadShown ? 'Hide' : 'Show'}
+          </Button>
+        }
       >
+        {uploadShown && (
+        <>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* Step 1 */}
           <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
@@ -858,26 +891,8 @@ export default function BiometricAttendancePage() {
             {importResult.apiErrors.length > 0 && <div style={{ color: 'var(--color-danger)' }}>Errors: {importResult.apiErrors.join('; ')}</div>}
           </div>
         )}
-      </SectionCard>
-
-      {/* ── Latest Updated Attendance Details ─────────────────────────────── */}
-      <SectionCard
-        title="Latest Updated Attendance Details"
-        description="Overview of the latest attendance from automated biometric sync and manual bulk uploads. New syncs or uploads replace the previous values for the same employee and period."
-        actions={<StatusBadge tone="success">{rows.length} records found</StatusBadge>}
-      >
-        {!loading && (rows.length > 0 || tabs.value) && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <StatusFilterTabs tabs={tabs} />
-            <div className="flex flex-wrap items-center gap-2">{dropdowns.controls}</div>
-          </div>
+        </>
         )}
-        <DataTable
-          columns={sNoColumns}
-          data={dropdowns.filtered.map((r, i) => ({ ...r, sNo: i + 1 }))}
-          loading={loading}
-          emptyMessage={dropdowns.activeCount > 0 ? 'No records match these filters.' : tabs.value ? `No ${tabs.value} records for this date.` : 'No attendance data available for this date. Sync the device or upload a file.'}
-        />
       </SectionCard>
 
       <FormModal
