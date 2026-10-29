@@ -7,6 +7,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
@@ -229,11 +230,11 @@ function payrollImpact(row: IncentiveRow): { tone: 'paid' | 'blocked' | 'none'; 
 export default function DoubleMachineIncentivePage() {
   const toast = useToast();
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [departmentId, setDepartmentId] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
+  const [departmentId, setDepartmentId] = usePersistedState('dept', '');
+  const [searchInput, setSearchInput] = usePersistedState('searchInput', '');
+  const [search, setSearch] = usePersistedState('search', '');
   const [rows, setRows] = useState<IncentiveRow[]>([]);
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
   // Payroll for this period is APPROVED/LOCKED — the payslips are out, so

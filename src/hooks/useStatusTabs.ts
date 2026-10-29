@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import type { StatusPillItem } from '@/components/ui/StatusPillTabs';
 import { statusTone } from '@/components/ui/StatusBadge';
 
@@ -69,7 +70,8 @@ function pillTone(status: string, tones?: Record<string, PillTone>): PillTone {
  */
 export function useStatusTabs<T>(rows: T[], getStatus: (row: T) => string | null | undefined, options: StatusTabsOptions = {}) {
   const { statuses = [], labels, tones, allLabel = 'All', includeUnknown = true, initial = '', hideAll = false, hideCounts = false, serverCounts } = options;
-  const [value, setValue] = useState(norm(initial));
+  // Remembered across navigation; keyed by the tab set + initial so a deep link with a different initial gets its own slot.
+  const [value, setValue] = usePersistedState('tabs:' + statuses.join('|') + ':' + initial, norm(initial));
 
   const counts = useMemo(() => {
     if (serverCounts) return Object.fromEntries(Object.entries(serverCounts).map(([k, v]) => [norm(k), v]));

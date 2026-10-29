@@ -6,6 +6,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { Clock, Fingerprint, Timer, ListChecks } from 'lucide-react';
@@ -50,8 +51,8 @@ export default function RegularizationSummaryPage() {
   const toast = useToast();
   const [data, setData] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [year, setYear] = useState(new Date().getUTCFullYear());
-  const [month, setMonth] = useState(new Date().getUTCMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getUTCFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getUTCMonth() + 1);
 
   // Per-employee table: org dimensions come from the directory (rows carry only an employee id).
   const directory = useEmployeeDirectory();

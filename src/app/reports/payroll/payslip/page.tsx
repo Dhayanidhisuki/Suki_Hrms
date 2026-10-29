@@ -16,6 +16,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -40,11 +41,11 @@ const MONTH_OPTIONS = [
 
 export default function PayslipReportPage() {
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [toYear, setToYear] = useState(now.getFullYear());
-  const [toMonth, setToMonth] = useState(now.getMonth() + 1);
-  const [search, setSearch] = useState('');
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
+  const [toYear, setToYear] = usePersistedState('toYear', now.getFullYear());
+  const [toMonth, setToMonth] = usePersistedState('toMonth', now.getMonth() + 1);
+  const [search, setSearch] = usePersistedState('search', '');
   const [rows, setRows] = useState<PayslipSummaryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

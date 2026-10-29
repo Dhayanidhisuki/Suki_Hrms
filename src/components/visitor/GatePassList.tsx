@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useToast, StatusFilterTabs } from '@/components/ui';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import { Button, useToast, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FormModal from '@/components/ui/FormModal';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
@@ -127,12 +128,12 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [passes, setPasses] = useState<Pass[]>([]);
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
-  const [search, setSearch] = useState('');
-  const [passType, setPassType] = useState('');
-  const [personToMeetId, setPersonToMeetId] = useState('');
-  const [gateFilter, setGateFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [passType, setPassType] = usePersistedState('passType', '');
+  const [personToMeetId, setPersonToMeetId] = usePersistedState('personToMeetId', '');
+  const [gateFilter, setGateFilter] = usePersistedState('gateFilter', '');
+  const [dateFrom, setDateFrom] = usePersistedState('dateFrom', '');
+  const [dateTo, setDateTo] = usePersistedState('dateTo', '');
   const [employees, setEmployees] = useState<{ label: string; value: string }[]>([]);
 
   // Server-paged, so no per-status counts; the selected tab is sent to the API as `status`.
@@ -477,6 +478,11 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
               style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
               title="To date"
             />
+            {(search !== '' || passType !== '' || personToMeetId !== '' || gateFilter !== '' || dateFrom !== '' || dateTo !== '') && (
+              <Button variant="secondary" onClick={() => { setSearch(''); setPassType(''); setPersonToMeetId(''); setGateFilter(''); setDateFrom(''); setDateTo(''); }}>
+                Reset
+              </Button>
+            )}
           </>
         }
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}

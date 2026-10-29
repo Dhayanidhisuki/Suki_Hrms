@@ -7,6 +7,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Search, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
@@ -241,19 +242,19 @@ export default function MonthlyAttendancePage() {
   // null during server render so server and client markup agree.
   const todayIso = useSyncExternalStore(noSubscribe, localTodayIso, () => null);
 
-  const [year, setYear] = useState(() => new Date().getFullYear());
-  const [month, setMonth] = useState(() => new Date().getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
   const [data, setData] = useState<EmployeeMonth[]>([]);
   const [holidays, setHolidays] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const [departmentFilter, setDepartmentFilter] = useState('');
-  const [designationFilter, setDesignationFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [issueFilter, setIssueFilter] = useState('');
-  const [verifiedFilter, setVerifiedFilter] = useState<'' | 'verified' | 'unverified'>('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [departmentFilter, setDepartmentFilter] = usePersistedState('dept', '');
+  const [designationFilter, setDesignationFilter] = usePersistedState('desig', '');
+  const [typeFilter, setTypeFilter] = usePersistedState('type', '');
+  const [issueFilter, setIssueFilter] = usePersistedState('issue', '');
+  const [verifiedFilter, setVerifiedFilter] = usePersistedState<'' | 'verified' | 'unverified'>('verified', '');
   const [departments, setDepartments] = useState<MasterOption[]>([]);
   const [designations, setDesignations] = useState<MasterOption[]>([]);
   const [employeeTypes, setEmployeeTypes] = useState<MasterOption[]>([]);

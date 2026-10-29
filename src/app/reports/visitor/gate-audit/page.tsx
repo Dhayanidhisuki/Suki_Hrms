@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusPillTabs, useToast, type Column, type Pagination } from '@/components/ui';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface AuditRow {
   id: number; entity: string; entityId: number; action: string;
@@ -56,7 +57,7 @@ const fmt = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN') : 'â€
 
 export default function GateAuditPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>('audit');
+  const [tab, setTab] = usePersistedState<Tab>('tab', 'audit');
   const [entity, setEntity] = useState('');
   const [action, setAction] = useState('');
   const [actionOptions, setActionOptions] = useState<string[]>([]);

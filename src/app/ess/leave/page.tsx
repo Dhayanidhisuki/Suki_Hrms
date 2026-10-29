@@ -9,6 +9,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
@@ -132,7 +133,7 @@ function EssLeavePageInner() {
   const searchParams = useSearchParams();
   const openId = Number(searchParams.get('open')) || undefined;
   const { confirm } = useConfirm();
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
   const [types, setTypes] = useState<LeaveType[]>([]);
   const [balances, setBalances] = useState<LeaveBalanceRow[]>([]);
   const [applications, setApplications] = useState<LeaveApplicationRow[]>([]);
@@ -142,7 +143,7 @@ function EssLeavePageInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const toast = useToast();
 
-  const [typeFilter, setTypeFilter] = useState('All');
+  const [typeFilter, setTypeFilter] = usePersistedState('type', 'All');
 
   // Re-seeds FormModal's internal values when its object identity changes
   // (even while already open) — how the Comp-Off dialog below feeds its

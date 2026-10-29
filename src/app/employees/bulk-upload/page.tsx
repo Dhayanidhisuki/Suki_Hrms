@@ -152,7 +152,7 @@ export default function BulkUploadEmployeesPage() {
         fetchAllMaster('levels'),
         fetchAllMaster('asset-masters'),
         fetchAllMaster('benefit-rates'),
-        fetchEmployeeRefs(),
+        fetchEmployeeRefs(undefined, true),
       ]);
       const masters: BulkImportMasters = {
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,

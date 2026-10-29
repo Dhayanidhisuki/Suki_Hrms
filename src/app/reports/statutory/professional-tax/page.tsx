@@ -13,6 +13,7 @@ import { ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface EmployeeOption {
   id: number;
@@ -78,9 +79,9 @@ export default function ProfessionalTaxReportPage() {
   const [financialYear, setFinancialYear] = useState(defaultFY);
   const [halfType, setHalfType] = useState<'FINANCIAL' | 'NON_FINANCIAL'>('FINANCIAL');
   const [half, setHalf] = useState<1 | 2>(1);
-  const [unitId, setUnitId] = useState<number | ''>('');
-  const [employeeId, setEmployeeId] = useState<number | ''>('');
-  const [status, setStatus] = useState('active');
+  const [unitId, setUnitId] = usePersistedState<number | ''>('unitId', '');
+  const [employeeId, setEmployeeId] = usePersistedState<number | ''>('employeeId', '');
+  const [status, setStatus] = usePersistedState('status', 'active');
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [units, setUnits] = useState<UnitOption[]>([]);
   const [data, setData] = useState<ReportData | null>(null);
@@ -243,6 +244,11 @@ export default function ProfessionalTaxReportPage() {
             />
           </div>
         </div>
+      {(unitId !== '' || employeeId !== '' || status !== 'active') && (
+      <div className="flex items-end">
+        <Button variant="secondary" onClick={() => { setUnitId(''); setEmployeeId(''); setStatus('active'); }}>Reset</Button>
+      </div>
+      )}
       </SectionCard>
 
       {loading ? (

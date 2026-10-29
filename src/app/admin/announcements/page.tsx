@@ -10,6 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import {
   Button,
   DataTable,
@@ -118,9 +119,9 @@ export default function AdminAnnouncementsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [category, setCategory] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [status, setStatus] = usePersistedState('status', '');
+  const [category, setCategory] = usePersistedState('category', '');
   const [page, setPage] = useState(1);
 
   // Options for whichever audience scope type is currently selected in the form.
@@ -677,6 +678,11 @@ export default function AdminAnnouncementsPage() {
               placeholder="All categories"
               onChange={(v) => { setCategory(String(v)); setPage(1); }}
             />
+            {(search !== '' || status !== '' || category !== '') && (
+              <Button variant="secondary" onClick={() => { setSearch(''); setStatus(''); setCategory(''); setPage(1); }}>
+                Reset
+              </Button>
+            )}
           </>
         }
         searchValue={search}

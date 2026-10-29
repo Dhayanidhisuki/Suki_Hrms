@@ -6,6 +6,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -43,11 +44,11 @@ export default function JobPostingsPage() {
   // The hook lower-cases its value; the API matches the stored casing.
   const status = POSTING_STATUSES.find((s) => s.toLowerCase() === tabs.value) ?? '';
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   // Server-side JD filter (the list API accepts `jdId`; Department / Designation it does not).
-  const [jdFilter, setJdFilter] = useState('');
+  const [jdFilter, setJdFilter] = usePersistedState('jdFilter', '');
   const [jdOptions, setJdOptions] = useState<JdOption[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);

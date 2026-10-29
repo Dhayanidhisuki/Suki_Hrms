@@ -7,6 +7,7 @@
  */
 
 import { useMemo, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
@@ -41,7 +42,7 @@ const REPORTS = [
 ];
 
 export default function TrainingReportsPage() {
-  const [type, setType] = useState('schedule-list');
+  const [type, setType] = usePersistedState('type', 'schedule-list');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [report, setReport] = useState<ReportData | null>(null);

@@ -33,6 +33,7 @@ import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCh
 import Icon from '@/components/layout/NavIcons';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -315,11 +316,11 @@ function ExplainPanel({
 
 export default function OtOtherIncentiveReportPage() {
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
   const [view, setView] = useState<'register' | 'department' | 'trend'>('register');
-  const [department, setDepartment] = useState('');
-  const [search, setSearch] = useState('');
+  const [department, setDepartment] = usePersistedState('department', '');
+  const [search, setSearch] = usePersistedState('search', '');
 
   const [data, setData] = useState<RegisterData | null>(null);
   const [trend, setTrend] = useState<TrendData | null>(null);

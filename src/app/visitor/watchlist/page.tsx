@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, FormModal, ConfirmDialog, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface WatchEntry {
@@ -30,7 +31,7 @@ export default function VisitorWatchlistPage() {
   const toast = useToast();
   const [records, setRecords] = useState<WatchEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
+  const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});

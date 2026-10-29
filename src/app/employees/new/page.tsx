@@ -127,7 +127,7 @@ export default function NewEmployeePage() {
       fetchAllMaster('units'),
       fetchAllMaster('shift-masters'),
       fetchAllMaster('shift-rotation-plans'),
-      fetchEmployeeRefs(),
+      fetchEmployeeRefs(undefined, true),
       fetchAllMaster('sub-categories'),
     ]).then(([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, subCat]) => {
       setCompanies(co);

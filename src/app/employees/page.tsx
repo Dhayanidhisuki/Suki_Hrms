@@ -57,8 +57,8 @@ interface EmployeeListItem {
     employeeType: { name: string };
     unit: { name: string } | null;
   }>;
-  reportingManager: { firstName: string; lastName: string; employeeCode: string } | null;
-  secondReportingManager: { firstName: string; lastName: string; employeeCode: string } | null;
+  reportingManager: { firstName: string; lastName: string; employeeCode: string; isActive?: boolean; status?: string } | null;
+  secondReportingManager: { firstName: string; lastName: string; employeeCode: string; isActive?: boolean; status?: string } | null;
   documentExpirySummary: ExpirySummary;
   createdAt: string;
 }
@@ -95,6 +95,11 @@ const STATUS_TONE: Record<string, BadgeTone> = {
  * allowlist in GET /api/employees (department/designation/unit excluded,
  * see that route's comment for why). */
 type SortKey = 'employeeCode' | 'name' | 'status';
+
+/** A deactivated, terminated or resigned employee cannot be a reporting manager, so they are not shown as one. */
+function activeManager(m: { isActive?: boolean; status?: string } | null): boolean {
+  return !!m && m.isActive !== false && !['terminated', 'resigned'].includes(m.status ?? '');
+}
 
 function EmployeeListPageInner() {
   const toast = useToast();
@@ -308,20 +313,20 @@ function EmployeeListPageInner() {
     {
       key: 'reportingManager',
       label: 'Reporting Manager',
-      render: (row) => (row.reportingManager ? displayName(row.reportingManager) : '—'),
+      render: (row) => (activeManager(row.reportingManager) ? displayName(row.reportingManager!) : '—'),
     },
     {
       key: 'secondReportingManager',
       label: 'Second Manager',
-      render: (row) => (row.secondReportingManager ? displayName(row.secondReportingManager) : '—'),
+      render: (row) => (activeManager(row.secondReportingManager) ? displayName(row.secondReportingManager!) : '—'),
     },
     {
       key: 'status',
       label: 'Status',
       sortable: true,
       render: (row) => (
-        <StatusBadge tone={STATUS_TONE[row.status] ?? 'neutral'} dot>
-          {row.status}
+        <StatusBadge tone={row.isActive ? (STATUS_TONE[row.status] ?? 'neutral') : 'danger'} dot>
+          {row.isActive ? row.status : 'inactive'}
         </StatusBadge>
       ),
     },
@@ -382,7 +387,7 @@ function EmployeeListPageInner() {
                   value={departmentId ? Number(departmentId) : ''}
                   options={deptOptions}
                   placeholder="Department"
-                  onChange={(v) => updateParams({ departmentId: v || null, designationId: null, page: 1 })}
+                  onChange={(v) => updateParams({ departmentId: v || null, page: 1 })}
                 />
               </div>
               <div className="min-w-[160px]">
@@ -409,6 +414,17 @@ function EmployeeListPageInner() {
                   onChange={(v) => updateParams({ employeeTypeId: v || null, page: 1 })}
                 />
               </div>
+              {(departmentId || designationId || unitId || employeeTypeId || status || search) && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSearchInput('');
+                    updateParams({ departmentId: null, designationId: null, unitId: null, employeeTypeId: null, status: null, search: null, shiftId: null, page: 1 });
+                  }}
+                >
+                  Reset
+                </Button>
+              )}
             </>
           }
           onPageChange={(p) => updateParams({ page: p })}

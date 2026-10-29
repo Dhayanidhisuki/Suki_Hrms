@@ -8,6 +8,7 @@
  * reason). Only approved rows are paid.
  */
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Button, Checkbox, ConfirmDialog, EmptyState, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast, type BadgeTone, type FieldDef } from '@/components/ui';
@@ -45,7 +46,7 @@ const reasonFields: FieldDef[] = [{ name: 'reason', label: 'Reason', type: 'text
 
 export default function PerformanceIncentiveApprovalPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<'pending' | 'hold' | 'history'>('pending');
+  const [tab, setTab] = usePersistedState<'pending' | 'hold' | 'history'>('tab', 'pending');
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<number>>(new Set());

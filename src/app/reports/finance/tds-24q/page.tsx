@@ -13,6 +13,7 @@ import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface Row {
   id: number;
@@ -32,7 +33,7 @@ const CURRENT_FY = (() => {
 
 export default function Tds24qPage() {
   const toast = useToast();
-  const [fy, setFy] = useState(CURRENT_FY);
+  const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [rows, setRows] = useState<Row[]>([]);
   const [panRevealed, setPanRevealed] = useState(true);
   const [loading, setLoading] = useState(false);

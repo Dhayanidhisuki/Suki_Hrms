@@ -15,6 +15,7 @@ import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface IncrementRow {
   employeeId: number;
@@ -50,8 +51,8 @@ export default function IncrementKunSection() {
   const toast = useToast();
   const now = new Date();
   const yearStart = new Date(now.getFullYear(), 0, 1);
-  const [fromMonth, setFromMonth] = useState(ym(yearStart));
-  const [toMonth, setToMonth] = useState(ym(now));
+  const [fromMonth, setFromMonth] = usePersistedState('fromMonth', ym(yearStart));
+  const [toMonth, setToMonth] = usePersistedState('toMonth', ym(now));
   const [data, setData] = useState<IncrementData | null>(null);
   const [loading, setLoading] = useState(false);
 

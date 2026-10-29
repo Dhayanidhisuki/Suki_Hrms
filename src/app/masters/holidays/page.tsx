@@ -12,6 +12,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import {
   DataTable, FormModal, PageHeader, Alert, StatusBadge, SectionCard, Tabs, Button, Checkbox, EmptyState, KPICard, KPIGrid, useToast,
   type Column, type FieldDef } from '@/components/ui';
@@ -113,10 +114,10 @@ function DeclaredHolidaysTab({ onGoToYearlyCalendar }: { onGoToYearlyCalendar: (
   const toast = useToast();
   const [records, setRecords] = useState<Holiday[]>([]);
   const [yearlyEntries, setYearlyEntries] = useState<YearlyLeaveEntry[]>([]);
-  const [year, setYear] = useState(new Date().getUTCFullYear());
+  const [year, setYear] = usePersistedState('year', new Date().getUTCFullYear());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -948,7 +949,7 @@ const TAB_DESCRIPTION: Record<HolidayTab, string> = {
 };
 
 export default function HolidaysPage() {
-  const [tab, setTab] = useState<HolidayTab>('holidays');
+  const [tab, setTab] = usePersistedState<HolidayTab>('tab', 'holidays');
 
   return (
     <div className="space-y-4">

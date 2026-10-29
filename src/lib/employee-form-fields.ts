@@ -66,17 +66,21 @@ export interface EmployeeRef {
  * are folded into the option label so a native <select>'s browser typeahead
  * can jump to either.
  */
-export async function fetchEmployeeRefs(excludeId?: number): Promise<EmployeeRef[]> {
+export async function fetchEmployeeRefs(excludeId?: number, activeOnly = false): Promise<EmployeeRef[]> {
   const res = await fetch('/api/employees?limit=500');
   if (!res.ok) return [];
   const json = await res.json();
-  const list: EmployeeRef[] = (json.data ?? []).map((e: EmployeeRef) => ({
-    id: e.id,
-    firstName: e.firstName,
-    lastName: e.lastName,
-    employeeCode: e.employeeCode,
-    oldEmployeeCode: e.oldEmployeeCode,
-  }));
+  // A deactivated, terminated or resigned employee cannot be a reporting manager: `activeOnly` leaves them out.
+  const isActive = (e: { isActive?: boolean; status?: string }) => e.isActive !== false && !['terminated', 'resigned'].includes(e.status ?? '');
+  const list: EmployeeRef[] = (json.data ?? [])
+    .filter((e: { isActive?: boolean; status?: string }) => !activeOnly || isActive(e))
+    .map((e: EmployeeRef) => ({
+      id: e.id,
+      firstName: e.firstName,
+      lastName: e.lastName,
+      employeeCode: e.employeeCode,
+      oldEmployeeCode: e.oldEmployeeCode,
+    }));
   return excludeId ? list.filter((e) => e.id !== excludeId) : list;
 }
 

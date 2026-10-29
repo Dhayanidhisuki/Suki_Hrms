@@ -2498,7 +2498,7 @@ export default function EmployeeProfilePage() {
       fetchAllMaster('units'),
       fetchAllMaster('shift-masters'),
       fetchAllMaster('shift-rotation-plans'),
-      fetchEmployeeRefs(Number(employeeId)),
+      fetchEmployeeRefs(Number(employeeId), true),
       fetchAllMaster('asset-masters'),
       fetchAllMaster('sub-categories'),
       fetchAllMaster('projects'),

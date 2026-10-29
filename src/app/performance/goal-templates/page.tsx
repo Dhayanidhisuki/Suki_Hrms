@@ -9,6 +9,7 @@
 'use client';
 
 import { Eye, Pencil } from 'lucide-react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
@@ -83,9 +84,9 @@ export default function GoalTemplatesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [filterDept, setFilterDept] = useState('');
-  const [filterDesig, setFilterDesig] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [filterDept, setFilterDept] = usePersistedState('filterDept', '');
+  const [filterDesig, setFilterDesig] = usePersistedState('filterDesig', '');
 
   const [mode, setMode] = useState<Mode>('list');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -373,6 +374,11 @@ export default function GoalTemplatesPage() {
                   placeholder="All designations"
                 />
               </div>
+              {(search !== '' || filterDept !== '' || filterDesig !== '') && (
+                <Button variant="secondary" onClick={() => { setSearch(''); setFilterDept(''); setFilterDesig(''); }}>
+                  Reset
+                </Button>
+              )}
             </>
           }
           renderRowActions={(row) => (

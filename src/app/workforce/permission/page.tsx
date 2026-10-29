@@ -10,6 +10,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Clock, CircleAlert, Timer } from 'lucide-react';
 import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Button, SearchableSelect, ConfirmDialog, useToast, type Column } from '@/components/ui';
@@ -58,8 +59,8 @@ const hrs = (n: number) => `${Number(n).toFixed(2).replace(/\.00$/, '')}h`;
 export default function PermissionPolicyPage() {
   const toast = useToast();
   const now = new Date();
-  const [year, setYear] = useState(now.getUTCFullYear());
-  const [month, setMonth] = useState(now.getUTCMonth() + 1);
+  const [year, setYear] = usePersistedState('year', now.getUTCFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getUTCMonth() + 1);
 
   const [rows, setRows] = useState<UsageRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);

@@ -10,6 +10,7 @@
 'use client';
 
 import { Eye } from 'lucide-react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
@@ -111,8 +112,8 @@ export default function GoalAssignmentPage() {
   const [departments, setDepartments] = useState<Option[]>([]);
   const [rows, setRows] = useState<AssignmentRow[]>([]);
 
-  const [cycleId, setCycleId] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
+  const [cycleId, setCycleId] = usePersistedState('cycleId', '');
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -465,6 +466,11 @@ export default function GoalAssignmentPage() {
                 />
               </div>
               {f.controls}
+              {(cycleId !== '' || departmentId !== '') && (
+                <Button variant="secondary" onClick={() => { setCycleId(''); setDepartmentId(''); }}>
+                  Reset
+                </Button>
+              )}
             </>
           }
           emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} goal assignments` : 'No goal assignments yet. Use Assign Goals to copy a template onto employees.'}

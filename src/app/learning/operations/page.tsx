@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Tabs } from '@/components/ui';
 import TrainingNeedsPage from '../training-needs/page';
 import NominationsPage from '../nominations/page';
@@ -33,7 +34,7 @@ const TABS: { key: TabKey; label: string }[] = [
 ];
 
 export default function TrainingOperationsPage() {
-  const [tab, setTab] = useState<TabKey>('needs');
+  const [tab, setTab] = usePersistedState<TabKey>('tab', 'needs');
 
   return (
     <div className="space-y-4">

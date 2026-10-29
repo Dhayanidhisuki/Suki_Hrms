@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -98,9 +99,9 @@ export default function MonthlyPlanPage() {
   const [annualPlans, setAnnualPlans] = useState<AnnualPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [year, setYear] = useState(String(new Date().getFullYear()));
-  const [monthFilter, setMonthFilter] = useState('');
-  const [deptFilter, setDeptFilter] = useState('');
+  const [year, setYear] = usePersistedState('year', String(new Date().getFullYear()));
+  const [monthFilter, setMonthFilter] = usePersistedState('monthFilter', '');
+  const [deptFilter, setDeptFilter] = usePersistedState('deptFilter', '');
   const tabs = useStatusTabs<MonthlyPlan>([], getPlanStatus, { statuses: PLAN_STATUSES, tones: PLAN_TONES, initial: 'DRAFT', hideCounts: true });
   const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);
@@ -331,6 +332,11 @@ export default function MonthlyPlanPage() {
                 placeholder="All Departments"
               />
             </div>
+            {(monthFilter !== '' || deptFilter !== '') && (
+              <Button variant="secondary" onClick={() => { setMonthFilter(''); setDeptFilter(''); setPage(1); }}>
+                Reset
+              </Button>
+            )}
           </>
         }
       />

@@ -16,6 +16,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface ReportData {
   period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
@@ -61,8 +62,8 @@ const rowStyle = (i: number): React.CSSProperties => ({
 });
 
 export default function AttendanceSummaryReportPage() {
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();

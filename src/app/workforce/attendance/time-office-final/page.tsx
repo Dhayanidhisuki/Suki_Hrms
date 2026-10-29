@@ -6,6 +6,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataTable, StatusBadge, StatusFilterTabs, PageHeader, SectionCard, KPICard, KPIGrid, SearchableSelect, useToast, periodStatusTone, type Column } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -109,8 +110,8 @@ export default function TimeOfficeFinalPage() {
   const toast = useToast();
   const [rows, setRows] = useState<TimeOfficeRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [year, setYear] = useState(new Date().getUTCFullYear());
-  const [month, setMonth] = useState(new Date().getUTCMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getUTCFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getUTCMonth() + 1);
   const tabs = useStatusTabs(rows, getPeriodStatus, { statuses: PERIOD_STATUSES, tones: PERIOD_TONES });
 
   // Rows carry only an employee id, so Department / Designation / Employee Type come from the directory.

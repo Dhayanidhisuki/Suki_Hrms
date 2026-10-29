@@ -14,6 +14,7 @@ import { ReportTreemap } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart, ReportPieChart } from '@/components/ui/ReportVariety';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface ReportData {
   asOfDate: string;
@@ -49,7 +50,7 @@ export default function HeadcountReportPage() {
   const [misLoading, setMisLoading] = useState(false);
   const now = new Date();
   const currentFyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  const [fy, setFy] = useState<number>(currentFyStart);
+  const [fy, setFy] = usePersistedState<number>('fy', currentFyStart);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {

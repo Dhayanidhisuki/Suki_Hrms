@@ -21,6 +21,7 @@ import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts'
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface Row {
   // DataTable keys rows by `id`; coverage is per employee, and an employee
@@ -92,9 +93,9 @@ export default function GoalCoverageReportPage() {
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [cycleId, setCycleId] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
-  const [status, setStatus] = useState('');
-  const [q, setQ] = useState('');
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
+  const [status, setStatus] = usePersistedState('status', '');
+  const [q, setQ] = usePersistedState('q', '');
 
   const [cycle, setCycle] = useState<Cycle | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -306,6 +307,11 @@ export default function GoalCoverageReportPage() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
+          {(departmentId !== '' || status !== '' || q !== '') && (
+          <div className="flex items-end">
+            <Button variant="secondary" onClick={() => { setDepartmentId(''); setStatus(''); setQ(''); }}>Reset</Button>
+          </div>
+          )}
           </div>
         </div>
       </SectionCard>

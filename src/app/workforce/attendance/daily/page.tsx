@@ -6,6 +6,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Camera, ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
@@ -291,7 +292,7 @@ const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-prima
 
 export default function DailyAttendancePage() {
   const toast = useToast();
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = usePersistedState('date', todayIso());
 
   // ?date=YYYY-MM-DD deep-links a specific day (the Attendance Overview page
   // links here per row); ?employeeId= narrows the table to that person and
@@ -711,8 +712,8 @@ export default function DailyAttendancePage() {
     fetchData();
   };
 
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = usePersistedState('status', '');
+  const [search, setSearch] = usePersistedState('search', '');
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {};

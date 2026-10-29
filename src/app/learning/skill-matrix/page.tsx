@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, Checkbox, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusFilterTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
@@ -83,11 +84,11 @@ export default function SkillMatrixPage() {
   const [kpis, setKpis] = useState<MatrixResponse['kpis']>({ employeesAssessed: 0, skillsTracked: 0, openGaps: 0, criticalGaps: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState('employee');
-  const [search, setSearch] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
-  const [designationId, setDesignationId] = useState('');
-  const [locationId, setLocationId] = useState('');
+  const [view, setView] = usePersistedState('view', 'employee');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
+  const [designationId, setDesignationId] = usePersistedState('designationId', '');
+  const [locationId, setLocationId] = usePersistedState('locationId', '');
   const [myTeam, setMyTeam] = useState(false);
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
   const [designations, setDesignations] = useState<{ id: number; name: string }[]>([]);
@@ -379,6 +380,11 @@ export default function SkillMatrixPage() {
                 onChange={(c) => setMyTeam(c)}
                 label="My Team"
               />
+              {(search !== '' || departmentId !== '' || designationId !== '' || locationId !== '') && (
+                <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setLocationId(''); }}>
+                  Reset
+                </Button>
+              )}
             </>
           }
         />

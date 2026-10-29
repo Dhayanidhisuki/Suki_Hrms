@@ -11,6 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert, Button, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface ReturnData {
   period: { from: string; to: string };
@@ -32,8 +33,8 @@ const YEAR = new Date().getUTCFullYear();
 
 export default function PeriodicReturnPage({ halfYearly }: { halfYearly: boolean }) {
   const toast = useToast();
-  const [from, setFrom] = useState(halfYearly ? `${YEAR}-04-01` : `${YEAR}-04-01`);
-  const [to, setTo] = useState(halfYearly ? `${YEAR}-09-30` : `${YEAR + 1}-03-31`);
+  const [from, setFrom] = usePersistedState('from', halfYearly ? `${YEAR}-04-01` : `${YEAR}-04-01`);
+  const [to, setTo] = usePersistedState('to', halfYearly ? `${YEAR}-09-30` : `${YEAR + 1}-03-31`);
   const [data, setData] = useState<ReturnData | null>(null);
   const [loading, setLoading] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);

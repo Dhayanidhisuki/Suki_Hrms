@@ -13,6 +13,7 @@ import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface FyRow {
   id: number;
@@ -33,7 +34,7 @@ const CURRENT_FY = (() => {
 
 export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarterly' }) {
   const toast = useToast();
-  const [fy, setFy] = useState<number>(CURRENT_FY);
+  const [fy, setFy] = usePersistedState<number>('fy', CURRENT_FY);
   const [rows, setRows] = useState<FyRow[]>([]);
   const [runCount, setRunCount] = useState(0);
   const [loading, setLoading] = useState(false);

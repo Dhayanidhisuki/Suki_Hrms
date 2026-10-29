@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
 import type { ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -98,8 +99,8 @@ export default function TrainingPlanPage() {
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [year, setYear] = useState(new Date().getFullYear().toString());
-  const [month, setMonth] = useState('');
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear().toString());
+  const [month, setMonth] = usePersistedState('month', '');
   const tabs = useStatusTabs<TrainingPlanLine>([], getLineStatus, { statuses, hideCounts: true });
   const status = tabs.value.toUpperCase();
   const [page, setPage] = useState(1);

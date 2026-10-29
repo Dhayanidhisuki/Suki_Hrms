@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { exportCsv } from '@/lib/downloadUrl';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface MonthRow {
   id: number;
@@ -21,7 +22,7 @@ const CURRENT_FY = (() => {
 
 export default function AttritionReportPage() {
   const toast = useToast();
-  const [fy, setFy] = useState(CURRENT_FY);
+  const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [months, setMonths] = useState<MonthRow[]>([]);
   const [totals, setTotals] = useState<{ joined: number; exited: number } | null>(null);
   const [loading, setLoading] = useState(false);

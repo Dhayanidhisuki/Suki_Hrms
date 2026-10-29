@@ -14,6 +14,7 @@
 import { useMemo, useState } from 'react';
 import { KPICard, KPIGrid, SectionCard } from '@/components/ui';
 import { empId } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 export interface OtDay {
   id: number;
@@ -174,7 +175,7 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
   // Team lead: pick "Me" or "My team", then (for the team) all members or one member.
   const [view, setView] = useState<'ME' | 'TEAM'>(hasTeam ? 'TEAM' : 'ME');
   const [member, setMember] = useState<'ALL' | number>('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = usePersistedState('statusFilter', 'ALL');
 
   const matches = (d: OtDay) => statusFilter === 'ALL' || keyOf(d) === statusFilter;
 

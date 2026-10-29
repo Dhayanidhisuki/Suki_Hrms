@@ -7,6 +7,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import {
   Button,
@@ -131,14 +132,14 @@ export default function JdMasterPage() {
   const { stats, refetch: refetchStats } = useModuleStats('jd-master');
   const [records, setRecords] = useState<JobDescriptionRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [draftDepartmentId, setDraftDepartmentId] = useState<string | number | ''>('');
   const [draftDesignationId, setDraftDesignationId] = useState<string | number | ''>('');
-  const [departmentId, setDepartmentId] = useState<string | number | ''>('');
-  const [designationId, setDesignationId] = useState<string | number | ''>('');
+  const [departmentId, setDepartmentId] = usePersistedState<string | number | ''>('departmentId', '');
+  const [designationId, setDesignationId] = usePersistedState<string | number | ''>('designationId', '');
 
   const [departments, setDepartments] = useState<OrgOption[]>([]);
   const [designations, setDesignations] = useState<OrgOption[]>([]);
@@ -391,6 +392,11 @@ export default function JdMasterPage() {
               <Button variant="ghost" size="sm" onClick={clearFilters}>
                 Clear
               </Button>
+              {(search !== '' || departmentId !== '' || designationId !== '') && (
+                <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setPage(1); }}>
+                  Reset
+                </Button>
+              )}
             </>
           }
         />

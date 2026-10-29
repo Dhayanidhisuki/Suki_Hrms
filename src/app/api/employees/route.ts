@@ -129,10 +129,10 @@ export async function GET(request: NextRequest) {
           take: 1,
         },
         reportingManager: {
-          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true, isActive: true, status: true },
         },
         secondReportingManager: {
-          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true, isActive: true, status: true },
         },
         documents: {
           select: { id: true, expiryDate: true },

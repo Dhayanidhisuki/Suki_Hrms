@@ -7,6 +7,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, PageHeader, useToast, type Column } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -31,7 +32,7 @@ export default function PermissionsPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Permission[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
 
   const fetchData = useCallback(async () => {
     setLoading(true);

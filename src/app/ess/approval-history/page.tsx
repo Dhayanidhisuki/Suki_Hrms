@@ -13,6 +13,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
@@ -77,10 +78,10 @@ export default function MyApprovalHistoryPage() {
   const [loading, setLoading] = useState(true);
   const toast = useToast();
 
-  const [modules, setModules] = useState<string[]>([]);
-  const [status, setStatus] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [modules, setModules] = usePersistedState<string[]>('modules', []);
+  const [status, setStatus] = usePersistedState('status', '');
+  const [from, setFrom] = usePersistedState('from', '');
+  const [to, setTo] = usePersistedState('to', '');
 
   const fetchData = useCallback(async () => {
     setLoading(true);

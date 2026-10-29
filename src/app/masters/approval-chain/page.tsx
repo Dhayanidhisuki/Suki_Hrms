@@ -10,6 +10,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import { Button, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, useToast } from '@/components/ui';
 import { APPROVAL_FLOWS, approvalPageFor, type ApprovalFlowDef } from '@/lib/approvalFlows';
@@ -49,7 +50,7 @@ export default function ApprovalChainConfigPage() {
   const [editing, setEditing] = useState<ApprovalFlowDef | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [saving, setSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   // Live / Hold per flow, requests pending per flow, and the flows ticked for a bulk action.
   const [statuses, setStatuses] = useState<Record<string, 'LIVE' | 'HOLD'>>({});
   const [pending, setPending] = useState<Record<string, number>>({});

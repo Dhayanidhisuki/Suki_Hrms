@@ -9,6 +9,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PageHeader, StatusBadge, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, useToast } from '@/components/ui';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -52,7 +53,7 @@ export default function ShiftChangeNotificationsPage() {
   const [notifications, setNotifications] = useState<ShiftChangeNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>('unread');
+  const [filter, setFilter] = usePersistedState<Filter>('filter', 'unread');
 
   // Discards a stale response rather than letting it clobber a later one —
   // matters here specifically because dev-mode StrictMode double-invokes

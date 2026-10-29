@@ -22,6 +22,7 @@ import { ReportRankedList } from '@/components/ui/ReportRanked';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface Row {
   employeeId: number;
@@ -82,10 +83,10 @@ const EXCEL_COLUMNS: { key: keyof Row; label: string }[] = [
 
 export default function PerformanceIncentiveReportPage() {
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
   const [view, setView] = useState<'overall' | 'employee'>('overall');
-  const [employeeId, setEmployeeId] = useState<number | ''>('');
+  const [employeeId, setEmployeeId] = usePersistedState<number | ''>('employeeId', '');
   const [rows, setRows] = useState<Row[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);

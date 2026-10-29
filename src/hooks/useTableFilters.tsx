@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import Button from '@/components/ui/Button';
 
@@ -71,7 +72,8 @@ const isPredicate = <T,>(def: FilterDef<T>): def is Extract<FilterDef<T>, { opti
  */
 export function useTableFilters<T>(rows: T[], defs: FilterDef<T>[], opts: { enabled?: boolean } = {}) {
   const { enabled = true } = opts;
-  const [selected, setSelected] = useState<Record<string, string>>({});
+  // Remembered across navigation (open a record, come back); cleared by 'Clear filters'.
+  const [selected, setSelected] = usePersistedState<Record<string, string>>('filters:' + defs.map((d) => d.key).join(','), {});
 
   const optionValues = useMemo(() => {
     const out: Record<string, string[]> = {};

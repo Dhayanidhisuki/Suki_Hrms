@@ -1,5 +1,6 @@
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Users, Layers, ListChecks } from 'lucide-react';
 import { KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, EmptyState, OverlayModal, useToast } from '@/components/ui';
@@ -70,7 +71,7 @@ export default function BenefitsOverviewPage() {
   const toast = useToast();
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [selectedBenefit, setSelectedBenefit] = useState<BenefitSummary | null>(null);
 
   const [petrolEntries, setPetrolEntries] = useState<PetrolEntry[]>([]);

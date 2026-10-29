@@ -23,6 +23,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import PayrollDetailDialog from '@/components/payroll/PayrollDetailDialog';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface LineComponent {
   id: number;
@@ -183,7 +184,7 @@ export default function PayrollSalaryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [dialogLine, setDialogLine] = useState<{ runId: number; lineId: number } | null>(null);
 
   // Multi-select

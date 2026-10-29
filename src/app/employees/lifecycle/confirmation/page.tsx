@@ -11,6 +11,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import {
   Button,
@@ -108,12 +109,12 @@ export default function ConfirmationPendingPage() {
   const [items, setItems] = useState<PendingConfirmation[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [search, setSearch] = useState('');
-  const [department, setDepartment] = useState('');
-  const [designation, setDesignation] = useState('');
-  const [employeeType, setEmployeeType] = useState('');
-  const [rangeFrom, setRangeFrom] = useState('');
-  const [rangeTo, setRangeTo] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [department, setDepartment] = usePersistedState('department', '');
+  const [designation, setDesignation] = usePersistedState('designation', '');
+  const [employeeType, setEmployeeType] = usePersistedState('employeeType', '');
+  const [rangeFrom, setRangeFrom] = usePersistedState('rangeFrom', '');
+  const [rangeTo, setRangeTo] = usePersistedState('rangeTo', '');
   const [page, setPage] = useState(1);
 
   const [approveTarget, setApproveTarget] = useState<PendingConfirmation | null>(null);
@@ -342,6 +343,11 @@ export default function ConfirmationPendingPage() {
               <div className="min-w-[140px]">
                 <SearchableSelect value={employeeType} options={employeeTypes} placeholder="Type" onChange={withReset(setEmployeeType)} />
               </div>
+              {(search !== '' || department !== '' || designation !== '' || employeeType !== '' || rangeFrom !== '' || rangeTo !== '') && (
+                <Button variant="secondary" onClick={() => { setSearch(''); setDepartment(''); setDesignation(''); setEmployeeType(''); setRangeFrom(''); setRangeTo(''); setPage(1); }}>
+                  Reset
+                </Button>
+              )}
             </>
           }
           pagination={{ page: safePage, limit: PAGE_SIZE, total: filtered.length, totalPages }}

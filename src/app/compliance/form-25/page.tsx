@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, Spinner, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface DayCell { status: string; hours: number; startTime: string | null; endTime: string | null; restMinutes: number | null }
 interface MusterRow {
@@ -34,8 +35,8 @@ const STATUS_SHORT: Record<string, string> = {
 
 export default function Form25Page() {
   const toast = useToast();
-  const [year, setYear] = useState(now.getUTCFullYear());
-  const [month, setMonth] = useState(now.getUTCMonth() + 1);
+  const [year, setYear] = usePersistedState('year', now.getUTCFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getUTCMonth() + 1);
   const [rows, setRows] = useState<MusterRow[]>([]);
   const [dayCount, setDayCount] = useState(0);
   const [loading, setLoading] = useState(false);

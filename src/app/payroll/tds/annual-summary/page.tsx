@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Alert, Button, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, statusTone, useToast } from '@/components/ui';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface AnnualCalc {
   regime: string;
@@ -39,7 +40,7 @@ interface Projection {
 
 export default function TdsAnnualSummaryPage() {
   const toast = useToast();
-  const [employeeId, setEmployeeId] = useState('');
+  const [employeeId, setEmployeeId] = usePersistedState('employeeId', '');
   const [financialYear, setFinancialYear] = useState(new Date().getUTCFullYear());
   const [projection, setProjection] = useState<Projection | null>(null);
   const [loading, setLoading] = useState(false);

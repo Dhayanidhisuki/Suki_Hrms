@@ -10,6 +10,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { PageHeader, SectionCard, Tabs, Button, EmptyState, KPICard, KPIGrid, ConfirmDialog, OverlayModal, useToast } from '@/components/ui';
@@ -97,7 +98,7 @@ interface RosterEmployee {
 
 export default function ShiftPlanPage() {
   const toast = useToast();
-  const [view, setView] = useState<'week' | 'month'>('week');
+  const [view, setView] = usePersistedState<'week' | 'month'>('view', 'week');
   const [weekStart, setWeekStart] = useState(getWeekStart(new Date()));
   const [monthDate, setMonthDate] = useState(utcMonthStart(new Date().getUTCFullYear(), new Date().getUTCMonth()));
   const [plan, setPlan] = useState<ShiftPlanRow[]>([]);
@@ -106,7 +107,7 @@ export default function ShiftPlanPage() {
   const [editingCell, setEditingCell] = useState<{ employeeId: number; date: string; employeeName?: string } | null>(null);
   const [selectedShiftId, setSelectedShiftId] = useState<number | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [deleteTarget, setDeleteTarget] = useState<{ employeeId: number; date: string; employeeName: string } | null>(null);
 
   // Keep these as *strings* in the dependency graph: a fresh Date object on every

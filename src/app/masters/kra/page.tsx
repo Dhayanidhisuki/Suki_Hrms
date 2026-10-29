@@ -9,6 +9,7 @@
 'use client';
 
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -44,10 +45,10 @@ export default function KraMasterPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
-  const [designationId, setDesignationId] = useState('');
-  const [status, setStatus] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
+  const [designationId, setDesignationId] = usePersistedState('designationId', '');
+  const [status, setStatus] = usePersistedState('status', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
 
@@ -263,6 +264,11 @@ export default function KraMasterPage() {
                 <option value="ACTIVE">Active</option>
                 <option value="INACTIVE">Inactive</option>
               </select>
+              {(search !== '' || departmentId !== '' || designationId !== '' || status !== '') && (
+                <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setStatus(''); setPage(1); }}>
+                  Reset
+                </Button>
+              )}
             </>
           }
           onEdit={handleEdit}

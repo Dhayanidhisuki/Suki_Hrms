@@ -13,6 +13,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, Alert, Button, ConfirmDialog, SearchableSelect, Tabs, Checkbox, OverlayModal, Drawer, KPICard, KPIGrid, Spinner, useToast, type Column, type FieldDef } from '@/components/ui';
@@ -336,12 +337,12 @@ export default function LeaveEntryPage() {
 
 
   // All-employee overview
-  const [overviewYear, setOverviewYear] = useState(new Date().getFullYear());
+  const [overviewYear, setOverviewYear] = usePersistedState('ovYear', new Date().getFullYear());
   const [overviewRows, setOverviewRows] = useState<OverviewRow[]>([]);
   const [overviewLeaveTypes, setOverviewLeaveTypes] = useState<OverviewLeaveType[]>([]);
   const [overviewLoading, setOverviewLoading] = useState(false);
-  const [overviewSearch, setOverviewSearch] = useState('');
-  const [overviewFilter, setOverviewFilter] = useState<'all' | 'pending' | 'zero' | 'compoff'>('all');
+  const [overviewSearch, setOverviewSearch] = usePersistedState('ovSearch', '');
+  const [overviewFilter, setOverviewFilter] = usePersistedState<'all' | 'pending' | 'zero' | 'compoff'>('ovFilter', 'all');
 
   // Bulk upload
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -367,8 +368,8 @@ export default function LeaveEntryPage() {
   // from a list rather than type/spell a date. monthFilterMonth '' = all
   // months (year is then irrelevant and the select is disabled).
   const currentYear = new Date().getFullYear();
-  const [monthFilterMonth, setMonthFilterMonth] = useState('');
-  const [monthFilterYear, setMonthFilterYear] = useState(String(currentYear));
+  const [monthFilterMonth, setMonthFilterMonth] = usePersistedState('mfMonth', '');
+  const [monthFilterYear, setMonthFilterYear] = usePersistedState('mfYear', String(currentYear));
   const monthFilter = monthFilterMonth ? `${monthFilterYear}-${monthFilterMonth}` : '';
 
   const fetchData = useCallback(async () => {

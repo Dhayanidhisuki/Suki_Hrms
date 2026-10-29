@@ -14,6 +14,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface OtRow {
   id: number;
@@ -82,8 +83,8 @@ function OtJustificationInner() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const tab: 'justification' | 'comparison' = searchParams.get('tab') === 'comparison' ? 'comparison' : 'justification';
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
   const [rows, setRows] = useState<OtRow[]>([]);
   const [deptSummary, setDeptSummary] = useState<DeptRow[]>([]);
   const [dayCount, setDayCount] = useState(0);
