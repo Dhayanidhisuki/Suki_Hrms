@@ -220,7 +220,8 @@ function initials(e: { firstName: string; lastName: string }): string {
   return `${e.firstName?.[0] ?? ''}${e.lastName?.[0] ?? ''}`.toUpperCase() || '?';
 }
 
-const ENDPOINT_SOURCE_LABELS: Record<string, string> = { app: 'App', biometric: 'Bio', hrms: 'HRMS' };
+// Bio = the biometric device, App = the mobile app, Web = the HRMS web punch (Clock In/Out).
+const ENDPOINT_SOURCE_LABELS: Record<string, string> = { app: 'App', biometric: 'Bio', hrms: 'Web' };
 
 /**
  * A punch's tag. The device sync writes rows without per-punch sources
@@ -229,11 +230,11 @@ const ENDPOINT_SOURCE_LABELS: Record<string, string> = { app: 'App', biometric: 
  */
 function punchSource(endpoint: string | null, row: { source?: string | null }): string | null {
   if (endpoint) return endpoint;
-  return row.source === 'biometric' || row.source === 'app' ? row.source : null;
+  return row.source === 'biometric' || row.source === 'app' || row.source === 'hrms' ? row.source : null;
 }
 
 /**
- * Small "App"/"Bio"/"HRMS" tag under a punch time when the merge recorded
+ * Small "App"/"Bio"/"Web" tag under a punch time when the merge recorded
  * which feed supplied it. An 'hrms' tag is clickable — it's the only source
  * with a liveness selfie behind it, so `onViewPhoto` opens that evidence.
  */

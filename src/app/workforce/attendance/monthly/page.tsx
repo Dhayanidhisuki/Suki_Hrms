@@ -188,7 +188,7 @@ function initials(name: string): string {
   return name.split(/\s+/).filter((w) => w.length > 1).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 }
 
-const SOURCE_TOKEN_LABELS: Record<string, string> = { app: 'App', biometric: 'Biometric', hrms: 'HRMS' };
+const SOURCE_TOKEN_LABELS: Record<string, string> = { app: 'App', biometric: 'Biometric', hrms: 'Web' };
 
 // Day-level `source` can be a single token ('app', 'manual', 'SYSTEM_AUTO', ...)
 // or a '+'-joined combination of feeds (e.g. 'app+biometric', 'app+hrms',
