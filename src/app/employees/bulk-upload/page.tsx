@@ -326,7 +326,9 @@ export default function BulkUploadEmployeesPage() {
           } else {
             const existingId = codeToExistingId.get(d.code.toUpperCase());
             if (!existingId) throw new Error('Device ID not found among existing employees');
-            const { ok, data } = await callApi(`/api/employees/${existingId}/basic`, 'PUT', d.basic.payload);
+            // The basic PUT requires the system Reference Code (employeeCode); the sheet only carries the Device ID.
+            const existingRef = allEmployees.find((e) => e.id === existingId)?.employeeCode;
+            const { ok, data } = await callApi(`/api/employees/${existingId}/basic`, 'PUT', { ...d.basic.payload, employeeCode: existingRef });
             if (!ok) throw new Error(data.error ?? 'Failed to update employee');
             employeeId = existingId;
             employeeCode = d.code;
