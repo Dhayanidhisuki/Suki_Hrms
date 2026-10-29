@@ -116,8 +116,7 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       }
       return [...m.entries()].sort((a, b) => b[1] - a[1]);
     };
-    const STATUS_LABEL: Record<string, string> = { active: 'Active', 'on-leave': 'On Leave', terminated: 'Terminated', resigned: 'Resigned' };
-    const byStatus = count((r) => r.status as string).map(([name, value]) => ({ name: STATUS_LABEL[name.toLowerCase()] ?? name, value }));
+    const byType = count((r) => r.employeeType as string).map(([name, value]) => ({ name, value }));
     const byDept = count((r) => r.department as string);
     const byUnit = count((r) => r.unit as string).map(([name, value]) => ({ name, value }));
     const activeCount = rows.filter((r) => String(r.status).toLowerCase() === 'active').length;
@@ -129,7 +128,7 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       active: activeCount,
       departments: byDept.length,
       newJoins,
-      byStatus,
+      byType,
       byDept: byDept.slice(0, 7),
       byDeptMore: Math.max(0, byDept.length - 7),
       byUnit,
@@ -195,11 +194,11 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
             <KPICard label="Departments" value={overview.departments} tone="info" />
             <KPICard label="New Joins" value={overview.newJoins} tone="warning" subtitle="This month" />
           </KPIGrid>
-          <SectionCard title="Workforce Overview" description="Status mix, department headcount and branch split for the employees shown below.">
+          <SectionCard title="Workforce Overview" description="Employee type mix, department headcount and branch split for the employees shown below.">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <div>
-                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Status Mix</h3>
-                <DonutChart data={overview.byStatus} />
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Employee Type Mix</h3>
+                <DonutChart data={overview.byType} />
               </div>
               <div>
                 <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Headcount by Department</h3>
