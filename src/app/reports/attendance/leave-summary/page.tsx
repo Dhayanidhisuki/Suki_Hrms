@@ -12,8 +12,11 @@ import {
   Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
   StatusBadge, leaveStatusTone, useToast,
 } from '@/components/ui';
-import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
-import { ReportRankedList } from '@/components/ui/ReportRanked';
+import {
+  ReportBreakdownCard, ReportDonutCard, groupBreakdown,
+  BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD, BREAKDOWN_INFO, BREAKDOWN_MUTED,
+  type BreakdownDimension, type BreakdownSegment,
+} from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -77,6 +80,13 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   value: m,
   label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
 }));
+
+const LEAVE_SEGMENTS: BreakdownSegment[] = [
+  { key: 'approved', label: 'Approved', color: BREAKDOWN_GOOD },
+  { key: 'pending', label: 'Pending', color: BREAKDOWN_WARN },
+  { key: 'rejected', label: 'Rejected', color: BREAKDOWN_BAD },
+  { key: 'cancelled', label: 'Cancelled', color: BREAKDOWN_MUTED },
+];
 
 const statusLabel: Record<string, string> = {
   approved: 'Approved',
@@ -201,17 +211,35 @@ export default function LeaveReportPage() {
   const statusChartData = useMemo(() => {
     if (!data) return [];
     return [
-      { name: 'Approved', value: data.statusSummary.approved },
-      { name: 'Pending Manager', value: data.statusSummary.pendingManager },
-      { name: 'Pending HR', value: data.statusSummary.pendingHr },
-      { name: 'Rejected', value: data.statusSummary.rejected },
-      { name: 'Cancelled', value: data.statusSummary.cancelled },
+      { name: 'Approved', value: data.statusSummary.approved, color: BREAKDOWN_GOOD },
+      { name: 'Pending Manager', value: data.statusSummary.pendingManager, color: BREAKDOWN_WARN },
+      { name: 'Pending HR', value: data.statusSummary.pendingHr, color: BREAKDOWN_INFO },
+      { name: 'Rejected', value: data.statusSummary.rejected, color: BREAKDOWN_BAD },
+      { name: 'Cancelled', value: data.statusSummary.cancelled, color: BREAKDOWN_MUTED },
     ];
   }, [data]);
   const byTypeChartData = useMemo(
-    () => (data?.byLeaveType ?? []).map((t) => ({ name: t.leaveType, days: t.days })),
+    () => (data?.byLeaveType ?? []).map((t) => ({ name: t.leaveType, value: t.days })),
     [data]
   );
+  // Applications grouped per dimension; org dimensions resolve through the employee directory.
+  const leaveDimensions = useMemo<BreakdownDimension[]>(() => {
+    const apps = data?.applications ?? [];
+    const seg = (a: AppRow) => (a.status === 'pending_manager' || a.status === 'pending_hr' ? 'pending' : a.status);
+    const dims: BreakdownDimension[] = [
+      { key: 'leaveType', label: 'Leave Type', rows: groupBreakdown(apps, (a) => a.leaveTypeName, seg) },
+      { key: 'department', label: 'Department', rows: groupBreakdown(apps, (a) => a.department, seg) },
+    ];
+    if (hasDirectory) {
+      const org = (a: AppRow) => directory.byCode.get(a.employeeCode);
+      dims.push(
+        { key: 'designation', label: 'Designation', rows: groupBreakdown(apps, (a) => org(a)?.designation, seg) },
+        { key: 'unit', label: 'Unit', rows: groupBreakdown(apps, (a) => org(a)?.unit, seg) },
+        { key: 'employeeType', label: 'Employee Type', rows: groupBreakdown(apps, (a) => org(a)?.employeeType, seg) },
+      );
+    }
+    return dims;
+  }, [data, directory, hasDirectory]);
 
   return (
     <div className="space-y-4">
@@ -263,46 +291,18 @@ export default function LeaveReportPage() {
           </KPIGrid>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <ReportChartCard title="Applications by Status">
-              <ReportDonutChart data={statusChartData} centerSubtext="applications" />
-            </ReportChartCard>
-            <ReportChartCard title="Days by Leave Type" subtitle="Approved + pending; rejected and cancelled excluded">
-              <ReportRankedList data={byTypeChartData} labelKey="name" valueKey="days" unit="day" />
-            </ReportChartCard>
+            <ReportDonutCard title="Applications by Status" subtitle="Leave applications this month" data={statusChartData} centerSubtext="applications" />
+            <ReportDonutCard title="Days by Leave Type" subtitle="Approved + pending; rejected and cancelled excluded" data={byTypeChartData} centerSubtext="days" />
           </div>
 
-          {/* By Leave Type */}
-          {data.byLeaveType.length > 0 && (
-            <SectionCard title="By Leave Type" flush>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-4 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Count</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }} title="Approved + pending; rejected and cancelled excluded">Days (appr. + pend.)</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved Days</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
-                      <th className="px-4 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Rejected</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.byLeaveType.map((t, i) => (
-                      <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                        <td className="px-4 py-2.5" style={{ color: 'var(--text-primary)' }}>{t.leaveType}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.count}</td>
-                        <td className="px-4 py-2.5 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{t.days.toFixed(2)}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{(t.approvedDays ?? 0).toFixed(2)}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-success)' }}>{t.approved}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-warning)' }}>{t.pending}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{t.rejected}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </SectionCard>
+          {data.applications.length > 0 && (
+            <ReportBreakdownCard
+              title="Leave by Type"
+              subtitle="How each leave type, department and designation stands, largest first"
+              segments={LEAVE_SEGMENTS}
+              dimensions={leaveDimensions}
+              footLabel="Approved %"
+            />
           )}
 
           {/* View Toggle */}

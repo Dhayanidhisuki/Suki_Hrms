@@ -6,7 +6,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, DonutChart, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { ReportBreakdownCard, ReportDonutCard, groupBreakdown, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD, type BreakdownDimension, type BreakdownSegment } from '@/components/ui/ReportBreakdown';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
@@ -30,6 +31,12 @@ const TITLES: Record<EmployeeReportType, { title: string; description: string }>
     description: 'Employees with a date of birth on record, ordered by the next upcoming birthday.',
   },
 };
+
+const EMPLOYEE_SEGMENTS: BreakdownSegment[] = [
+  { key: 'active', label: 'Active', color: BREAKDOWN_GOOD },
+  { key: 'onLeave', label: 'On Leave', color: BREAKDOWN_WARN },
+  { key: 'exited', label: 'Resigned / Terminated', color: BREAKDOWN_BAD },
+];
 
 type Row = Record<string, unknown> & { id: number };
 
@@ -118,7 +125,17 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       return [...m.entries()].sort((a, b) => b[1] - a[1]);
     };
     const byType = count((r) => r.employeeType as string).map(([name, value]) => ({ name, value }));
-    const byDept = count((r) => r.department as string);
+    const byDept = count((r) => r.department as string).map(([name, value]) => ({ name, value }));
+    const seg = (r: Row) => {
+      const st = String(r.status).toLowerCase();
+      return st === 'active' ? 'active' : st === 'on-leave' ? 'onLeave' : st === 'resigned' || st === 'terminated' ? 'exited' : null;
+    };
+    const dimensions: BreakdownDimension[] = [
+      { key: 'department', label: 'Department', rows: groupBreakdown(rows, (r) => r.department as string, seg) },
+      { key: 'designation', label: 'Designation', rows: groupBreakdown(rows, (r) => r.designation as string, seg) },
+      { key: 'employeeType', label: 'Employee Type', rows: groupBreakdown(rows, (r) => r.employeeType as string, seg) },
+      { key: 'unit', label: 'Unit', rows: groupBreakdown(rows, (r) => r.unit as string, seg) },
+    ];
     const byUnit = count((r) => r.unit as string).map(([name, value]) => ({ name, value }));
     const activeCount = rows.filter((r) => String(r.status).toLowerCase() === 'active').length;
     const now = new Date();
@@ -130,8 +147,8 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
       departments: byDept.length,
       newJoins,
       byType,
-      byDept: byDept.slice(0, 7),
-      byDeptMore: Math.max(0, byDept.length - 7),
+      byDept,
+      dimensions,
       byUnit,
     };
   }, [type, rows]);
@@ -195,38 +212,18 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
             <KPICard label="Departments" value={overview.departments} tone="info" />
             <KPICard label="New Joins" value={overview.newJoins} tone="warning" subtitle="This month" />
           </KPIGrid>
-          <SectionCard title="Workforce Overview" description="Employee type mix, department headcount and branch split for the employees shown below.">
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-              <div>
-                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Employee Type Mix</h3>
-                <DonutChart data={overview.byType} />
-              </div>
-              <div>
-                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Headcount by Department</h3>
-                <div className="space-y-2.5">
-                  {overview.byDept.map(([name, value]) => (
-                    <div key={name} className="flex items-center gap-3 text-xs">
-                      <span className="w-28 shrink-0 truncate" style={{ color: 'var(--text-secondary)' }} title={name}>{name}</span>
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${(value / overview.byDept[0][1]) * 100}%`, backgroundColor: 'var(--primary)' }}
-                        />
-                      </div>
-                      <span className="w-6 shrink-0 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{value}</span>
-                    </div>
-                  ))}
-                  {overview.byDeptMore > 0 && (
-                    <p className="pt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>+{overview.byDeptMore} more department{overview.byDeptMore === 1 ? '' : 's'}</p>
-                  )}
-                </div>
-              </div>
-              <div>
-                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Branch / Unit Split</h3>
-                <DonutChart data={overview.byUnit} />
-              </div>
-            </div>
-          </SectionCard>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <ReportDonutCard title="Employees by Type" subtitle="Employee type mix" data={overview.byType} centerSubtext="employees" />
+            <ReportDonutCard title="Employees by Department" subtitle="Headcount per department" data={overview.byDept} centerSubtext="employees" />
+            <ReportDonutCard title="Employees by Unit" subtitle="Branch / unit split" data={overview.byUnit} centerSubtext="employees" />
+          </div>
+          <ReportBreakdownCard
+            title="Employees by Type"
+            subtitle="Where each group stands by employment status, largest first"
+            segments={EMPLOYEE_SEGMENTS}
+            dimensions={overview.dimensions}
+            footLabel="Active %"
+          />
         </>
       )}
       <SectionCard title={cfg.title} actions={

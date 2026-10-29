@@ -7,8 +7,10 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
-import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
-import { ReportRankedList } from '@/components/ui/ReportRanked';
+import {
+  ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_BAD, BREAKDOWN_INFO, BREAKDOWN_MUTED,
+  type BreakdownDimension, type BreakdownSegment,
+} from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
@@ -61,6 +63,11 @@ const TOTAL_ROWS: Array<{ label: string; value: (t: Record<string, number>) => n
   { label: 'Employer Contributions', value: employerOf, strong: true },
 ];
 
+const PAYROLL_SEGMENTS: BreakdownSegment[] = [
+  { key: 'net', label: 'Net Pay', color: BREAKDOWN_GOOD },
+  { key: 'deductions', label: 'Deductions', color: BREAKDOWN_BAD },
+];
+
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   value: m,
   label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
@@ -102,13 +109,32 @@ export default function PayrollSummaryReportPage() {
 
   const handleExport = () => { downloadUrl(`/api/reports/payroll-summary?year=${year}&month=${month}&format=csv`); };
 
-  const deptCostChartData = useMemo(
-    () => (data?.byDepartment ?? []).map((d) => ({
-      department: d.department,
-      Net: d.net,
-      // Real employee deductions from the API; older responses fall back to earnings − net.
-      Deductions: d.deductions ?? Math.max((d.earnings ?? d.gross) - d.net, 0),
-    })),
+  const headcountChartData = useMemo(() => {
+    if (!data) return [];
+    const h = data.headcount;
+    return [
+      { name: 'OK (paid)', value: h.ok, color: BREAKDOWN_GOOD },
+      { name: 'HOLD', value: h.hold, color: BREAKDOWN_BAD },
+      { name: 'Other', value: n(h.other), color: BREAKDOWN_MUTED },
+    ];
+  }, [data]);
+  const deptNetChartData = useMemo(
+    () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, value: Math.round(d.net) })),
+    [data]
+  );
+  const deptDimensions = useMemo<BreakdownDimension[]>(
+    () => [{
+      key: 'department',
+      label: 'Department',
+      rows: (data?.byDepartment ?? [])
+        .map((d) => {
+          const earnings = d.earnings ?? d.gross;
+          // Real employee deductions from the API; older responses fall back to earnings − net.
+          const deductions = d.deductions ?? Math.max(earnings - d.net, 0);
+          return { label: d.department, total: earnings, parts: { net: d.net, deductions } };
+        })
+        .sort((a, b) => b.total - a.total),
+    }],
     [data]
   );
   const costCompositionData = useMemo(() => {
@@ -116,13 +142,13 @@ export default function PayrollSummaryReportPage() {
     const t = data.totals;
     // Employee side (sums to Total Earnings), then employer cost on top.
     return [
-      { name: 'Net Salary', count: n(t.netSalary) },
-      { name: 'PF (employee)', count: n(t.pfEmployee) },
-      { name: 'ESI (employee)', count: n(t.esiEmployee) },
-      { name: 'Professional Tax', count: n(t.professionalTax) },
-      { name: 'TDS', count: n(t.tds) },
-      { name: 'Other Deductions', count: n(t.otherDeductions) },
-      { name: 'Employer PF+EPS+ESI', count: employerOf(t) },
+      { name: 'Net Salary', value: Math.round(n(t.netSalary)), color: BREAKDOWN_GOOD },
+      { name: 'PF (employee)', value: Math.round(n(t.pfEmployee)) },
+      { name: 'ESI (employee)', value: Math.round(n(t.esiEmployee)) },
+      { name: 'Professional Tax', value: Math.round(n(t.professionalTax)) },
+      { name: 'TDS', value: Math.round(n(t.tds)) },
+      { name: 'Other Deductions', value: Math.round(n(t.otherDeductions)) },
+      { name: 'Employer PF+EPS+ESI', value: Math.round(employerOf(t)), color: BREAKDOWN_INFO },
     ];
   }, [data]);
 
@@ -173,21 +199,21 @@ export default function PayrollSummaryReportPage() {
             <KPICard label="Employee Deductions" value={`₹${fmt(deductionsOf(data.totals))}`} tone="danger" subtitle="PF + ESI + PT + TDS + other" />
             <KPICard label="Net Salary" value={`₹${fmt(n(data.totals.netSalary))}`} tone="success" subtitle={`Employer cost ₹${fmt(employerOf(data.totals))} on top`} />
           </KPIGrid>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <ReportChartCard title="Net vs Deductions by Department">
-              <ReportStackedBarChart
-                data={deptCostChartData}
-                xKey="department"
-                series={[
-                  { key: 'Net', name: 'Net Salary', color: '#10b981' },
-                  { key: 'Deductions', name: 'Deductions', color: '#f43f5e' },
-                ]}
-              />
-            </ReportChartCard>
-            <ReportChartCard title="Cost Composition">
-              <ReportRankedList data={costCompositionData} labelKey="name" valueKey="count" />
-            </ReportChartCard>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <ReportDonutCard title="Payroll Lines by Status" subtitle="OK lines are paid; HOLD lines are withheld" data={headcountChartData} centerSubtext="employees" />
+            <ReportDonutCard title="Cost Composition" subtitle="Where each rupee of earnings goes, plus employer cost" data={costCompositionData} centerSubtext="₹ total" />
+            <ReportDonutCard title="Net Pay by Department" subtitle="Net salary of paid lines" data={deptNetChartData} centerSubtext="₹ net" />
           </div>
+          <ReportBreakdownCard
+            title="Payroll by Type"
+            subtitle="Earnings split into net pay and deductions per department, largest first"
+            typeLabel="Department"
+            totalLabel="Earnings"
+            segments={PAYROLL_SEGMENTS}
+            dimensions={deptDimensions}
+            footLabel="Net %"
+            format={(v) => Math.round(v).toLocaleString('en-IN')}
+          />
           <SectionCard title="Totals (paid / OK lines)" flush>
             <table className="w-full text-sm">
               <tbody>
@@ -205,28 +231,6 @@ export default function PayrollSummaryReportPage() {
                     >
                       {fmt(row.value(data.totals))}
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </SectionCard>
-          <SectionCard title="By Department" count={data.byDepartment.length} flush>
-            <table className="w-full text-sm">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Department</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Count</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Earnings</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Net</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.byDepartment.map((d, i) => (
-                  <tr key={d.department} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                    <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{d.department}</td>
-                    <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{d.count}</td>
-                    <td className="px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{fmt(d.earnings ?? d.gross)}</td>
-                    <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(d.net)}</td>
                   </tr>
                 ))}
               </tbody>

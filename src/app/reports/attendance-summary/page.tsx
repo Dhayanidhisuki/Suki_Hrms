@@ -7,8 +7,10 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast } from '@/components/ui';
-import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
-import { ReportRankedList } from '@/components/ui/ReportRanked';
+import {
+  ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD,
+  type BreakdownDimension, type BreakdownRow, type BreakdownSegment,
+} from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -32,6 +34,12 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   value: m,
   label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
 }));
+
+const ATTENDANCE_SEGMENTS: BreakdownSegment[] = [
+  { key: 'payable', label: 'Payable', color: BREAKDOWN_GOOD },
+  { key: 'absent', label: 'Absent', color: BREAKDOWN_WARN },
+  { key: 'lop', label: 'LOP', color: BREAKDOWN_BAD },
+];
 
 const Th = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
   <th className={`px-4 py-2.5 text-xs font-semibold ${right ? 'text-right' : 'text-left'}`} style={{ color: 'var(--text-secondary)' }}>{children}</th>
@@ -101,17 +109,56 @@ export default function AttendanceSummaryReportPage() {
   const handleExport = () => { downloadUrl(`/api/reports/attendance-summary?year=${year}&month=${month}&format=csv`); };
 
   const deptChartData = useMemo(
-    () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, count: d.count })),
+    () => (data?.byDepartment ?? []).map((d) => ({ name: d.department, value: d.count })),
     [data]
   );
+  const unitChartData = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of data?.employees ?? []) {
+      const u = directory.byCode.get(e.employeeCode)?.unit || 'Unassigned';
+      m.set(u, (m.get(u) ?? 0) + 1);
+    }
+    return directory.byCode.size > 0 ? [...m.entries()].map(([name, value]) => ({ name, value })) : [];
+  }, [data, directory]);
+  // Days per group, split Payable / Absent / LOP. Org dimensions resolve through the employee directory.
+  const attendanceDimensions = useMemo<BreakdownDimension[]>(() => {
+    const emps = data?.employees ?? [];
+    const rowsFor = (groupOf: (e: EmployeeRow) => string | null | undefined) => {
+      const map = new Map<string, BreakdownRow>();
+      for (const e of emps) {
+        const label = (groupOf(e) ?? '').trim() || 'Unassigned';
+        const row = map.get(label) ?? { label, total: 0, parts: { payable: 0, absent: 0, lop: 0 } };
+        const payable = e.payableToDate ?? e.payableDays ?? 0;
+        const absent = e.absentDays ?? 0;
+        const lop = e.lopDays ?? 0;
+        row.parts.payable += payable;
+        row.parts.absent += absent;
+        row.parts.lop += lop;
+        row.total += payable + absent + lop;
+        map.set(label, row);
+      }
+      return [...map.values()].sort((a, b) => b.total - a.total);
+    };
+    const org = (e: EmployeeRow) => directory.byCode.get(e.employeeCode);
+    const dims: BreakdownDimension[] = [];
+    if (directory.byCode.size > 0) {
+      dims.push(
+        { key: 'department', label: 'Department', rows: rowsFor((e) => org(e)?.department) },
+        { key: 'designation', label: 'Designation', rows: rowsFor((e) => org(e)?.designation) },
+        { key: 'unit', label: 'Unit', rows: rowsFor((e) => org(e)?.unit) },
+        { key: 'employeeType', label: 'Employee Type', rows: rowsFor((e) => org(e)?.employeeType) },
+      );
+    }
+    return dims.length ? dims : [{ key: 'all', label: 'All', rows: rowsFor(() => 'All employees') }];
+  }, [data, directory]);
   const compositionData = useMemo(() => {
     if (!data) return [];
     return [
       // Slices sum to person-days to date (payable to date + absent + LOP);
       // holiday-worked days already sit inside payable, so they are not a slice.
-      { name: 'Payable Days (to date)', value: data.totals.payableToDate ?? data.totals.payableDays ?? 0 },
-      { name: 'Absent Days', value: data.totals.absentDays ?? 0 },
-      { name: 'LOP Days', value: data.totals.lopDays ?? 0 },
+      { name: 'Payable Days (to date)', value: data.totals.payableToDate ?? data.totals.payableDays ?? 0, color: BREAKDOWN_GOOD },
+      { name: 'Absent Days', value: data.totals.absentDays ?? 0, color: BREAKDOWN_WARN },
+      { name: 'LOP Days', value: data.totals.lopDays ?? 0, color: BREAKDOWN_BAD },
     ];
   }, [data]);
 
@@ -142,14 +189,19 @@ export default function AttendanceSummaryReportPage() {
       />
       {loading ? <div className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading…</div> : data ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <ReportChartCard title="Headcount by Department" subtitle="Employees with attendance records this period">
-              <ReportRankedList data={deptChartData} labelKey="name" valueKey="count" unit="employee" />
-            </ReportChartCard>
-            <ReportChartCard title="Days Composition" subtitle="Payable to date vs absent vs LOP person-days">
-              <ReportDonutChart data={compositionData} centerSubtext="person-days" />
-            </ReportChartCard>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <ReportDonutCard title="Days Composition" subtitle="Payable to date vs absent vs LOP person-days" data={compositionData} centerSubtext="person-days" />
+            <ReportDonutCard title="Headcount by Department" subtitle="Employees with attendance records this period" data={deptChartData} centerSubtext="employees" />
+            <ReportDonutCard title="Headcount by Unit" subtitle="Same employees, split by branch / unit" data={unitChartData} centerSubtext="employees" />
           </div>
+          <ReportBreakdownCard
+            title="Attendance by Type"
+            subtitle="Person-days to date for each group, largest first"
+            totalLabel="Days"
+            segments={ATTENDANCE_SEGMENTS}
+            dimensions={attendanceDimensions}
+            footLabel="Payable %"
+          />
           <SectionCard title="Totals" flush>
             <table className="w-full text-sm">
               <tbody>
