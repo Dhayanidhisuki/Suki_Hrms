@@ -14,6 +14,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -139,7 +140,7 @@ export default function PayslipReportPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Employee Code / Name"
+              placeholder={`${EMP_ID_LABEL} / Name`}
               className="form-control"
             />
           </div>
@@ -154,7 +155,7 @@ export default function PayslipReportPage() {
           <table className="min-w-full text-sm">
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                <Th>Emp Code</Th>
+                <Th>{EMP_ID_LABEL}</Th>
                 <Th>Employee</Th>
                 <Th>Department</Th>
                 <Th>Designation</Th>

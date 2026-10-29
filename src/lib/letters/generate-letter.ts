@@ -215,7 +215,7 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
   }
   if (is('SERVICE_LETTER', 'SERVICE')) {
     return [
-      `This is to certify that ${f.personName}${f.employeeCode ? ` (Employee Code ${f.employeeCode})` : ''} was employed as ${desig} in ${dept}.`,
+      `This is to certify that ${f.personName}${f.employeeCode ? ` (Emp ID ${f.employeeCode})` : ''} was employed as ${desig} in ${dept}.`,
       f.joinDate ? `Date of joining: ${formatDate(f.joinDate)}.` : '',
       f.lastWorkingDay ? `Relieved on: ${formatDate(f.lastWorkingDay)}.` : 'The employee is currently in service.',
       'During the tenure, conduct was found satisfactory to the best of our knowledge.',
@@ -223,7 +223,7 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
   }
   if (is('BONAFIDE', 'BONAFIDE')) {
     return [
-      `This is to certify that ${f.personName}${f.employeeCode ? ` (Employee Code ${f.employeeCode})` : ''} is a bona fide employee of ${f.companyName}, working as ${desig} in ${dept}.`,
+      `This is to certify that ${f.personName}${f.employeeCode ? ` (Emp ID ${f.employeeCode})` : ''} is a bona fide employee of ${f.companyName}, working as ${desig} in ${dept}.`,
       f.joinDate ? `Date of joining: ${formatDate(f.joinDate)}.` : '',
       f.purpose ? `This certificate is issued for the purpose of ${f.purpose}.` : 'This certificate is issued at the employee’s request.',
     ];
@@ -283,7 +283,7 @@ export function letterBody(title: string, f: LetterFields, letterType?: LetterTy
     ];
   }
   return [
-    `This is to confirm that ${f.personName}${f.employeeCode ? ` (Employee Code ${f.employeeCode})` : ''} has been relieved from services as ${desig}.`,
+    `This is to confirm that ${f.personName}${f.employeeCode ? ` (Emp ID ${f.employeeCode})` : ''} has been relieved from services as ${desig}.`,
     f.lastWorkingDay ? `Last working day: ${formatDate(f.lastWorkingDay)}.` : '',
     'Full and final settlement will be processed as per company policy.',
   ];

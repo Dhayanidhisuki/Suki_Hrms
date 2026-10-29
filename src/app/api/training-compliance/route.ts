@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
       id: n.id,
       employeeId: n.employeeId,
       employeeCode: emp?.employeeCode ?? '—',
+      oldEmployeeCode: emp?.oldEmployeeCode ?? null,
       employeeName: emp ? [emp.firstName, emp.lastName].filter(Boolean).join(' ') : `#${n.employeeId}`,
       departmentName: job?.department?.name ?? '—',
       designationName: job?.designation?.name ?? '—',

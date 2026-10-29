@@ -294,7 +294,7 @@ export async function computeOtIncentiveRegister(
       id: { in: allEmpIds },
       ...(filters.department ? { jobInfos: { some: { effectiveTo: null, department: { name: filters.department } } } } : {}),
       ...(filters.search
-        ? { OR: [{ employeeCode: { contains: filters.search } }, { firstName: { contains: filters.search } }, { lastName: { contains: filters.search } }] }
+        ? { OR: [{ employeeCode: { contains: filters.search } }, { oldEmployeeCode: { contains: filters.search } }, { firstName: { contains: filters.search } }, { lastName: { contains: filters.search } }] }
         : {}),
     },
     select: {

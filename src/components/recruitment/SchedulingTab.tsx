@@ -9,10 +9,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import { empId } from '@/lib/employeeId';
 
 interface LevelOption { id: number; levelName: string; levelCode: string; }
 interface TypeOption { id: number; typeName: string; typeCode: string; }
-interface InterviewerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
+interface InterviewerOption { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null; }
 
 /** One row of /interview-schedules/options — a level the candidate can (or cannot yet) be put through. */
 interface LevelChoice {
@@ -134,7 +135,7 @@ export default function SchedulingTab() {
   }, []);
 
   const filteredCandidate = candidateFilter ? candidates.find((c) => String(c.id) === candidateFilter) : undefined;
-  const allInterviewerOptions = interviewers.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }));
+  const allInterviewerOptions = interviewers.map((e) => ({ label: `${empId(e)} — ${e.firstName} ${e.lastName}`, value: e.id }));
   const interviewerOptions = allInterviewerOptions; // table filter keeps the full list
   const selectedChoice = choices?.find((c) => String(c.interviewLevelId) === form.interviewLevelId);
 

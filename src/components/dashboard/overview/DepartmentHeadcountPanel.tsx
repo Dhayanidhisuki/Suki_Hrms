@@ -14,6 +14,7 @@ import { OverlayModal } from '@/components/ui/OverlayModal';
 import { ReportDonutChart, useAccent } from '@/components/ui/ReportCharts';
 import { Panel, PanelEmpty } from './Panel';
 import type { OverviewData } from './types';
+import { empId } from '@/lib/employeeId';
 
 const nf = new Intl.NumberFormat('en-IN');
 
@@ -27,6 +28,7 @@ const MAX_SLICES = 7;
 interface EmployeeListRow {
   id: number;
   employeeCode: string | null;
+  oldEmployeeCode?: string | null;
   firstName: string;
   lastName: string | null;
   status?: string;
@@ -190,7 +192,7 @@ export function DepartmentHeadcountPanel({
                 >
                   <td className="py-2.5 pr-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                     <Link href={`/employees/${e.id}`} className="hover:underline" style={{ color: 'var(--primary)' }}>
-                      {e.employeeCode ? `${e.employeeCode} · ` : ''}
+                      {empId(e) ? `${empId(e)} · ` : ''}
                       {nameOf(e)}
                     </Link>
                   </td>

@@ -34,6 +34,7 @@ import type { Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -255,7 +256,7 @@ export function PendingSalarySection({ filters }: DashboardSectionProps) {
       setHoldEmployees(holdLines.map((l) => ({
         id: l.id,
         lineId: l.id, employeeId: l.employee.id,
-        employeeCode: l.employee.employeeCode || l.employee.oldEmployeeCode || '',
+        employeeCode: empId(l.employee),
         name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
         holdReason: l.holdReason,
         grossEarnings: l.grossEarnings,
@@ -282,12 +283,12 @@ export function PendingSalarySection({ filters }: DashboardSectionProps) {
   const netAtRisk      = selectedRun?.netAtRisk ?? 0;
   const estimatedCount = selectedRun?.estimatedCount ?? 0;
 
-  const holdDrill = chartDrill('', holdEmployees, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'holdReason', label: 'Hold Reason' }, { key: 'attendanceStatus', label: 'Attendance' }, { key: 'netAtRisk', label: 'Net at Risk', format: inrCol, align: 'right' }], { fullPageHref: '/payroll/processing/salary', fullPageLabel: 'Open Payroll Run', emptyMessage: 'Nobody matching the filters is on hold in this run.' });
+  const holdDrill = chartDrill('', holdEmployees, [{ key: 'employeeCode', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'holdReason', label: 'Hold Reason' }, { key: 'attendanceStatus', label: 'Attendance' }, { key: 'netAtRisk', label: 'Net at Risk', format: inrCol, align: 'right' }], { fullPageHref: '/payroll/processing/salary', fullPageLabel: 'Open Payroll Run', emptyMessage: 'Nobody matching the filters is on hold in this run.' });
 
   // Table columns
   const columns: Column<HoldEmployee>[] = [
     {
-      key: 'employeeCode', label: 'Emp Code',
+      key: 'employeeCode', label: EMP_ID_LABEL,
       render: (row) => (
         <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
           {row.employeeCode}

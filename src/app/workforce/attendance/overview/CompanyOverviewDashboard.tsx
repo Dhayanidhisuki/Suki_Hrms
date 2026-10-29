@@ -303,6 +303,7 @@ const getRowStatus = (r: { status: RowStatus }) => r.status;
 interface BreakdownRow {
   id: number;
   code: string;
+  refCode: string;
   name: string;
   designation: string | null;
   department: string;
@@ -476,6 +477,7 @@ export default function CompanyOverviewDashboard({
       return {
         id: e.employeeId,
         code: e.oldEmployeeCode ?? e.employeeCode,
+        refCode: e.employeeCode,
         name: e.name,
         designation: e.designation,
         department: e.department ?? '—',
@@ -518,7 +520,7 @@ export default function CompanyOverviewDashboard({
     return table.filter(
       (r) =>
         (!dept || r.department === dept) &&
-        (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q) || (r.designation ?? '').toLowerCase().includes(q))
+        (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q) || r.refCode.toLowerCase().includes(q) || (r.designation ?? '').toLowerCase().includes(q))
     );
   }, [table, query, dept]);
 

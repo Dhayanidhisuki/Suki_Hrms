@@ -13,6 +13,7 @@ import { exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface RevisionRow {
   id: number;
@@ -92,7 +93,7 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
 
   const columns: Column<RevisionRow>[] = useMemo(() => [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
-    { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employee.oldEmployeeCode ?? '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'revisionType', label: 'Type', render: (r) => TYPE_LABELS[r.revisionType] ?? r.revisionType },
     { key: 'currentGross', label: 'Old Gross', numeric: true, numericValue: (r) => r.currentGross, render: (r) => inr(r.currentGross) },
     { key: 'incrementPercent', label: 'Inc %', numeric: true, numericValue: (r) => r.incrementPercent ?? 0, render: (r) => (r.incrementPercent !== null ? `${r.incrementPercent}%` : '—') },
@@ -112,7 +113,7 @@ export default function SalaryRevisionReportPage({ eyebrow, title, description }
       <PageHeader eyebrow={eyebrow} title={title} description={description} />
 
       <SectionCard title={title} actions={
-          <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', ['Employee', 'Code', 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]))}>
+          <Button variant="primary" size="sm" onClick={() => exportCsv('salary_revisions', ['Employee', EMP_ID_LABEL, 'Type', 'Old Gross', 'Inc %', 'Increment', 'Revised Gross', 'Effective', 'Arrear', 'Status'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.revisionType, r.incrementPercent ?? '', r.incrementAmount ?? '', r.revisedGross, formatDate(r.effectiveFrom), r.arrear ? r.arrear.netArrearTotal : '', r.status]))}>
             Export CSV
           </Button>
         }>

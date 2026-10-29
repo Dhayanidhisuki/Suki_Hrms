@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'masters.definition.view');
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
         id: true,
         email: true,
         roleId: true,
-        employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+        employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       },
       orderBy: { email: 'asc' },
     }),
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
       userId: u.id,
       roleId: u.roleId,
       label: u.employee ? `${u.employee.firstName} ${u.employee.lastName}`.trim() : u.email,
-      code: u.employee?.employeeCode ?? null,
+      code: u.employee ? empId(u.employee) || null : null,
       email: u.email,
     })),
   });

@@ -90,13 +90,19 @@ export async function GET(request: NextRequest) {
     }),
   ]);
 
-  // Team list with today's status
+  // Team list with today's status. listAllReports doesn't carry the
+  // biometric code, so look it up for the Emp ID column.
+  const oldCodes = new Map(
+    (await prisma.employee.findMany({ where: { id: { in: reportIds } }, select: { id: true, oldEmployeeCode: true } }))
+      .map((e) => [e.id, e.oldEmployeeCode])
+  );
   const teamList = await Promise.all(
     allReports.map(async (emp) => {
       const att = todayAttendance.find((a) => a.employeeId === emp.id);
       return {
         id: emp.id,
         employeeCode: emp.employeeCode,
+        oldEmployeeCode: oldCodes.get(emp.id) ?? null,
         firstName: emp.firstName,
         lastName: emp.lastName,
         statusToday: att?.status ?? 'Not Marked',

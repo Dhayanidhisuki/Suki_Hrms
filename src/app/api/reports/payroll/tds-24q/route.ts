@@ -12,6 +12,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { decryptField } from '@/lib/crypto';
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
   });
 
   if (format === 'csv') {
-    const head = ['Emp. Code', 'Employee', 'PAN', 'Gross Q1', 'Gross Q2', 'Gross Q3', 'Gross Q4', 'Total Gross', 'TDS Q1', 'TDS Q2', 'TDS Q3', 'TDS Q4', 'Total TDS'];
+    const head = [EMP_ID_LABEL, 'Employee', 'PAN', 'Gross Q1', 'Gross Q2', 'Gross Q3', 'Gross Q4', 'Total Gross', 'TDS Q1', 'TDS Q2', 'TDS Q3', 'TDS Q4', 'Total TDS'];
     const body = rows.map((r) => [r.employeeCode, `"${r.employeeName}"`, r.pan, r.Q1, r.Q2, r.Q3, r.Q4, r.totalGross, r.tdsQ1, r.tdsQ2, r.tdsQ3, r.tdsQ4, r.totalTds].join(','));
     return new NextResponse([head.join(','), ...body].join('\n'), {
       headers: {

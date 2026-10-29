@@ -27,6 +27,7 @@ import Icon from '@/components/layout/NavIcons';
 import ConfirmationActionDialog, { type ConfirmationTarget } from '@/components/employees/ConfirmationActionDialog';
 import { formatDateNumeric, formatMonthYear } from '@/lib/format-date';
 import { displayName } from '@/lib/displayName';
+import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 
 interface PendingConfirmation extends ConfirmationTarget {
   employeeType: { name: string } | null;
@@ -178,13 +179,13 @@ export default function ConfirmationPendingPage() {
     };
 
   const handleExport = () => {
-    const header = ['S.No', 'Employee Code', 'Reference Code', 'Employee Name', 'Department', 'Designation', 'Type', 'Date of Joining', 'Probation End Date', 'Days Overdue'];
+    const header = ['S.No', EMP_ID_LABEL, REFERENCE_ID_LABEL, 'Employee Name', 'Department', 'Designation', 'Type', 'Date of Joining', 'Probation End Date', 'Days Overdue'];
     const esc = (v: unknown) => {
       const s = v == null ? '' : String(v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const rows = filtered.map((r, i) => [
-      i + 1, r.oldEmployeeCode ?? '', r.employeeCode, `${r.firstName} ${r.lastName}`, r.department?.name ?? '', r.designation?.name ?? '',
+      i + 1, empId(r), r.employeeCode, `${r.firstName} ${r.lastName}`, r.department?.name ?? '', r.designation?.name ?? '',
       r.employeeType?.name ?? '', formatDateNumeric(r.joinDate, ''), formatDateNumeric(r.probationEndDate, ''), daysOverdue(r.probationEndDate),
     ]);
     const csv = [header, ...rows].map((row) => row.map(esc).join(',')).join('\r\n');
@@ -245,7 +246,7 @@ export default function ConfirmationPendingPage() {
 
   const columns: Column<PendingConfirmation>[] = [
     { key: 'sno', label: 'S.No', render: (r) => filtered.indexOf(r) + 1 },
-    { key: 'oldEmployeeCode', label: 'Employee Code', className: 'font-medium', render: (r) => r.oldEmployeeCode ?? '—' },
+    { key: 'oldEmployeeCode', label: EMP_ID_LABEL, className: 'font-medium', render: (r) => empId(r) || '—' },
     {
       key: 'name',
       label: 'Employee Name',

@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   const employees = await prisma.employee.findMany({
     where: empWhere,
     select: {
-      id: true, employeeCode: true, firstName: true, lastName: true,
+      id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
       jobInfos: { where: { effectiveTo: null }, take: 1, select: { departmentId: true, designationId: true, gradeId: true, jobTitle: true } },
     },
   });
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
   const skillMap = new Map(skillLevels.map((s) => [`${s.employeeId}-${s.skillId}`, s.currentLevel?.levelNumber ?? 0]));
 
   const recommendations: {
-    employeeId: number; employeeCode: string; employeeName: string;
+    employeeId: number; employeeCode: string; oldEmployeeCode: string | null; employeeName: string;
     itemType: 'COMPETENCY' | 'SKILL' | 'CERT_EXPIRY' | 'RETRAINING' | 'MANDATORY' | 'CAREER_PATH'; itemId: number; itemName: string;
     source: 'GAP' | 'CERT_EXPIRY' | 'RETRAINING' | 'MANDATORY' | 'IDP';
     requiredLevel: number; currentLevel: number; gap: number;
@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
         }));
 
       recommendations.push({
-        employeeId: emp.id, employeeCode: emp.employeeCode, employeeName: name,
+        employeeId: emp.id, employeeCode: emp.employeeCode, oldEmployeeCode: emp.oldEmployeeCode, employeeName: name,
         itemType: req.type, itemId: req.itemId, itemName: req.itemName,
         source: 'GAP',
         requiredLevel: req.requiredLevel, currentLevel: current, gap,
@@ -171,7 +171,7 @@ export async function GET(request: NextRequest) {
     // Certification expiring within 60 days → refresher program for the same training.
     for (const cert of expiringCerts.filter((c) => c.employeeId === emp.id)) {
       recommendations.push({
-        employeeId: emp.id, employeeCode: emp.employeeCode, employeeName: name,
+        employeeId: emp.id, employeeCode: emp.employeeCode, oldEmployeeCode: emp.oldEmployeeCode, employeeName: name,
         itemType: 'CERT_EXPIRY', itemId: cert.trainingProgramId ?? 0,
         itemName: `Certificate ${cert.certificateNumber} expiring ${cert.expiryDate?.toISOString().slice(0, 10) ?? 'soon'}`,
         source: 'CERT_EXPIRY', requiredLevel: 0, currentLevel: 0, gap: 0,
@@ -185,7 +185,7 @@ export async function GET(request: NextRequest) {
       const pid = schedPrograms.get(eff.trainingScheduleId) ?? null;
       if (!pid) continue;
       recommendations.push({
-        employeeId: emp.id, employeeCode: emp.employeeCode, employeeName: name,
+        employeeId: emp.id, employeeCode: emp.employeeCode, oldEmployeeCode: emp.oldEmployeeCode, employeeName: name,
         itemType: 'RETRAINING', itemId: pid,
         itemName: `Retraining: ${allPrograms.get(pid)?.name ?? `Program #${pid}`}`,
         source: 'RETRAINING', requiredLevel: 0, currentLevel: 0, gap: 0,
@@ -197,7 +197,7 @@ export async function GET(request: NextRequest) {
     for (const mp of mandatoryPrograms) {
       if (empHistoryPrograms.has(mp.id)) continue;
       recommendations.push({
-        employeeId: emp.id, employeeCode: emp.employeeCode, employeeName: name,
+        employeeId: emp.id, employeeCode: emp.employeeCode, oldEmployeeCode: emp.oldEmployeeCode, employeeName: name,
         itemType: 'MANDATORY', itemId: mp.id,
         itemName: `Mandatory: ${mp.name}`,
         source: 'MANDATORY', requiredLevel: 0, currentLevel: 0, gap: 0,
@@ -216,7 +216,7 @@ export async function GET(request: NextRequest) {
       }
       if (progs.length === 0) continue;
       recommendations.push({
-        employeeId: emp.id, employeeCode: emp.employeeCode, employeeName: name,
+        employeeId: emp.id, employeeCode: emp.employeeCode, oldEmployeeCode: emp.oldEmployeeCode, employeeName: name,
         itemType: 'CAREER_PATH', itemId: idp.trainingProgramId ?? idp.competencyId ?? idp.skillId ?? 0,
         itemName: `Career path: ${idp.title}`,
         source: 'IDP', requiredLevel: 0, currentLevel: 0, gap: 0,

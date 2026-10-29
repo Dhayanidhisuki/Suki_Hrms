@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
         companyId: scope.companyId,
         deletedAt: null,
         OR: [
+          { oldEmployeeCode: { contains: q } },
           { employeeCode: { contains: q } },
           { firstName: { contains: q } },
           { lastName: { contains: q } },

@@ -20,6 +20,7 @@ import {
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface Row {
   // DataTable keys rows by `id`; coverage is per employee, and an employee
@@ -172,7 +173,7 @@ export default function GoalCoverageReportPage() {
   const exportExcel = () => {
     if (shownRows.length === 0) return;
     const sheet = shownRows.map((r) => ({
-      'Employee Code': r.employeeCode,
+      [EMP_ID_LABEL]: r.employeeCode,
       'Employee Name': r.employeeName,
       Designation: r.designation ?? '',
       Department: r.department ?? '',

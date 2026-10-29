@@ -243,7 +243,7 @@ function PayrollSummaryContent() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Emp ID</th>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Reason</th>
                     </tr>

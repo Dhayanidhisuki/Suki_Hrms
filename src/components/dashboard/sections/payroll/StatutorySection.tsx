@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import {
   MONTH_NAMES,
@@ -40,6 +41,7 @@ import {
 /** One row of the per-employee statutory breakdown — the legacy "Breakage". */
 interface BreakdownRow {
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   name: string;
   department: string;
   gross: number;
@@ -161,7 +163,7 @@ export function StatutorySection({ filters }: DashboardSectionProps) {
       ) : (
         <>
           <HideableKpiRow
-            drill={chartDrill('', breakdown, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'pf', label: 'PF', format: inrCol, align: 'right' }, { key: 'esi', label: 'ESI', format: inrCol, align: 'right' }, { key: 'professionalTax', label: 'Prof. Tax', format: inrCol, align: 'right' }, { key: 'totalDeductions', label: 'Total Ded.', format: inrCol, align: 'right' }])}
+            drill={chartDrill('', breakdown.map((e) => ({ ...e, empId: empId(e) })), [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'pf', label: 'PF', format: inrCol, align: 'right' }, { key: 'esi', label: 'ESI', format: inrCol, align: 'right' }, { key: 'professionalTax', label: 'Prof. Tax', format: inrCol, align: 'right' }, { key: 'totalDeductions', label: 'Total Ded.', format: inrCol, align: 'right' }])}
             className="mb-0"
             items={[
               {
@@ -321,7 +323,7 @@ function AllMonthsStatutoryView({ months, year, breakdown }: { months: PayrollMo
   return (
     <>
       <HideableKpiRow
-        drill={chartDrill('', breakdown, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'pf', label: 'PF', format: inrCol, align: 'right' }, { key: 'esi', label: 'ESI', format: inrCol, align: 'right' }, { key: 'professionalTax', label: 'Prof. Tax', format: inrCol, align: 'right' }, { key: 'totalDeductions', label: 'Total Ded.', format: inrCol, align: 'right' }])}
+        drill={chartDrill('', breakdown.map((e) => ({ ...e, empId: empId(e) })), [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'pf', label: 'PF', format: inrCol, align: 'right' }, { key: 'esi', label: 'ESI', format: inrCol, align: 'right' }, { key: 'professionalTax', label: 'Prof. Tax', format: inrCol, align: 'right' }, { key: 'totalDeductions', label: 'Total Ded.', format: inrCol, align: 'right' }])}
         className="mb-0"
         items={[
           {
@@ -476,7 +478,7 @@ function BreakdownTable({ rows, emptyText }: { rows: BreakdownRow[]; emptyText: 
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-              {['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
+              {[EMP_ID_LABEL, 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'].map((h, i) => (
                 <th
                   key={h}
                   className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
@@ -490,7 +492,7 @@ function BreakdownTable({ rows, emptyText }: { rows: BreakdownRow[]; emptyText: 
           <tbody className="divide-y divide-[var(--border-main)]">
             {f.filtered.map((e) => (
               <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
-                <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{empId(e)}</td>
                 <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                 <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{e.department}</td>
                 <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{inr(e.earnings ?? e.gross)}</td>

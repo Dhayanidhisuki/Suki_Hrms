@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       hasPeriod
         ? `Arrear Salary Sheet Report for the month of ${MONTH_SHORT[month - 1]}/${year}`
         : 'Arrear Salary Sheet Report',
-      'Sl. No,Ref. No.,Employee Name,Designation,Arrear Month,Old Gross,Revised Gross,Arr Earning Total,Arr.PF,Arr.ESI,Arr Deduction Total,Arr Net Amount,Bank A/c No,Bank IFSC,Bank Name,Remark',
+      'Sl. No,Emp ID,Employee Name,Designation,Arrear Month,Old Gross,Revised Gross,Arr Earning Total,Arr.PF,Arr.ESI,Arr Deduction Total,Arr Net Amount,Bank A/c No,Bank IFSC,Bank Name,Remark',
     ];
     let sl = 0;
     const tot = { gross: 0, pf: 0, esi: 0, ded: 0, net: 0 };

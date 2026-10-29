@@ -16,6 +16,7 @@ import { DataTable, StatusBadge, PageHeader, SectionCard, KPICard, KPIGrid, Butt
 import { handleExport } from '@/lib/export-utils';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface UsageRow {
   id: number;
@@ -215,7 +216,7 @@ export default function PermissionPolicyPage() {
                 handleExport({
                   filename: `permission-usage_${year}-${String(month).padStart(2, '0')}`,
                   data: dropdowns.filtered.map((r) => ({
-                    'Employee Code': r.employeeCode, Employee: r.employeeName, Department: r.department ?? '',
+                    [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.department ?? '',
                     Approved: r.approvedHours, Awaiting: r.pendingHours, Used: r.usedHours,
                     Remaining: r.remainingHours, 'Over Allowance': r.excessHours,
                   })),

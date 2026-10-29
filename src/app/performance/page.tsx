@@ -17,6 +17,7 @@ import {
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { empId } from '@/lib/employeeId';
 
 interface CycleSummary {
   id: number; code: string; name: string; cycleType: string;
@@ -29,7 +30,7 @@ interface NeedsActionRow {
   status: 'RETURNED' | 'PENDING_ACCEPTANCE';
   submittedAt: string | null; returnedAt: string | null; employeeRemark: string | null;
   pendingSince?: string | null;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
+  employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   template: { id: number; code: string; name: string } | null;
   reissuable: boolean;
 }
@@ -71,7 +72,7 @@ const NEEDS_ACTION_LABEL: Record<NeedsActionRow['status'], string> = {
   PENDING_ACCEPTANCE: 'Pending Acceptance',
 };
 
-const fullName = (e: NeedsActionRow['employee']) => (e ? `${e.employeeCode} — ${e.firstName} ${e.lastName}` : 'Unknown employee');
+const fullName = (e: NeedsActionRow['employee']) => (e ? `${empId(e)} — ${e.firstName} ${e.lastName}` : 'Unknown employee');
 
 function daysSince(iso: string | null): number | null {
   if (!iso) return null;

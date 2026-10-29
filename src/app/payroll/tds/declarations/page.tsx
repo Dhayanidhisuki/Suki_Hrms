@@ -11,6 +11,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface Declaration {
   id: number;
@@ -31,7 +32,7 @@ interface Declaration {
 }
 
 const columns: Column<Declaration>[] = [
-  { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium' },
+  { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, className: 'font-medium' },
   { key: 'name', label: 'Name', sortable: true },
   { key: 'financialYear', label: 'FY', sortable: true },
   { key: 'regime', label: 'Regime', sortable: true },

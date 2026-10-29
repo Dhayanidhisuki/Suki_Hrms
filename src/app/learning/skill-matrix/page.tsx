@@ -6,6 +6,7 @@ import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -223,7 +224,7 @@ export default function SkillMatrixPage() {
   );
 
   const columns: Column<MatrixRow>[] = [
-    { key: 'employeeCode', label: 'Employee Code' },
+    { key: 'employeeCode', label: EMP_ID_LABEL },
     { key: 'employeeName', label: 'Employee', sortable: true, className: 'font-medium' },
     { key: 'departmentName', label: 'Department' },
     { key: 'competencyName', label: 'Skill / Competency', sortable: true },
@@ -278,7 +279,7 @@ export default function SkillMatrixPage() {
             <Button
               variant="secondary"
               onClick={() => exportCsv('skill-matrix.csv', records.map((r) => ({
-                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
                 Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
                 Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
                 Gap: r.gap, Status: r.gapStatus,
@@ -289,7 +290,7 @@ export default function SkillMatrixPage() {
             <Button
               variant="secondary"
               onClick={() => exportXlsx('skill-matrix.xlsx', records.map((r) => ({
-                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                [EMP_ID_LABEL]: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
                 Grade: r.gradeName, Type: r.itemType ?? 'COMPETENCY', Item: r.competencyName, Category: r.category,
                 Required: r.requiredLevelName, Current: r.currentLevelName, Target: r.targetLevelName ?? '',
                 Gap: r.gap, Status: r.gapStatus,
@@ -300,7 +301,7 @@ export default function SkillMatrixPage() {
             <Button
               variant="secondary"
               onClick={() => printTable('Skill Matrix', [
-                { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
+                { label: EMP_ID_LABEL, value: (r: { employeeCode: string }) => r.employeeCode },
                 { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
                 { label: 'Department', value: (r: { departmentName: string | null }) => r.departmentName },
                 { label: 'Item', value: (r: { competencyName: string }) => r.competencyName },

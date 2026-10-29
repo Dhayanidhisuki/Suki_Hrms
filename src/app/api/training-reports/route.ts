@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { learningAuth } from '@/lib/learning/shared';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 
 type Cell = string | number | null;
 
@@ -49,12 +50,12 @@ export async function GET(request: NextRequest) {
         where: { companyId, deletedAt: null, ...(from || to ? { scheduledDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) },
         orderBy: { scheduledDate: 'desc' },
       });
-      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } });
+      const emps = await prisma.employee.findMany({ where: { id: { in: data.map((d) => d.employeeId) } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } });
       const empMap = new Map(emps.map((e) => [e.id, e]));
-      columns = ['Employee Code', 'Employee', 'Program', 'Date', 'Method', 'Attendance %', 'Result'];
+      columns = [EMP_ID_LABEL, 'Employee', 'Program', 'Date', 'Method', 'Attendance %', 'Result'];
       rows = data.map((h) => {
         const e = empMap.get(h.employeeId);
-        return [e?.employeeCode ?? '', e ? [e.firstName, e.lastName].filter(Boolean).join(' ') : `#${h.employeeId}`, h.programName, h.scheduledDate?.toISOString().slice(0, 10) ?? null, h.method, h.attendancePercent != null ? Number(h.attendancePercent) : null, h.result];
+        return [empId(e), e ? [e.firstName, e.lastName].filter(Boolean).join(' ') : `#${h.employeeId}`, h.programName, h.scheduledDate?.toISOString().slice(0, 10) ?? null, h.method, h.attendancePercent != null ? Number(h.attendancePercent) : null, h.result];
       });
       break;
     }

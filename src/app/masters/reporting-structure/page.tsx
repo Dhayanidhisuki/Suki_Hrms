@@ -18,10 +18,12 @@ import { Briefcase, CircleCheck, Clock, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import OrgChartCanvas from '@/components/masters/OrgChartCanvas';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 
 interface EmployeeNode {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
   reportingManagerId: number | null;
@@ -34,13 +36,14 @@ interface EmployeeNode {
 interface FlatEmployee {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
   fullName: string;
   reportingManagerId: number | null;
   secondReportingManagerId: number | null;
-  reportingManager: { id: number; firstName: string; lastName: string; employeeCode: string } | null;
-  secondReportingManager: { id: number; firstName: string; lastName: string; employeeCode: string } | null;
+  reportingManager: { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null } | null;
+  secondReportingManager: { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null } | null;
   designation: string | null;
   department: string | null;
   directReportsCount: number;
@@ -50,6 +53,7 @@ interface FlatEmployee {
 interface ManagerOption {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
   fullName: string;
@@ -222,7 +226,7 @@ export default function ReportingStructurePage() {
       if (search) {
         const q = search.toLowerCase();
         const matchName = emp.fullName.toLowerCase().includes(q);
-        const matchCode = emp.employeeCode.toLowerCase().includes(q);
+        const matchCode = emp.employeeCode.toLowerCase().includes(q) || (emp.oldEmployeeCode?.toLowerCase().includes(q) ?? false);
         const matchDesig = emp.designation?.toLowerCase().includes(q) ?? false;
         const matchDept = emp.department?.toLowerCase().includes(q) ?? false;
         const matchMgr = emp.reportingManager
@@ -247,12 +251,12 @@ export default function ReportingStructurePage() {
       return;
     }
     const headers = [
-      'Employee Code', 'Employee Name', 'Designation', 'Department',
+      EMP_ID_LABEL, 'Employee Name', 'Designation', 'Department',
       'Reporting Manager', 'Second Reporting Manager', 'Direct Reports', 'Is Manager',
     ];
     const cell = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = filteredFlatList.map((e) => [
-      cell(e.employeeCode),
+      cell(empId(e)),
       cell(e.fullName),
       cell(e.designation),
       cell(e.department),
@@ -532,7 +536,7 @@ export default function ReportingStructurePage() {
               {fullName}
             </span>
             <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-subtle)' }}>
-              {node.employeeCode}
+              {empId(node)}
             </span>
 
             {node.designation && (
@@ -646,7 +650,7 @@ export default function ReportingStructurePage() {
           {renderAvatar(emp.fullName, emp.isManager)}
           <div>
             <div className="font-medium" style={{ color: 'var(--text-primary)' }}>{emp.fullName}</div>
-            <div className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{emp.employeeCode}</div>
+            <div className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{empId(emp)}</div>
           </div>
         </div>
       ),
@@ -676,7 +680,7 @@ export default function ReportingStructurePage() {
             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
               {emp.reportingManager.firstName} {emp.reportingManager.lastName}
             </span>
-            <span className="font-mono ml-1" style={{ color: 'var(--text-muted)' }}>({emp.reportingManager.employeeCode})</span>
+            <span className="font-mono ml-1" style={{ color: 'var(--text-muted)' }}>({empId(emp.reportingManager)})</span>
           </div>
         ) : (
           <span className="text-xs font-medium px-2 py-0.5 rounded-full border" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', borderColor: 'var(--color-warning)' }}>
@@ -693,7 +697,7 @@ export default function ReportingStructurePage() {
             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
               {emp.secondReportingManager.firstName} {emp.secondReportingManager.lastName}
             </span>
-            <span className="font-mono ml-1" style={{ color: 'var(--text-muted)' }}>({emp.secondReportingManager.employeeCode})</span>
+            <span className="font-mono ml-1" style={{ color: 'var(--text-muted)' }}>({empId(emp.secondReportingManager)})</span>
           </div>
         ) : (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
@@ -842,7 +846,7 @@ export default function ReportingStructurePage() {
                   .filter((m) => m.directReportsCount > 0)
                   .map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.fullName} ({m.employeeCode}) — {m.directReportsCount} reports ({m.designation || 'Staff'})
+                      {m.fullName} ({empId(m)}) — {m.directReportsCount} reports ({m.designation || 'Staff'})
                     </option>
                   ))}
               </select>
@@ -863,7 +867,7 @@ export default function ReportingStructurePage() {
                   .filter((m) => String(m.id) !== reassignOld)
                   .map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.fullName} ({m.employeeCode}) — {m.designation || 'Staff'} · {m.department || ''}
+                      {m.fullName} ({empId(m)}) — {m.designation || 'Staff'} · {m.department || ''}
                     </option>
                   ))}
               </select>
@@ -910,7 +914,7 @@ export default function ReportingStructurePage() {
                     .filter((m) => !selectedIds.has(m.id))
                     .map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.employeeCode}) — {m.designation || 'Staff'} · {m.department || ''}
+                        {m.fullName} ({empId(m)}) — {m.designation || 'Staff'} · {m.department || ''}
                       </option>
                     ))}
                 </select>
@@ -929,7 +933,7 @@ export default function ReportingStructurePage() {
                     .filter((m) => !selectedIds.has(m.id) && String(m.id) !== bulkManagerId)
                     .map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.employeeCode}) — {m.designation || 'Staff'}
+                        {m.fullName} ({empId(m)}) — {m.designation || 'Staff'}
                       </option>
                     ))}
                 </select>
@@ -1157,7 +1161,7 @@ export default function ReportingStructurePage() {
                   Update Reporting Manager
                 </h3>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Set Level 1 and Level 2 managers for {editingEmployee.fullName} ({editingEmployee.employeeCode})
+                  Set Level 1 and Level 2 managers for {editingEmployee.fullName} ({empId(editingEmployee)})
                 </p>
               </div>
               <button
@@ -1197,7 +1201,7 @@ export default function ReportingStructurePage() {
                     .filter((m) => m.id !== editingEmployee.id)
                     .map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.employeeCode}) — {m.designation || 'Staff'} · {m.department || ''}
+                        {m.fullName} ({empId(m)}) — {m.designation || 'Staff'} · {m.department || ''}
                       </option>
                     ))}
                 </select>
@@ -1219,7 +1223,7 @@ export default function ReportingStructurePage() {
                     .filter((m) => m.id !== editingEmployee.id && String(m.id) !== editManagerId)
                     .map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.employeeCode}) — {m.designation || 'Staff'} · {m.department || ''}
+                        {m.fullName} ({empId(m)}) — {m.designation || 'Staff'} · {m.department || ''}
                       </option>
                     ))}
                 </select>

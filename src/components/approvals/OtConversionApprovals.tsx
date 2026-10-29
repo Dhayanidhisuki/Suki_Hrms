@@ -13,6 +13,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from './useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 
 interface Row {
   id: number;
@@ -20,7 +21,7 @@ interface Row {
   workedDate: string;
   direction: 'COMPOFF_TO_OT' | 'OT_TO_COMPOFF';
   reason: string | null;
-  employee: { employeeCode: string; firstName: string; lastName: string | null };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string | null };
 }
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'UTC' });
@@ -109,7 +110,7 @@ export default function OtConversionApprovals() {
   if (!allowed) return null;
 
   const columns: Column<Row>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim() + ` (${r.employee.employeeCode})` },
+    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim() + ` (${empId(r.employee)})` },
     { key: 'workedDate', label: 'Worked On', render: (r) => fmtDate(r.workedDate) },
     { key: 'direction', label: 'Conversion', render: (r) => (r.direction === 'COMPOFF_TO_OT' ? 'Comp-off to OT' : 'OT to comp-off') },
     { key: 'reason', label: 'Reason', render: (r) => r.reason ?? '—' },

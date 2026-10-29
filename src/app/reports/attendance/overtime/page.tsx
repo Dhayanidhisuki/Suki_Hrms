@@ -17,6 +17,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 import OtDetail360, { OtDayTable, type OtDay, type OtPerson, type OtViewer } from '@/components/reports/OtDetail360';
 
@@ -44,6 +45,7 @@ interface DailyOtRow {
 interface OtRow {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   department: string;
   designation: string;
@@ -234,7 +236,7 @@ export default function AttendanceOtReportPage() {
         .sort((a, b) => b.totalPayableOtHours - a.totalPayableOtHours)
         .filter((r) => r.totalPayableOtHours > 0)
         .slice(0, 10)
-        .map((r) => ({ name: r.employeeCode, hours: r.totalPayableOtHours })),
+        .map((r) => ({ name: empId(r), hours: r.totalPayableOtHours })),
     [data]
   );
 
@@ -375,7 +377,7 @@ export default function AttendanceOtReportPage() {
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
                     <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Allowed</th>
@@ -414,7 +416,7 @@ export default function AttendanceOtReportPage() {
                             />
                           )}
                         </td>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeCode}</td>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(r)}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
                         <td className="px-3 py-3 text-center">

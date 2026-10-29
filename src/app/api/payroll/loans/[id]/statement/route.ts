@@ -24,7 +24,7 @@ export async function GET(
   const loan = await prisma.loan.findFirst({
     where: { id: loanId, companyId: scope.companyId },
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       loanType: { select: { id: true, code: true, name: true } },
       installments: { orderBy: { installmentNumber: 'asc' } },
     },

@@ -27,6 +27,7 @@ import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { DashboardScopeBanner, useDashboardScope } from '@/components/approvals/useDashboardScope';
 import OtConversionApprovals from '@/components/approvals/OtConversionApprovals';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, Alert, StatusBadge, StatusFilterTabs, statusTone, SectionCard, Button, Checkbox, KPICard, KPIGrid, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 interface OtRow {
   id: number;
@@ -46,7 +47,7 @@ interface OtRow {
   /** Weekly-off / holiday work by an employee who is not OT-eligible: no overtime to pay, settled as Comp-Off only. */
   compOffOnly?: boolean;
   shiftMaster?: { endTime: string } | null;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
@@ -327,7 +328,7 @@ function OtQueueSection({
         <Checkbox
           checked={selectedIds.has(r.id)}
           onChange={() => toggleSelect(r.id)}
-          aria-label={`Select ${r.employee.employeeCode}`}
+          aria-label={`Select ${empId(r.employee)}`}
         />
       ),
     },
@@ -337,7 +338,7 @@ function OtQueueSection({
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</div>
         </div>
       ),
     },
@@ -389,7 +390,7 @@ function OtQueueSection({
               value={payEdits[r.id] ?? String(r.otPayableMinutes ?? r.otMinutesCalculated)}
               onChange={(e) => setPayEdits((prev) => ({ ...prev, [r.id]: e.target.value }))}
               onClick={(e) => e.stopPropagation()}
-              aria-label={`OT Pay minutes for ${r.employee.employeeCode}`}
+              aria-label={`OT Pay minutes for ${empId(r.employee)}`}
               className="w-16 rounded-md border px-2 py-1 text-right text-sm font-semibold tabular-nums"
               style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
             />
@@ -483,7 +484,7 @@ function OtQueueSection({
               <div>
                 <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Approve Overtime</h2>
                 <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-                  {approveRow.employee.firstName} {approveRow.employee.lastName} ({approveRow.employee.employeeCode})
+                  {approveRow.employee.firstName} {approveRow.employee.lastName} ({empId(approveRow.employee)})
                 </p>
               </div>
 
@@ -602,7 +603,7 @@ function OtHistorySection({ highlightKey }: { highlightKey?: number }) {
   if (!visible) return null;
 
   const columns: Column<OtRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'date', label: 'Date', render: (r) => new Date(r.date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }) },
     { key: 'otMinutesCalculated', label: 'OT Pay', render: (r) => (r.otSettlementType === 'COMP_OFF' ? 'Comp-Off day' : formatHoursMinutes(r.otMinutesApproved ?? r.otPayableMinutes ?? r.otMinutesCalculated)) },
     {

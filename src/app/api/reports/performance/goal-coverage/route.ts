@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { employeeCodeSearch } from '@/lib/employeeId';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveActor } from '@/lib/performance/access';
 
@@ -78,7 +79,7 @@ export async function GET(request: NextRequest) {
         ...(q
           ? {
               OR: [
-                { oldEmployeeCode: { contains: q } },
+                ...employeeCodeSearch(q),
                 { firstName: { contains: q } },
                 { lastName: { contains: q } },
               ],
@@ -87,6 +88,7 @@ export async function GET(request: NextRequest) {
       },
       select: {
         id: true,
+        employeeCode: true,
         oldEmployeeCode: true,
         firstName: true,
         lastName: true,
@@ -152,7 +154,7 @@ export async function GET(request: NextRequest) {
 
       return {
         employeeId: e.id,
-        employeeCode: e.oldEmployeeCode ?? '',
+        employeeCode: e.oldEmployeeCode ?? e.employeeCode,
         employeeName: `${e.firstName} ${e.lastName}`.trim(),
         designation: job?.designation?.name ?? null,
         department: job?.department?.name ?? null,

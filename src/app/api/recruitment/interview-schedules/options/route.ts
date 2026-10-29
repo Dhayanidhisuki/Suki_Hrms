@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { eligibleInterviewerIds, levelProgress, resolveProcess } from '@/lib/recruitment/interview-rules';
+import { empId } from '@/lib/employeeId';
 
 type State = 'available' | 'passed' | 'open' | 'blocked' | 'failed' | 'exhausted';
 
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
     const emps = panel.restricted
       ? await prisma.employee.findMany({
           where: { id: { in: panel.ids } },
-          select: { id: true, firstName: true, lastName: true, employeeCode: true },
+          select: { id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true },
           orderBy: { firstName: 'asc' },
         })
       : [];
@@ -91,7 +92,7 @@ export async function GET(request: NextRequest) {
       reason,
       interviewers: {
         restricted: panel.restricted,
-        items: emps.map((e) => ({ id: e.id, label: `${e.employeeCode} — ${e.firstName} ${e.lastName}` })),
+        items: emps.map((e) => ({ id: e.id, label: `${empId(e)} — ${e.firstName} ${e.lastName}` })),
       },
     });
   }

@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback } from 'react';
 import SimpleMasterPage from '@/components/SimpleMasterPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import type { FieldDef, FieldOption } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 interface DepartmentRef { id: number; code: string; name: string }
 interface EmployeeRef { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null }
@@ -69,8 +70,8 @@ export default function CostCentresPage() {
             key: 'owner',
             label: 'Budget Owner',
             render: (row) => {
-              const o = row.owner as { firstName: string; lastName: string; employeeCode: string } | null;
-              return o ? `${o.firstName} ${o.lastName} (${o.employeeCode})` : '—';
+              const o = row.owner as { firstName: string; lastName: string; employeeCode: string; oldEmployeeCode?: string | null } | null;
+              return o ? `${o.firstName} ${o.lastName} (${empId(o)})` : '—';
             },
           },
           {

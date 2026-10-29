@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface LeaveReport {
@@ -36,6 +37,7 @@ interface LeaveReport {
   byLeaveType: Array<{ leaveType: string; count: number; days: number }>;
   balances: Array<{
     employeeCode: string;
+    oldEmployeeCode?: string | null;
     name: string;
     leaveType: string;
     opening: number;
@@ -115,7 +117,7 @@ export function LeaveSection({ filters }: DashboardSectionProps) {
       ) : (
         <>
           <HideableKpiRow
-            drill={chartDrill('', balanceRows, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'leaveType', label: 'Leave Type' }, { key: 'opening', label: 'Opening', align: 'right' }, { key: 'accrued', label: 'Accrued', align: 'right' }, { key: 'availed', label: 'Availed', align: 'right' }, { key: 'closing', label: 'Closing', align: 'right' }])}
+            drill={chartDrill('', balanceRows.map((b) => ({ ...b, empId: empId(b) })), [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'leaveType', label: 'Leave Type' }, { key: 'opening', label: 'Opening', align: 'right' }, { key: 'accrued', label: 'Accrued', align: 'right' }, { key: 'availed', label: 'Availed', align: 'right' }, { key: 'closing', label: 'Closing', align: 'right' }])}
             className="mb-0"
             items={[
               {
@@ -201,7 +203,7 @@ export function LeaveSection({ filters }: DashboardSectionProps) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                    {['Emp Code', 'Employee', 'Leave Type', 'Opening', 'Accrued', 'Availed', 'Closing'].map((h, i) => (
+                    {[EMP_ID_LABEL, 'Employee', 'Leave Type', 'Opening', 'Accrued', 'Availed', 'Closing'].map((h, i) => (
                       <th
                         key={h}
                         className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 3 ? 'text-right' : 'text-left'}`}
@@ -215,7 +217,7 @@ export function LeaveSection({ filters }: DashboardSectionProps) {
                 <tbody className="divide-y divide-[var(--border-main)]">
                   {f.filtered.map((b, i) => (
                     <tr key={`${b.employeeCode}-${b.leaveType}-${i}`} className="transition-colors hover:bg-[var(--bg-hover)]">
-                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{b.employeeCode}</td>
+                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{empId(b)}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{b.name}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>{b.leaveType}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{b.opening.toFixed(2)}</td>

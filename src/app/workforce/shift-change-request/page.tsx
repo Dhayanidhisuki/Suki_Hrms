@@ -14,6 +14,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 interface ShiftChangeRequestRow {
   id: number;
@@ -22,7 +23,7 @@ interface ShiftChangeRequestRow {
   status: string;
   currentStageOrder: number;
   rejectionReason: string | null;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   currentShiftMaster: { code: string; name: string } | null;
   requestedShiftMaster: { code: string; name: string; startTime: string; endTime: string };
 }
@@ -184,7 +185,7 @@ export default function ShiftChangeRequestPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</div>
         </div>
       ),
     },

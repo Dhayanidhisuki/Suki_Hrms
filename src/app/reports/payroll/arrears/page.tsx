@@ -15,6 +15,7 @@ import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface ArrearRow {
   id: number;
@@ -94,7 +95,7 @@ export default function ArrearsReportPage() {
 
   const columns: Column<ArrearRow>[] = useMemo(() => [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
-    { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employee.oldEmployeeCode ?? '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'revision', label: 'Source', render: (r) => r.salaryRevisionRequest?.revisionType ?? '—' },
     { key: 'period', label: 'Arrear Period', render: (r) => `${ym(r.arrearFromYear, r.arrearFromMonth)} → ${ym(r.arrearToYear, r.arrearToMonth)}` },
     { key: 'oldGross', label: 'Old Gross', numeric: true, numericValue: (r) => r.oldGross, render: (r) => inr(r.oldGross) },
@@ -120,7 +121,7 @@ export default function ArrearsReportPage() {
             <Button variant="secondary" size="sm" onClick={() => downloadUrl('/api/payroll/arrears?format=csv')} leftIcon={<Icon name="export" size={14} />}>
               Arrear Sheet (KUN)
             </Button>
-            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', 'Code', 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), r.employee.oldEmployeeCode ?? '', r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
+            <Button variant="primary" size="sm" onClick={() => exportCsv('arrears', ['Employee', EMP_ID_LABEL, 'Source', 'From', 'To', 'Old Gross', 'Revised Gross', 'Gross Arrear', 'PF', 'ESI', 'Net Arrear', 'Status', 'Calculated'], shown.map((r) => [`${r.employee.firstName} ${r.employee.lastName}`.trim(), empId(r.employee), r.salaryRevisionRequest?.revisionType ?? '', ym(r.arrearFromYear, r.arrearFromMonth), ym(r.arrearToYear, r.arrearToMonth), r.oldGross, r.revisedGross, r.grossArrearTotal, r.pfArrearTotal, r.esiArrearTotal, r.netArrearTotal, r.status, formatDate(r.calculatedAt)]))}>
               Export CSV
             </Button>
           </div>

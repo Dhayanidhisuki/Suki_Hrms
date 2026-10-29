@@ -12,6 +12,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Link from 'next/link';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface DashboardData {
   teamSize: number;
@@ -33,6 +34,7 @@ interface DashboardData {
   teamList: Array<{
     id: number;
     employeeCode: string;
+    oldEmployeeCode: string | null;
     firstName: string;
     lastName: string;
     statusToday: string;
@@ -157,7 +159,7 @@ export default function ManagerDashboardPage() {
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #ddd', textAlign: 'left' }}>
-              <th style={{ padding: '8px 12px' }}>Code</th>
+              <th style={{ padding: '8px 12px' }}>{EMP_ID_LABEL}</th>
               <th style={{ padding: '8px 12px' }}>Name</th>
               <th style={{ padding: '8px 12px' }}>Status Today</th>
             </tr>
@@ -170,7 +172,7 @@ export default function ManagerDashboardPage() {
             )}
             {teamFilters.filtered.map((emp) => (
               <tr key={emp.id} style={{ borderBottom: '1px solid #eee' }}>
-                <td style={{ padding: '8px 12px' }}>{emp.employeeCode}</td>
+                <td style={{ padding: '8px 12px' }}>{empId(emp)}</td>
                 <td style={{ padding: '8px 12px' }}>
                   {emp.firstName} {emp.lastName}
                 </td>

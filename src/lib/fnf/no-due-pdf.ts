@@ -139,7 +139,7 @@ export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uin
 
   // ── Employee block ────────────────────────────────────────────────────────
   const info: Array<[string, string, string, string]> = [
-    ['Employee Name', fields.employeeName, 'Employee Code', fields.employeeCode ?? ''],
+    ['Employee Name', fields.employeeName, 'Emp ID', fields.employeeCode ?? ''],
     ['Designation', fields.designation ?? '', 'Department', fields.department ?? ''],
     ['Date of Joining', fields.joinDate ?? '', 'Last Working Day', fields.lastWorkingDay ?? ''],
     ['Reason for Leaving', fields.reason ?? '', '', ''],

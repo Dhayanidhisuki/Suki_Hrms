@@ -18,6 +18,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 
 interface ConflictRow {
   id: number;
@@ -29,7 +30,7 @@ interface ConflictRow {
   leaveConflictSource: string | null;
   leaveConflictDecision: string | null;
   leaveConflictDecidedAt: string | null;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   leaveApplication: {
     id: number;
     fromDate: string;
@@ -107,7 +108,7 @@ function useConflicts(scope: 'pending' | 'decided') {
 }
 
 function employeeCell(r: ConflictRow) {
-  return `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}`;
+  return `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}`;
 }
 function leaveCell(r: ConflictRow) {
   const a = r.leaveApplication;

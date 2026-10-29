@@ -162,7 +162,7 @@ export default function BulkShiftUploadPage() {
               </thead>
               <tbody style={{ color: 'var(--text-primary)' }}>
                 {[
-                  ['employeeCode', 'RC027', 'Active employee code'],
+                  ['employeeCode', 'RC027', "Active employee's Reference ID (system code, not the Emp ID)"],
                   ['date', '2026-07-20', 'YYYY-MM-DD (Excel dates also accepted)'],
                   ['shiftCode', 'GENERAL', 'Code from Shift Master'],
                 ].map(([col, ex, hint]) => (

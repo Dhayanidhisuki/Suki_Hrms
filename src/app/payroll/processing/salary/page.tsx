@@ -52,7 +52,7 @@ interface PayrollLine {
   netSalary: string;
   status: string;
   holdReason: string | null;
-  employee: { id: number; oldEmployeeCode: string | null; firstName: string; lastName: string };
+  employee: { id: number; oldEmployeeCode: string | null; employeeCode?: string; firstName: string; lastName: string };
   components: LineComponent[];
 }
 
@@ -412,7 +412,7 @@ export default function PayrollSalaryPage() {
   const searchedLines = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return lines;
-    return lines.filter((l) => `${l.employee.oldEmployeeCode ?? ''} ${l.employee.firstName} ${l.employee.lastName}`.toLowerCase().includes(q));
+    return lines.filter((l) => `${l.employee.oldEmployeeCode ?? ''} ${l.employee.employeeCode ?? ''} ${l.employee.firstName} ${l.employee.lastName}`.toLowerCase().includes(q));
   }, [lines, search]);
   const tabs = useStatusTabs(searchedLines, getLineStatus, { statuses: LINE_STATUSES, labels: LINE_LABELS, tones: LINE_TONES });
   const dir = useEmployeeDirectory();
@@ -496,7 +496,7 @@ export default function PayrollSalaryPage() {
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{r.employee.oldEmployeeCode ?? ''}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{r.employee.oldEmployeeCode?.trim() || r.employee.employeeCode || ''}</div>
         </div>
       ),
     },

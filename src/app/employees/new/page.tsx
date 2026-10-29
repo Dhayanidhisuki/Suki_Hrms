@@ -150,7 +150,7 @@ export default function NewEmployeePage() {
       }
     });
 
-    // Preview the Reference Code this employee will get (e.g. EMP003). Display
+    // Preview the Reference ID this employee will get (e.g. EMP003). Display
     // only — the server always allocates the real code on save, so if someone
     // else is added first this one simply takes the next number.
     fetch('/api/masters/employee-code-policy')

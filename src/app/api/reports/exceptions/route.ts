@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -33,12 +34,13 @@ export async function GET(request: NextRequest) {
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: run.id },
     include: {
-      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
     },
   });
 
   const exceptions: Array<{
     employeeCode: string;
+    oldEmployeeCode: string | null;
     name: string;
     exceptionType: string;
     details: string;
@@ -50,19 +52,19 @@ export async function GET(request: NextRequest) {
 
     if (l.status === 'HOLD') {
       exceptions.push({
-        employeeCode: l.employee.employeeCode, name: empName,
+        employeeCode: l.employee.employeeCode, oldEmployeeCode: l.employee.oldEmployeeCode, name: empName,
         exceptionType: 'HOLD', details: l.holdReason ?? 'On hold', severity: 'ERROR',
       });
     }
     if (Number(l.netSalary) < 0) {
       exceptions.push({
-        employeeCode: l.employee.employeeCode, name: empName,
+        employeeCode: l.employee.employeeCode, oldEmployeeCode: l.employee.oldEmployeeCode, name: empName,
         exceptionType: 'NEGATIVE_NET', details: `Net salary is ${Number(l.netSalary).toFixed(2)}`, severity: 'ERROR',
       });
     }
     if (Number(l.grossEarnings) === 0) {
       exceptions.push({
-        employeeCode: l.employee.employeeCode, name: empName,
+        employeeCode: l.employee.employeeCode, oldEmployeeCode: l.employee.oldEmployeeCode, name: empName,
         exceptionType: 'ZERO_GROSS', details: 'Gross earnings are zero', severity: 'WARNING',
       });
     }
@@ -71,7 +73,7 @@ export async function GET(request: NextRequest) {
       Number(l.healthInsurance) + Number(l.licAmount);
     if (Number(l.grossEarnings) > 0 && totalDeductions / Number(l.grossEarnings) > 0.5) {
       exceptions.push({
-        employeeCode: l.employee.employeeCode, name: empName,
+        employeeCode: l.employee.employeeCode, oldEmployeeCode: l.employee.oldEmployeeCode, name: empName,
         exceptionType: 'HIGH_DEDUCTIONS', details: `Deductions are ${((totalDeductions / Number(l.grossEarnings)) * 100).toFixed(1)}% of gross`, severity: 'WARNING',
       });
     }
@@ -88,8 +90,8 @@ export async function GET(request: NextRequest) {
   };
 
   if (format === 'csv') {
-    const headers = ['Code', 'Name', 'Exception Type', 'Details', 'Severity'];
-    const rows = exceptions.map((e) => [e.employeeCode, `"${e.name}"`, e.exceptionType, `"${e.details}"`, e.severity]);
+    const headers = [EMP_ID_LABEL, 'Name', 'Exception Type', 'Details', 'Severity'];
+    const rows = exceptions.map((e) => [empId(e), `"${e.name}"`, e.exceptionType, `"${e.details}"`, e.severity]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     return new NextResponse(csv, {
       headers: { 'Content-Type': 'text/csv', 'Content-Disposition': `attachment; filename="exceptions_${year}_${month}.csv"` },

@@ -74,7 +74,7 @@ export async function attendanceOverview(
       CAST(DATEADD(day, -((DATEPART(weekday, a.[date]) + @@DATEFIRST - 2) % 7), a.[date]) AS date) AS wk,
       d.[name] AS department,
       u.[name] AS unit,
-      ${byEmployee ? Prisma.sql`e.[employeeCode] AS employeeCode, LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,` : Prisma.sql`CAST(NULL AS NVARCHAR(50)) AS employeeCode, CAST(NULL AS NVARCHAR(200)) AS employeeName,`}
+      ${byEmployee ? Prisma.sql`COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode, LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,` : Prisma.sql`CAST(NULL AS NVARCHAR(50)) AS employeeCode, CAST(NULL AS NVARCHAR(200)) AS employeeName,`}
       a.[status] AS status,
       COUNT(*) AS n
     FROM [DailyAttendance] a
@@ -94,7 +94,7 @@ export async function attendanceOverview(
       DATEPART(year, a.[date]),
       DATEPART(month, a.[date]),
       CAST(DATEADD(day, -((DATEPART(weekday, a.[date]) + @@DATEFIRST - 2) % 7), a.[date]) AS date),
-      d.[name], u.[name], a.[status]${byEmployee ? Prisma.sql`, e.[employeeCode], e.[firstName], e.[lastName]` : Prisma.empty}
+      d.[name], u.[name], a.[status]${byEmployee ? Prisma.sql`, e.[oldEmployeeCode], e.[employeeCode], e.[firstName], e.[lastName]` : Prisma.empty}
   `;
 
   const departments = new Set<string>();
@@ -178,4 +178,4 @@ export async function attendanceOverview(
     employees: Array.from(employees).sort(),
     buckets,
   };
-}
+}

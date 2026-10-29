@@ -18,6 +18,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 
 interface LomRow {
   id: number;
@@ -26,7 +27,7 @@ interface LomRow {
   earlyOutMinutes: number;
   lomApprovedMinutes: number | null;
   lomApprovalStatus: string | null;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   shiftMaster: { code: string; name: string; graceMinutes: number } | null;
 }
 
@@ -172,7 +173,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
             <Checkbox
               checked={selectedIds.has(r.id)}
               onChange={() => toggleSelect(r.id)}
-              aria-label={`Select ${r.employee.employeeCode}`}
+              aria-label={`Select ${empId(r.employee)}`}
             />
           ),
         }]
@@ -183,7 +184,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
       render: (r) => (
         <div className="leading-tight">
           <div className="font-medium">{r.employee.firstName} {r.employee.lastName}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</div>
         </div>
       ),
     },

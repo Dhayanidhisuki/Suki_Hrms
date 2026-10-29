@@ -67,6 +67,7 @@ interface DeptRow {
 
 interface EmpRow {
   employeeCode: string;
+  oldEmployeeCode: string | null;
   name: string;
   department: string | null;
   gross: number;
@@ -173,6 +174,7 @@ export async function GET(request: NextRequest) {
     prisma.$queryRaw<EmpRow[]>`
       SELECT
         e.[employeeCode] AS employeeCode,
+        e.[oldEmployeeCode] AS oldEmployeeCode,
         LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS name,
         MAX(d.[name]) AS department,
         SUM(${okOnly('l.[grossEarnings]')}) AS gross,
@@ -194,7 +196,7 @@ export async function GET(request: NextRequest) {
       LEFT JOIN [JobInfo] j ON j.[employeeId] = e.[id] AND j.[effectiveTo] IS NULL
       LEFT JOIN [Department] d ON d.[id] = j.[departmentId]
       WHERE r.[companyId] = ${companyId} AND ${periodFilter} AND ${employeeFilter}
-      GROUP BY e.[id], e.[employeeCode], e.[firstName], e.[lastName]
+      GROUP BY e.[id], e.[employeeCode], e.[oldEmployeeCode], e.[firstName], e.[lastName]
     `,
 
     prisma.$queryRaw<YearRow[]>`
@@ -288,6 +290,7 @@ export async function GET(request: NextRequest) {
   const employees = empRows
     .map((e) => ({
       employeeCode: e.employeeCode,
+      oldEmployeeCode: e.oldEmployeeCode,
       name: e.name,
       department: e.department ?? UNASSIGNED,
       gross: Number(e.gross) || 0,

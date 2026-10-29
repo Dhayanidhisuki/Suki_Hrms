@@ -19,6 +19,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface DailyOtRow {
   date: string;
@@ -38,6 +39,7 @@ interface DailyOtRow {
 interface OtRow {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   department: string;
   designation: string;
@@ -197,7 +199,7 @@ export default function OtReportPage() {
         .sort((a, b) => b.otAmountComputed - a.otAmountComputed)
         .filter((r) => r.otAmountComputed > 0)
         .slice(0, 10)
-        .map((r) => ({ name: r.employeeCode, amount: r.otAmountComputed })),
+        .map((r) => ({ name: empId(r), amount: r.otAmountComputed })),
     [data]
   );
 
@@ -311,7 +313,7 @@ export default function OtReportPage() {
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
                     <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Allowed</th>
@@ -351,7 +353,7 @@ export default function OtReportPage() {
                               />
                             )}
                           </td>
-                          <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeCode}</td>
+                          <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(r)}</td>
                           <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
                           <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
                           <td className="px-3 py-3 text-center">

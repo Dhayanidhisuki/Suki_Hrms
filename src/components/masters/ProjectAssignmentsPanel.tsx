@@ -23,6 +23,7 @@ import {
   type SearchSelectItem,
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
+import { empId } from '@/lib/employeeId';
 
 export interface AssignableProject {
   id: number;
@@ -39,6 +40,7 @@ export interface ProjectAssignmentRow {
   clientName: string | null;
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   employeeName: string;
   contributionPercent: number;
   effectiveFrom: string;
@@ -51,6 +53,7 @@ export interface ProjectAssignmentRow {
 interface EmployeeHit {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   firstName: string;
   lastName: string;
 }
@@ -141,7 +144,7 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
           setEmpItems(
             ((json.data ?? []) as EmployeeHit[]).map((e) => ({
               id: String(e.id),
-              primary: e.employeeCode,
+              primary: empId(e),
               secondary: `${e.firstName} ${e.lastName}`.trim(),
             }))
           )
@@ -220,7 +223,7 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
       render: (r) => (
         <div className="min-w-0">
           <p className="font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</p>
-          <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{r.employeeCode}</p>
+          <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{empId(r)}</p>
         </div>
       ),
     },
@@ -288,7 +291,7 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
         {editing ? (
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Employee: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{editing.employeeName}</span>{' '}
-            <span className="font-mono text-xs">({editing.employeeCode})</span>
+            <span className="font-mono text-xs">({empId(editing)})</span>
           </p>
         ) : (
           <SearchSelect

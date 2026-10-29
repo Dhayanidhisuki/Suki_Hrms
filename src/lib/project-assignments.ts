@@ -87,7 +87,7 @@ export function liveAssignmentWhere(today = new Date()): Prisma.ProjectAssignmen
 
 export const assignmentInclude = {
   project: { select: { id: true, code: true, name: true, clientName: true, isActive: true } },
-  employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+  employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
 } satisfies Prisma.ProjectAssignmentInclude;
 
 type AssignmentRow = Prisma.ProjectAssignmentGetPayload<{ include: typeof assignmentInclude }>;
@@ -102,6 +102,7 @@ export function serializeAssignment(row: AssignmentRow) {
     projectActive: row.project.isActive,
     employeeId: row.employeeId,
     employeeCode: row.employee.employeeCode,
+    oldEmployeeCode: row.employee.oldEmployeeCode,
     employeeName: `${row.employee.firstName} ${row.employee.lastName}`.trim(),
     contributionPercent: Number(row.contributionPercent),
     effectiveFrom: toIsoDate(row.effectiveFrom) as string,

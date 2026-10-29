@@ -40,7 +40,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     const [employee, template] = await Promise.all([
       prisma.employee.findUnique({
         where: { id: set.employeeId },
-        select: { id: true, employeeCode: true, firstName: true, lastName: true },
+        select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
       }),
       set.templateId
         ? prisma.goalTemplate.findUnique({ where: { id: set.templateId }, select: { id: true, code: true, name: true } })

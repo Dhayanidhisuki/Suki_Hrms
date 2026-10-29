@@ -14,6 +14,7 @@ import { Alert, Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, Sear
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface UserAccess {
   canViewAll: boolean;
@@ -632,7 +633,7 @@ export default function PerformanceIncentivePage() {
 
   const columns: Column<GridRow>[] = [
     { key: 'sno', label: 'S.No', numeric: true },
-    { key: 'employeeCode', label: 'Emp Code' },
+    { key: 'employeeCode', label: EMP_ID_LABEL },
     { key: 'employeeName', label: 'Employee', className: 'font-medium' },
     { key: 'department', label: 'Dept', render: (r) => r.department?.name ?? '—' },
     { key: 'designation', label: 'Designation', render: (r) => r.designation?.name ?? '—' },
@@ -960,7 +961,7 @@ export default function PerformanceIncentivePage() {
                   </p>
                 )}
               </ModalField>
-              <ModalField label="Employee Code">
+              <ModalField label={EMP_ID_LABEL}>
                 <input value={modalRow?.employeeCode ?? ''} disabled className="form-control" />
               </ModalField>
               <ModalField label="Department">

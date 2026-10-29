@@ -11,6 +11,7 @@ import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCh
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface ReportData {
   run: { id: number; year: number; month: number; status: string };
@@ -18,7 +19,7 @@ interface ReportData {
   totals: Record<string, number>;
   holdTotals?: { totalEarnings: number; employeeDeductions: number; netSalary: number };
   byDepartment: Array<{ department: string; count: number; gross: number; net: number; earnings?: number; deductions?: number }>;
-  holdReasons: Array<{ employeeCode: string; name: string; holdReason: string | null }>;
+  holdReasons: Array<{ employeeCode: string; oldEmployeeCode?: string | null; name: string; holdReason: string | null }>;
 }
 
 /**
@@ -236,7 +237,7 @@ export default function PayrollSummaryReportPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                     <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Reason</th>
                   </tr>
@@ -244,7 +245,7 @@ export default function PayrollSummaryReportPage() {
                 <tbody>
                   {data.holdReasons.map((h, i) => (
                     <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{h.employeeCode}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{empId(h)}</td>
                       <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{h.name}</td>
                       <td className="px-4 py-2" style={{ color: 'var(--color-danger)' }}>{h.holdReason ?? 'N/A'}</td>
                     </tr>

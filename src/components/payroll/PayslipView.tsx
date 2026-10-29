@@ -9,6 +9,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { empId } from '@/lib/employeeId';
 
 export interface LineComponent {
   id: number;
@@ -44,7 +45,7 @@ export interface PayrollLineDetail {
   netSalary: string;
   status: string;
   holdReason: string | null;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   payrollRun: { year: number; month: number; status: string };
   components: LineComponent[];
 }
@@ -332,7 +333,7 @@ export function PayslipView({
         <div className="mb-4 flex items-center justify-between">
           <div>
             <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {line.employee.employeeCode} — {line.employee.firstName} {line.employee.lastName}
+              {empId(line.employee)} — {line.employee.firstName} {line.employee.lastName}
             </p>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {new Date(2000, line.payrollRun.month - 1, 1).toLocaleString('default', { month: 'long' })} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (LOP {line.lopDays})

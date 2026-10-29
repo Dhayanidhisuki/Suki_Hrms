@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
       leaveConflictSource: true,
       leaveConflictDecision: true,
       leaveConflictDecidedAt: true,
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       leaveApplication: {
         select: {
           id: true,

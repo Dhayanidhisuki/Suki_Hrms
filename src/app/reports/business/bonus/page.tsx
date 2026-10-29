@@ -13,6 +13,7 @@ import Icon from '@/components/layout/NavIcons';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface BonusRow {
   id: number;
@@ -81,7 +82,7 @@ export default function BonusReportPage() {
   const shownRows = tableFilters.filtered;
 
   const columns: Column<BonusRow>[] = useMemo(() => [
-    { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employee.oldEmployeeCode ?? '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
     { key: 'gross', label: 'Gross', numeric: true, numericValue: (r) => r.currentGross, render: (r) => inr(r.currentGross) },
     { key: 'basic', label: 'Basic', numeric: true, numericValue: (r) => r.currentBasic, render: (r) => inr(r.currentBasic) },
@@ -106,7 +107,7 @@ export default function BonusReportPage() {
             <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/bonus/records?acYear=${acYear}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
               Earned Basic Sheet (KUN)
             </Button>
-            <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, ['Code', 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], shownRows.map((r) => [r.employee.oldEmployeeCode ?? '', `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
+            <Button variant="primary" size="sm" onClick={() => exportCsv(`bonus_ay${acYear}`, [EMP_ID_LABEL, 'Employee', 'Gross', 'Basic', 'Bonus', 'Eligibility', 'Basis', 'Status'], shownRows.map((r) => [empId(r.employee), `${r.employee.firstName} ${r.employee.lastName}`.trim(), r.currentGross, r.currentBasic, r.bonusAmount, r.eligibilityStatus, r.calculationType, r.status]))}>
               Export CSV
             </Button>
           </div>

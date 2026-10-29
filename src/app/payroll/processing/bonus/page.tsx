@@ -21,6 +21,7 @@ interface BonusRow {
   acYear: number;
   employee: {
     oldEmployeeCode: string | null;
+    employeeCode?: string;
     firstName: string;
     lastName: string;
     jobInfos: { department: { name: string } | null; designation: { name: string } | null }[];
@@ -323,7 +324,7 @@ export default function BonusPage() {
   const searched = useMemo(() => {
     if (!search) return records;
     const q = search.toLowerCase();
-    return records.filter((r) => (r.employee.oldEmployeeCode ?? '').toLowerCase().includes(q) || `${r.employee.firstName} ${r.employee.lastName}`.toLowerCase().includes(q));
+    return records.filter((r) => `${r.employee.oldEmployeeCode ?? ''} ${r.employee.employeeCode ?? ''}`.toLowerCase().includes(q) || `${r.employee.firstName} ${r.employee.lastName}`.toLowerCase().includes(q));
   }, [records, search]);
   const tabs = useStatusTabs(searched, getBonusStatus, { statuses: BONUS_STATUSES });
   const dir = useEmployeeDirectory();

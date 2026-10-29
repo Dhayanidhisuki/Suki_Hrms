@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
 
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'manager';
   const include = {
-    employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
+    employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
     shiftMaster: { select: { endTime: true } },
   };
   const plan = await loadOtPlanLite();

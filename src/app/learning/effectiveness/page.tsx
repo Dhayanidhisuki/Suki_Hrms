@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { empId } from '@/lib/employeeId';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 
@@ -23,7 +24,7 @@ interface Effectiveness {
   remarks: string | null;
 }
 
-interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
+interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string; oldEmployeeCode: string | null }
 interface Schedule { id: number; title: string | null; scheduledDate: string | null; trainingProgram?: { name: string } | null }
 
 const RATING_TONE: Record<string, BadgeTone> = {
@@ -57,7 +58,7 @@ export default function EffectivenessPage() {
   );
   const f = useTableFilters(records, filterDefs);
 
-  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
+  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${empId(e)})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
   const schedName = (id: number) => {
     const s = schedules.find((x) => x.id === id);

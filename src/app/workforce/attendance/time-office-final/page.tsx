@@ -12,6 +12,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 /** Days short of `totalWorkingDays` before a Payable shortfall counts as a genuine exception rather than routine LOP. */
 const PAYABLE_SHORTFALL_THRESHOLD = 3;
@@ -25,6 +26,9 @@ interface TimeOfficeRow {
   id: number;
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
+  /** Display Emp ID (biometric code, falling back to the Reference ID) — derived on load. */
+  empId?: string;
   name: string;
   totalWorkingDays: number;
   payableDays: number;
@@ -47,7 +51,7 @@ interface TimeOfficeRow {
 }
 
 const columns: Column<TimeOfficeRow>[] = [
-  { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium', stickyWidth: 90 },
+  { key: 'empId', label: EMP_ID_LABEL, sortable: true, className: 'font-medium', stickyWidth: 90 },
   { key: 'name', label: 'Name', sortable: true, stickyWidth: 170 },
   {
     key: 'payableDays', label: 'Payable', sortable: true, numeric: true,
@@ -133,7 +137,7 @@ export default function TimeOfficeFinalPage() {
       const res = await fetch(`/api/workforce/attendance/time-office-final?year=${year}&month=${month}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
-      setRows(json.data ?? []);
+      setRows(((json.data ?? []) as TimeOfficeRow[]).map((r) => ({ ...r, empId: empId(r) })));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unknown error');
     } finally {

@@ -17,6 +17,7 @@ import { ChevronRight } from 'lucide-react';
 import { AttendanceGauge, type GaugeSegment } from '@/components/ui/AttendanceGauge';
 import { Panel, PanelEmpty, Row } from './Panel';
 import type { OverviewData } from './types';
+import { empId } from '@/lib/employeeId';
 
 const nf = new Intl.NumberFormat('en-IN');
 
@@ -99,6 +100,7 @@ interface DayRow {
   lateMinutes: number | null;
   employee?: {
     employeeCode: string;
+    oldEmployeeCode?: string | null;
     firstName: string;
     lastName: string | null;
   } | null;
@@ -120,7 +122,8 @@ function empName(r: DayRow): string {
   const e = r.employee;
   if (!e) return 'Unknown';
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
-  return e.employeeCode ? `${e.employeeCode} · ${name}` : name || 'Unknown';
+  const code = empId(e);
+  return code ? `${code} · ${name}` : name || 'Unknown';
 }
 
 /** Statuses shown as expandable rows under the gauge, in display order. */

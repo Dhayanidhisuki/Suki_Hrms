@@ -31,14 +31,14 @@ export async function GET(request: NextRequest) {
         date: { gte: monthStart, lt: monthEnd },
         employee: { companyId: scope.companyId, deletedAt: null },
       },
-      include: { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } } },
+      include: { employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
     }),
     prisma.permissionRequest.findMany({
       where: {
         date: { gte: monthStart, lt: monthEnd },
         employee: { companyId: scope.companyId, deletedAt: null },
       },
-      include: { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } } },
+      include: { employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
     }),
     prisma.dailyAttendance.findMany({
       where: {
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
         employee: { companyId: scope.companyId, deletedAt: null },
         otApprovalStatus: { in: ['pending_manager', 'pending_hr', 'approved', 'rejected'] },
       },
-      include: { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } } },
+      include: { employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
     }),
   ]);
 
@@ -83,17 +83,19 @@ export async function GET(request: NextRequest) {
   // Per-employee breakdown.
   const employeeMap = new Map<number, {
     employeeCode: string;
+    oldEmployeeCode: string | null;
     name: string;
     mispunch: { pending: number; approved: number; rejected: number };
     permission: { pending: number; approved: number; rejected: number; excessHours: number };
     ot: { pending: number; approved: number; rejected: number; otMinutes: number };
   }>();
 
-  const getOrCreate = (emp: { id: number; employeeCode: string; firstName: string; lastName: string }) => {
+  const getOrCreate = (emp: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string }) => {
     let entry = employeeMap.get(emp.id);
     if (!entry) {
       entry = {
         employeeCode: emp.employeeCode,
+        oldEmployeeCode: emp.oldEmployeeCode,
         name: `${emp.firstName} ${emp.lastName}`.trim(),
         mispunch: { pending: 0, approved: 0, rejected: 0 },
         permission: { pending: 0, approved: 0, rejected: 0, excessHours: 0 },

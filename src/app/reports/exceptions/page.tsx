@@ -13,6 +13,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface ReportData {
   period: { year: number; month: number };
@@ -22,7 +23,7 @@ interface ReportData {
   errorCount: number;
   warningCount: number;
   exceptions: Array<{
-    employeeCode: string; name: string; exceptionType: string; details: string; severity: string;
+    employeeCode: string; oldEmployeeCode?: string | null; name: string; exceptionType: string; details: string; severity: string;
   }>;
 }
 
@@ -133,7 +134,7 @@ export default function ExceptionReportPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                     <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Type</th>
                     <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Details</th>
@@ -143,7 +144,7 @@ export default function ExceptionReportPage() {
                 <tbody>
                   {tableFilters.filtered.map((e, i) => (
                     <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
+                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{empId(e)}</td>
                       <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                       <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{e.exceptionType}</td>
                       <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{e.details}</td>

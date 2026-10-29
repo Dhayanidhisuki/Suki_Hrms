@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
         r.[month] AS mo,
         d.[name] AS department,
         u.[name] AS unit,
-        e.[employeeCode] AS employeeCode,
+        COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode,
         LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,
         COUNT(*) AS employees,
         SUM(CASE WHEN l.[status] = 'OK' THEN 1 ELSE 0 END) AS paidEmployees,
@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
           (r.[year] = ${fy} AND r.[month] >= 4)
           OR (r.[year] = ${fy + 1} AND r.[month] <= 3)
         )
-      GROUP BY r.[year], r.[month], d.[name], u.[name], e.[employeeCode], e.[firstName], e.[lastName]
+      GROUP BY r.[year], r.[month], d.[name], u.[name], e.[oldEmployeeCode], e.[employeeCode], e.[firstName], e.[lastName]
     `
     : prisma.$queryRaw<PayrollDimRow[]>`
       SELECT
@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
         DATEPART(month, a.[fromDate]) AS mo,
         d.[name] AS department,
         u.[name] AS unit,
-        e.[employeeCode] AS employeeCode,
+        COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode,
         LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,
         COUNT(*) AS applications
       FROM [LeaveApplication] a
@@ -188,7 +188,7 @@ export async function GET(request: NextRequest) {
         AND a.[status] = 'approved'
         AND a.[fromDate] >= ${fyStart}
         AND a.[fromDate] < ${fyEnd}
-      GROUP BY DATEPART(year, a.[fromDate]), DATEPART(month, a.[fromDate]), d.[name], u.[name], e.[employeeCode], e.[firstName], e.[lastName]
+      GROUP BY DATEPART(year, a.[fromDate]), DATEPART(month, a.[fromDate]), d.[name], u.[name], e.[oldEmployeeCode], e.[employeeCode], e.[firstName], e.[lastName]
     `
     : prisma.$queryRaw<LeaveDimRow[]>`
       SELECT

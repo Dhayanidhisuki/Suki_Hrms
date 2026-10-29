@@ -13,6 +13,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface ReportData {
   period: { year: number; month: number; calendarDays?: number; daysElapsed?: number };
@@ -20,7 +21,7 @@ interface ReportData {
   totals: Record<string, number>;
   byDepartment: Array<{ department: string; count: number; lopDays: number; otMinutes: number; lateMinutes: number }>;
   employees: Array<{
-    employeeCode: string; name: string; totalWorkingDays: number; payableDays: number;
+    employeeCode: string; oldEmployeeCode?: string | null; name: string; totalWorkingDays: number; payableDays: number;
     lopDays: number; absentDays?: number; payableToDate?: number; otMinutes: number; lateMinutes: number; earlyOutMinutes: number; status: string;
   }>;
 }
@@ -185,13 +186,13 @@ export default function AttendanceSummaryReportPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <Th>Code</Th><Th>Name</Th><Th right>WD</Th><Th right>PD</Th><Th right>LOP</Th><Th right>OT</Th><Th right>Late</Th><Th>Status</Th>
+                    <Th>{EMP_ID_LABEL}</Th><Th>Name</Th><Th right>WD</Th><Th right>PD</Th><Th right>LOP</Th><Th right>OT</Th><Th right>Late</Th><Th>Status</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {tableFilters.filtered.map((e, i) => (
                     <tr key={i} style={rowStyle(i)}>
-                      <Td>{e.employeeCode}</Td><Td>{e.name}</Td><Td right>{e.totalWorkingDays}</Td><Td right>{fmtNum(e.payableDays)}</Td>
+                      <Td>{empId(e)}</Td><Td>{e.name}</Td><Td right>{e.totalWorkingDays}</Td><Td right>{fmtNum(e.payableDays)}</Td>
                       <Td right danger>{fmtNum(e.lopDays)}</Td><Td right>{e.otMinutes}</Td><Td right>{e.lateMinutes}</Td>
                       <td className="px-4 py-2"><StatusBadge tone={periodStatusTone(e.status)}>{e.status}</StatusBadge></td>
                     </tr>

@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     orderBy: [{ travelDate: 'desc' }, { id: 'desc' }],
     take: 300,
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
     },
   });
 
@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
       id: e.id,
       employeeId: e.employeeId,
       employeeCode: e.employee.employeeCode,
+      oldEmployeeCode: e.employee.oldEmployeeCode,
       employeeName: `${e.employee.firstName} ${e.employee.lastName}`.trim(),
       travelDate: e.travelDate,
       month: e.month,

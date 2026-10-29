@@ -11,6 +11,7 @@ import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -18,6 +19,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 interface Row {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   departmentName: string;
   designationName: string;
@@ -87,7 +89,7 @@ export default function CompliancePage() {
   }, []);
 
   const columns: Column<Row>[] = [
-    { key: 'employeeCode', label: 'Code' },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => empId(r) },
     { key: 'employeeName', label: 'Employee', sortable: true },
     { key: 'departmentName', label: 'Department' },
     { key: 'designationName', label: 'Role' },
@@ -112,7 +114,7 @@ export default function CompliancePage() {
               variant="secondary"
               size="sm"
               onClick={() => exportCsv('training-compliance.csv', rows.map((r) => ({
-                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
                 Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
               })))}
             >
@@ -122,7 +124,7 @@ export default function CompliancePage() {
               variant="secondary"
               size="sm"
               onClick={() => exportXlsx('training-compliance.xlsx', rows.map((r) => ({
-                Code: r.employeeCode, Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
+                [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Department: r.departmentName, Role: r.designationName,
                 Training: r.program, Scheduled: r.scheduledDate, Nomination: r.nominationStatus, Compliance: r.compliance,
               })), 'Compliance')}
             >
@@ -132,7 +134,7 @@ export default function CompliancePage() {
               variant="secondary"
               size="sm"
               onClick={() => printTable('Mandatory Training Compliance', [
-                { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
+                { label: EMP_ID_LABEL, value: (r: Row) => empId(r) },
                 { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
                 { label: 'Department', value: (r: { departmentName: string | null }) => r.departmentName },
                 { label: 'Role', value: (r: { designationName: string | null }) => r.designationName },

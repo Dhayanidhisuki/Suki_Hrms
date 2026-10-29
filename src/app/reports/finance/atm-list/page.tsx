@@ -11,6 +11,7 @@ import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelec
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Run { id: number; year: number; month: number; status: string }
@@ -92,7 +93,7 @@ export default function AtmListPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<AtmRow>[]>(() => [
-    { key: 'employeeCode', label: 'Emp. Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
     { key: 'accountNumber', label: 'Account No.', render: (r) => <span className="font-mono text-xs">{r.accountNumber ?? '—'}</span> },
     { key: 'employeeName', label: 'Employee Name' },
     { key: 'bankName', label: 'Bank', render: (r) => r.bankName ?? '—' },

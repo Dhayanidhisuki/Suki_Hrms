@@ -26,6 +26,7 @@ import {
 } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import {
   buildDoubleMachineTemplateWorkbook,
@@ -527,7 +528,7 @@ export default function DoubleMachineIncentivePage() {
    */
   const buildExportSpec = () => {
     const header = [
-      'S.No', 'Emp Code', 'Employee', 'Department', 'Designation', 'Month',
+      'S.No', EMP_ID_LABEL, 'Employee', 'Department', 'Designation', 'Month',
       'Double Machine', 'Att. Bonus', 'Shift Incentive', 'OT Weekly Inc', 'Employee R',
       'Total', 'Status', 'Payroll Impact', 'Approved By', 'Approved On', 'Hold / Return Reason',
     ];
@@ -712,7 +713,7 @@ export default function DoubleMachineIncentivePage() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') setSearch(searchInput.trim());
               }}
-              placeholder="Employee Code / Name"
+              placeholder="Emp ID / Name"
               className="form-control"
             />
           </Field>
@@ -810,7 +811,7 @@ export default function DoubleMachineIncentivePage() {
                   />
                 </th>
                 <Th>S.No</Th>
-                <Th>Emp Code</Th>
+                <Th>{EMP_ID_LABEL}</Th>
                 <Th>Employee</Th>
                 <Th>Dept</Th>
                 <Th>Designation</Th>
@@ -1068,7 +1069,7 @@ export default function DoubleMachineIncentivePage() {
                   placeholder="Select Employee"
                 />
               </Field>
-              <Field label="Employee Code">
+              <Field label={EMP_ID_LABEL}>
                 <input value={modalEmployee?.employeeCode ?? ''} disabled className="form-control" />
               </Field>
               <Field label="Department">
@@ -1186,7 +1187,7 @@ export default function DoubleMachineIncentivePage() {
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     <Th>S.No</Th>
-                    <Th>Emp Code</Th>
+                    <Th>{EMP_ID_LABEL}</Th>
                     <Th>Employee</Th>
                     <Th>Dept</Th>
                     <Th>Designation</Th>

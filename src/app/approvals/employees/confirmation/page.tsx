@@ -9,10 +9,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DataTable, FormModal, PageHeader, useToast, type Column, type FieldDef } from '@/components/ui';
 import { formatMonthKey, monthKey, useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { empId } from '@/lib/employeeId';
 
 interface PendingEmployee {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
   department: { id: number; name: string } | null;
@@ -146,7 +148,7 @@ export default function ConfirmationApprovalPage() {
         <div>
           <div className="font-medium">{r.firstName} {r.lastName}</div>
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            {r.employeeCode}
+            {empId(r)}
           </div>
         </div>
       ),

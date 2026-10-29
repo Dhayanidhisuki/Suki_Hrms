@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
   const ownerIds = [...new Set(rows.map((r) => r.ownerEmpId).filter((v): v is number => v !== null))];
   const [departments, owners] = await Promise.all([
     deptIds.length ? prisma.department.findMany({ where: { id: { in: deptIds } }, select: { id: true, code: true, name: true } }) : [],
-    ownerIds.length ? prisma.employee.findMany({ where: { id: { in: ownerIds } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } }) : [],
+    ownerIds.length ? prisma.employee.findMany({ where: { id: { in: ownerIds } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } }) : [],
   ]);
   const deptById = new Map(departments.map((d) => [d.id, d]));
   const ownerById = new Map(owners.map((o) => [o.id, o]));

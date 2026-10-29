@@ -12,10 +12,12 @@ import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelec
 import { ReportChartCard, ReportLineChart } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface EmployeeOption {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
 }
@@ -51,6 +53,7 @@ interface EmployeeMonth {
 interface EmployeeRow {
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   name: string;
   unit: string | null;
   months: EmployeeMonth[];
@@ -223,7 +226,7 @@ export default function ProfessionalTaxReportPage() {
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Employee</label>
             <SearchableSelect
               value={employeeId}
-              options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
+              options={employees.map((e) => ({ label: `${empId(e)} — ${e.firstName} ${e.lastName}`, value: e.id }))}
               onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
               placeholder="All Employees"
             />
@@ -279,7 +282,7 @@ export default function ProfessionalTaxReportPage() {
               <table className="min-w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--text-secondary)' }}>Emp Code</th>
+                    <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                     <th rowSpan={2} className="px-3 py-2 text-left align-bottom" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     {data.months.map((m) => (
                       <th key={`${m.year}-${m.month}`} colSpan={2} className="px-3 py-2 text-center" style={{ color: 'var(--text-secondary)' }}>
@@ -308,7 +311,7 @@ export default function ProfessionalTaxReportPage() {
                   ) : (
                     shownEmployees.map((e) => (
                       <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border-main)' }}>
-                        <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
+                        <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{empId(e)}</td>
                         <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                         {e.months.map((m) => (
                           <Fragment key={`${m.year}-${m.month}`}>

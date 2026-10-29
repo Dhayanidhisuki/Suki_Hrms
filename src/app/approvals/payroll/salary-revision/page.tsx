@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 
 interface SalaryRevision {
   id: number;
@@ -125,7 +126,7 @@ export default function SalaryRevisionApprovalPage() {
     {
       key: 'employee',
       label: 'Employee',
-      render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}`,
+      render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}`,
     },
     {
       key: 'currentGross',

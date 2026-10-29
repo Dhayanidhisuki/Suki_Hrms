@@ -13,7 +13,7 @@ const baseFields: FieldDef[] = [
     { label: 'Fixed Width', value: 'FIXED_WIDTH' },
   ] },
   { name: 'delimiter', label: 'Delimiter', type: 'text', defaultValue: ',', helpText: 'Column separator (for CSV/TXT)' },
-  { name: 'columnMapping', label: 'Column Mapping (JSON)', type: 'textarea', required: true, placeholder: '[{"field":"employeeCode","label":"Employee ID"},{"field":"netSalary","label":"Amount"}]', helpText: 'JSON array of column definitions' },
+  { name: 'columnMapping', label: 'Column Mapping (JSON)', type: 'textarea', required: true, placeholder: '[{"field":"employeeCode","label":"Emp ID"},{"field":"netSalary","label":"Amount"}]', helpText: 'JSON array of column definitions' },
   { name: 'headerRow', label: 'Include Header Row', type: 'checkbox', defaultValue: true },
   { name: 'footerRow', label: 'Include Footer Row', type: 'checkbox', defaultValue: false },
   { name: 'footerTemplate', label: 'Footer Template', type: 'textarea', helpText: 'Footer row template (e.g. total count and amount)' },

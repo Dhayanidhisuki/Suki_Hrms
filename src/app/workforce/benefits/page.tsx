@@ -7,6 +7,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import PetrolClaimsQueue from '@/components/benefits/PetrolClaimsQueue';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
 
 interface BenefitEmployee {
   id: number;
@@ -40,6 +41,7 @@ interface PetrolEntry {
   id: number;
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   travelDate: string;
   month: number;
@@ -260,7 +262,7 @@ export default function BenefitsOverviewPage() {
                     <tr key={e.id} style={{ borderTop: '1px solid var(--border-main)' }}>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                         {e.employeeName}
-                        <span className="ml-1.5 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{e.employeeCode}</span>
+                        <span className="ml-1.5 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>{empId(e)}</span>
                       </td>
                       <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                         {new Date(e.travelDate).toLocaleDateString('en-IN', { timeZone: 'UTC' })}
@@ -370,8 +372,8 @@ export default function BenefitsOverviewPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Employee Code</th>
-                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Ref Code</th>
+                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
+                    <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>{REFERENCE_ID_LABEL}</th>
                     <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
                   </tr>
                 </thead>

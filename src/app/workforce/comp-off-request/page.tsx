@@ -15,6 +15,7 @@ import { FormModal, PageHeader, StatusBadge, statusTone, SectionCard, Tabs, Butt
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 interface CompOffRequest {
   id: number;
@@ -25,7 +26,7 @@ interface CompOffRequest {
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason: string | null;
   createdAt: string;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
 
 type Filter = 'all' | 'pending' | 'approved' | 'rejected';
@@ -242,7 +243,7 @@ function CompOffRequestInner() {
                 <div className="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:items-center md:gap-6">
                   <div className="w-52 min-w-0 leading-tight">
                     <div className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{req.employee.firstName} {req.employee.lastName}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{req.employee.employeeCode} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empId(req.employee)} · raised {new Date(req.createdAt).toLocaleDateString()}</div>
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
                     <DateTile iso={req.workedDate} label="Worked on" tone="warning" />

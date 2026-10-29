@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       profilePhotoPath: true,
       firstName: true,
       middleName: true,
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     id: employee.id,
     employeeCode: employee.employeeCode,
+    oldEmployeeCode: employee.oldEmployeeCode,
     profilePhotoPath: employee.profilePhotoPath,
     firstName: employee.firstName,
     middleName: employee.middleName,

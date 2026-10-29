@@ -18,7 +18,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const record = await prisma.salaryRevisionRequest.findFirst({
     where: { id: Number(id), companyId: scope.companyId },
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       components: { include: { salaryComponent: { select: { name: true, code: true, type: true } } } },
       arrear: { include: { months: { orderBy: [{ year: 'asc' }, { month: 'asc' }] } } },
     },

@@ -37,7 +37,7 @@ const PAYSLIP_SCALARS: LayoutFieldDef[] = [
   { name: 'companyName', label: 'Company name', group: 'Header' },
   { name: 'titleLine', label: 'Title line (…FOR THE MONTH OF <month>)', group: 'Header' },
   { name: 'employeeName', label: 'Employee name', group: 'Employee' },
-  { name: 'employeeCode', label: 'Employee code', group: 'Employee' },
+  { name: 'employeeCode', label: 'Emp ID', group: 'Employee' },
   { name: 'department', label: 'Department', group: 'Employee' },
   { name: 'designation', label: 'Designation', group: 'Employee' },
   { name: 'dateOfJoining', label: 'Date of joining', group: 'Employee' },

@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
       isActive: true,
       ...(employeeIdParam ? { id: Number(employeeIdParam) } : {}),
     },
-    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
     orderBy: { id: 'asc' },
   });
 

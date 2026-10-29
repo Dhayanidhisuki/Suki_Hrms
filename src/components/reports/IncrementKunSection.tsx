@@ -14,6 +14,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface IncrementRow {
   employeeId: number;
@@ -125,7 +126,7 @@ export default function IncrementKunSection() {
           <table className="w-full text-xs" style={{ minWidth: 1100 }}>
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                <th className={th}>Code</th>
+                <th className={th}>{EMP_ID_LABEL}</th>
                 <th className={th}>Name</th>
                 <th className={th}>DOJ</th>
                 <th className={th}>Department</th>

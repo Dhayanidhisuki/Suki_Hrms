@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'This login has no linked employee record' }, { status: 403 });
     }
     const target = employeeIdParam && ownEmployeeId
-      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId, deletedAt: null }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.permissionRequest.findMany({
       where: {
@@ -116,7 +116,7 @@ export async function GET(request: NextRequest) {
     const chainSplit = await chainQueueStages(scope.companyId, 'PERMISSION', { userId, roleId: Number(request.headers.get('x-role-id')) || null });
     const notHr = [...chainSplit.assigned, ...chainSplit.other];
     const target = employeeIdParam
-      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.permissionRequest.findMany({
       where: {

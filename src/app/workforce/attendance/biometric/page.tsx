@@ -32,6 +32,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Icon from '@/components/layout/NavIcons';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 /** Distinguishes the automated 8-hourly job from a person clicking "Sync Now" — same icon language as the rest of the page, no new visual system. */
 const TRIGGER_ICON: Record<string, ReactNode> = {
@@ -45,7 +46,7 @@ interface ImportRow {
   year: number;
   attForMonth: string;
   fromWhere: string;
-  matchedEmployee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
+  matchedEmployee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string } | null;
   processedAt: string | null;
   hours: string | null;
   inTimeRaw: string | null;
@@ -399,13 +400,13 @@ export default function BiometricAttendancePage() {
   };
 
   const columns: Column<ImportRow & { id: number }>[] = [
-    { key: 'empIdRaw', label: 'Employee ID' },
+    { key: 'empIdRaw', label: EMP_ID_LABEL },
     {
       key: 'matchedEmployee',
       label: 'Employee Name',
       render: (r) =>
         r.matchedEmployee ? (
-          `${r.matchedEmployee.employeeCode} — ${r.matchedEmployee.firstName} ${r.matchedEmployee.lastName}`
+          `${empId(r.matchedEmployee)} — ${r.matchedEmployee.firstName} ${r.matchedEmployee.lastName}`
         ) : (
           <StatusBadge tone="danger">Unmatched</StatusBadge>
         ),
@@ -704,7 +705,7 @@ export default function BiometricAttendancePage() {
                 <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
                   {!sync || sync.unmatched.length === 0
                     ? 'Every device user matched an employee.'
-                    : "Enter the device ID as the employee's Employee Code to map them; the next sync picks it up."}
+                    : "Enter the device ID as the employee's Emp ID to map them; the next sync picks it up."}
                 </p>
               </div>
               {sync && sync.unmatched.length > UNMATCHED_PREVIEW && (

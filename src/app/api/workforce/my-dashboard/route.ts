@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
     where: { id: ownEmployeeId, deletedAt: null },
     select: {
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       middleName: true,
       lastName: true,
@@ -271,6 +272,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       profile: {
         employeeCode: employee.employeeCode,
+        oldEmployeeCode: employee.oldEmployeeCode,
         firstName: employee.firstName,
         name: [employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(' '),
         status: employee.status,

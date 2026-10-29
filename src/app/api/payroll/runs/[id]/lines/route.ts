@@ -42,7 +42,7 @@ export async function POST(
   // Verify employee belongs to this company
   const employee = await prisma.employee.findFirst({
     where: { id: parsed.data.employeeId, companyId: scope.companyId, deletedAt: null, isActive: true },
-    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
   });
   if (!employee) {
     return NextResponse.json({ error: 'Employee not found or inactive' }, { status: 404 });
@@ -71,7 +71,7 @@ export async function POST(
   await calculatePayrollRun(runId);
 
   return NextResponse.json({
-    message: `${employee.employeeCode} added to run`,
+    message: `${employee.oldEmployeeCode?.trim() || employee.employeeCode} added to run`,
     lineId: line.id,
   });
 }

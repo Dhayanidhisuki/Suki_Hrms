@@ -15,6 +15,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from './orgFilterDefs';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 
 interface Run {
   id: number;
@@ -116,7 +117,7 @@ export default function StatutoryRegisterPage({ type, title, hasEmployerShare }:
 
   const columns = useMemo<Column<RegisterRow>[]>(() => {
     const cols: Column<RegisterRow>[] = [
-      { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.oldEmployeeCode ?? r.employeeCode}</span> },
+      { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r)}</span> },
       { key: 'employeeName', label: 'Employee' },
       { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
       { key: 'gross', label: 'Gross', numeric: true, numericValue: (r) => r.gross, render: (r) => inr(r.gross) },

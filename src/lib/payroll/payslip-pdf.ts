@@ -422,7 +422,7 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
   // ── Employee / attendance grid ────────────────────────────────────────────
   const info: Array<[string, string, string, string]> = [
     ['Name', data.employeeName, 'Working days', String(data.totalWorkingDays)],
-    ['Code', data.employeeCode, 'Pay days', String(data.payableDays)],
+    ['Emp ID', data.employeeCode, 'Pay days', String(data.payableDays)],
     ['UAN No', data.uanNumber ?? '—', 'LOP days', String(data.lopDays)],
     ['ESI No', data.esiNumber ?? '—', 'Designation', data.designation ?? '—'],
     ['Father Name', data.fatherName ?? '—', 'Department', data.department ?? '—'],

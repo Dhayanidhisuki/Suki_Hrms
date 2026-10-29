@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { employeeOrgWhere, parseOrgFilter } from '@/lib/dashboardOrgFilter';
@@ -42,18 +43,19 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
       employeeId: true, status: true, lateMinutes: true, earlyOutMinutes: true, otMinutesCalculated: true,
       employee: {
         select: {
-          employeeCode: true, firstName: true, lastName: true,
+          employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
           jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
         },
       },
     },
   });
   const days = Math.round((end.getTime() - start.getTime()) / DAY) + 1;
-  type Acc = { code: string; name: string; dept: string; absent: number; lop: number; ot: number; late: number; early: number };
+  type Acc = { code: string; oldCode: string | null; name: string; dept: string; absent: number; lop: number; ot: number; late: number; early: number };
   const byEmp = new Map<number, Acc>();
   for (const r of rows) {
     const e = byEmp.get(r.employeeId) ?? {
       code: r.employee.employeeCode,
+      oldCode: r.employee.oldEmployeeCode,
       name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
       dept: r.employee.jobInfos[0]?.department?.name ?? 'Unknown',
       absent: 0, lop: 0, ot: 0, late: 0, early: 0,
@@ -69,7 +71,7 @@ async function rangeReport(companyId: number, start: Date, end: Date, org: Prism
   const employees = [...byEmp.values()].map((e) => {
     const payable = Math.max(0, days - e.absent - e.lop);
     return {
-      employeeCode: e.code, name: e.name, totalWorkingDays: days, payableDays: payable, lopDays: e.lop, absentDays: e.absent,
+      employeeCode: e.code, oldEmployeeCode: e.oldCode, name: e.name, totalWorkingDays: days, payableDays: payable, lopDays: e.lop, absentDays: e.absent,
       payableToDate: payable, otMinutes: e.ot, lateMinutes: e.late, earlyOutMinutes: e.early, status: 'DAILY',
     };
   });
@@ -130,7 +132,7 @@ export async function GET(request: NextRequest) {
     include: {
       employee: {
         select: {
-          employeeCode: true, firstName: true, lastName: true,
+          employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
           jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
         },
       },
@@ -198,6 +200,7 @@ export async function GET(request: NextRequest) {
     byDepartment: Array.from(byDept.entries()).map(([dept, data]) => ({ department: dept, ...data })),
     employees: summaries.map((s) => ({
       employeeCode: s.employee.employeeCode,
+      oldEmployeeCode: s.employee.oldEmployeeCode,
       name: `${s.employee.firstName} ${s.employee.lastName}`.trim(),
       totalWorkingDays: s.totalWorkingDays,
       payableDays: Number(s.payableDays),
@@ -212,9 +215,9 @@ export async function GET(request: NextRequest) {
   };
 
   if (format === 'csv') {
-    const headers = ['Code', 'Name', 'Working Days', 'Payable Days', 'LOP Days', 'OT Min', 'Late Min', 'Early Out Min', 'Status'];
+    const headers = [EMP_ID_LABEL, 'Name', 'Working Days', 'Payable Days', 'LOP Days', 'OT Min', 'Late Min', 'Early Out Min', 'Status'];
     const rows = report.employees.map((e) => [
-      e.employeeCode, `"${e.name}"`, String(e.totalWorkingDays), String(e.payableDays),
+      empId(e), `"${e.name}"`, String(e.totalWorkingDays), String(e.payableDays),
       String(e.lopDays), String(e.otMinutes), String(e.lateMinutes), String(e.earlyOutMinutes), e.status,
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');

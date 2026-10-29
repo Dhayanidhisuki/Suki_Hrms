@@ -18,6 +18,7 @@ import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilter
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, SectionCard, StatusBadge, StatusFilterTabs, statusTone, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 interface OnDutyRow {
   id: number;
@@ -28,7 +29,7 @@ interface OnDutyRow {
   purpose: string;
   customerProject: string | null;
   remarks: string | null;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 }
 
 const rejectFields: FieldDef[] = [{ name: 'rejectionReason', label: 'Rejection Reason', type: 'textarea', required: true }];
@@ -101,7 +102,7 @@ function OnDutyQueueSection({ title, scope, description, highlightKey }: { title
   };
 
   const columns: Column<OnDutyRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'location', label: 'Location' },
@@ -205,7 +206,7 @@ function OnDutyHistorySection({ highlightKey }: { highlightKey?: number }) {
   if (!visible) return null;
 
   const columns: Column<OnDutyRow>[] = [
-    { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+    { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
     { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'toDate', label: 'To', render: (r) => new Date(r.toDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) },
     { key: 'location', label: 'Location', render: (r) => r.location },

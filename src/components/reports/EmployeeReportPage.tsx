@@ -12,6 +12,7 @@ import { exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 export type EmployeeReportType = 'summary' | 'kyc' | 'birthday';
 
@@ -105,7 +106,7 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
 
   const columns = useMemo<Column<Row>[]>(() => {
     const name: Column<Row>[] = [
-      { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{String(r.employeeCode ?? '—')}</span> },
+      { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{String(r.employeeCode ?? '—')}</span> },
       { key: 'employeeName', label: 'Employee' },
     ];
     if (type === 'summary') {

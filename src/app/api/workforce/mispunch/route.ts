@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
 
   const scopeParam = request.nextUrl.searchParams.get('scope') ?? 'mine';
   const include = {
-    employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
+    employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
   };
 
   if (scopeParam === 'mine') {
@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
     // this manager's reports — otherwise fall through to the normal
     // unfiltered list rather than erroring or returning a telling empty set.
     const target = employeeIdParam && ownEmployeeId
-      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, reportingManagerId: ownEmployeeId, companyId: scope.companyId }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.mispunchCorrection.findMany({
       where: {
@@ -118,7 +118,7 @@ export async function GET(request: NextRequest) {
     // HR already sees every pending_hr row company-wide, so "authorized" here
     // just means the id resolves to a real employee in this company.
     const target = employeeIdParam
-      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+      ? await prisma.employee.findFirst({ where: { id: employeeIdParam, companyId: scope.companyId }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } })
       : null;
     const data = await prisma.mispunchCorrection.findMany({
       where: {

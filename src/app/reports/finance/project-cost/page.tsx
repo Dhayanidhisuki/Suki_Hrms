@@ -13,6 +13,7 @@ import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusPil
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface Run { id: number; year: number; month: number; status: string }
 type View = 'employee' | 'headcount' | 'cost';
@@ -88,7 +89,7 @@ export default function ProjectCostReportPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const employeeColumns = useMemo<Column<EmployeeViewRow>[]>(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Department' },
     { key: 'project', label: 'Project' },

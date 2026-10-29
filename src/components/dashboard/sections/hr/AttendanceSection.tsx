@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 
 interface AttendanceSummaryReport {
@@ -58,6 +59,7 @@ interface AttendanceSummaryReport {
   }>;
   employees: Array<{
     employeeCode: string;
+    oldEmployeeCode?: string | null;
     name: string;
     totalWorkingDays: number;
     payableDays: number;
@@ -231,7 +233,7 @@ export function AttendanceSection({ filters }: DashboardSectionProps) {
       ) : (
         <>
           <HideableKpiRow
-            drill={chartDrill('', data.employees, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'payableDays', label: 'Payable', align: 'right' }, { key: 'absentDays', label: 'Absent', align: 'right' }, { key: 'lopDays', label: 'LOP', align: 'right' }, { key: 'otMinutes', label: 'OT (min)', align: 'right' }, { key: 'lateMinutes', label: 'Late (min)', align: 'right' }, { key: 'earlyOutMinutes', label: 'Early Out (min)', align: 'right' }, { key: 'status', label: 'Status' }])}
+            drill={chartDrill('', data.employees.map((e) => ({ ...e, empId: empId(e) })), [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'payableDays', label: 'Payable', align: 'right' }, { key: 'absentDays', label: 'Absent', align: 'right' }, { key: 'lopDays', label: 'LOP', align: 'right' }, { key: 'otMinutes', label: 'OT (min)', align: 'right' }, { key: 'lateMinutes', label: 'Late (min)', align: 'right' }, { key: 'earlyOutMinutes', label: 'Early Out (min)', align: 'right' }, { key: 'status', label: 'Status' }])}
             className="mb-0"
             items={[
               {
@@ -343,7 +345,7 @@ export function AttendanceSection({ filters }: DashboardSectionProps) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-                    {['Emp Code', 'Employee', 'Days', isPartialMonth ? 'Payable to date' : 'Payable', 'Absent', 'LOP', 'Calc. OT', 'Late', 'Early Out', 'Status'].map((h, i) => (
+                    {[EMP_ID_LABEL, 'Employee', 'Days', isPartialMonth ? 'Payable to date' : 'Payable', 'Absent', 'LOP', 'Calc. OT', 'Late', 'Early Out', 'Status'].map((h, i) => (
                       <th
                         key={h}
                         className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider ${i >= 2 && i <= 8 ? 'text-right' : 'text-left'}`}
@@ -357,7 +359,7 @@ export function AttendanceSection({ filters }: DashboardSectionProps) {
                 <tbody className="divide-y divide-[var(--border-main)]">
                   {f.filtered.map((e) => (
                     <tr key={e.employeeCode} className="transition-colors hover:bg-[var(--bg-hover)]">
-                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{e.employeeCode}</td>
+                      <td className="px-3 py-2.5 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{empId(e)}</td>
                       <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{e.totalWorkingDays}</td>
                       <td className="px-3 py-2.5 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>{(e.payableToDate ?? e.payableDays).toFixed(1)}</td>

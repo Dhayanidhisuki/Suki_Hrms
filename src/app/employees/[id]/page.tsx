@@ -27,6 +27,7 @@ import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { SectionCard, DetailGrid, EditButton, SectionIcon } from '@/components/employees/SectionCard';
 import { formatDate } from '@/lib/format-date';
+import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 import {
   buildBasicFields,
   buildPersonalFields,
@@ -2186,8 +2187,8 @@ interface ReportingHistoryRow {
   effectiveFrom: string;
   effectiveTo: string | null;
   changeReason: string | null;
-  primaryManager: { firstName: string; lastName: string; employeeCode: string } | null;
-  secondaryManager: { firstName: string; lastName: string; employeeCode: string } | null;
+  primaryManager: { firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null } | null;
+  secondaryManager: { firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null } | null;
 }
 interface CodedRef { id: number; code: string; name: string }
 
@@ -2363,8 +2364,8 @@ function JobHistorySection({
                 {reporting.map((r) => (
                   <li key={r.id}>
                     <span className="whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{period(r)}:</span>{' '}
-                    {r.primaryManager ? `${r.primaryManager.firstName} ${r.primaryManager.lastName} (${r.primaryManager.employeeCode})` : 'no primary manager'}
-                    {r.secondaryManager ? `; secondary ${r.secondaryManager.firstName} ${r.secondaryManager.lastName} (${r.secondaryManager.employeeCode})` : ''}
+                    {r.primaryManager ? `${r.primaryManager.firstName} ${r.primaryManager.lastName} (${empId(r.primaryManager)})` : 'no primary manager'}
+                    {r.secondaryManager ? `; secondary ${r.secondaryManager.firstName} ${r.secondaryManager.lastName} (${empId(r.secondaryManager)})` : ''}
                     {r.changeReason ? ` — ${r.changeReason}` : ''}
                   </li>
                 ))}
@@ -2596,7 +2597,7 @@ export default function EmployeeProfilePage() {
   }
 
   const siblingName = (s: SiblingRef) => `${s.firstName} ${s.lastName}`;
-  const siblingCode = (s: SiblingRef) => s.oldEmployeeCode ?? '—';
+  const siblingCode = (s: SiblingRef) => empId(s) || '—';
 
   return (
     <div className="space-y-4">
@@ -2635,8 +2636,9 @@ export default function EmployeeProfilePage() {
               <span
                 className="rounded-md px-2 py-0.5 text-xs font-medium"
                 style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+                title={`${REFERENCE_ID_LABEL} ${header.employeeCode}`}
               >
-                {header.oldEmployeeCode ?? '—'}
+                {EMP_ID_LABEL} {empId(header) || '—'}
               </span>
               <StatusPill status={header.status} />
               <LifecycleBadge state={lifecycle?.state ?? header.lifecycleState} />
@@ -3019,7 +3021,7 @@ export default function EmployeeProfilePage() {
       {activeTab === 'documents' && header && (
         <EmployeeDocumentsTab
           employeeId={employeeId}
-          employeeLabel={`${header.employeeCode} — ${header.firstName} ${header.lastName}`}
+          employeeLabel={`${empId(header)} — ${header.firstName} ${header.lastName}`}
         />
       )}
       {activeTab === 'kra' && <EmployeeKraTab employeeId={employeeId} />}

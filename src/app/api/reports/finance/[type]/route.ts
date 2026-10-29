@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 const TYPES = ['cost-centre', 'general-ledger', 'salary-overhead', 'salary-to-bank', 'unpaid-salary-ot'] as const;
 type ReportType = (typeof TYPES)[number];
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       };
     });
     if (format === 'csv') {
-      return csvResponse(`salary-to-bank-${month}.csv`, ['Employee', 'Name', 'Bank', 'Account', 'IFSC', 'Net'],
+      return csvResponse(`salary-to-bank-${month}.csv`, [EMP_ID_LABEL, 'Name', 'Bank', 'Account', 'IFSC', 'Net'],
         rows.map((r) => [r.employeeCode, r.employeeName, r.bankName ?? 'MISSING', r.accountNumber ?? '', r.ifscCode ?? '', r.net.toFixed(2)]));
     }
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, rows });
@@ -104,7 +105,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       incentive: Number(l.otIncentiveAmount) + Number(l.performanceIncentive),
     }));
     if (format === 'csv') {
-      return csvResponse(`unpaid-${month}.csv`, ['Employee', 'Name', 'Department', 'Status', 'Hold Reason', 'Gross', 'OT', 'Incentive', 'Net'],
+      return csvResponse(`unpaid-${month}.csv`, [EMP_ID_LABEL, 'Name', 'Department', 'Status', 'Hold Reason', 'Gross', 'OT', 'Incentive', 'Net'],
         rows.map((r) => [r.employeeCode, r.employeeName, r.department ?? '', r.status, r.holdReason ?? '', r.gross, r.otAmount, r.incentive, r.net]));
     }
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, rows });

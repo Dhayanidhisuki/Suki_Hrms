@@ -24,6 +24,7 @@ export interface PetrolClaim {
   id: number;
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   employeeName: string;
   vehicleType: 'BIKE' | 'CAR' | string;
   ratePerKm: number;

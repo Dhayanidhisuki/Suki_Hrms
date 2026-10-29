@@ -13,6 +13,7 @@ import { Alert, Button, DataTable, EmptyState, PageHeader, SearchableSelect, Sec
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { empId } from '@/lib/employeeId';
 
 interface GoalKpi {
   id: number;
@@ -35,7 +36,7 @@ interface GoalSet {
   ratingScaleId: number | null;
   ratingScale: RatingScale | null;
   cycle: { id: number; code: string; name: string };
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
+  employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   kras: GoalKra[];
 }
 
@@ -114,7 +115,7 @@ export default function HrFinalizationPage() {
   };
 
   const columns: Column<GoalSet>[] = useMemo(() => [
-    { key: 'employee', label: 'Employee', render: (r) => r.employee ? `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : '—' },
+    { key: 'employee', label: 'Employee', render: (r) => r.employee ? `${empId(r.employee)} —${r.employee.firstName} ${r.employee.lastName}` : '—' },
     { key: 'cycle', label: 'Cycle', render: (r) => r.cycle.code },
     { key: 'status', label: 'Status', render: () => <StatusBadge tone="accent" dot>HR Finalisation</StatusBadge> },
   ], []);
@@ -127,7 +128,7 @@ export default function HrFinalizationPage() {
 
       {opening ? (
         <SectionCard
-          title={opening.employee ? `${opening.employee.employeeCode} — ${opening.employee.firstName} ${opening.employee.lastName}` : 'Assessment'}
+          title={opening.employee ? `${empId(opening.employee)} —${opening.employee.firstName} ${opening.employee.lastName}` : 'Assessment'}
           description={`${opening.cycle.code} — ${opening.cycle.name}`}
           actions={<Button variant="ghost" onClick={() => setOpening(null)}>Back to list</Button>}
         >

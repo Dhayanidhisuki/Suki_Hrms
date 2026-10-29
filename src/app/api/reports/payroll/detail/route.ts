@@ -16,6 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest) {
         select: {
           id: true,
           employeeCode: true,
+          oldEmployeeCode: true,
           firstName: true,
           lastName: true,
           jobInfos: {
@@ -156,6 +158,7 @@ export async function GET(request: NextRequest) {
       id: l.id,
       employeeId: l.employeeId,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       department: jobInfo?.department?.name ?? '—',
       designation: jobInfo?.designation?.name ?? '—',
@@ -253,14 +256,14 @@ export async function GET(request: NextRequest) {
     if (view === 'full') {
       // Full component-level CSV
       const headers = [
-        'Employee Code', 'Employee Name', 'Department', 'Component Code', 'Component Name',
+        EMP_ID_LABEL, 'Employee Name', 'Department', 'Component Code', 'Component Name',
         'Type', 'Amount', 'Is Adhoc',
       ];
       const csvRows: string[] = [];
       for (const r of rows) {
         for (const c of r.computedComponents) {
           csvRows.push([
-            r.employeeCode, r.employeeName, r.department, c.code, c.name,
+            empId(r), r.employeeName, r.department, c.code, c.name,
             c.type, c.amount.toFixed(2), c.isAdhoc ? 'Yes' : 'No',
           ].map((v) => `"${v}"`).join(','));
         }
@@ -273,7 +276,7 @@ export async function GET(request: NextRequest) {
 
     // Summary CSV
     const headers = [
-      'Employee Code', 'Employee Name', 'Department', 'Designation', 'Status',
+      EMP_ID_LABEL, 'Employee Name', 'Department', 'Designation', 'Status',
       'Payable Days', 'LOP Days', 'Source Gross', 'Computed Gross',
       'Fixed Gross', 'Additional Gross', 'OT Amount', 'OT Incentive',
       'Performance Incentive', 'Other Earnings',
@@ -282,7 +285,7 @@ export async function GET(request: NextRequest) {
       'LIC Amount', 'Other Deductions', 'Net Salary',
     ];
     const csvRows = rows.map((r) => [
-      r.employeeCode, r.employeeName, r.department, r.designation, r.lineStatus,
+      empId(r), r.employeeName, r.department, r.designation, r.lineStatus,
       r.payableDays, r.lopDays, r.sourceGrossSalary.toFixed(2), r.grossEarnings.toFixed(2),
       r.fixedGross.toFixed(2), r.additionalGross.toFixed(2), r.otAmount.toFixed(2), r.otIncentiveAmount.toFixed(2),
       r.performanceIncentive.toFixed(2), r.otherEarningsTotal.toFixed(2),
@@ -301,6 +304,7 @@ export async function GET(request: NextRequest) {
     // Return component-level detail for all employees
     const flatComponents: Array<{
       employeeCode: string;
+      oldEmployeeCode: string | null;
       employeeName: string;
       department: string;
       componentCode: string;
@@ -313,6 +317,7 @@ export async function GET(request: NextRequest) {
       for (const c of r.computedComponents) {
         flatComponents.push({
           employeeCode: r.employeeCode,
+          oldEmployeeCode: r.oldEmployeeCode,
           employeeName: r.employeeName,
           department: r.department,
           componentCode: c.code,

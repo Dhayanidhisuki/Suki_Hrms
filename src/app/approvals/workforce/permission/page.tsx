@@ -19,6 +19,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 import { Alert, ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Button, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
 
 interface PermissionRow {
@@ -35,6 +36,7 @@ interface PermissionRow {
 interface FilteredEmployee {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   firstName: string;
   lastName: string;
 }
@@ -298,7 +300,7 @@ function PermissionApprovalInner() {
           <div className="flex flex-wrap items-center gap-2">
             {resolvedEmployee ? (
               <span style={{ color: 'var(--text-primary)' }}>
-                Viewing: <strong>{resolvedEmployee.employeeCode} — {resolvedEmployee.firstName} {resolvedEmployee.lastName}</strong>
+                Viewing: <strong>{empId(resolvedEmployee)} — {resolvedEmployee.firstName} {resolvedEmployee.lastName}</strong>
               </span>
             ) : (
               <span style={{ color: 'var(--text-muted)' }}>

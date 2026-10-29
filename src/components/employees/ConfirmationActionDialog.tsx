@@ -16,6 +16,7 @@ import Icon from '@/components/layout/NavIcons';
 import EmployeeAvatar from './EmployeeAvatar';
 import { formatDate } from '@/lib/format-date';
 import { displayName } from '@/lib/displayName';
+import { empId } from '@/lib/employeeId';
 
 export interface ConfirmationTarget {
   id: number;
@@ -148,7 +149,7 @@ export default function ConfirmationActionDialog({ mode, target, daysOverdue, on
                 {displayName(target)}
               </div>
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {target.oldEmployeeCode ?? '—'}
+                {empId(target) || '—'}
                 {target.department?.name ? ` · ${target.department.name}` : ''}
               </div>
               {target.designation?.name && (

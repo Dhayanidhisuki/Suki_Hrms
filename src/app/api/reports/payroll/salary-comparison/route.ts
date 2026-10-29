@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest) {
   );
 
   if (format === 'csv') {
-    const head = ['Emp. Code', 'Emp. Name', 'Department', 'Designation', `Gross ${pm.month}/${pm.year}`, `Incentive ${pm.month}/${pm.year}`, `Gross ${month}/${year}`, `Incentive ${month}/${year}`, 'Gross Diff.', 'Inc. Diff.', 'Revised %', 'Remark'];
+    const head = [EMP_ID_LABEL, 'Emp. Name', 'Department', 'Designation', `Gross ${pm.month}/${pm.year}`, `Incentive ${pm.month}/${pm.year}`, `Gross ${month}/${year}`, `Incentive ${month}/${year}`, 'Gross Diff.', 'Inc. Diff.', 'Revised %', 'Remark'];
     const body = all.map((r) => [
       r.employeeCode, r.employeeName, r.department ?? '', r.designation ?? '',
       r.prevGross, r.prevIncentive, r.curGross, r.curIncentive,

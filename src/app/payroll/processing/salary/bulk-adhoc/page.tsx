@@ -51,7 +51,7 @@ interface UploadRow {
   error?: string;
 }
 
-const TEMPLATE_COLUMNS = ['Employee Code', 'Component Code', 'Amount'];
+const TEMPLATE_COLUMNS = ['Emp ID', 'Component Code', 'Amount'];
 
 const UPLOAD_ROW_TONE: Record<UploadRow['status'], BadgeTone> = {
   ready: 'info',
@@ -138,14 +138,14 @@ function BulkAdhocContent() {
     const componentByCode = new Map(components.map((c) => [c.code, c]));
 
     const built: UploadRow[] = parsed.map((r, i) => {
-      const employeeCode = String(r['Employee Code'] ?? '').trim();
+      const employeeCode = String(r['Emp ID'] ?? r['Employee Code'] ?? '').trim();
       const componentCode = String(r['Component Code'] ?? '').trim();
       const amount = Number(r['Amount']);
       const line = lineByEmployeeCode.get(employeeCode);
       const component = componentByCode.get(componentCode);
 
       let error: string | undefined;
-      if (!line) error = `Employee code "${employeeCode}" not found in this run`;
+      if (!line) error = `Emp ID "${employeeCode}" not found in this run`;
       else if (!component) error = `Component code "${componentCode}" not found`;
       else if (!Number.isFinite(amount) || amount <= 0) error = 'Amount must be a positive number';
 
@@ -195,7 +195,7 @@ function BulkAdhocContent() {
 
   const columns: Column<UploadRow>[] = [
     { key: 'row', label: 'Row' },
-    { key: 'employeeCode', label: 'Employee Code', render: (r) => `${r.employeeCode}${r.employeeName ? ` — ${r.employeeName}` : ''}` },
+    { key: 'employeeCode', label: 'Emp ID', render: (r) => `${r.employeeCode}${r.employeeName ? ` — ${r.employeeName}` : ''}` },
     { key: 'componentCode', label: 'Component' },
     { key: 'amount', label: 'Amount' },
     {
@@ -250,7 +250,7 @@ function BulkAdhocContent() {
           <FilePicker
             accept=".xlsx,.xls"
             fileName={fileName}
-            hint=".xlsx or .xls — columns: Employee Code, Component Code, Amount"
+            hint=".xlsx or .xls — columns: Emp ID, Component Code, Amount"
             onChange={(f) => {
               setFileName(f?.name ?? null);
               if (f) handleFile(f);

@@ -35,7 +35,7 @@ export async function GET(
     orderBy: { readAt: 'desc' },
     select: {
       readAt: true,
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
     },
   });
 
@@ -44,12 +44,12 @@ export async function GET(
   const scopeWhere = announcementAudienceEmployeeWhere(row.audienceScopeType, row.audienceScopeValues);
   const audience = await prisma.employee.findMany({
     where: { companyId: scope.companyId, deletedAt: null, isActive: true, ...(scopeWhere ?? {}) },
-    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
   });
   const readIds = new Set(reads.map((r) => r.employee.id));
   const notRead = audience
     .filter((e) => !readIds.has(e.id))
-    .map((e) => ({ employeeId: e.id, employeeCode: e.employeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' ') }));
+    .map((e) => ({ employeeId: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' ') }));
 
   return NextResponse.json({
     ...row,
@@ -57,6 +57,7 @@ export async function GET(
       employeeId: r.employee.id,
       readAt: r.readAt,
       employeeCode: r.employee.employeeCode,
+      oldEmployeeCode: r.employee.oldEmployeeCode,
       name: [r.employee.firstName, r.employee.lastName].filter(Boolean).join(' '),
     })),
     notRead,

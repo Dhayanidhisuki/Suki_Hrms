@@ -12,6 +12,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 export type FinanceReportType = 'cost-centre' | 'general-ledger' | 'salary-overhead' | 'salary-to-bank' | 'unpaid-salary-ot';
 
@@ -181,7 +182,7 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const bankColumns = useMemo<Column<BankRow>[]>(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'bankName', label: 'Bank', render: (r) => r.bankName ?? '—' },
     { key: 'accountNumber', label: 'Account', render: (r) => <span className="font-mono text-xs">{r.accountNumber ?? '—'}</span> },
@@ -191,7 +192,7 @@ export default function FinanceReportPage({ type }: { type: FinanceReportType })
   ], []);
 
   const unpaidColumns = useMemo<Column<UnpaidRow>[]>(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
     { key: 'status', label: 'Status' },

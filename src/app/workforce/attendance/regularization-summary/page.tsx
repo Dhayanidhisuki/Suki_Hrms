@@ -12,6 +12,7 @@ import { Clock, Fingerprint, Timer, ListChecks } from 'lucide-react';
 import { PageHeader, SectionCard, KPICard, KPIGrid, SummaryList, SearchableSelect, useToast } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface SummaryData {
   period: { year: number; month: number };
@@ -23,6 +24,7 @@ interface SummaryData {
   employees: Array<{
     employeeId: number;
     employeeCode: string;
+    oldEmployeeCode: string | null;
     name: string;
     mispunch: { pending: number; approved: number; rejected: number };
     permission: { pending: number; approved: number; rejected: number; excessHours: number };
@@ -184,7 +186,7 @@ export default function RegularizationSummaryPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                       <th className="px-3 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Name</th>
                       <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Mispunch (P/A/R)</th>
                       <th className="px-3 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Permission (P/A/R)</th>
@@ -196,7 +198,7 @@ export default function RegularizationSummaryPage() {
                   <tbody>
                     {employeeFilters.filtered.map((e, i) => (
                       <tr key={e.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}>
-                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.employeeCode}</td>
+                        <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{empId(e)}</td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.mispunch.pending}/{e.mispunch.approved}/{e.mispunch.rejected}</td>
                         <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{e.permission.pending}/{e.permission.approved}/{e.permission.rejected}</td>

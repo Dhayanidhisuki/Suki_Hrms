@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Alert, Button, ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, StatusPillTabs, statusTone } from '@/components/ui';
 import type { ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import { empId } from '@/lib/employeeId';
 
 interface TrainingPlan {
   id: number;
@@ -59,6 +60,7 @@ interface EmployeeOption {
   firstName: string;
   lastName: string;
   employeeCode: string;
+  oldEmployeeCode: string | null;
 }
 
 interface ApiResponse {
@@ -242,7 +244,7 @@ export default function TrainingPlanPage() {
     { name: 'traineeCategory', label: 'Trainee Category', type: 'select', options: [{ label: '— Select —', value: '' }, ...traineeCategories.map((c) => ({ label: c === 'STAFF' ? 'Staff' : 'Worker', value: c }))] },
     { name: 'targetDepartments', label: 'Departments / Trainees (manual)', type: 'textarea', placeholder: 'e.g. 1. MED  2. Production  3. Quality' },
     { name: 'mentorType', label: 'Mentor Type', type: 'select', options: [{ label: '— None —', value: '' }, ...mentorTypes.map((m) => ({ label: m === 'INTERNAL' ? 'Internal' : 'External', value: m }))] },
-    { name: 'mentorEmployeeId', label: 'Internal Mentor (employee)', type: 'select', options: [{ label: '— Select employee —', value: 0 }, ...employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id }))], helpText: 'Used when Mentor Type = Internal' },
+    { name: 'mentorEmployeeId', label: 'Internal Mentor (employee)', type: 'select', options: [{ label: '— Select employee —', value: 0 }, ...employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${empId(e)})`, value: e.id }))], helpText: 'Used when Mentor Type = Internal' },
     { name: 'externalMentorName', label: 'External Mentor Name', type: 'text', placeholder: 'Type mentor name manually', helpText: 'Used when Mentor Type = External' },
     { name: 'schedulePeriod', label: 'Schedule Period', type: 'select', options: [{ label: '— Select —', value: '' }, ...schedulePeriods] },
     { name: 'monthFrom', label: 'From Month (month-wise)', type: 'select', options: [{ label: '—', value: '' }, ...months.map((m) => ({ label: m.label, value: m.value }))] },

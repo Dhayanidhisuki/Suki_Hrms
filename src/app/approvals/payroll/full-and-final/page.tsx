@@ -9,13 +9,14 @@ import { formatInr } from '@/lib/fnf/presentation';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 type Row = {
   id: number;
   status: string;
   netPayable: string | number;
   lastWorkingDay: string;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string };
 };
 
 type Queue = 'manager' | 'hr' | 'finance';
@@ -96,7 +97,7 @@ function FnFApprovalInner() {
   };
 
   const columns: Column<QueueRow>[] = [
-    { key: 'code', label: 'Code', render: (r) => r.employee.employeeCode, className: 'font-medium' },
+    { key: 'code', label: EMP_ID_LABEL, render: (r) => empId(r.employee), className: 'font-medium' },
     { key: 'name', label: 'Name', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
     { key: 'lastWorkingDay', label: 'LWD', render: (r) => String(r.lastWorkingDay).slice(0, 10) },
     { key: 'netPayable', label: 'Net', render: (r) => formatInr(r.netPayable) },

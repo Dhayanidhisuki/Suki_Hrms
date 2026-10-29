@@ -18,10 +18,12 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface AppRow {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   department: string;
   leaveTypeCode: string;
@@ -41,6 +43,7 @@ interface AppRow {
 
 interface BalanceRow {
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   leaveTypeCode: string;
   leaveTypeName: string;
@@ -153,7 +156,7 @@ export default function LeaveReportPage() {
     if (!data) return;
     const apps = shownApps.map((a, i) => ({
       'Sl No': i + 1,
-      'Emp Code': a.employeeCode,
+      [EMP_ID_LABEL]: empId(a),
       'Employee Name': a.employeeName,
       Department: a.department,
       'Leave Type': a.leaveTypeName,
@@ -169,7 +172,7 @@ export default function LeaveReportPage() {
     }));
     const balances = shownBalances.map((b, i) => ({
       'Sl No': i + 1,
-      'Emp Code': b.employeeCode,
+      [EMP_ID_LABEL]: empId(b),
       'Employee Name': b.employeeName,
       'Leave Type': b.leaveTypeName,
       Opening: b.openingBalance,
@@ -328,7 +331,7 @@ export default function LeaveReportPage() {
                 <table className="min-w-full text-sm">
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                       <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
                       <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
                       <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
@@ -346,7 +349,7 @@ export default function LeaveReportPage() {
                       <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.applications.length === 0 ? 'No leave applications for this period.' : 'No applications match the selected filters.'}</td></tr>
                     ) : shownApps.map((a, i) => (
                       <tr key={a.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{a.employeeCode}</td>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(a)}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.employeeName}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.department}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.leaveTypeName}</td>
@@ -382,7 +385,7 @@ export default function LeaveReportPage() {
                 <table className="min-w-full text-sm">
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                       <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
                       <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
                       <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Opening</th>
@@ -400,7 +403,7 @@ export default function LeaveReportPage() {
                       <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.balances.length === 0 ? 'No leave balances for this year.' : 'No balances match the selected filters.'}</td></tr>
                     ) : shownBalances.map((b, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{b.employeeCode}</td>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(b)}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.employeeName}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.leaveTypeName}</td>
                         <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{b.openingBalance.toFixed(2)}</td>

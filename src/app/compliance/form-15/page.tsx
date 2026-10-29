@@ -14,6 +14,7 @@ import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, 
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface LwRow {
   id: number;
@@ -78,7 +79,7 @@ export default function Form15Page() {
   }, [year, month, load]);
 
   const columns: Column<LwRow>[] = useMemo(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'leaveType', label: 'Leave Type', render: (r) => r.leaveType ?? '—' },
     { key: 'opening', label: 'Opening', numeric: true, numericValue: (r) => r.opening, render: (r) => num(r.opening) },
@@ -140,7 +141,7 @@ export default function Form15Page() {
               <table className="w-full text-xs" style={{ minWidth: 1000 }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className={th} rowSpan={2}>Code</th>
+                    <th className={th} rowSpan={2}>{EMP_ID_LABEL}</th>
                     <th className={th} rowSpan={2}>Worker</th>
                     <th className={`${th} text-center`} colSpan={4}>Earned Leave</th>
                     <th className={`${th} text-center`} colSpan={3}>Medical Leave</th>
@@ -177,7 +178,7 @@ export default function Form15Page() {
               <table className="w-full text-xs" style={{ minWidth: 1300 }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className={th}>Code</th><th className={th}>Worker</th><th className={thN}>Days</th>
+                    <th className={th}>{EMP_ID_LABEL}</th><th className={th}>Worker</th><th className={thN}>Days</th>
                     <th className={thN}>Basic</th><th className={thN}>DA</th><th className={thN}>HRA</th><th className={thN}>Other Allow.</th>
                     <th className={thN}>OT Wages</th><th className={thN}>Leave Wages</th><th className={thN}>Gross</th>
                     <th className={thN}>PF</th><th className={thN}>ESI</th><th className={thN}>LWF</th>

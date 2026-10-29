@@ -228,7 +228,7 @@ export async function GET(request: NextRequest) {
         // For the Attrition KPI's drill-down dialog.
         employee: {
           select: {
-            id: true, employeeCode: true, firstName: true, lastName: true,
+            id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
             jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
           },
         },
@@ -269,7 +269,7 @@ export async function GET(request: NextRequest) {
         leaveMaster: { select: { name: true } },
         employee: {
           select: {
-            id: true, employeeCode: true, firstName: true, lastName: true,
+            id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
             jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
           },
         },
@@ -634,6 +634,7 @@ export async function GET(request: NextRequest) {
     leaveToday: leaveTodayRows.map((l) => ({
       employeeId: l.employee.id,
       employeeCode: l.employee.employeeCode,
+      oldEmployeeCode: l.employee.oldEmployeeCode,
       name: `${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim(),
       department: l.employee.jobInfos[0]?.department?.name ?? 'Unassigned',
       leaveType: l.leaveMaster?.name ?? 'Leave',
@@ -670,6 +671,7 @@ export async function GET(request: NextRequest) {
         .map((x) => ({
           employeeId: x.employee.id,
           employeeCode: x.employee.employeeCode,
+          oldEmployeeCode: x.employee.oldEmployeeCode,
           name: `${x.employee.firstName} ${x.employee.lastName ?? ''}`.trim(),
           department: x.employee.jobInfos[0]?.department?.name ?? 'Unassigned',
           exitDate: x.exitDate.toISOString().slice(0, 10),

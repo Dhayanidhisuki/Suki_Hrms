@@ -15,6 +15,7 @@ import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast,
 import { handleExport } from '@/lib/export-utils';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 const MODULES = [
   { value: 'leave', label: 'Leave' },
@@ -162,7 +163,7 @@ export default function ApprovalHistoryPage() {
   const exportRows = () =>
     f.filtered.map((r) => ({
       Type: r.moduleLabel,
-      'Employee Code': r.employeeCode,
+      [EMP_ID_LABEL]: r.employeeCode,
       Employee: r.employeeName,
       Period: r.period,
       Detail: r.detail,

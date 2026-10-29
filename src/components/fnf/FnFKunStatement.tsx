@@ -90,7 +90,7 @@ export default function FnFKunStatement({ statement }: { statement: KunFnfStatem
             </td>
           </tr>
           <tr>
-            <td className={td}>Employee ID</td>
+            <td className={td}>Emp ID</td>
             <td className={`${td} font-semibold`}>{statement.employeeCode}</td>
             <td className={td}>Resignation Date</td>
             <td className={`${td} font-semibold`}>{statement.resignationDate}</td>

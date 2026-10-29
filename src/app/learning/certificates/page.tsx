@@ -7,6 +7,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { empId } from '@/lib/employeeId';
 
 interface Certificate {
   id: number;
@@ -20,7 +21,7 @@ interface Certificate {
   daysToExpiry: number | null;
 }
 
-interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
+interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string; oldEmployeeCode: string | null }
 interface Program { id: number; name: string }
 interface Schedule { id: number; title: string | null; scheduledDate: string | null; trainingProgram?: { name: string } | null }
 
@@ -55,7 +56,7 @@ export default function CertificatesPage() {
   );
   const f = useTableFilters(tabs.filtered, filterDefs);
 
-  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
+  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${empId(e)})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
   const programName = (id: number | null) => programs.find((p) => p.id === id)?.name ?? '—';
   const schedName = (id: number | null) => {
