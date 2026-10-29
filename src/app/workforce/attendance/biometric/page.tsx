@@ -611,12 +611,11 @@ export default function BiometricAttendancePage() {
       />
 
       {/* ── Status strip ────────────────────────────────────────────────── */}
-      <KPIGrid columns={5}>
+      <KPIGrid columns={4}>
         <KPICard label="Last Sync" value={syncState} tone={syncState === 'Failed' ? 'danger' : syncState === 'Successful' ? 'success' : 'info'} subtitle={syncWhen} />
         <KPICard label="Next Sync" value={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} tone="info" subtitle={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleDateString() : 'Scheduler not running'} />
         <KPICard label="Records" value={rows.length} tone="accent" subtitle={`for ${dmy(date)}`} />
         <KPICard label="Unmatched IDs" value={unmatchedCount} tone={unmatchedCount > 0 ? 'danger' : 'success'} subtitle={unmatchedCount > 0 ? 'Need an Emp ID mapping' : 'All device users matched'} />
-        <KPICard label="Locked Skipped" value={latestRun?.skippedFrozen ?? 0} tone={(latestRun?.skippedFrozen ?? 0) > 0 ? 'warning' : 'info'} subtitle="Last run, frozen periods" />
       </KPIGrid>
 
       {/* ── Records + unmatched ─────────────────────────────────────────── */}
@@ -691,6 +690,7 @@ export default function BiometricAttendancePage() {
       </div>
       </div>
 
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
       {/* ── Sync history (collapsed unless a run failed) ───────────────── */}
       <SectionCard
         title="Sync History"
@@ -785,7 +785,7 @@ export default function BiometricAttendancePage() {
       >
         {uploadShown && (
         <>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4">
           {/* Step 1 */}
           <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-start gap-3">
@@ -894,6 +894,7 @@ export default function BiometricAttendancePage() {
         </>
         )}
       </SectionCard>
+      </div>
 
       <FormModal
         title="Reopen Period"
