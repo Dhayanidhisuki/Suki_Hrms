@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, DataTable, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
+import { Button, DataTable, DonutChart, KPICard, KPIGrid, PageHeader, SectionCard, Spinner, StatusBadge, statusTone, useToast, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { exportCsv } from '@/lib/downloadUrl';
 import EmployeeDossier from '@/components/reports/EmployeeDossier';
@@ -104,6 +104,38 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
   const tableFilters = useTableFilters(rows, filterDefs);
   const shownRows = tableFilters.filtered;
 
+  // Workforce Overview — summary report only. Every figure here is derived
+  // from the same `rows` the table already loaded, so no extra API call.
+  const overview = useMemo(() => {
+    if (type !== 'summary' || rows.length === 0) return null;
+    const count = (get: (r: Row) => string | null | undefined) => {
+      const m = new Map<string, number>();
+      for (const r of rows) {
+        const key = (get(r) ?? '').trim() || 'Unassigned';
+        m.set(key, (m.get(key) ?? 0) + 1);
+      }
+      return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    };
+    const STATUS_LABEL: Record<string, string> = { active: 'Active', 'on-leave': 'On Leave', terminated: 'Terminated', resigned: 'Resigned' };
+    const byStatus = count((r) => r.status as string).map(([name, value]) => ({ name: STATUS_LABEL[name.toLowerCase()] ?? name, value }));
+    const byDept = count((r) => r.department as string);
+    const byUnit = count((r) => r.unit as string).map(([name, value]) => ({ name, value }));
+    const activeCount = rows.filter((r) => String(r.status).toLowerCase() === 'active').length;
+    const now = new Date();
+    const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const newJoins = rows.filter((r) => r.joinDate && new Date(String(r.joinDate)).getTime() >= monthStart).length;
+    return {
+      total: rows.length,
+      active: activeCount,
+      departments: byDept.length,
+      newJoins,
+      byStatus,
+      byDept: byDept.slice(0, 7),
+      byDeptMore: Math.max(0, byDept.length - 7),
+      byUnit,
+    };
+  }, [type, rows]);
+
   const columns = useMemo<Column<Row>[]>(() => {
     const name: Column<Row>[] = [
       { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{String(r.employeeCode ?? '—')}</span> },
@@ -155,6 +187,48 @@ export default function EmployeeReportPage({ type }: { type: EmployeeReportType 
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Reports · Employee" title={cfg.title} description={cfg.description} />
+      {overview && (
+        <>
+          <KPIGrid columns={4}>
+            <KPICard label="Total Employees" value={overview.total} tone="accent" />
+            <KPICard label="Active" value={overview.active} tone="success" badge={overview.total ? `${Math.round((overview.active / overview.total) * 100)}%` : undefined} />
+            <KPICard label="Departments" value={overview.departments} tone="info" />
+            <KPICard label="New Joins" value={overview.newJoins} tone="warning" subtitle="This month" />
+          </KPIGrid>
+          <SectionCard title="Workforce Overview" description="Status mix, department headcount and branch split for the employees shown below.">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+              <div>
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Status Mix</h3>
+                <DonutChart data={overview.byStatus} />
+              </div>
+              <div>
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Headcount by Department</h3>
+                <div className="space-y-2.5">
+                  {overview.byDept.map(([name, value]) => (
+                    <div key={name} className="flex items-center gap-3 text-xs">
+                      <span className="w-28 shrink-0 truncate" style={{ color: 'var(--text-secondary)' }} title={name}>{name}</span>
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${(value / overview.byDept[0][1]) * 100}%`, backgroundColor: 'var(--primary)' }}
+                        />
+                      </div>
+                      <span className="w-6 shrink-0 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{value}</span>
+                    </div>
+                  ))}
+                  {overview.byDeptMore > 0 && (
+                    <p className="pt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>+{overview.byDeptMore} more department{overview.byDeptMore === 1 ? '' : 's'}</p>
+                  )}
+                </div>
+              </div>
+              <div>
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Branch / Unit Split</h3>
+                <DonutChart data={overview.byUnit} />
+              </div>
+            </div>
+          </SectionCard>
+        </>
+      )}
       <SectionCard title={cfg.title} actions={
           <Button
             variant="primary" size="sm"
