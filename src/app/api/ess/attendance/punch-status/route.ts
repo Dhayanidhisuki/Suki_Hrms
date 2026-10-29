@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { isHrmsPunchEnabledForCompany, utcMidnight } from '@/lib/attendancePunch';
+import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, utcMidnight } from '@/lib/attendancePunch';
 
 export async function GET(request: NextRequest) {
   await ensureDbConnected();
@@ -30,11 +30,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'No linked employee record' }, { status: 403 });
   }
 
-  const today = utcMidnight(new Date());
+  const today = utcMidnight(istWallClock());
   const row = await prisma.attendanceSourceDay.findUnique({
     where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
     select: { inTime: true, outTime: true },
   });
 
-  return NextResponse.json({ enabled: true, inTime: row?.inTime ?? null, outTime: row?.outTime ?? null });
+  // Stored as an IST wall clock; the page wants the real instant for its clock and timer.
+  return NextResponse.json({
+    enabled: true,
+    inTime: row?.inTime ? fromIstWallClock(row.inTime) : null,
+    outTime: row?.outTime ? fromIstWallClock(row.outTime) : null,
+  });
 }

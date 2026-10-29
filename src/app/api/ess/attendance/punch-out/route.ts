@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { isHrmsPunchEnabledForCompany, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
+import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
@@ -43,8 +43,10 @@ export async function POST(request: NextRequest) {
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
   const { photo, latitude, longitude } = body as { photo: string; latitude: number; longitude: number };
-  const today = utcMidnight(new Date());
+  // Date and time are the Indian wall clock, like every other attendance source (see istWallClock).
   const now = new Date();
+  const wall = istWallClock(now);
+  const today = utcMidnight(wall);
 
   // Atomic: a single conditional updateMany (outTime: null in the WHERE)
   // either claims the row or touches zero rows — two concurrent punch-outs
@@ -53,7 +55,7 @@ export async function POST(request: NextRequest) {
   const result = await prisma.attendanceSourceDay.updateMany({
     where: { employeeId, date: today, source: 'hrms', inTime: { not: null }, outTime: null },
     data: {
-      outTime: now,
+      outTime: wall,
       outLatitude: latitude,
       outLongitude: longitude,
       outPhoto: photo,
@@ -73,7 +75,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: 'Already punched out today.', inTime: existing.inTime, outTime: existing.outTime },
+      { error: 'Already punched out today.', inTime: fromIstWallClock(existing.inTime), outTime: existing.outTime ? fromIstWallClock(existing.outTime) : null },
       { status: 409 }
     );
   }
