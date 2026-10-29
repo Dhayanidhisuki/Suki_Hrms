@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useToast } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 interface SalaryComponent {
   id: number;
@@ -45,7 +46,7 @@ interface AttendanceSummary {
 interface PayrollLineDetail {
   id: number;
   employeeId: number;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   payrollRun: { year: number; month: number };
   totalWorkingDays: number;
   payableDays: string;
@@ -251,7 +252,7 @@ export default function PayrollDetailDialog({ runId, lineId, onClose }: PayrollD
         <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--border-main)' }}>
           <div>
             <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Salary Details — {line.employee.employeeCode} {line.employee.firstName} {line.employee.lastName} -
+              Salary Details — {empId(line.employee)} {line.employee.firstName} {line.employee.lastName} -
             </h2>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               {monthName} {line.payrollRun.year} · Payable {line.payableDays}/{line.totalWorkingDays} days (LOP {line.lopDays})

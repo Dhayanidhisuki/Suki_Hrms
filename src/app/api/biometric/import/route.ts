@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
       periodStartDate: { gte: earliestPeriodStart, lte: date },
     },
     include: {
-      matchedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      matchedEmployee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
     },
   });
 

@@ -112,7 +112,7 @@ export async function generateBankLetterPdf(fields: BankLetterFields): Promise<U
   for (const x of [COL.name, COL.account, COL.ifsc, COL.net]) {
     page.drawLine({ start: { x, y }, end: { x, y: y - headH }, thickness: 0.5, color: RULE });
   }
-  const head: [string, number][] = [['Code', COL.code], ['Employee Name', COL.name], ['Account No', COL.account], ['IFSC', COL.ifsc], ['Net (Rs)', COL.net]];
+  const head: [string, number][] = [['Emp ID', COL.code], ['Employee Name', COL.name], ['Account No', COL.account], ['IFSC', COL.ifsc], ['Net (Rs)', COL.net]];
   for (const [label, x] of head) page.drawText(label, { x: x + 5, y: y - 12, size: 8, font: bold, color: INK });
   y -= headH;
 

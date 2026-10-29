@@ -17,6 +17,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       jobInfos: {
@@ -144,6 +146,7 @@ export async function GET(request: NextRequest) {
     return {
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       department: jobInfo?.department?.name ?? '—',
       designation: jobInfo?.designation?.name ?? '—',
@@ -202,7 +205,7 @@ export async function GET(request: NextRequest) {
     if (detail) {
       // Per-day detail CSV
       const headers = [
-        'Employee Code', 'Employee Name', 'Department', 'Date',
+        EMP_ID_LABEL, 'Employee Name', 'Department', 'Date',
         'Machine 1', 'Machine 2', 'Num Machines', 'Working Hours',
         'Incentive Rate', 'Calculated Incentive', 'Status', 'HR Remarks',
       ];
@@ -210,7 +213,7 @@ export async function GET(request: NextRequest) {
       for (const r of rowsWithData) {
         for (const d of r.dailyBreakdown) {
           csvRows.push([
-            r.employeeCode, r.employeeName, r.department, d.date,
+            empId(r), r.employeeName, r.department, d.date,
             d.machine1, d.machine2, d.numMachines, d.workingHours.toFixed(2),
             d.incentiveRate.toFixed(2), d.calculatedIncentive.toFixed(2),
             d.status, d.hrRemarks ?? '',
@@ -225,7 +228,7 @@ export async function GET(request: NextRequest) {
 
     // Monthly summary CSV
     const headers = [
-      'Employee Code', 'Employee Name', 'Department', 'Designation',
+      EMP_ID_LABEL, 'Employee Name', 'Department', 'Designation',
       'Total Entries', 'Approved', 'Pending', 'Rejected',
       'Total Working Hours', 'Approved Working Hours',
       'Total Calculated Incentive', 'Total Approved Incentive',
@@ -234,7 +237,7 @@ export async function GET(request: NextRequest) {
       'Computed DM Incentive (Payroll)', 'Source-Computed Diff', 'Match',
     ];
     const csvRows = rowsWithData.map((r) => [
-      r.employeeCode, r.employeeName, r.department, r.designation,
+      empId(r), r.employeeName, r.department, r.designation,
       r.totalEntries, r.approvedEntries, r.pendingEntries, r.rejectedEntries,
       r.totalWorkingHours.toFixed(2), r.totalApprovedWorkingHours.toFixed(2),
       r.totalCalculatedIncentive.toFixed(2), r.totalApprovedIncentive.toFixed(2),
@@ -252,6 +255,7 @@ export async function GET(request: NextRequest) {
   if (detail) {
     const flatDaily: Array<{
       employeeCode: string;
+      oldEmployeeCode: string | null;
       employeeName: string;
       department: string;
       date: string;
@@ -268,6 +272,7 @@ export async function GET(request: NextRequest) {
       for (const d of r.dailyBreakdown) {
         flatDaily.push({
           employeeCode: r.employeeCode,
+          oldEmployeeCode: r.oldEmployeeCode,
           employeeName: r.employeeName,
           department: r.department,
           date: d.date,

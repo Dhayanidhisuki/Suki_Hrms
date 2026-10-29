@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       /** submittedAt, or updatedAt when a pending set has no submittedAt. */
       pendingSince: Date | null;
       employeeRemark: string | null;
-      employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
+      employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
       template: { id: number; code: string; name: string } | null;
       reissuable: boolean;
     }> = [];
@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
       const employees = empIds.length
         ? await prisma.employee.findMany({
             where: { id: { in: empIds } },
-            select: { id: true, employeeCode: true, firstName: true, lastName: true },
+            select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
           })
         : [];
       const byEmp = new Map(employees.map((e) => [e.id, e]));

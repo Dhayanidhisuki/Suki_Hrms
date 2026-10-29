@@ -13,6 +13,7 @@ import OtComparisonTab from '@/components/reports/OtComparisonTab';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface OtRow {
   id: number;
@@ -131,7 +132,7 @@ function OtJustificationInner() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<OtRow>[]>(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span> },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Dept', render: (r) => r.department ?? '—' },
     ...Array.from({ length: dayCount }, (_, i) => ({

@@ -4,6 +4,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { skillMatrixUpdateSchema } from '@/lib/validations/learning';
 import { isLearningAdmin, resolveTnaIfGapClosed, auditLearning, callerEmployeeId } from '@/lib/learning/shared';
 import type { PlatformActor } from '@/lib/platform/contracts';
+import { empId } from '@/lib/employeeId';
 
 export async function GET(request: NextRequest) {
   if (!request.headers.get('x-role-id')) {
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest) {
       { firstName: { contains: search } },
       { lastName: { contains: search } },
       { oldEmployeeCode: { contains: search } },
+      { employeeCode: { contains: search } },
     ];
   }
 
@@ -210,7 +212,7 @@ export async function GET(request: NextRequest) {
       rows.push({
         id: emp.id * 1_000_000 + req.competencyId,
         employeeId: emp.id,
-        employeeCode: emp.oldEmployeeCode ?? '',
+        employeeCode: empId(emp),
         employeeName: fullName,
         departmentName: job?.department?.name ?? '—',
         designationName: job?.designation?.name ?? '—',
@@ -248,7 +250,7 @@ export async function GET(request: NextRequest) {
       rows.push({
         id: emp.id * 2_000_000 + req.skillId,
         employeeId: emp.id,
-        employeeCode: emp.oldEmployeeCode ?? '',
+        employeeCode: empId(emp),
         employeeName: fullName,
         departmentName: job?.department?.name ?? '—',
         designationName: job?.designation?.name ?? '—',

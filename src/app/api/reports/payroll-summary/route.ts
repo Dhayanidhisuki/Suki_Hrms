@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
     include: {
       employee: {
         select: {
-          employeeCode: true, firstName: true, lastName: true,
+          employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
           jobInfos: { where: { effectiveTo: null }, take: 1, select: { employeeTypeId: true, department: { select: { name: true } } } },
         },
       },
@@ -123,6 +123,7 @@ export async function GET(request: NextRequest) {
     byDepartment: Array.from(byDept.entries()).map(([dept, data]) => ({ department: dept, ...data })),
     holdReasons: holdLines.map((l) => ({
       employeeCode: l.employee.employeeCode,
+      oldEmployeeCode: l.employee.oldEmployeeCode,
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       holdReason: l.holdReason,
     })),

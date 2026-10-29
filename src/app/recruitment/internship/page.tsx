@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
+import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -35,6 +36,7 @@ interface EmployeeOption {
   firstName: string;
   lastName: string;
   employeeCode: string;
+  oldEmployeeCode: string | null;
 }
 
 interface DepartmentOption {
@@ -383,7 +385,7 @@ function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSa
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>Mentor</label>
             <SearchableSelect
               value={mentorId}
-              options={[{ label: 'None', value: '' }, ...employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id }))]}
+              options={[{ label: 'None', value: '' }, ...employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${empId(e)})`, value: e.id }))]}
               onChange={setMentorId}
               placeholder="Select mentor"
             />

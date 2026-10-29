@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
@@ -84,7 +85,7 @@ export default function StatutoryFyPage({ kind }: { kind: 'esi-pf' | 'tds-quarte
 
   const columns = useMemo<Column<FyRow>[]>(() => {
     const base: Column<FyRow>[] = [
-      { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.code}</span> },
+      { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.code}</span> },
       { key: 'name', label: 'Employee' },
     ];
     if (kind === 'esi-pf') {

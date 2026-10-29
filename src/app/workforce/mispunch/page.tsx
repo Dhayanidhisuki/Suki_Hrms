@@ -10,11 +10,13 @@ import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { DataTable, FormModal, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, statusTone, Tabs, Button, useToast, type Column, type FieldDef } from '@/components/ui';
 
 interface FilteredEmployee {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   firstName: string;
   lastName: string;
 }
@@ -28,7 +30,7 @@ interface MispunchRequest {
   status: string;
   managerRejectionReason: string | null;
   rejectionReason: string | null;
-  employee?: { employeeCode: string; firstName: string; lastName: string };
+  employee?: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   [key: string]: unknown;
 }
 
@@ -125,7 +127,7 @@ function MispunchInner() {
         date: r.date as string,
         requestedInTime: r.requestedInTime ? (r.requestedInTime as string).slice(11, 16) : '—',
         requestedOutTime: r.requestedOutTime ? (r.requestedOutTime as string).slice(11, 16) : '—',
-        employeeCode: r.employee ? (r.employee as Record<string, unknown>).employeeCode as string : '',
+        employeeCode: r.employee ? empId(r.employee as { employeeCode?: string | null; oldEmployeeCode?: string | null }) : '',
         employeeName: r.employee ? `${(r.employee as Record<string, unknown>).firstName} ${(r.employee as Record<string, unknown>).lastName}`.trim() : '',
       })) as MispunchRequest[];
       setRecords(mapped);
@@ -199,7 +201,7 @@ function MispunchInner() {
         <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--color-info)', backgroundColor: 'var(--color-info-bg)' }}>
           {filteredEmployee ? (
             <span style={{ color: 'var(--text-primary)' }}>
-              Viewing: <strong>{filteredEmployee.employeeCode} — {filteredEmployee.firstName} {filteredEmployee.lastName}</strong>
+              Viewing: <strong>{empId(filteredEmployee)} — {filteredEmployee.firstName} {filteredEmployee.lastName}</strong>
             </span>
           ) : (
             <span style={{ color: 'var(--text-secondary)' }}>
@@ -221,7 +223,7 @@ function MispunchInner() {
           loading={loading}
           zebra
           columns={scope === 'mine' ? columns : [
-            { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium' },
+            { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, className: 'font-medium' },
             { key: 'employeeName', label: 'Name', sortable: true },
             ...columns.slice(0, -1),
             statusColumn,

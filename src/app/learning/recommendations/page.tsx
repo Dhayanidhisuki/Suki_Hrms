@@ -12,6 +12,7 @@ import type { BadgeTone, Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
@@ -20,6 +21,7 @@ interface Rec {
   id: number;
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   itemType: 'COMPETENCY' | 'SKILL' | 'CERT_EXPIRY' | 'RETRAINING' | 'MANDATORY';
   source?: 'GAP' | 'CERT_EXPIRY' | 'RETRAINING' | 'MANDATORY';
@@ -66,7 +68,7 @@ export default function RecommendationsPage() {
   }, [employeeId]);
 
   const columns: Column<Rec>[] = [
-    { key: 'employeeCode', label: 'Code' },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => empId(r) },
     { key: 'employeeName', label: 'Employee', sortable: true },
     {
       key: 'itemType', label: 'Type', render: (r) => {
@@ -104,18 +106,18 @@ export default function RecommendationsPage() {
           <>
             <input value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="Employee ID" type="number" className="form-control w-32" />
             <Button
-              onClick={() => exportCsv('training-recommendations.csv', rows.map((r) => ({ Code: r.employeeCode, Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })))}
+              onClick={() => exportCsv('training-recommendations.csv', rows.map((r) => ({ [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })))}
             >
               Export CSV
             </Button>
             <Button
-              onClick={() => exportXlsx('training-recommendations.xlsx', rows.map((r) => ({ Code: r.employeeCode, Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })), 'Recommendations')}
+              onClick={() => exportXlsx('training-recommendations.xlsx', rows.map((r) => ({ [EMP_ID_LABEL]: empId(r), Employee: r.employeeName, Type: r.itemType, Item: r.itemName, Current: r.currentLevel, Required: r.requiredLevel, Gap: r.gap, Programs: r.programs.map((p) => p.name).join('; ') })), 'Recommendations')}
             >
               Export Excel
             </Button>
             <Button
               onClick={() => printTable('Training Recommendations', [
-                { label: 'Code', value: (r: { employeeCode: string }) => r.employeeCode },
+                { label: EMP_ID_LABEL, value: (r: Rec) => empId(r) },
                 { label: 'Employee', value: (r: { employeeName: string }) => r.employeeName },
                 { label: 'Type', value: (r: { itemType: string }) => r.itemType },
                 { label: 'Item', value: (r: { itemName: string }) => r.itemName },

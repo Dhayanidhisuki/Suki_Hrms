@@ -11,6 +11,7 @@ import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
+import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 
@@ -45,7 +46,7 @@ interface Participant {
 }
 
 interface Provider { id: number; name: string }
-interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
+interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string; oldEmployeeCode: string | null }
 interface Certificate { id: number; certificateNumber: string | null; employeeId: number }
 
 const baseFields: FieldDef[] = [
@@ -136,7 +137,7 @@ export default function ExternalTrainingsPage() {
   const tabs = useStatusTabs(rows, getExtStatus, { statuses: EXT_STATUSES, labels: EXT_LABELS, tones: EXT_TONES });
   const f = useTableFilters(tabs.filtered, EXT_FILTERS);
 
-  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
+  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${empId(e)})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
 
   useEffect(() => {

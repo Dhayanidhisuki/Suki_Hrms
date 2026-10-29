@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
   const empIds = [...new Set(rows.map((r) => r.employeeId))];
   const lmIds = [...new Set(rows.map((r) => r.leaveMasterId))];
   const [emps, lms] = await Promise.all([
-    prisma.employee.findMany({ where: { id: { in: empIds } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } }),
+    prisma.employee.findMany({ where: { id: { in: empIds } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } }),
     prisma.leaveMaster.findMany({ where: { id: { in: lmIds } }, select: { id: true, code: true, name: true } }),
   ]);
   const empById = new Map(emps.map((e) => [e.id, e]));
@@ -63,6 +63,7 @@ export async function GET(request: NextRequest) {
       id: r.id,
       employeeId: r.employeeId,
       employeeCode: emp?.employeeCode ?? null,
+      oldEmployeeCode: emp?.oldEmployeeCode ?? null,
       employeeName: emp ? `${emp.firstName} ${emp.lastName}`.trim() : null,
       leaveType: lm ? `${lm.name} (${lm.code})` : null,
       leaveYear: r.leaveYear,

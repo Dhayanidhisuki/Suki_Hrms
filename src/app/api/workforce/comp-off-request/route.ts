@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
   const requestRows = await prisma.compOffRequest.findMany({
     where,
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
     },
     orderBy: { createdAt: 'desc' },
   });
@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
         ...(statusFilter ? { status: { in: LEAVE_STATUS_BY_FILTER[statusFilter] ?? [statusFilter] } } : {}),
       },
       include: {
-        employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -173,7 +173,7 @@ export async function GET(request: NextRequest) {
         status: d.otSettlementType === 'COMP_OFF' ? 'approved' : d.otApprovalStatus ?? 'pending_manager',
         rejectionReason: d.otApprovalStatus === 'rejected' ? d.otRejectionReason : null,
         createdAt: d.otHrActionAt ?? d.updatedAt,
-        employee: { id: ownEmployeeId, employeeCode: '', firstName: '', lastName: '' },
+        employee: { id: ownEmployeeId, employeeCode: '', oldEmployeeCode: null, firstName: '', lastName: '' },
       }))
       .filter((r) => !wanted || wanted.includes(r.status)) as unknown as typeof requestRows;
   }

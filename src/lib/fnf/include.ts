@@ -2,6 +2,7 @@ export const fnfInclude = {
   employee: {
     select: {
       id: true,
+      employeeCode: true,
       oldEmployeeCode: true,
       firstName: true,
       lastName: true,

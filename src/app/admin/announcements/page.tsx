@@ -30,6 +30,7 @@ import { Pin } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
 import { ANNOUNCEMENT_CATEGORIES } from '@/lib/validations/platform-announcement';
 import FilePicker from '@/components/ui/FilePicker';
+import { empId } from '@/lib/employeeId';
 
 interface Announcement {
   id: number;
@@ -56,7 +57,7 @@ interface ApiResponse {
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
-interface ReadReceipt { employeeId: number; employeeCode: string; name: string; readAt?: string }
+interface ReadReceipt { employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; readAt?: string }
 interface AnnouncementDetail { reads: ReadReceipt[]; notRead: ReadReceipt[] }
 
 const CATEGORIES = ANNOUNCEMENT_CATEGORIES;
@@ -754,7 +755,7 @@ export default function AdminAnnouncementsPage() {
                 {readsDetail.reads.length === 0 && <li style={{ color: 'var(--text-muted)' }}>No one yet.</li>}
                 {readsDetail.reads.map((r) => (
                   <li key={r.employeeId} className="flex justify-between gap-2">
-                    <span>{r.name} <span style={{ color: 'var(--text-muted)' }}>({r.employeeCode})</span></span>
+                    <span>{r.name} <span style={{ color: 'var(--text-muted)' }}>({empId(r)})</span></span>
                   </li>
                 ))}
               </ul>
@@ -767,7 +768,7 @@ export default function AdminAnnouncementsPage() {
                 {readsDetail.notRead.length === 0 && <li style={{ color: 'var(--text-muted)' }}>Everyone has read this.</li>}
                 {readsDetail.notRead.map((r) => (
                   <li key={r.employeeId} className="flex justify-between gap-2">
-                    <span>{r.name} <span style={{ color: 'var(--text-muted)' }}>({r.employeeCode})</span></span>
+                    <span>{r.name} <span style={{ color: 'var(--text-muted)' }}>({empId(r)})</span></span>
                   </li>
                 ))}
               </ul>

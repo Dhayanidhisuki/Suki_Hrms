@@ -1,9 +1,9 @@
 /**
- * Employee ID (Reference Code) numbering — the company's EmployeeCodePolicy.
+ * Reference ID numbering — the company's EmployeeCodePolicy.
  *
- * Every new employee gets an automatic Reference Code `<prefix><number>`
+ * Every new employee gets an automatic Reference ID `<prefix><number>`
  * (e.g. DEMO037) from this policy — Add Employee and Bulk Upload allocate it
- * on save. The company-issued "Employee Code" on the employee form is a
+ * on save. The company-issued "Emp ID (Biometric)" on the employee form is a
  * separate, typed-in field and is not set here.
  *
  * API: GET/PUT /api/masters/employee-code-policy (prefix, width, nextSequence).
@@ -116,12 +116,12 @@ export default function EmployeeIdConfigPage() {
         <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>Employee ID</h1>
       </div>
       <p className="-mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>
-        How each new employee&apos;s automatic Reference Code is numbered. Add Employee and Bulk Upload assign it on save.
+        How each new employee&apos;s automatic Reference ID is numbered. Add Employee and Bulk Upload assign it on save.
       </p>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="rounded-xl border p-6 lg:col-span-2" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-          <h2 className="mb-4 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Reference Code format</h2>
+          <h2 className="mb-4 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Reference ID format</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {fields.map((f) => (
               <Field
@@ -156,9 +156,9 @@ export default function EmployeeIdConfigPage() {
       <div className="flex items-start gap-2.5 rounded-xl border p-4 text-xs" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>
         <Info className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--primary)' }} />
         <div className="space-y-1">
-          <p>Changes apply only to employees added from now on — existing Reference Codes stay as they are.</p>
+          <p>Changes apply only to employees added from now on — existing Reference IDs stay as they are.</p>
           <p>
-            The <strong>Employee Code</strong> on the employee form is the company&apos;s own number (used for biometric
+            The <strong>Emp ID (Biometric)</strong> on the employee form is the company&apos;s own number (used for biometric
             punch matching, payslips and letters). It is typed in per employee and is not set here.
           </p>
           <p>Employees created from Recruitment use their own REF0001… series.</p>

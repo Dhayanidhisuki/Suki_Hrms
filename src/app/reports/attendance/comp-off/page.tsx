@@ -19,6 +19,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface TxnRow {
   id: number;
@@ -59,6 +60,7 @@ interface OtCompOffRow {
 interface CompOffRow {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   department: string;
   currentBalance: number;
@@ -198,7 +200,7 @@ export default function CompOffReportPage() {
     if (!data) return;
     const summary = shownRows.map((r, i) => ({
       'Sl No': i + 1,
-      'Emp Code': r.employeeCode,
+      [EMP_ID_LABEL]: empId(r),
       'Employee Name': r.employeeName,
       Department: r.department,
       'Current Balance': r.currentBalance,
@@ -219,7 +221,7 @@ export default function CompOffReportPage() {
     }));
     const txns = shownRows.flatMap((r) =>
       r.txnBreakdown.map((t) => ({
-        'Emp Code': r.employeeCode,
+        [EMP_ID_LABEL]: empId(r),
         'Employee Name': r.employeeName,
         Department: r.department,
         Date: t.date,
@@ -253,7 +255,7 @@ export default function CompOffReportPage() {
         .slice()
         .sort((a, b) => b.currentBalance - a.currentBalance)
         .slice(0, 10)
-        .map((r) => ({ name: r.employeeCode, balance: r.currentBalance })),
+        .map((r) => ({ name: empId(r), balance: r.currentBalance })),
     [data]
   );
 
@@ -355,7 +357,7 @@ export default function CompOffReportPage() {
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Code</th>
+                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
                     <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
                     <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Current Bal</th>
@@ -389,7 +391,7 @@ export default function CompOffReportPage() {
                             style={{ color: 'var(--primary)' }}
                           />
                         </td>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeCode}</td>
+                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(r)}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
                         <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
                         <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.currentBalance.toFixed(2)}</td>

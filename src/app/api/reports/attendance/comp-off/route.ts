@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateReportTablePdf } from '@/lib/reportTablePdf';
@@ -54,6 +55,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       jobInfos: {
@@ -177,6 +179,7 @@ export async function GET(request: NextRequest) {
     return {
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       department: jobInfo?.department?.name ?? '—',
       // Balance
@@ -242,14 +245,14 @@ export async function GET(request: NextRequest) {
       // Same flattening the detail CSV/JSON use — one row per transaction,
       // carrying its employee down from the grouped structure.
       const txnRows = rowsWithData.flatMap((r) =>
-        r.txnBreakdown.map((t) => ({ ...t, employeeCode: r.employeeCode, employeeName: r.employeeName, department: r.department }))
+        r.txnBreakdown.map((t) => ({ ...t, employeeCode: r.employeeCode, oldEmployeeCode: r.oldEmployeeCode, employeeName: r.employeeName, department: r.department }))
       );
       const pdfBytes = await generateReportTablePdf({
         title: `${company?.name ?? 'Company'} — Comp-Off Report (Transaction Detail)`,
         subtitle: period,
         columns: [
           { label: 'Sl No', width: 32, value: (_r, i) => String(i + 1) },
-          { label: 'Emp Code', width: 60, value: (r) => r.employeeCode },
+          { label: EMP_ID_LABEL, width: 60, value: (r) => empId(r) },
           { label: 'Employee Name', width: 125, value: (r) => r.employeeName },
           { label: 'Department', width: 100, value: (r) => r.department },
           { label: 'Date', width: 62, value: (r) => r.date },
@@ -276,7 +279,7 @@ export async function GET(request: NextRequest) {
       subtitle: period,
       columns: [
         { label: 'Sl No', width: 30, value: (_r, i) => String(i + 1) },
-        { label: 'Emp Code', width: 58, value: (r) => r.employeeCode },
+        { label: EMP_ID_LABEL, width: 58, value: (r) => empId(r) },
         { label: 'Employee Name', width: 118, value: (r) => r.employeeName },
         { label: 'Department', width: 92, value: (r) => r.department },
         { label: 'Balance', width: 48, align: 'right', value: (r) => r.currentBalance.toFixed(2) },
@@ -312,14 +315,14 @@ export async function GET(request: NextRequest) {
     if (detail) {
       // Per-transaction CSV
       const headers = [
-        'Employee Code', 'Employee Name', 'Department', 'Date',
+        EMP_ID_LABEL, 'Employee Name', 'Department', 'Date',
         'Type', 'Days', 'Balance After', 'Source Type', 'Reason',
       ];
       const csvRows: string[] = [];
       for (const r of rowsWithData) {
         for (const t of r.txnBreakdown) {
           csvRows.push([
-            r.employeeCode, r.employeeName, r.department, t.date,
+            empId(r), r.employeeName, r.department, t.date,
             t.type, t.days.toFixed(2), t.balanceAfter.toFixed(2),
             t.sourceType ?? '', t.reason ?? '',
           ].map((v) => `"${v}"`).join(','));
@@ -333,14 +336,14 @@ export async function GET(request: NextRequest) {
 
     // Summary CSV
     const headers = [
-      'Employee Code', 'Employee Name', 'Department',
+      EMP_ID_LABEL, 'Employee Name', 'Department',
       'Current Balance', 'Total Earned', 'Total Used', 'Total Expired', 'Total Encashed',
       'Credits (This Month)', 'Debits (This Month)', 'Expired (This Month)', 'Encashed (This Month)',
       'Requests', 'Approved', 'Pending', 'Rejected',
       'OT Comp-Off Days', 'OT Comp-Off Minutes',
     ];
     const csvRows = rowsWithData.map((r) => [
-      r.employeeCode, r.employeeName, r.department,
+      empId(r), r.employeeName, r.department,
       r.currentBalance.toFixed(2), r.totalEarned.toFixed(2), r.totalUsed.toFixed(2),
       r.totalExpired.toFixed(2), r.totalEncashed.toFixed(2),
       r.creditsThisMonth.toFixed(2), r.debitsThisMonth.toFixed(2),
@@ -360,7 +363,7 @@ export async function GET(request: NextRequest) {
     for (const r of rowsWithData) {
       for (const t of r.txnBreakdown) {
         flatTxns.push({
-          employeeCode: r.employeeCode, employeeName: r.employeeName, department: r.department,
+          employeeCode: r.employeeCode, oldEmployeeCode: r.oldEmployeeCode, employeeName: r.employeeName, department: r.department,
           ...t,
         });
       }

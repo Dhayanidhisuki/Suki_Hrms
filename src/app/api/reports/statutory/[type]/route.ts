@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { decryptField } from '@/lib/crypto';
 
 const TYPE_FIELDS: Record<string, { label: string; employee: string; employer: string | null }> = {
@@ -293,9 +294,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   );
 
   if (format === 'csv') {
-    const head = ['Employee Code', 'Employee Name', 'Department', 'Unit', 'Gross', `${cfg.label} (Employee)`, ...(cfg.employer ? [`${cfg.label} (Employer)`] : []), 'Total'];
+    const head = [EMP_ID_LABEL, 'Employee Name', 'Department', 'Unit', 'Gross', `${cfg.label} (Employee)`, ...(cfg.employer ? [`${cfg.label} (Employer)`] : []), 'Total'];
     const body = rows.filter((r) => PAYABLE.includes(r.status)).map((r) =>
-      [r.employeeCode, `"${r.employeeName}"`, r.department ?? '', r.unit ?? '', r.gross, r.employeeShare, ...(cfg.employer ? [r.employerShare] : []), r.total].join(',')
+      [empId(r), `"${r.employeeName}"`, r.department ?? '', r.unit ?? '', r.gross, r.employeeShare, ...(cfg.employer ? [r.employerShare] : []), r.total].join(',')
     );
     body.push(['TOTALS', `"${totals.count} employees"`, '', '', totals.gross, totals.employeeShare, ...(cfg.employer ? [totals.employerShare] : []), totals.total].join(','));
     const csv = [head.join(','), ...body].join('\n');

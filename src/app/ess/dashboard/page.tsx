@@ -11,11 +11,13 @@ import { fetchCurrentUser } from '@/lib/currentUser';
 import { Pin, Megaphone } from 'lucide-react';
 import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBadge';
 import { CelebrationsCard } from '@/components/ess/CelebrationsCard';
+import { empId } from '@/lib/employeeId';
 
 // ── Types matching /api/workforce/my-dashboard ────────────────────────────────
 
 interface Profile {
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   name: string;
   status: string;
@@ -591,7 +593,7 @@ export default function EssDashboardPage() {
           actions={
             <>
               <span className="rounded-full border px-3 py-1 text-xs font-medium" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
-                {profile?.name} {profile?.employeeCode}
+                {profile?.name} {empId(profile)}
               </span>
               <div className="inline-flex rounded-full border p-0.5" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
                 {(['week', 'month', 'year'] as const).map((r) => (

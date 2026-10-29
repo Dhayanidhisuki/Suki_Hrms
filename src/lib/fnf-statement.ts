@@ -122,7 +122,7 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
   const infoTop = y;
   const info = [
     ['Name of the employee', stmt.employeeName, 'F & F Date', stmt.fnfDate],
-    ['Employee ID', stmt.employeeCode, 'Resignation Date', stmt.resignationDate],
+    ['Emp ID', stmt.employeeCode, 'Resignation Date', stmt.resignationDate],
     ['Designation', stmt.designation, 'Date of Joining', stmt.joinDate],
     ['Department', stmt.department, 'Date of Leaving', stmt.leavingDate],
   ];

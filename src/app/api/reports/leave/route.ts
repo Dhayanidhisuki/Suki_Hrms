@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateReportTablePdf } from '@/lib/reportTablePdf';
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
       employee: { companyId: scope.companyId, deletedAt: null, ...orgWhere },
     },
     include: {
-      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       leaveMaster: { select: { code: true, name: true } },
     },
   });
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
   const balances = await prisma.leaveBalance.findMany({
     where: { year: balanceYear, employee: { companyId: scope.companyId, deletedAt: null, ...orgWhere }, leaveMaster: { isActive: true, deletedAt: null } },
     include: {
-      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       leaveMaster: { select: { code: true, name: true } },
     },
   });
@@ -106,6 +107,7 @@ export async function GET(request: NextRequest) {
     byLeaveType: Array.from(byType.entries()).map(([type, data]) => ({ leaveType: type, ...data })),
     balances: balances.map((b) => ({
       employeeCode: b.employee.employeeCode,
+      oldEmployeeCode: b.employee.oldEmployeeCode,
       name: `${b.employee.firstName} ${b.employee.lastName}`.trim(),
       leaveType: b.leaveMaster?.name ?? 'Unknown',
       opening: Number(b.openingBalance),
@@ -122,7 +124,7 @@ export async function GET(request: NextRequest) {
       subtitle: `For the month of ${MONTH_NAMES[month]} ${year}`,
       columns: [
         { label: 'Sl No', width: 32, value: (_r, i) => String(i + 1) },
-        { label: 'Emp Code', width: 60, value: (r) => r.employeeCode },
+        { label: EMP_ID_LABEL, width: 60, value: (r) => empId(r) },
         { label: 'Employee Name', width: 130, value: (r) => r.name },
         { label: 'Leave Type', width: 110, value: (r) => r.leaveType },
         { label: 'Opening', width: 55, align: 'right', value: (r) => r.opening.toFixed(2) },
@@ -148,9 +150,9 @@ export async function GET(request: NextRequest) {
   }
 
   if (format === 'csv') {
-    const headers = ['Code', 'Name', 'Leave Type', 'Opening', 'Accrued', 'Availed', 'Closing'];
+    const headers = [EMP_ID_LABEL, 'Name', 'Leave Type', 'Opening', 'Accrued', 'Availed', 'Closing'];
     const rows = report.balances.map((b) => [
-      b.employeeCode, `"${b.name}"`, `"${b.leaveType}"`,
+      empId(b), `"${b.name}"`, `"${b.leaveType}"`,
       String(b.opening), String(b.accrued), String(b.availed), String(b.closing),
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');

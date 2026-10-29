@@ -14,6 +14,7 @@ import {
 } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -97,7 +98,7 @@ export default function ExitInterviewPage() {
   const fields = useMemo<FieldDef[]>(() => [
     {
       name: 'employeeId', label: 'Employee', type: 'select', required: true,
-      options: employees.filter((e) => !separatedEmpIds.has(e.id)).map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id })),
+      options: employees.filter((e) => !separatedEmpIds.has(e.id)).map((e) => ({ label: `${e.firstName} ${e.lastName} (${empId(e)})`, value: e.id })),
       helpText: 'Employees with a separation already recorded are excluded — the record is 1:1.',
     },
     { name: 'exitDate', label: 'Exit Date', type: 'date', required: true },
@@ -134,7 +135,7 @@ export default function ExitInterviewPage() {
 
   const columns = useMemo<Column<Separation>[]>(() => [
     { key: 'employee', label: 'Employee', render: (r) => `${r.employee.firstName} ${r.employee.lastName}`.trim() },
-    { key: 'code', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employee.oldEmployeeCode ?? '—'}</span> },
+    { key: 'code', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r.employee) || '—'}</span> },
     { key: 'exitDate', label: 'Exit Date', render: (r) => formatDate(r.exitDate) },
     { key: 'exitType', label: 'Type', render: (r) => r.exitType.replace(/_/g, ' ') },
     { key: 'exitReason', label: 'Reason', render: (r) => r.exitReason ?? '—' },

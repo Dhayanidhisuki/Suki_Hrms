@@ -57,6 +57,7 @@ export async function GET(
         select: {
           id: true,
           employeeCode: true,
+          oldEmployeeCode: true,
           firstName: true,
           lastName: true,
           bankDetail: true,
@@ -91,7 +92,7 @@ export async function GET(
     const emp = line.employee;
     const bank = emp.bankDetail!;
     const fieldValues: Record<string, string> = {
-      employeeCode: emp.employeeCode,
+      employeeCode: emp.oldEmployeeCode?.trim() || emp.employeeCode,
       employeeName: `${emp.firstName} ${emp.lastName}`.trim(),
       bankName: bank.bankName ?? '',
       accountNumber: bank.accountNumber ?? '',
@@ -144,7 +145,7 @@ export async function GET(
       totalEmployees: withBank.length,
       missingBankDetails: missingBank.length,
       missingBankEmployees: missingBank.map((l) => ({
-        employeeCode: l.employee.employeeCode,
+        employeeCode: l.employee.oldEmployeeCode?.trim() || l.employee.employeeCode,
         name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       })),
       totalAmount: withBank.reduce((sum, l) => sum + Number(l.netSalary), 0),

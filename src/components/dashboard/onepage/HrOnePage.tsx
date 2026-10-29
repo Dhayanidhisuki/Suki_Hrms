@@ -17,6 +17,7 @@ import { DashSection, HideableChartCard, HideableKpiRow } from '@/components/das
 import { chartDrill, inrCol } from '@/components/dashboard/drill/DrillDialog';
 import { orgQuery, rangeQuery, type DashboardFilters } from '@/components/dashboard/filters/useDashboardFilters';
 import { inr, inrShort } from '@/lib/payrollSummaryTypes';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface OverviewSlice {
   headcount: { total: number; byDepartment: Array<{ department: string; count: number }> };
@@ -32,7 +33,7 @@ interface OverviewSlice {
     months: Array<{ label: string; exits: number }>;
     totalExits12m: number;
     rate: number;
-    exits?: Array<{ employeeCode: string; name: string; department: string; exitDate: string }>;
+    exits?: Array<{ employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string; exitDate: string }>;
   };
   salaryCost: Array<{ label: string; gross: number; totalEarnings?: number; net: number; ot: number }>;
   payrollRun: { id: number; label: string; status: string; totalLines: number; holdLines: number; clearedLines: number } | null;
@@ -77,7 +78,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
   const att = data.attendanceRange;
   const lv = data.leaveRange;
   const run = data.payrollRun;
-  const exits = data.attrition.exits ?? [];
+  const exits = (data.attrition.exits ?? []).map((e) => ({ ...e, empId: empId(e) }));
   const deptRows = [...data.headcount.byDepartment].sort((a, b) => b.count - a.count);
   const attDept = (att?.byDepartment ?? []).map((d) => {
     const counted = d.marked - d.off;
@@ -114,7 +115,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
             case 'leave':
               return chartDrill('', lv?.byType ?? [], [{ key: 'leaveType', label: 'Leave Type' }, { key: 'applications', label: 'Applications', align: 'right' }, { key: 'approved', label: 'Approved', align: 'right' }, { key: 'days', label: 'Approved Days', align: 'right' }]);
             case 'exits':
-              return chartDrill('', exits, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'exitDate', label: 'Exit Date' }], { emptyMessage: 'No exits in this range.' });
+              return chartDrill('', exits, [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'exitDate', label: 'Exit Date' }], { emptyMessage: 'No exits in this range.' });
             case 'payroll':
               return chartDrill('', runs, [{ key: 'label', label: 'Run' }, { key: 'gross', label: 'Gross', format: inrCol, align: 'right' }, { key: 'net', label: 'Net', format: inrCol, align: 'right' }, { key: 'ot', label: 'OT', format: inrCol, align: 'right' }]);
             default:
@@ -196,7 +197,7 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
           title="Exits by Month"
           subtitle={`${data.attrition.totalExits12m} exit${data.attrition.totalExits12m === 1 ? '' : 's'} in the range`}
           className="mb-0"
-          drill={chartDrill('Exits in the range', exits, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'exitDate', label: 'Exit Date' }], { emptyMessage: 'No exits in this range.' })}
+          drill={chartDrill('Exits in the range', exits, [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'exitDate', label: 'Exit Date' }], { emptyMessage: 'No exits in this range.' })}
         >
           <ReportAreaChart data={data.attrition.months} xKey="label" yKey="exits" seriesName="Exits" color="#f43f5e" />
         </HideableChartCard>

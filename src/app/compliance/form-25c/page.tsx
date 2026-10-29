@@ -12,6 +12,7 @@ import { useState, useEffect } from 'react';
 import { PageHeader, SearchableSelect, SectionCard, Spinner, useToast } from '@/components/ui';
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
+import { empId as displayEmpId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface CardEmployee {
   id: number;
@@ -73,7 +74,7 @@ export default function Form25CPage() {
       <SectionCard title="Employee" className="print:hidden">
         <div className="w-96">
           <SearchableSelect
-            options={employees.map((x) => ({ label: `${x.firstName} ${x.lastName} (${x.employeeCode})`, value: x.id }))}
+            options={employees.map((x) => ({ label: `${x.firstName} ${x.lastName} (${displayEmpId(x)})`, value: x.id }))}
             value={empId}
             onChange={(v) => {
               const next = v === '' ? '' : Number(v);
@@ -108,7 +109,7 @@ export default function Form25CPage() {
                 <dl className="flex-1 space-y-1.5 text-xs">
                   {([
                     ['Employee Name', e.name],
-                    ['Employee Code', e.employeeCode],
+                    [EMP_ID_LABEL, e.employeeCode],
                     ['Department', e.department],
                     ['Designation', e.designation],
                     ['DOJ', e.joinDate ? formatDate(e.joinDate) : null],

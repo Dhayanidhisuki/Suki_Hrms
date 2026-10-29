@@ -12,6 +12,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface Row {
   id: number;
@@ -27,7 +28,7 @@ interface Row {
 }
 
 const columns: Column<Row>[] = [
-  { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium' },
+  { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, className: 'font-medium' },
   { key: 'name', label: 'Name', sortable: true },
   { key: 'arrearType', label: 'Type', sortable: true },
   { key: 'amountType', label: 'Earning/Deduction' },

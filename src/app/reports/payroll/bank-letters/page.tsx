@@ -11,6 +11,7 @@ import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, 
 import { downloadUrl } from '@/lib/downloadUrl';
 import { formatDate } from '@/lib/format-date';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { Download } from 'lucide-react';
 
 interface Run { id: number; year: number; month: number; status: string }
@@ -96,7 +97,7 @@ export default function BankStatementPage() {
   interface EmpRow { id: number; code: string; name: string; account: string | null; ifsc: string | null; net: number }
   const empColumns = useMemo<Column<EmpRow>[]>(
     () => [
-      { key: 'code', label: 'Emp. Code', render: (e) => <span className="font-mono text-xs">{e.code}</span> },
+      { key: 'code', label: EMP_ID_LABEL, render: (e) => <span className="font-mono text-xs">{e.code}</span> },
       { key: 'name', label: 'Employee' },
       { key: 'account', label: 'Account No.', render: (e) => <span className="font-mono text-xs">{e.account ?? '—'}</span> },
       { key: 'ifsc', label: 'IFSC', render: (e) => <span className="font-mono text-xs">{e.ifsc ?? '—'}</span> },

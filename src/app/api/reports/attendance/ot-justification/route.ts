@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -119,7 +120,7 @@ export async function GET(request: NextRequest) {
   }));
 
   if (format === 'csv') {
-    const head = ['Emp. Code', 'Employee', 'Department', ...Array.from({ length: dayCount }, (_, i) => `${i + 1}`), 'OT Hrs', 'P', 'LOP', 'WO/H', 'Leave'];
+    const head = [EMP_ID_LABEL, 'Employee', 'Department', ...Array.from({ length: dayCount }, (_, i) => `${i + 1}`), 'OT Hrs', 'P', 'LOP', 'WO/H', 'Leave'];
     const body = rows.map((r) => [
       r.employeeCode, r.employeeName, r.department ?? '',
       ...r.dayCells.map((c) => (c.code ? (c.otHours ? `${c.code}(${c.otHours.toFixed(1)})` : c.code) : '')),

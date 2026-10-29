@@ -23,6 +23,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import FnFOverview from '@/components/fnf/FnFOverview';
 import { formatInr } from '@/lib/fnf/presentation';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface FnFLine {
   id: number;
@@ -251,7 +252,7 @@ export default function FnFPage() {
   };
 
   const columns: Column<FnFSettlement>[] = [
-    { key: 'employeeCode', label: 'Code', sortable: true, className: 'font-medium' },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, className: 'font-medium' },
     { key: 'name', label: 'Name', sortable: true },
     { key: 'lastWorkingDay', label: 'LWD', sortable: true },
     { key: 'payableDays', label: 'Days' },

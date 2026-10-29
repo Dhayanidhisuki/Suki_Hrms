@@ -16,6 +16,7 @@ import {
 import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { formatDate } from '@/lib/format-date';
+import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
 
 interface CalcResult {
   employeeId: number;
@@ -29,6 +30,7 @@ interface CalcResult {
 interface EncashRequest {
   id: number;
   employeeCode: string | null;
+  oldEmployeeCode?: string | null;
   employeeName: string | null;
   leaveType: string | null;
   leaveYear: string;
@@ -125,7 +127,7 @@ export default function LeaveEncashmentProcessingPage() {
   }
 
   const columns = useMemo<Column<EncashRequest>[]>(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode ?? '—'}</span> },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{empId(r) || '—'}</span> },
     { key: 'employeeName', label: 'Employee', render: (r) => r.employeeName ?? '—' },
     { key: 'leaveType', label: 'Leave Type', render: (r) => r.leaveType ?? '—' },
     { key: 'leaveYear', label: 'Year' },
@@ -166,7 +168,7 @@ export default function LeaveEncashmentProcessingPage() {
           <div className="w-72">
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Employee</div>
             <SearchableSelect
-              options={employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id }))}
+              options={employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${empId(e)})`, value: e.id }))}
               value={calcEmpId}
               onChange={(v) => setCalcEmpId(v === '' ? '' : Number(v))}
               placeholder="Select employee…"

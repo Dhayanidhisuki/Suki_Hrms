@@ -9,8 +9,9 @@ import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import { empId } from '@/lib/employeeId';
 
-interface ManagerOption { id: number; firstName: string; lastName: string; employeeCode: string; }
+interface ManagerOption { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null; }
 interface SiteOption { id: number; name: string; }
 interface Eligibility {
   ok: boolean;
@@ -59,7 +60,7 @@ export default function FinalSelectionTab() {
   }, []);
 
   const siteOptions = sites.map((x) => ({ label: x.name, value: x.id }));
-  const managerOptions = managers.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }));
+  const managerOptions = managers.map((e) => ({ label: `${empId(e)} — ${e.firstName} ${e.lastName}`, value: e.id }));
 
   const submit = async () => {
     if (!form.candidateId || !form.proposedSalary || !form.joiningDate) {

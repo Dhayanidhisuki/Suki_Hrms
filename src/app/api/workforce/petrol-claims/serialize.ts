@@ -7,7 +7,7 @@
 import type { Prisma } from '@prisma/client';
 
 export const CLAIM_INCLUDE = {
-  employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+  employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
   entries: { orderBy: { travelDate: 'asc' as const } },
 } satisfies Prisma.PetrolClaimInclude;
 
@@ -18,6 +18,7 @@ export function serializeClaim(c: ClaimWithDays) {
     id: c.id,
     employeeId: c.employeeId,
     employeeCode: c.employee.employeeCode,
+    oldEmployeeCode: c.employee.oldEmployeeCode,
     employeeName: `${c.employee.firstName} ${c.employee.lastName ?? ''}`.trim(),
     vehicleType: c.vehicleType,
     ratePerKm: Number(c.ratePerKm),

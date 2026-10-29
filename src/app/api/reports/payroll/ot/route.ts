@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -62,6 +63,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       jobInfos: {
@@ -200,6 +202,7 @@ export async function GET(request: NextRequest) {
     return {
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       department: jobInfo?.department?.name ?? '—',
       designation: jobInfo?.designation?.name ?? '—',
@@ -255,7 +258,7 @@ export async function GET(request: NextRequest) {
     if (detail) {
       // Per-day detail CSV
       const headers = [
-        'Employee Code', 'Employee Name', 'Department', 'Date', 'Shift Code',
+        EMP_ID_LABEL, 'Employee Name', 'Department', 'Date', 'Shift Code',
         'Attendance Status', 'OT Minutes Calculated', 'OT Minutes Approved',
         'Approval Status', 'Settlement Type', 'Day Type', 'Factor Applied',
         'Payable OT Minutes', 'Payable OT Hours',
@@ -264,7 +267,7 @@ export async function GET(request: NextRequest) {
       for (const r of rows) {
         for (const d of r.dailyBreakdown) {
           csvRows.push([
-            r.employeeCode, r.employeeName, r.department, d.date, d.shiftCode,
+            empId(r), r.employeeName, r.department, d.date, d.shiftCode,
             d.status, d.otMinutesCalculated, d.otMinutesApproved ?? '',
             d.otApprovalStatus, d.otSettlementType, d.dayType, d.factorApplied.toFixed(2),
             d.payableOtMinutes, d.payableOtHours.toFixed(2),
@@ -279,14 +282,14 @@ export async function GET(request: NextRequest) {
 
     // Monthly summary CSV
     const headers = [
-      'Employee Code', 'Employee Name', 'Department', 'Designation', 'OT Allowed',
+      EMP_ID_LABEL, 'Employee Name', 'Department', 'Designation', 'OT Allowed',
       'OT Hours (Summary)', 'OT Hours (Per-Day Sum)', 'OT Amount (Payroll)',
       'OT Incentive (Payroll)', 'OT Plan', 'OT Basis', 'Rate Multiplier',
       'Matched Slab', 'Slab Type', 'Flat Bonus', 'Multiplier',
       'Attendance Status', 'Payable Days', 'LOP Days', 'Line Status',
     ];
     const csvRows = rows.map((r) => [
-      r.employeeCode, r.employeeName, r.department, r.designation, r.overtimeAllowed ? 'Yes' : 'No',
+      empId(r), r.employeeName, r.department, r.designation, r.overtimeAllowed ? 'Yes' : 'No',
       r.otHoursSource.toFixed(2), r.otHoursFromDaysSource.toFixed(2), r.otAmountComputed.toFixed(2),
       r.otIncentiveAmountComputed.toFixed(2), r.otPlanCode, r.otBasis, r.otRateMultiplier.toFixed(2),
       r.matchedSlabCode ?? '—', r.matchedSlabType ?? '—', r.matchedSlabFlatBonus ?? '', r.matchedSlabMultiplier ?? '',
@@ -303,6 +306,7 @@ export async function GET(request: NextRequest) {
     // Flat per-day list
     const flatDaily: Array<{
       employeeCode: string;
+      oldEmployeeCode: string | null;
       employeeName: string;
       department: string;
       date: string;
@@ -322,6 +326,7 @@ export async function GET(request: NextRequest) {
       for (const d of r.dailyBreakdown) {
         flatDaily.push({
           employeeCode: r.employeeCode,
+          oldEmployeeCode: r.oldEmployeeCode,
           employeeName: r.employeeName,
           department: r.department,
           date: d.date,

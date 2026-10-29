@@ -337,7 +337,7 @@ function JoiningInner() {
                 This will convert the candidate to an Employee Master record. The employee's reference code is generated automatically in the REF series (REF0001, REF0002 …).
               </p>
               <div>
-                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Employee Code (leave blank for auto)</label>
+                <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Reference ID (leave blank for auto)</label>
                 <input className={inputClass} style={inputStyle} value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="Auto-generated" />
               </div>
             </div>

@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       jobInfos: {
@@ -131,6 +133,7 @@ export async function GET(request: NextRequest) {
     return {
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       department: jobInfo?.department?.name ?? '—',
       designation: jobInfo?.designation?.name ?? '—',
@@ -176,7 +179,7 @@ export async function GET(request: NextRequest) {
   // ── CSV export ──
   if (format === 'csv') {
     const headers = [
-      'Employee Code', 'Employee Name', 'Department', 'Date', 'Day',
+      EMP_ID_LABEL, 'Employee Name', 'Department', 'Date', 'Day',
       'Shift Code', 'Shift Time', 'Status',
       'In Time', 'Out Time', 'Working Hours',
       'Late Min', 'Early Out Min',
@@ -189,7 +192,7 @@ export async function GET(request: NextRequest) {
     for (const r of rows) {
       for (const d of r.dailyBreakdown) {
         csvRows.push([
-          r.employeeCode, r.employeeName, r.department, d.date, d.dayOfWeek,
+          empId(r), r.employeeName, r.department, d.date, d.dayOfWeek,
           d.shiftCode, d.shiftTime, d.status,
           d.inTime, d.outTime, d.workingHours.toFixed(2),
           d.lateMinutes, d.earlyOutMinutes,

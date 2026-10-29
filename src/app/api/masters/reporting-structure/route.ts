@@ -16,6 +16,7 @@ import { recordReportingChange } from '@/lib/employee/resolveJob';
 interface EmployeeNode {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
   reportingManagerId: number | null;
@@ -37,15 +38,16 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       reportingManagerId: true,
       secondReportingManagerId: true,
       reportingManager: {
-        select: { id: true, firstName: true, lastName: true, employeeCode: true },
+        select: { id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true },
       },
       secondReportingManager: {
-        select: { id: true, firstName: true, lastName: true, employeeCode: true },
+        select: { id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true },
       },
       jobInfos: {
         where: { effectiveTo: null },
@@ -81,6 +83,7 @@ export async function GET(request: NextRequest) {
     return children.map((emp) => ({
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       firstName: emp.firstName,
       lastName: emp.lastName,
       reportingManagerId: emp.reportingManagerId,
@@ -94,6 +97,7 @@ export async function GET(request: NextRequest) {
   const tree = rootEmployees.map((emp) => ({
     id: emp.id,
     employeeCode: emp.employeeCode,
+    oldEmployeeCode: emp.oldEmployeeCode,
     firstName: emp.firstName,
     lastName: emp.lastName,
     reportingManagerId: emp.reportingManagerId,
@@ -120,6 +124,7 @@ export async function GET(request: NextRequest) {
     return {
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       firstName: emp.firstName,
       lastName: emp.lastName,
       fullName: `${emp.firstName} ${emp.lastName}`.trim(),
@@ -138,6 +143,7 @@ export async function GET(request: NextRequest) {
   const managers = flat.map((e) => ({
     id: e.id,
     employeeCode: e.employeeCode,
+    oldEmployeeCode: e.oldEmployeeCode,
     firstName: e.firstName,
     lastName: e.lastName,
     fullName: e.fullName,

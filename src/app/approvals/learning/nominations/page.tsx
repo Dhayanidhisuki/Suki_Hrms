@@ -7,6 +7,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import type { FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 
 interface Nomination {
   id: number;
@@ -18,7 +19,7 @@ interface Nomination {
   createdAt: string;
 }
 
-interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
+interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string; oldEmployeeCode: string | null }
 interface Schedule { id: number; title: string | null; scheduledDate: string | null; trainingProgram?: { name: string } | null }
 
 // The full queue (limit 200) is fetched once; the tabs filter it with counts.
@@ -53,7 +54,7 @@ export default function NominationApprovalsPage() {
 
   const empName = (id: number) => {
     const e = employees.find((x) => x.id === id);
-    return e ? `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim() : `#${id}`;
+    return e ? `${e.firstName} ${e.lastName ?? ''} (${empId(e)})`.trim() : `#${id}`;
   };
   const schedName = (id: number) => {
     const s = schedules.find((x) => x.id === id);

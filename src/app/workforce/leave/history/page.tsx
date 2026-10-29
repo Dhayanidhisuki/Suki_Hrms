@@ -9,12 +9,14 @@ import { useState, useEffect, useCallback } from 'react';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { DataTable, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, leaveStatusTone, SearchableSelect, useToast, type Column } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 const num = (v: string) => Number(v);
 
 interface EmployeeOption {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
 }
@@ -126,7 +128,7 @@ export default function LeaveHistoryPage() {
               <SearchableSelect
                 value={employeeId ?? ''}
                 onChange={(v) => setEmployeeId(Number(v))}
-                options={employees.map((e) => ({ label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`, value: e.id }))}
+                options={employees.map((e) => ({ label: `${empId(e)} — ${e.firstName} ${e.lastName}`, value: e.id }))}
               />
             </div>
             <input

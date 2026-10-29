@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Button, PageHeader } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
 import { downloadFile } from '@/lib/downloadUrl';
+import { empId } from '@/lib/employeeId';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import LetterTemplateEditor, { type EditorField, type TemplateEdits } from './LetterTemplateEditor';
@@ -139,7 +140,7 @@ function LetterIssuePageInner({
       .then((person) => {
         if (!person) return;
         const label = ownerKind === 'EMPLOYEE'
-          ? `${person.employeeCode} — ${person.firstName} ${person.lastName}`
+          ? `${empId(person)} — ${person.firstName} ${person.lastName}`
           : `${person.applicationNo} — ${person.firstName} ${person.lastName}`;
         setOptions((prev) => (prev.some((o) => o.id === person.id) ? prev : [{ id: person.id, label }, ...prev]));
         setOwnerId(String(person.id));
@@ -169,9 +170,9 @@ function LetterIssuePageInner({
           })
           .then((json) =>
             setOptions(
-              (json.data ?? []).map((e: { id: number; employeeCode: string; firstName: string; lastName: string }) => ({
+              (json.data ?? []).map((e: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string }) => ({
                 id: e.id,
-                label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`,
+                label: `${empId(e)} — ${e.firstName} ${e.lastName}`,
               })),
             ),
           )

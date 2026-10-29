@@ -57,6 +57,7 @@ export async function GET(request: NextRequest) {
         employee: {
           select: {
             id: true,
+            employeeCode: true,
             oldEmployeeCode: true,
             firstName: true,
             lastName: true,
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
       return {
         settlementId: r.id,
         employeeId: r.employeeId,
-        employeeCode: r.employee.oldEmployeeCode ?? '',
+        employeeCode: r.employee.oldEmployeeCode ?? r.employee.employeeCode,
         employeeName: `${r.employee.firstName} ${r.employee.lastName}`.trim(),
         designation: job?.designation?.name ?? null,
         department: job?.department?.name ?? null,

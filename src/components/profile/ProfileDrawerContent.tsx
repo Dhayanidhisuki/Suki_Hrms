@@ -14,10 +14,12 @@ import { EmptyState, Spinner, StatusBadge, statusTone, Tabs, type TabDef } from 
 import { MiniBarChart } from '@/components/ui/Charts';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { AccountProfilePanel } from './AccountProfilePanel';
+import { empId } from '@/lib/employeeId';
 
 interface MiniProfile {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   profilePhotoPath: string | null;
   firstName: string;
   lastName: string;
@@ -194,7 +196,7 @@ export function ProfileDrawerContent({ onNavigate }: { onNavigate?: () => void }
             {profile.designation || '—'}
             {profile.department ? ` · ${profile.department}` : ''}
           </p>
-          <p className="mt-0.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{profile.employeeCode}</p>
+          <p className="mt-0.5 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{empId(profile)}</p>
         </div>
       </div>
 

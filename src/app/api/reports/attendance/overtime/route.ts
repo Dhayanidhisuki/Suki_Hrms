@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { otPayMinutes } from '@/lib/otPayable';
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       jobInfos: {
@@ -260,6 +262,7 @@ export async function GET(request: NextRequest) {
     return {
       id: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       employeeName: `${emp.firstName} ${emp.lastName ?? ''}`.trim(),
       department: jobInfo?.department?.name ?? '—',
       designation: jobInfo?.designation?.name ?? '—',
@@ -352,7 +355,7 @@ export async function GET(request: NextRequest) {
   if (format === 'csv') {
     if (detail) {
       const headers = [
-        'Employee Code', 'Employee Name', 'Department', 'Date', 'Day',
+        EMP_ID_LABEL, 'Employee Name', 'Department', 'Date', 'Day',
         'Shift Code', 'Attendance Status', 'In Time', 'Out Time',
         'OT Calc Min', 'OT Approved Min', 'Approval Status', 'Settlement Type',
         'Day Type', 'Factor', 'Payable OT Min', 'Payable Status',
@@ -361,7 +364,7 @@ export async function GET(request: NextRequest) {
       for (const r of rows) {
         for (const d of r.dailyBreakdown) {
           csvRows.push([
-            r.employeeCode, r.employeeName, r.department, d.date, d.dayOfWeek,
+            empId(r), r.employeeName, r.department, d.date, d.dayOfWeek,
             d.shiftCode, d.status, d.inTime, d.outTime,
             d.otMinutesCalculated, d.otMinutesApproved ?? '', d.otApprovalStatus, d.otSettlementType,
             d.dayType, d.factorApplied.toFixed(2), d.payableOtMinutes, d.payableStatus,
@@ -375,7 +378,7 @@ export async function GET(request: NextRequest) {
     }
 
     const headers = [
-      'Employee Code', 'Employee Name', 'Department', 'OT Allowed',
+      EMP_ID_LABEL, 'Employee Name', 'Department', 'OT Allowed',
       'OT Hours (Summary)', 'Payable OT Hours (Per-Day)', 'OT Days',
       'Approved Cash', 'Comp-Off', 'Pending', 'Rejected', 'No Workflow',
       'OT Amount (Payroll)', 'OT Incentive (Payroll)',
@@ -384,7 +387,7 @@ export async function GET(request: NextRequest) {
       'Attendance Status', 'Line Status',
     ];
     const csvRows = rows.map((r) => [
-      r.employeeCode, r.employeeName, r.department, r.overtimeAllowed ? 'Yes' : 'No',
+      empId(r), r.employeeName, r.department, r.overtimeAllowed ? 'Yes' : 'No',
       r.otHoursSource.toFixed(2), r.totalPayableOtHours.toFixed(2), r.totalOtDays,
       r.approvedCashDays, r.compOffDays, r.pendingDays, r.rejectedDays, r.noWorkflowDays,
       r.otAmountComputed.toFixed(2), r.otIncentiveAmountComputed.toFixed(2),
@@ -404,7 +407,7 @@ export async function GET(request: NextRequest) {
     for (const r of rows) {
       for (const d of r.dailyBreakdown) {
         flatDaily.push({
-          employeeCode: r.employeeCode, employeeName: r.employeeName, department: r.department,
+          employeeCode: r.employeeCode, oldEmployeeCode: r.oldEmployeeCode, employeeName: r.employeeName, department: r.department,
           ...d,
         });
       }

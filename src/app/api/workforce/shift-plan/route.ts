@@ -61,6 +61,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
       jobInfos: {
@@ -99,6 +100,7 @@ export async function GET(request: NextRequest) {
   const plan: Array<{
     employeeId: number;
     employeeCode: string;
+    oldEmployeeCode: string | null;
     employeeName: string;
     date: string;
     shiftMasterId: number | null;
@@ -140,6 +142,7 @@ export async function GET(request: NextRequest) {
       plan.push({
         employeeId: emp.id,
         employeeCode: emp.employeeCode,
+        oldEmployeeCode: emp.oldEmployeeCode,
         employeeName: `${emp.firstName} ${emp.lastName}`,
         date: dateStr,
         shiftMasterId,

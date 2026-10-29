@@ -1,6 +1,6 @@
 import type { BadgeTone } from '@/components/ui';
 
-export type OwnerEmployee = { id: number; employeeCode: string; name: string };
+export type OwnerEmployee = { id: number; employeeCode: string; oldEmployeeCode?: string | null; name: string };
 
 export type PlatformDocument = {
   id: number;

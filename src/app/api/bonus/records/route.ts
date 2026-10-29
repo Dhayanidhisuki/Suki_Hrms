@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
     const out: string[] = [
       `Earned Basic Salary Summary Report for the Financial Year ${acYear} - ${acYear + 1}`,
       `Bonus to be Payable - ${acYear}-${acYear + 1}`,
-      ['Sl.No', 'STATUS', 'Employee Code', 'Name of the Employee', 'D.O.J', 'Department', 'Current Month Gross', 'Basic Salary', ...monthHeads, 'Bonus Earned Total Rs', 'Bonus Percentage', 'Net Bonus Payable', 'Account No', 'IFSC CODE', 'Bank Name', 'Remarks', 'D.O.L'].join(','),
+      ['Sl.No', 'STATUS', 'Emp ID', 'Name of the Employee', 'D.O.J', 'Department', 'Current Month Gross', 'Basic Salary', ...monthHeads, 'Bonus Earned Total Rs', 'Bonus Percentage', 'Net Bonus Payable', 'Account No', 'IFSC CODE', 'Bank Name', 'Remarks', 'D.O.L'].join(','),
     ];
     data.forEach((r, i) => {
       const job = r.employee.jobInfos[0];

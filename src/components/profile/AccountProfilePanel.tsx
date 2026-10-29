@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Alert, Button, SectionCard, Spinner, useToast } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 interface AccountInfo {
   email: string | null;
@@ -15,6 +16,7 @@ interface AccountInfo {
   roleCode: string | null;
   companyName: string | null;
   employeeCode: string | null;
+  oldEmployeeCode?: string | null;
   employeeName: string | null;
   hasEmployeeAccess: boolean;
   isManager: boolean;
@@ -104,7 +106,7 @@ export function AccountProfilePanel({ onNavigate }: { onNavigate?: () => void })
           <Field label="Company" value={account.companyName} />
           <Field
             label="Employee Record"
-            value={account.hasEmployeeAccess ? `${account.employeeName} (${account.employeeCode})` : 'Not linked'}
+            value={account.hasEmployeeAccess ? `${account.employeeName} (${empId(account)})` : 'Not linked'}
           />
         </div>
       </SectionCard>

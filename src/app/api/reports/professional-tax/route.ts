@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         employeeCode: true,
+        oldEmployeeCode: true,
         firstName: true,
         lastName: true,
         jobInfos: { where: { effectiveTo: null }, take: 1, select: { unit: { select: { name: true } } } },
@@ -133,6 +134,7 @@ export async function GET(request: NextRequest) {
     return {
       employeeId: e.id,
       employeeCode: e.employeeCode,
+      oldEmployeeCode: e.oldEmployeeCode,
       name: `${e.firstName} ${e.lastName}`.trim(),
       unit: e.jobInfos[0]?.unit?.name ?? null,
       months: monthsData,

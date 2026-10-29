@@ -29,6 +29,7 @@ import {
 } from '@/components/ui';
 import { fetchAllMaster, fetchEmployeeRefs, toOptions, toReportingManagerOptions, type EmployeeRef, type OptionList } from '@/lib/employee-form-fields';
 import { formatDate } from '@/lib/format-date';
+import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -191,7 +192,7 @@ export default function LifecycleRequestPage({ type, title }: { type: LifecycleT
         label: 'Employee',
         type: 'select',
         required: true,
-        options: employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${e.employeeCode})`, value: e.id })),
+        options: employees.map((e) => ({ label: `${e.firstName} ${e.lastName} (${empId(e)})`, value: e.id })),
       },
       {
         name: 'effectiveFrom',

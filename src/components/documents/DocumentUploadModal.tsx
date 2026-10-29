@@ -5,8 +5,9 @@ import { Button, Field } from '@/components/ui';
 import { HR_MANAGER_ROLE_CODES } from '@/lib/platform/document/rules';
 import { BUSINESS_CATEGORY_LABELS, type DocumentBusinessCategory } from '@/lib/platform/document/categories';
 import { readApiError, type PlatformDocumentType } from './types';
+import { empId } from '@/lib/employeeId';
 
-type EmployeeOpt = { id: number; employeeCode: string; firstName: string; lastName: string };
+type EmployeeOpt = { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
 
 interface Props {
   isOpen: boolean;
@@ -163,7 +164,7 @@ export default function DocumentUploadModal({ isOpen, onClose, onUploaded, busin
                 <option value="">Select employee</option>
                 {empOptions.map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.employeeCode} — {e.firstName} {e.lastName}
+                    {empId(e)} — {e.firstName} {e.lastName}
                   </option>
                 ))}
               </select>

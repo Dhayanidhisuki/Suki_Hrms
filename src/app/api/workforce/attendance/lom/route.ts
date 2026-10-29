@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       ],
     },
     include: {
-      employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       shiftMaster: { select: { id: true, code: true, name: true, startTime: true, endTime: true, graceMinutes: true } },
     },
     orderBy: { date: 'asc' },

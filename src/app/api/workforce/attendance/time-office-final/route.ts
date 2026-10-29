@@ -39,6 +39,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       employeeCode: true,
+      oldEmployeeCode: true,
       firstName: true,
       lastName: true,
     },
@@ -136,6 +137,7 @@ export async function GET(request: NextRequest) {
       id: emp.id,
       employeeId: emp.id,
       employeeCode: emp.employeeCode,
+      oldEmployeeCode: emp.oldEmployeeCode,
       name: `${emp.firstName} ${emp.lastName}`.trim(),
       totalWorkingDays: summary?.totalWorkingDays ?? 0,
       payableDays: summary ? Number(summary.payableDays) : 0,

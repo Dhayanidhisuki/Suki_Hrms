@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { OverlayModal } from '@/components/ui/OverlayModal';
 import { ReportDonutChart, useAccent } from '@/components/ui/ReportCharts';
 import { Panel, PanelEmpty } from './Panel';
+import { empId } from '@/lib/employeeId';
 
 const nf = new Intl.NumberFormat('en-IN');
 const ALL = 'All';
@@ -27,6 +28,7 @@ const MAX_SLICES = 7;
 
 interface OtDayRow {
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   employeeName: string;
   department: string;
   date: string; // YYYY-MM-DD
@@ -77,7 +79,7 @@ function monthsBetween(from: string, to: string): string[] {
 }
 
 function empKey(r: OtDayRow): string {
-  return `${r.employeeCode} · ${r.employeeName}`;
+  return `${empId(r)} · ${r.employeeName}`;
 }
 
 const PAYABLE_LABEL: Record<string, string> = {

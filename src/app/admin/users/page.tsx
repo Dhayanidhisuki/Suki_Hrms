@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Button, DataTable, FormModal, ConfirmDialog, PageHeader, StatusBadge, useToast, type Column, type FieldDef, type FieldOption } from '@/components/ui';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface User {
   id: number;
@@ -32,9 +33,9 @@ interface ApiResponse {
 
 /** Just enough of an Employee to power the Add User picker's auto-fill —
  * name, code (becomes Login ID), and the office/personal email fallback.
- * "Employee ID/Code" throughout the rest of the app is oldEmployeeCode (the
+ * "Emp ID" throughout the rest of the app is oldEmployeeCode (the
  * company-issued code, may be blank) — employeeCode is the system-generated
- * "Reference Code", always present, used only as a fallback when
+ * "Reference ID", always present, used only as a fallback when
  * oldEmployeeCode is blank (same convention as employee-form-fields.ts's
  * toReportingManagerOptions). */
 interface EmployeePickerRow {
@@ -47,9 +48,10 @@ interface EmployeePickerRow {
   personalDetails: { personalEmail: string | null } | null;
 }
 
-/** The "Employee ID/Code" used everywhere else in the app is oldEmployeeCode
+/** The "Emp ID" used everywhere else in the app is oldEmployeeCode
  * (company-issued) — shown as-is, never substituting employeeCode (the
- * system-generated "Reference Code") when it's blank. */
+ * system-generated "Reference ID") when it's blank; it also becomes the
+ * Login ID, so no fallback here. */
 function employeeIdOf(e: EmployeePickerRow): string {
   return e.oldEmployeeCode ?? '';
 }
@@ -123,7 +125,7 @@ export default function UsersPage() {
       ? ([
           {
             name: 'employeeId',
-            label: 'Employee ID',
+            label: EMP_ID_LABEL,
             type: 'select',
             options: employeeOptions,
             helpText: 'Optional — link this login to an employee to auto-fill their name, email and login ID.',
@@ -151,7 +153,7 @@ export default function UsersPage() {
           },
         ] as FieldDef[])
       : []),
-    { name: 'email', label: 'Email', type: 'text', required: true, placeholder: 'e.g. jane.doe@company.com', helpText: 'With an Employee ID picked: filled from their office email. If they have none, type it here — it is saved as their office email in Employee Master.' },
+    { name: 'email', label: 'Email', type: 'text', required: true, placeholder: 'e.g. jane.doe@company.com', helpText: 'With an Emp ID picked: filled from their office email. If they have none, type it here — it is saved as their office email in Employee Master.' },
     {
       name: 'password',
       label: 'Password',

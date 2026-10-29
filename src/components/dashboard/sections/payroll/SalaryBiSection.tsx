@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/ReportCharts';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
 import { MONTH_NAMES, inr, inrShort } from '@/lib/payrollSummaryTypes';
 
@@ -49,6 +50,7 @@ interface DeptRow {
 
 interface EmpRow {
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   name: string;
   department: string;
   gross: number;
@@ -240,7 +242,7 @@ export function SalaryBiSection({ filters }: DashboardSectionProps) {
       ) : (
         <>
           <HideableKpiRow
-            drill={chartDrill('', scoped.breakdown, [{ key: 'employeeCode', label: 'Emp Code' }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'earnings', label: 'Earnings', format: inrCol, align: 'right' }, { key: 'totalDeductions', label: 'Deductions', format: inrCol, align: 'right' }, { key: 'net', label: 'Net', format: inrCol, align: 'right' }])}
+            drill={chartDrill('', scoped.breakdown.map((e) => ({ ...e, empId: empId(e) })), [{ key: 'empId', label: EMP_ID_LABEL }, { key: 'name', label: 'Employee' }, { key: 'department', label: 'Department' }, { key: 'earnings', label: 'Earnings', format: inrCol, align: 'right' }, { key: 'totalDeductions', label: 'Deductions', format: inrCol, align: 'right' }, { key: 'net', label: 'Net', format: inrCol, align: 'right' }])}
             className="mb-0"
             columns={5}
             items={[
@@ -488,8 +490,8 @@ function SalaryTable({ rows, compact = false, showStatus = false, filterable = f
   const f = useTableFilters(rows, filterDefs, { enabled: filterable });
   const shownRows = f.filtered;
   const cols = compact
-    ? ['Emp Code', 'Employee', 'Department', 'Earnings']
-    : ['Emp Code', 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'];
+    ? [EMP_ID_LABEL, 'Employee', 'Department', 'Earnings']
+    : [EMP_ID_LABEL, 'Employee', 'Department', 'Earnings', 'PF', 'ESI', 'Prof. Tax', 'Total Ded.', 'Net'];
   if (!compact && showStatus) cols.push('Status');
 
   return (
@@ -518,7 +520,7 @@ function SalaryTable({ rows, compact = false, showStatus = false, filterable = f
             const tone = e.runStatus ? RUN_STATUS_TONE[e.runStatus] : null;
             return (
               <tr key={e.employeeCode + e.name} className="transition-colors hover:bg-[var(--bg-hover)]">
-                <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-secondary)]">{e.employeeCode}</td>
+                <td className="px-3 py-2.5 font-mono text-xs text-[var(--text-secondary)]">{empId(e)}</td>
                 <td className="px-3 py-2.5 text-xs text-[var(--text-primary)]">{e.name}</td>
                 <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">{e.department}</td>
                 <td className="px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--text-primary)]">{inr(e.earnings ?? e.gross)}</td>

@@ -35,7 +35,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     ...new Set(reporting.flatMap((r) => [r.primaryManagerId, r.secondaryManagerId]).filter((v): v is number => v !== null)),
   ];
   const managers = managerIds.length
-    ? await prisma.employee.findMany({ where: { id: { in: managerIds } }, select: { id: true, employeeCode: true, firstName: true, lastName: true } })
+    ? await prisma.employee.findMany({ where: { id: { in: managerIds } }, select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } })
     : [];
   const managerById = new Map(managers.map((m) => [m.id, m]));
 

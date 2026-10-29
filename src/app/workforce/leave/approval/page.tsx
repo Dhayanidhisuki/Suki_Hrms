@@ -17,6 +17,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { workedOnColumns } from '@/lib/compOffLeave';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 /** Both approval stages read as "pending" to the generic status vocabulary, but which one a row is in changes who can act on it — worth its own two-way color split rather than one shared "pending" tone. */
 function stageTone(status: string | undefined): BadgeTone {
@@ -36,7 +37,7 @@ interface LeaveApplicationRow {
   numberOfDays: string;
   reason: string | null;
   status?: string;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode?: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   leaveMaster: { code: string; name: string };
 }
 
@@ -62,9 +63,9 @@ export default function LeaveApprovalPage() {
       { key: 'leaveType', label: 'Leave Types', get: (r) => r.leaveMaster.name },
       ...(directory.byCode.size > 0
         ? ([
-            { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(r.employee.employeeCode)?.department },
-            { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(r.employee.employeeCode)?.designation },
-            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(r.employee.employeeCode)?.employeeType },
+            { key: 'department', label: 'Departments', get: (r) => directory.byCode.get(empId(r.employee))?.department },
+            { key: 'designation', label: 'Designations', get: (r) => directory.byCode.get(empId(r.employee))?.designation },
+            { key: 'employeeType', label: 'Employee Types', get: (r) => directory.byCode.get(empId(r.employee))?.employeeType },
           ] as FilterDef<LeaveApplicationRow>[])
         : []),
       { key: 'month', label: 'Months', get: (r) => monthKey(r.fromDate), format: formatMonthKey, sort: 'desc' },
@@ -187,11 +188,11 @@ export default function LeaveApprovalPage() {
           <Checkbox
             checked={selectedIds.has(r.id)}
             onChange={() => toggleOne(r.id)}
-            aria-label={`Select ${r.employee.employeeCode}`}
+            aria-label={`Select ${empId(r.employee)}`}
           />
         ),
       },
-      { key: 'employee', label: 'Employee', render: (r) => `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` },
+      { key: 'employee', label: 'Employee', render: (r) => `${empId(r.employee)} — ${r.employee.firstName} ${r.employee.lastName}` },
       { key: 'leaveMaster', label: 'Leave Type', render: (r) => r.leaveMaster.name },
       ...workedOnColumns(records),
       { key: 'fromDate', label: 'From', render: (r) => new Date(r.fromDate).toLocaleDateString() },

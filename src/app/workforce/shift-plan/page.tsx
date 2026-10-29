@@ -17,10 +17,12 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId as displayEmpId } from '@/lib/employeeId';
 
 interface ShiftPlanRow {
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   date: string;
   shiftMasterId: number | null;
@@ -162,7 +164,7 @@ export default function ShiftPlanPage() {
       ? ids
       : ids.filter((id) => {
           const info = empMap.get(id)?.[0];
-          return info && `${info.employeeCode} ${info.employeeName}`.toLowerCase().includes(q);
+          return info && `${info.employeeCode} ${info.oldEmployeeCode ?? ''} ${info.employeeName}`.toLowerCase().includes(q);
         });
     return matched.map((employeeId) => ({ employeeId, days: empMap.get(employeeId) ?? [] }));
   }, [empMap, search]);
@@ -395,7 +397,7 @@ export default function ShiftPlanPage() {
                         style={{ backgroundColor: rowBg, borderBottom: '1px solid var(--border-main)', boxShadow: '2px 0 0 var(--border-main)' }}
                       >
                         <div className="font-medium leading-tight" style={{ color: 'var(--text-primary)' }}>{empInfo.employeeName}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{empInfo.employeeCode}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{displayEmpId(empInfo)}</div>
                       </td>
                       {dates.map((d) => {
                         const dateStr = formatDate(d);

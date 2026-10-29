@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
   const total = rows.reduce((s, r) => s + r.amount, 0);
 
   if (format === 'csv') {
-    const head = ['S.No', 'Emp. Code', 'Account No.', 'Employee Name', 'Amount', 'IFSC CODE'];
+    const head = ['S.No', EMP_ID_LABEL, 'Account No.', 'Employee Name', 'Amount', 'IFSC CODE'];
     const body = rows.map((r, i) => [i + 1, r.employeeCode, r.accountNumber ?? 'MISSING', r.employeeName, r.amount.toFixed(2), r.ifscCode ?? '']);
     body.push(['', '', '', 'TOTAL', total.toFixed(2), '']);
     return new NextResponse([head.join(','), ...body.map((r) => r.join(','))].join('\n'), {

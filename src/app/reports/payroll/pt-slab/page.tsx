@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface Run { id: number; year: number; month: number; status: string }
 
@@ -120,7 +121,7 @@ export default function PtSlabPage() {
             <SectionCard title={`Employees with PT = ${inr(rows.find((r) => r.id === expanded)?.ptAmount ?? 0)}`}>
               <DataTable
                 columns={[
-                  { key: 'code', label: 'Code', render: (e: { id: number; code: string }) => <span className="font-mono text-xs">{e.code}</span> },
+                  { key: 'code', label: EMP_ID_LABEL, render: (e: { id: number; code: string }) => <span className="font-mono text-xs">{e.code}</span> },
                   { key: 'name', label: 'Employee' },
                   { key: 'gross', label: 'Gross', numeric: true, numericValue: (e: { id: number; gross: number }) => e.gross, render: (e: { id: number; gross: number }) => inr(e.gross) },
                 ] as Column<{ id: number; code: string; name: string; gross: number }>[]}

@@ -82,7 +82,7 @@ export async function fetchEmployeeRefs(excludeId?: number): Promise<EmployeeRef
 
 export function toReportingManagerOptions(list: EmployeeRef[]) {
   return list.map((e) => ({
-    label: `${e.firstName} ${e.lastName}${e.oldEmployeeCode ? ` — ${e.oldEmployeeCode}` : ''} (Ref: ${e.employeeCode})`,
+    label: `${e.firstName} ${e.lastName}${e.oldEmployeeCode ? ` — ${e.oldEmployeeCode}` : ''} (Reference ID: ${e.employeeCode})`,
     value: e.id,
   }));
 }
@@ -133,12 +133,12 @@ export function buildBasicFields(
     { name: 'officeEmail', label: 'Office Email ID', type: 'email', helpText: 'Used for salary processed / payslip notifications. Falls back to personal email if empty.' },
     {
       name: 'employeeCode',
-      label: 'Reference Code',
+      label: 'Reference ID',
       type: 'text',
       disabled: true,
       helpText: 'Assigned automatically in sequence (e.g. EMP003) — not editable',
     },
-    { name: 'oldEmployeeCode', label: 'Employee Code', type: 'text' },
+    { name: 'oldEmployeeCode', label: 'Emp ID (Biometric)', type: 'text' },
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: toOptions(opts.companies) },
     { name: 'unitId', label: 'Unit / Branch / Site', type: 'select', options: toOptions(opts.units) },
     { name: 'departmentId', label: 'Department', type: 'select', required: true, options: toOptions(opts.departments) },

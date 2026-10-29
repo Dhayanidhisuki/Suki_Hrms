@@ -17,6 +17,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
+import { empId } from '@/lib/employeeId';
 
 interface GoalKpi {
   id: number;
@@ -42,7 +43,7 @@ interface GoalSet {
   returnedToStage: string | null;
   returnRemark: string | null;
   cycle: { id: number; code: string; name: string };
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
+  employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   kras: GoalKra[];
 }
 
@@ -166,7 +167,7 @@ export default function TeamAssessmentPage() {
   };
 
   const columns: Column<GoalSet>[] = useMemo(() => [
-    { key: 'employee', label: 'Employee', render: (r) => r.employee ? `${r.employee.employeeCode} — ${r.employee.firstName} ${r.employee.lastName}` : '—' },
+    { key: 'employee', label: 'Employee', render: (r) => r.employee ? `${empId(r.employee)} —${r.employee.firstName} ${r.employee.lastName}` : '—' },
     { key: 'cycle', label: 'Cycle', render: (r) => r.cycle.code },
     { key: 'stage', label: 'Your Action', render: (r) => stageFor(r) === 'REVIEWER_ASSESSMENT' ? 'Reviewer rating' : stageFor(r) ? 'Manager rating' : 'Waiting on employee' },
     { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={ASSESSMENT_STATUS_TONE[r.status] ?? 'neutral'} dot>{ASSESSMENT_STATUS_LABEL[r.status] ?? r.status}</StatusBadge> },
@@ -180,7 +181,7 @@ export default function TeamAssessmentPage() {
 
       {opening ? (
         <SectionCard
-          title={opening.employee ? `${opening.employee.employeeCode} — ${opening.employee.firstName} ${opening.employee.lastName}` : 'Assessment'}
+          title={opening.employee ? `${empId(opening.employee)} —${opening.employee.firstName} ${opening.employee.lastName}` : 'Assessment'}
           description={`${opening.cycle.code} — ${opening.cycle.name}`}
           actions={<Button variant="ghost" onClick={() => setOpening(null)}>Back to list</Button>}
         >

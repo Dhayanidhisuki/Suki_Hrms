@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 const VIEWS = ['employee', 'headcount', 'cost'] as const;
@@ -108,7 +109,7 @@ export async function GET(request: NextRequest) {
       }));
     if (format === 'csv') {
       return csvResponse(`project-cost-employee-${month}.csv`,
-        ['Employee', 'Name', 'Department', 'Project', 'Category', 'Share %', 'Gross', 'Cost'],
+        [EMP_ID_LABEL, 'Name', 'Department', 'Project', 'Category', 'Share %', 'Gross', 'Cost'],
         rows.map((r) => [r.employeeCode, r.employeeName, r.department, r.project, r.category, r.percentage, r.gross.toFixed(2), r.cost.toFixed(2)]));
     }
     return NextResponse.json({ run: { id: run.id, year: run.year, month: run.month, status: run.status }, view, rows });

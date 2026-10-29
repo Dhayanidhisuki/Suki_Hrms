@@ -25,6 +25,7 @@ import {
 } from '@/components/ui';
 import { FNF_CLEARANCE_CODES } from '@/lib/fnf/types';
 import { displayName } from '@/lib/displayName';
+import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -32,6 +33,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 interface EmployeeOption {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
 }
@@ -39,7 +41,7 @@ interface EmployeeOption {
 interface SeparationRow {
   id: number;
   employeeId: number;
-  employee: { employeeCode: string; firstName: string; lastName: string };
+  employee: { employeeCode?: string; oldEmployeeCode: string | null; firstName: string; lastName: string };
   exitDate: string;
   exitType: string;
   exitReason: string | null;
@@ -214,7 +216,7 @@ export default function ExitFormPage() {
       render: (r) => (
         <span>
           <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{displayName(r.employee)}</span>
-          <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>({r.employee.employeeCode})</span>
+          <span className="ml-1 text-xs" style={{ color: 'var(--text-muted)' }}>({empId(r.employee)})</span>
         </span>
       ),
     },
@@ -294,7 +296,7 @@ export default function ExitFormPage() {
             <FieldLabel required>Employee</FieldLabel>
             <SearchableSelect
               value={employeeId}
-              options={eligibleEmployees.map((e) => ({ label: `${e.employeeCode} — ${displayName(e)}`, value: e.id }))}
+              options={eligibleEmployees.map((e) => ({ label: `${empId(e)} — ${displayName(e)}`, value: e.id }))}
               onChange={(v) => setEmployeeId(v === '' ? '' : Number(v))}
             />
           </label>
@@ -368,7 +370,7 @@ export default function ExitFormPage() {
           <span className="block space-y-2">
             <span className="block">
               <strong style={{ color: 'var(--text-primary)' }}>{selectedEmployee ? displayName(selectedEmployee) : '—'}</strong>
-              {selectedEmployee ? ` (${selectedEmployee.employeeCode})` : ''}
+              {selectedEmployee ? ` (${empId(selectedEmployee)})` : ''}
             </span>
             <span className="block">
               {exitTypeLabel} · Exit date {exitDate || '—'} · Last working day {approvedLastWorkingDay || '—'}

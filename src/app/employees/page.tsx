@@ -28,6 +28,7 @@ import {
 } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
+import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { displayName } from '@/lib/displayName';
 
@@ -270,14 +271,16 @@ function EmployeeListPageInner() {
   };
 
   const columns: Column<EmployeeListItem>[] = [
-    // Reference Code (the system-generated EMP001, EMP002, …) leads; the
-    // company's own Employee Code follows.
-    { key: 'employeeCode', label: 'Reference Code', className: 'font-medium', stickyWidth: 140, sortable: true },
+    // Emp ID (the company's biometric code) leads; the system-generated
+    // Reference ID (EMP001, EMP002, …) follows.
     {
       key: 'oldEmployeeCode',
-      label: 'Employee Code',
-      render: (row) => row.oldEmployeeCode ?? '—',
+      label: EMP_ID_LABEL,
+      className: 'font-medium',
+      stickyWidth: 120,
+      render: (row) => empId(row) || '—',
     },
+    { key: 'employeeCode', label: REFERENCE_ID_LABEL, sortable: true },
     {
       key: 'name',
       label: 'Name',

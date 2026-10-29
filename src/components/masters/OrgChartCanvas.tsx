@@ -18,10 +18,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Maximize2, Minus, Plus } from 'lucide-react';
 import { useToast } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 export interface OrgNode {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   firstName: string;
   lastName: string;
   designation: string | null;
@@ -363,7 +365,7 @@ export default function OrgChartCanvas({
                           {node.firstName} {node.lastName}
                         </p>
                         <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                          {node.designation ?? node.employeeCode}
+                          {node.designation ?? empId(node)}
                         </p>
                       </div>
                       {onNodeAction && (

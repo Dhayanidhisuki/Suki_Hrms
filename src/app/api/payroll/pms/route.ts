@@ -110,6 +110,7 @@ export async function GET(request: NextRequest) {
     if (search) {
       and.push({
         OR: [
+          { oldEmployeeCode: { contains: search } },
           { employeeCode: { contains: search } },
           { firstName: { contains: search } },
           { lastName: { contains: search } },

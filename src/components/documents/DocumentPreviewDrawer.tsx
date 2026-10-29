@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { downloadFile } from '@/lib/downloadUrl';
+import { empId } from '@/lib/employeeId';
 import { HR_MANAGER_ROLE_CODES } from '@/lib/platform/document/rules';
 import { BUSINESS_CATEGORY_LABELS, type DocumentBusinessCategory } from '@/lib/platform/document/categories';
 import { REJECTION_REASONS, STATUS_LABEL, STATUS_TONE, readApiError, type PlatformDocument } from './types';
@@ -109,7 +110,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
             <h2 className="mt-1 text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{doc.documentTypeName}</h2>
             <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
               {doc.documentRef} · v{doc.versionNo}
-              {doc.ownerEmployee ? ` · ${doc.ownerEmployee.employeeCode} ${doc.ownerEmployee.name}` : ''}
+              {doc.ownerEmployee ? ` · ${empId(doc.ownerEmployee)} ${doc.ownerEmployee.name}` : ''}
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-sm" style={{ color: 'var(--text-muted)' }}>Close</button>

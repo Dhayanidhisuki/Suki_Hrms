@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { DataTable, PageHeader, SectionCard, useToast, type Column } from '@/components/ui';
 import { displayName } from '@/lib/displayName';
+import { empId } from '@/lib/employeeId';
 
 interface ActivityItem {
   id: number;
@@ -18,7 +19,7 @@ interface ActivityItem {
   newValue: string | null;
   remarks: string | null;
   source: string | null;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string };
 }
 
 interface ApiResponse {
@@ -66,7 +67,7 @@ export default function EmployeeActivityPage() {
       label: 'Employee',
       render: (row) => (
         <Link href={`/employees/${row.employee.id}`} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-          {displayName(row.employee)} ({row.employee.employeeCode})
+          {displayName(row.employee)} ({empId(row.employee)})
         </Link>
       ),
     },

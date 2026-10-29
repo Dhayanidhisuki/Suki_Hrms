@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
     where.employee = {
       companyId: scope.companyId,
       OR: [
+        { oldEmployeeCode: { contains: q } },
         { employeeCode: { contains: q } },
         { firstName: { contains: q } },
         { lastName: { contains: q } },

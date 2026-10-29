@@ -11,6 +11,7 @@ import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, 
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface ComparisonRow {
@@ -83,7 +84,7 @@ export default function SalaryComparisonPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<ComparisonRow>[]>(() => [
-    { key: 'employeeCode', label: 'Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
     { key: 'employeeName', label: 'Employee' },
     { key: 'department', label: 'Department', render: (r) => r.department ?? '—' },
     { key: 'prevGross', label: 'Gross (Prev)', numeric: true, numericValue: (r) => r.prevGross, render: (r) => inr(r.prevGross) },

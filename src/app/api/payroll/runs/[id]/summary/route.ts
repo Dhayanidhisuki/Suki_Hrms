@@ -130,7 +130,7 @@ export async function GET(
       ...data,
     })),
     holdReasons: holdLines.map((l) => ({
-      employeeCode: l.employee.employeeCode || l.employee.oldEmployeeCode || '',
+      employeeCode: l.employee.oldEmployeeCode?.trim() || l.employee.employeeCode || '',
       name: `${l.employee.firstName} ${l.employee.lastName}`.trim(),
       holdReason: l.holdReason,
     })),

@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     const status = request.nextUrl.searchParams.get('status');
     const rows = await prisma.otConversionRequest.findMany({
       where: { employee: { companyId: scope.companyId }, ...(status ? { status } : {}) },
-      include: { employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } } },
+      include: { employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } } },
       orderBy: { createdAt: 'desc' },
       take: 300,
     });

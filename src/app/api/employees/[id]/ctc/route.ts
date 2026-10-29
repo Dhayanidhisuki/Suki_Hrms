@@ -92,7 +92,7 @@ export async function GET(
     'Annexure - I  CTC Break Up',
     `Financial Year - ${fy} to ${fy + 1}`,
     `"Name:","${(employee ? `${employee.firstName} ${employee.lastName}`.trim() : '')}"`,
-    `"Emp.Code","${employee?.oldEmployeeCode ?? employee?.employeeCode ?? ''}"`,
+    `"Emp ID","${employee?.oldEmployeeCode ?? employee?.employeeCode ?? ''}"`,
     `"Designation:","${employee?.jobInfos[0]?.designation?.name ?? ''}","","","D.O.J","${employee?.jobInfos[0]?.joinDate ? fmtD(employee.jobInfos[0].joinDate) : ''}"`,
     `"Department:","${employee?.jobInfos[0]?.department?.name ?? ''}"`,
     `Effective From,"${fmtD(ctc.effectiveFrom)}"${ctc.effectiveTo ? `,"","Effective To","${fmtD(ctc.effectiveTo)}"` : ''}`,

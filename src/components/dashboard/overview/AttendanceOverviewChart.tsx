@@ -29,6 +29,7 @@ import {
 import { BAR_ANIMATION, BAR_ANIMATION_STAGGER } from '@/components/ui/BarChartEffects';
 import { OverlayModal } from '@/components/ui/OverlayModal';
 import { useAccent } from '@/components/ui/ReportCharts';
+import { empId } from '@/lib/employeeId';
 import type {
   AttendanceDimension,
   AttendanceGranularity,
@@ -280,7 +281,7 @@ function regCell(status: string, lateMinutes: number | null): RegCell {
 interface DailyApiRow {
   status: string;
   lateMinutes: number | null;
-  employee?: { employeeCode: string; firstName: string; lastName: string | null } | null;
+  employee?: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string | null } | null;
 }
 
 /** One row of the employee-wise view — the period series' shape plus the full name. */
@@ -711,7 +712,7 @@ export function AttendanceOverviewChart({
         const empMap = new Map<string, RegRow>();
         dayRows.forEach((rows, dayIdx) => {
           for (const r of rows) {
-            const code = r.employee?.employeeCode ?? '';
+            const code = empId(r.employee);
             const full = [r.employee?.firstName, r.employee?.lastName].filter(Boolean).join(' ');
             const name = code && full ? `${code} · ${full}` : code || full || 'Unknown';
             let row = empMap.get(name);

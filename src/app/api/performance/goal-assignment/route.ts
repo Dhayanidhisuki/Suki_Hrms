@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
 
     const employees = await prisma.employee.findMany({
       where: { id: { in: sets.map((s) => s.employeeId) } },
-      select: { id: true, employeeCode: true, firstName: true, lastName: true },
+      select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
     });
     const byEmp = new Map(employees.map((e) => [e.id, e]));
 

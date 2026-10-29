@@ -15,12 +15,14 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
+import { empId } from '@/lib/employeeId';
 import { CheckCircle2, Gift, Hourglass, XCircle } from 'lucide-react';
 
 interface Row {
   id: number;
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   employeeName: string;
   department: string | null;
   employeeType: string | null;
@@ -134,7 +136,7 @@ export default function BenefitRequestApprovalPage() {
         <div className="leading-tight">
           <div className="font-medium" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</div>
           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {r.employeeCode}
+            {empId(r)}
             {r.department ? ` · ${r.department}` : ''}
             {r.employeeType ? ` · ${r.employeeType}` : ''}
           </div>
@@ -231,7 +233,7 @@ export default function BenefitRequestApprovalPage() {
         title="Approve benefit request"
         message={
           approveRow
-            ? `Enrol ${approveRow.employeeName} (${approveRow.employeeCode}) in ${approveRow.name} at ${rateLabel(approveRow)}? The component shows on their My Benefits page immediately and payroll will apply it from the next run.`
+            ? `Enrol ${approveRow.employeeName} (${empId(approveRow)}) in ${approveRow.name} at ${rateLabel(approveRow)}? The component shows on their My Benefits page immediately and payroll will apply it from the next run.`
             : ''
         }
         confirmLabel="Approve & enrol"

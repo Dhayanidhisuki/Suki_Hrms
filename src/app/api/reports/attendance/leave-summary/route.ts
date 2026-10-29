@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { generateReportTablePdf } from '@/lib/reportTablePdf';
@@ -47,6 +48,7 @@ export async function GET(request: NextRequest) {
         select: {
           id: true,
           employeeCode: true,
+          oldEmployeeCode: true,
           firstName: true,
           lastName: true,
           jobInfos: {
@@ -71,7 +73,7 @@ export async function GET(request: NextRequest) {
       leaveMaster: { isActive: true, deletedAt: null },
     },
     include: {
-      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+      employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       leaveMaster: { select: { code: true, name: true } },
     },
   });
@@ -80,6 +82,7 @@ export async function GET(request: NextRequest) {
   const appRows = applications.map((a) => ({
     id: a.id,
     employeeCode: a.employee.employeeCode,
+    oldEmployeeCode: a.employee.oldEmployeeCode,
     employeeName: `${a.employee.firstName} ${a.employee.lastName ?? ''}`.trim(),
     department: a.employee.jobInfos[0]?.department?.name ?? '—',
     leaveTypeCode: a.leaveMaster.code,
@@ -100,6 +103,7 @@ export async function GET(request: NextRequest) {
   // ── Build balance rows ──
   const balanceRows = balances.map((b) => ({
     employeeCode: b.employee.employeeCode,
+    oldEmployeeCode: b.employee.oldEmployeeCode,
     employeeName: `${b.employee.firstName} ${b.employee.lastName ?? ''}`.trim(),
     leaveTypeCode: b.leaveMaster.code,
     leaveTypeName: b.leaveMaster.name,
@@ -149,7 +153,7 @@ export async function GET(request: NextRequest) {
       subtitle: `For the month of ${MONTH_NAMES[month]} ${year}`,
       columns: [
         { label: 'Sl No', width: 30, value: (_r, i) => String(i + 1) },
-        { label: 'Emp Code', width: 58, value: (r) => r.employeeCode },
+        { label: EMP_ID_LABEL, width: 58, value: (r) => empId(r) },
         { label: 'Employee Name', width: 118, value: (r) => r.employeeName },
         { label: 'Department', width: 95, value: (r) => r.department },
         { label: 'Leave Type', width: 95, value: (r) => r.leaveTypeName },
@@ -178,12 +182,12 @@ export async function GET(request: NextRequest) {
 
   if (format === 'csv') {
     const headers = [
-      'Employee Code', 'Employee Name', 'Department', 'Leave Type',
+      EMP_ID_LABEL, 'Employee Name', 'Department', 'Leave Type',
       'From Date', 'To Date', 'Number of Days', 'Half Day',
       'Status', 'Reason', 'Applied At', 'Approved At',
     ];
     const csvRows = appRows.map((a) => [
-      a.employeeCode, a.employeeName, a.department, a.leaveTypeName,
+      empId(a), a.employeeName, a.department, a.leaveTypeName,
       a.fromDate, a.toDate, a.numberOfDays.toFixed(2), a.isHalfDay ? 'Yes' : 'No',
       a.status, a.reason ?? '', a.appliedAt, a.approvedAt ?? '',
     ]);

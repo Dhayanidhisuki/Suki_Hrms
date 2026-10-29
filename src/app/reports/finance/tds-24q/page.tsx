@@ -11,6 +11,7 @@ import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Sp
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 
 interface Row {
@@ -71,7 +72,7 @@ export default function Tds24qPage() {
   const tableFilters = useTableFilters(rows, filterDefs);
 
   const columns = useMemo<Column<Row>[]>(() => [
-    { key: 'employeeCode', label: 'Emp. Code', render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortable: true },
     { key: 'employeeName', label: 'Employee' },
     { key: 'pan', label: 'PAN', render: (r) => <span className="font-mono text-xs">{r.pan || '—'}</span> },
     { key: 'Q1', label: 'Gross Q1', numeric: true, numericValue: (r) => r.Q1, render: (r) => inr(r.Q1) },

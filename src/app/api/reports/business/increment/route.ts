@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 
@@ -123,7 +124,7 @@ export async function GET(request: NextRequest) {
   if (format === 'csv') {
     const out: string[] = [
       `Increment Report for the period of ${period}`,
-      ['Sl no', 'Emp code', 'Name', 'DOJ', 'Department', 'Designation',
+      ['Sl no', EMP_ID_LABEL, 'Name', 'DOJ', 'Department', 'Designation',
         ...headOrder.map((h) => `Old ${h}`), 'Old Gross', 'Effective from',
         ...headOrder.map((h) => `New ${h}`), 'New Gross', 'Difference'].join(','),
     ];

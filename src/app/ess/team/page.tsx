@@ -12,6 +12,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { handleExport } from '@/lib/export-utils';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import LeaveTypeKpiCard, { leaveCardColor } from '@/components/ess/LeaveTypeKpiCard';
 
@@ -110,7 +111,7 @@ export default function MyTeamPage() {
   const exportRows = () =>
     f.filtered.map((m) => {
       const row: Record<string, unknown> = {
-        'Employee Code': m.employeeCode ?? '',
+        [EMP_ID_LABEL]: m.employeeCode ?? '',
         'Employee Name': m.name,
         Designation: m.designation ?? '',
         Department: m.department ?? '',

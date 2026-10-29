@@ -25,6 +25,7 @@ import {
   vehicleLabel,
   type PetrolClaim,
 } from './petrolClaimShared';
+import { empId } from '@/lib/employeeId';
 
 const getClaimStatus = (c: PetrolClaim) => c.status;
 const CLAIM_PILL_TONES = { PENDING: 'warning', APPROVED: 'success', PARTIAL: 'default', REJECTED: 'danger' } as const;
@@ -164,7 +165,7 @@ export default function PetrolClaimsQueue({ title = 'Petrol Claims', onChanged }
                         </td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                           {c.employeeName}
-                          <span className="ml-1.5 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{c.employeeCode}</span>
+                          <span className="ml-1.5 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{empId(c)}</span>
                         </td>
                         <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>
                           <div>{claimRangeLabel(c)}</div>

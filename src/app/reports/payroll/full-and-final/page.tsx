@@ -19,6 +19,7 @@ import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts'
 import { ReportShareBar } from '@/components/ui/ReportRanked';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { EMP_ID_LABEL } from '@/lib/employeeId';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -131,7 +132,7 @@ export default function FullAndFinalRegisterPage() {
     if (shownRows.length === 0) return;
     const sheet = shownRows.map((r) => ({
       'Settlement ID': r.settlementId,
-      'Employee Code': r.employeeCode,
+      [EMP_ID_LABEL]: r.employeeCode,
       'Employee Name': r.employeeName,
       Designation: r.designation ?? '',
       Department: r.department ?? '',

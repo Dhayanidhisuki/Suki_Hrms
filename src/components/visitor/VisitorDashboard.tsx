@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Button, CardSkeleton, EmptyState, KPICard, SectionCard, StatusBadge } from '@/components/ui';
 import { fetchCurrentUser, type CurrentUser } from '@/lib/currentUser';
+import { empId } from '@/lib/employeeId';
 
 interface InsideVisitor {
   gateName?: string | null;
@@ -71,6 +72,7 @@ interface Profile {
   firstName: string;
   lastName: string | null;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   designation: string | null;
   department: string | null;
   companyName: string | null;
@@ -96,6 +98,7 @@ function ProfileHero({ me, profile, now, scopeGate }: { me: CurrentUser | null; 
   const name = profile ? [profile.firstName, profile.lastName].filter(Boolean).join(' ') : me?.employeeName ?? me?.email ?? '';
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || 'S';
   const meta = [profile?.designation, profile?.department].filter(Boolean).join(' · ');
+  const code = (profile && empId(profile)) || me?.employeeCode;
   // The Security login is one shared ID that every third-party guard uses at
   // every gate — it isn't a person, so it gets a gate console header rather
   // than a profile card, and no ESS link.
@@ -172,9 +175,9 @@ function ProfileHero({ me, profile, now, scopeGate }: { me: CurrentUser | null; 
           <h1 className="truncate text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{name || 'Security'}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
             {meta && <span>{meta}</span>}
-            {(profile?.employeeCode ?? me?.employeeCode) && (
+            {code && (
               <span className="rounded-md px-1.5 py-0.5 font-mono text-[11px]" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                {profile?.employeeCode ?? me?.employeeCode}
+                {code}
               </span>
             )}
             {(profile?.companyName ?? me?.companyName) && <span>{profile?.companyName ?? me?.companyName}</span>}

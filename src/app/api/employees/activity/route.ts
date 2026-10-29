@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       take: limit,
       orderBy: { activityAt: 'desc' },
       include: {
-        employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
       },
     }),
     prisma.employeeActivity.count({ where }),

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { formatDate } from '@/lib/format-date';
+import { empId } from '@/lib/employeeId';
 import {
   BUSINESS_CATEGORY_LABELS,
   DOCUMENT_BUSINESS_CATEGORIES,
@@ -115,7 +116,7 @@ export default function DocumentRepositoryPage({
         render: (r) =>
           r.ownerEmployee ? (
             <Link href={`/employees/${r.ownerEmployee.id}?tab=documents`} className="hover:underline" style={{ color: 'var(--primary)' }}>
-              {r.ownerEmployee.employeeCode}
+              {empId(r.ownerEmployee)}
               <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.ownerEmployee.name}</span>
             </Link>
           ) : (

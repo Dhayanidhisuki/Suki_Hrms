@@ -31,6 +31,7 @@ import {
 import { OverlayModal } from '@/components/ui/OverlayModal';
 import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
 import { StatusBadge, statusTone, toneColors } from '@/components/ui';
+import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { Panel, PanelEmpty, Row } from './Panel';
 import { DashboardStatCard } from './DashboardStatCard';
 import { AttendanceOverviewChart } from './AttendanceOverviewChart';
@@ -56,7 +57,7 @@ type OverviewPayload = Omit<OverviewData, 'attendanceToday' | 'salaryCost' | 'st
     openingHeadcount?: number;
     closingHeadcount?: number;
     averageHeadcount?: number;
-    exits?: Array<{ employeeId: number; employeeCode: string; name: string; department: string; exitDate: string }>;
+    exits?: Array<{ employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string; exitDate: string }>;
   };
   leaveToday?: LeaveTodayRow[];
 };
@@ -64,6 +65,7 @@ type OverviewPayload = Omit<OverviewData, 'attendanceToday' | 'salaryCost' | 'st
 interface LeaveTodayRow {
   employeeId: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   name: string;
   department: string;
   leaveType: string;
@@ -342,7 +344,7 @@ function OverviewDashboardInner() {
 
   const openHeadcount = () => {
     type Emp = {
-      id: number; employeeCode: string; firstName: string; lastName: string | null; status?: string; isActive?: boolean;
+      id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string | null; status?: string; isActive?: boolean;
       jobInfos?: Array<{ department?: { name: string } | null; designation?: { name: string } | null; unit?: { name: string } | null }>;
     };
     const linkQ = orgParams();
@@ -355,7 +357,7 @@ function OverviewDashboardInner() {
       fullPageLabel: 'Open Employees',
     };
     const columns = [
-      { label: 'Emp Code', value: (e: Emp) => e.employeeCode },
+      { label: EMP_ID_LABEL, value: (e: Emp) => empId(e) },
       { label: 'Employee', value: (e: Emp) => empName(e) },
       { label: 'Department', value: (e: Emp) => e.jobInfos?.[0]?.department?.name ?? '—' },
       { label: 'Designation', value: (e: Emp) => e.jobInfos?.[0]?.designation?.name ?? '—' },
@@ -380,7 +382,7 @@ function OverviewDashboardInner() {
   const openPunchedIn = () => {
     type Row = {
       employeeId: number; status: string; inTime: string | null; outTime: string | null; lateMinutes: number | null;
-      employee?: { employeeCode: string; firstName: string; lastName: string | null } | null;
+      employee?: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string | null } | null;
     };
     const q = orgParams('onlyEmployeeId');
     q.set('date', todayIso);
@@ -396,7 +398,7 @@ function OverviewDashboardInner() {
       emptyMessage: 'Nobody matching the filters has punched in today.',
     };
     const columns = [
-      { label: 'Emp Code', value: (r: Row) => r.employee?.employeeCode ?? '—' },
+      { label: EMP_ID_LABEL, value: (r: Row) => (r.employee ? empId(r.employee) : '—') },
       { label: 'Employee', value: (r: Row) => (r.employee ? empName(r.employee) : '—') },
       { label: 'In', value: (r: Row) => time(r.inTime) },
       { label: 'Out', value: (r: Row) => time(r.outTime) },
@@ -419,7 +421,7 @@ function OverviewDashboardInner() {
       subtitle: `Approved leave covering ${todayIso}`,
       rows: leaveToday,
       columns: [
-        { label: 'Emp Code', value: (l: LeaveTodayRow) => l.employeeCode },
+        { label: EMP_ID_LABEL, value: (l: LeaveTodayRow) => empId(l) },
         { label: 'Employee', value: (l: LeaveTodayRow) => l.name },
         { label: 'Department', value: (l: LeaveTodayRow) => l.department },
         { label: 'Leave Type', value: (l: LeaveTodayRow) => `${l.leaveType}${l.halfDay ? ' (½ day)' : ''}` },
@@ -488,7 +490,7 @@ function OverviewDashboardInner() {
       subtitle: `${attrition.totalExits12m} exit${attrition.totalExits12m === 1 ? '' : 's'} in the selected dates${hasAttrition ? ` · ${attrition.rate}% of avg headcount` : ''}`,
       rows: attrition.exits ?? [],
       columns: [
-        { label: 'Emp Code', value: (r: Row) => r.employeeCode },
+        { label: EMP_ID_LABEL, value: (r: Row) => empId(r) },
         { label: 'Employee', value: (r: Row) => r.name },
         { label: 'Department', value: (r: Row) => r.department },
         { label: 'Exit Date', value: (r: Row) => r.exitDate },

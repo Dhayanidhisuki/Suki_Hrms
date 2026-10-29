@@ -14,6 +14,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendanceCalc';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { empId } from '@/lib/employeeId';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -32,6 +33,7 @@ const PUNCH_DERIVED_STATUSES = new Set(['Present', 'HalfDay', 'Absent', 'Missing
 interface EmployeeOption {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   firstName: string;
   lastName: string;
 }
@@ -66,7 +68,7 @@ interface AttendanceRow {
   remarks: string | null;
   inSource: string | null;
   outSource: string | null;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string };
+  employee: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string };
   shiftMaster: { id: number; code: string; name: string; startTime: string; endTime: string; graceMinutes: number } | null;
 }
 
@@ -508,7 +510,7 @@ export default function DailyAttendancePage() {
   const needsOutPunch = useCallback((r: AttendanceRow) => !!r.inTime && !r.outTime && !isAtWork(r), [isAtWork]);
 
   const employeeOptions = employees.map((e) => ({
-    label: `${e.employeeCode} — ${e.firstName} ${e.lastName}`,
+    label: `${empId(e)} — ${e.firstName} ${e.lastName}`,
     value: e.id,
   }));
 
@@ -718,7 +720,7 @@ export default function DailyAttendancePage() {
     return records.filter(
       (r) =>
         (!statusFilter || (statusFilter === '__missingOut' ? needsOutPunch(r) : r.status === statusFilter)) &&
-        (!q || fullName(r.employee).toLowerCase().includes(q) || r.employee.employeeCode.toLowerCase().includes(q))
+        (!q || fullName(r.employee).toLowerCase().includes(q) || r.employee.employeeCode.toLowerCase().includes(q) || (r.employee.oldEmployeeCode ?? '').toLowerCase().includes(q))
     );
   }, [records, statusFilter, search, needsOutPunch]);
 
@@ -820,7 +822,7 @@ export default function DailyAttendancePage() {
         }).then(async (res) => {
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            throw new Error(`${row.employee.employeeCode} — ${err.error ?? 'failed'}`);
+            throw new Error(`${empId(row.employee)} — ${err.error ?? 'failed'}`);
           }
         })
       )
@@ -914,7 +916,7 @@ export default function DailyAttendancePage() {
             <span className="block truncate font-medium capitalize" style={{ color: 'var(--text-primary)' }}>
               {fullName(r.employee).toLowerCase()}
             </span>
-            <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.employee.employeeCode}</span>
+            <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{empId(r.employee)}</span>
           </span>
         </div>
       ),
@@ -1033,7 +1035,7 @@ export default function DailyAttendancePage() {
     const row = records.find((r) => r.employeeId === emp && r.date.slice(0, 10) === date);
     if (!row) return;
     deepLinkEmployeeRef.current = null;
-    setSearch(row.employee.employeeCode);
+    setSearch(empId(row.employee));
     handleEdit(row);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot per deep link
   }, [records, loading, date]);
@@ -1371,7 +1373,7 @@ export default function DailyAttendancePage() {
         open={whyRow !== null}
         onClose={() => { setWhyRow(null); setWhyResult(null); }}
         title={whyRow ? `Why ${STATUS_LABELS[whyRow.status] ?? whyRow.status}?` : ''}
-        subtitle={whyRow ? `${whyRow.employee.employeeCode} — ${whyRow.employee.firstName} ${whyRow.employee.lastName} · ${isoDateLabel(whyRow.date)}` : undefined}
+        subtitle={whyRow ? `${empId(whyRow.employee)} — ${whyRow.employee.firstName} ${whyRow.employee.lastName} · ${isoDateLabel(whyRow.date)}` : undefined}
         size="md"
       >
         {whyLoading || !whyResult ? (
@@ -1460,7 +1462,7 @@ export default function DailyAttendancePage() {
         open={photoRow !== null}
         onClose={() => { setPhotoRow(null); setPhotoResult(null); }}
         title="HRMS punch — camera check"
-        subtitle={photoRow ? `${photoRow.employee.employeeCode} — ${photoRow.employee.firstName} ${photoRow.employee.lastName} · ${isoDateLabel(photoRow.date)}` : undefined}
+        subtitle={photoRow ? `${empId(photoRow.employee)} — ${photoRow.employee.firstName} ${photoRow.employee.lastName} · ${isoDateLabel(photoRow.date)}` : undefined}
         size="md"
       >
         {photoLoading || !photoResult ? (
@@ -1502,7 +1504,7 @@ export default function DailyAttendancePage() {
           <div className="max-h-40 overflow-y-auto rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
             {selectedRows.map((r) => (
               <div key={r.id} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
-                <span style={{ color: 'var(--text-primary)' }}>{r.employee.employeeCode} — {r.employee.firstName} {r.employee.lastName}</span>
+                <span style={{ color: 'var(--text-primary)' }}>{empId(r.employee)} — {r.employee.firstName} {r.employee.lastName}</span>
                 <span style={{ color: 'var(--text-secondary)' }}>{STATUS_LABELS[r.status] ?? r.status} → {STATUS_LABELS[bulkStatus] ?? bulkStatus}</span>
               </div>
             ))}

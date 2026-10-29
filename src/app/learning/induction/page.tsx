@@ -7,6 +7,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
+import { empId } from '@/lib/employeeId';
 
 interface Program {
   id: number;
@@ -29,7 +30,7 @@ interface Assignment {
   program?: { name: string; durationDays: number | null };
 }
 
-interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string }
+interface Employee { id: number; firstName: string; lastName: string | null; employeeCode: string; oldEmployeeCode: string | null }
 interface Department { id: number; name: string }
 interface Designation { id: number; name: string }
 
@@ -74,7 +75,7 @@ export default function InductionPage() {
   const [assignModal, setAssignModal] = useState(false);
   const [assignValues, setAssignValues] = useState<Record<string, string | number | boolean | undefined>>({});
 
-  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${e.employeeCode})`.trim();
+  const empLabel = (e: Employee) => `${e.firstName} ${e.lastName ?? ''} (${empId(e)})`.trim();
   const empName = (id: number) => { const e = employees.find((x) => x.id === id); return e ? empLabel(e) : `#${id}`; };
   const deptName = (id: number | null) => departments.find((d) => d.id === id)?.name ?? 'All';
   const desigName = (id: number | null) => designations.find((d) => d.id === id)?.name ?? 'All';

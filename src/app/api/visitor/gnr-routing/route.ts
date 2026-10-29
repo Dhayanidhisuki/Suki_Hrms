@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { checkVisitorPermission } from '@/lib/rbac-visitor';
 import { getCompanyId } from '@/lib/companyScope';
 import { z } from 'zod';
+import { empId } from '@/lib/employeeId';
 
 /**
  * GET/POST /api/visitor/gnr-routing — BRD §5: who gets notified when a GNR
@@ -27,9 +28,9 @@ export async function GET(request: NextRequest) {
   const empIds = [...new Set(data.map((r) => r.notifyEmpId))];
   const emps = await prisma.employee.findMany({
     where: { id: { in: empIds } },
-    select: { id: true, firstName: true, lastName: true, employeeCode: true },
+    select: { id: true, firstName: true, lastName: true, employeeCode: true, oldEmployeeCode: true },
   });
-  const empName = new Map(emps.map((e) => [e.id, `${e.firstName} ${e.lastName} (${e.employeeCode})`]));
+  const empName = new Map(emps.map((e) => [e.id, `${e.firstName} ${e.lastName} (${empId(e)})`]));
   return NextResponse.json({ data: data.map((r) => ({ ...r, notifyName: empName.get(r.notifyEmpId) ?? `#${r.notifyEmpId}` })) });
 }
 

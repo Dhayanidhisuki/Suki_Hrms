@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { STATE_OPTIONS, districtOptions, districtsOf } from '@/lib/indiaRegions';
+import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
 
 interface ContactDetails {
   permanentAddressLine1: string;
@@ -39,6 +40,7 @@ interface EmergencyContact {
 interface Profile {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   profilePhotoPath: string | null;
   firstName: string;
   middleName: string | null;
@@ -252,7 +254,7 @@ export default function EssProfilePage() {
                   </StatusBadge>
                 </div>
                 <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-                  {profile.employeeCode}
+                  {empId(profile)}
                   {profile.designation ? ` · ${profile.designation}` : ''}
                   {profile.department ? ` · ${profile.department}` : ''}
                 </p>
@@ -262,7 +264,8 @@ export default function EssProfilePage() {
 
           <SectionCard title="Basic Details">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Field label="Employee Code" value={profile.employeeCode} />
+              <Field label={EMP_ID_LABEL} value={empId(profile)} />
+              <Field label={REFERENCE_ID_LABEL} value={profile.employeeCode} />
               <Field label="Name" value={[profile.firstName, profile.lastName].filter(Boolean).join(' ')} />
               <Field label="Father's Name" value={profile.fatherName} />
               <Field label="Status" value={profile.status} />

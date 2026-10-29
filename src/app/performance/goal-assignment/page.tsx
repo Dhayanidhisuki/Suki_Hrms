@@ -20,11 +20,13 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
+import { empId } from '@/lib/employeeId';
 
 interface Cycle { id: number; code: string; name: string; status: string; startDate: string; endDate: string }
 interface Employee {
   id: number;
   employeeCode: string;
+  oldEmployeeCode: string | null;
   firstName: string;
   lastName: string;
   jobInfos?: Array<{ department?: { id: number; name: string } | null; designation?: { id: number; name: string } | null }>;
@@ -55,7 +57,7 @@ interface AssignmentRow {
   createdAt: string;
   submittedAt: string | null;
   employeeRemark: string | null;
-  employee: { id: number; employeeCode: string; firstName: string; lastName: string } | null;
+  employee: { id: number; employeeCode: string; oldEmployeeCode: string | null; firstName: string; lastName: string } | null;
   cycle: { id: number; code: string; name: string; status: string };
   template: { id: number; code: string; name: string } | null;
   _count: { kras: number };
@@ -100,7 +102,7 @@ const IN_ASSESSMENT = new Set(['SELF_ASSESSMENT', 'MANAGER_ASSESSMENT', 'REVIEWE
 const getAssignmentStatus = (r: AssignmentRow) => (IN_ASSESSMENT.has(r.status) ? 'IN_ASSESSMENT' : r.status);
 
 const fullName = (e: AssignmentRow['employee'] | Employee | null) =>
-  e ? `${e.employeeCode} — ${e.firstName} ${e.lastName}` : 'Unknown employee';
+  e ? `${empId(e)} — ${e.firstName} ${e.lastName}` : 'Unknown employee';
 
 export default function GoalAssignmentPage() {
   const [cycles, setCycles] = useState<Cycle[]>([]);
@@ -203,7 +205,7 @@ export default function GoalAssignmentPage() {
       if (wizDept && job?.department?.id !== Number(wizDept)) return false;
       if (wizDesig && job?.designation?.id !== Number(wizDesig)) return false;
       if (!q) return true;
-      return `${emp.employeeCode} ${emp.firstName} ${emp.lastName}`.toLowerCase().includes(q);
+      return `${emp.employeeCode} ${emp.oldEmployeeCode ?? ''} ${emp.firstName} ${emp.lastName}`.toLowerCase().includes(q);
     });
   }, [employees, assignedIds, wizDept, wizDesig, wizSearch]);
 

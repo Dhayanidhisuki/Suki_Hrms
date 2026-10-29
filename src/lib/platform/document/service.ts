@@ -68,7 +68,7 @@ export type PlatformDocumentView = {
   uploadMode: string;
   ownerEntityType: string;
   ownerEntityId: number;
-  ownerEmployee: { id: number; employeeCode: string; name: string } | null;
+  ownerEmployee: { id: number; employeeCode: string; oldEmployeeCode: string | null; name: string } | null;
   documentRef: string;
   versionNo: number;
   supersedesDocumentId: number | null;
@@ -272,10 +272,10 @@ async function resolveOwnerEmployee(
   if (ownerEntityType !== 'EMPLOYEE') return null;
   const e = await prisma.employee.findFirst({
     where: { id: ownerEntityId, companyId },
-    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
   });
   if (!e) return null;
-  return { id: e.id, employeeCode: e.employeeCode, name: `${e.firstName} ${e.lastName}`.trim() };
+  return { id: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, name: `${e.firstName} ${e.lastName}`.trim() };
 }
 
 async function resolveOwnerEmployees(
@@ -286,10 +286,10 @@ async function resolveOwnerEmployees(
   if (ids.length === 0) return new Map();
   const emps = await prisma.employee.findMany({
     where: { companyId, id: { in: ids } },
-    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true },
   });
   return new Map(
-    emps.map((e) => [e.id, { id: e.id, employeeCode: e.employeeCode, name: `${e.firstName} ${e.lastName}`.trim() }]),
+    emps.map((e) => [e.id, { id: e.id, employeeCode: e.employeeCode, oldEmployeeCode: e.oldEmployeeCode, name: `${e.firstName} ${e.lastName}`.trim() }]),
   );
 }
 

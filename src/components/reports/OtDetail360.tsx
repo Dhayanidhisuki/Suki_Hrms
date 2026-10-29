@@ -13,6 +13,7 @@
 
 import { useMemo, useState } from 'react';
 import { KPICard, KPIGrid, SectionCard } from '@/components/ui';
+import { empId } from '@/lib/employeeId';
 
 export interface OtDay {
   id: number;
@@ -37,6 +38,7 @@ export interface OtDay {
 export interface OtPerson {
   id: number;
   employeeCode: string;
+  oldEmployeeCode?: string | null;
   employeeName: string;
   department: string;
   overtimeAllowed: boolean;
@@ -245,7 +247,7 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
                   <option value="ALL">All team members</option>
                   {team.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.employeeName} · {r.employeeCode}{r.overtimeAllowed ? '' : ' · not eligible for OT'}
+                      {r.employeeName} · {empId(r)}{r.overtimeAllowed ? '' : ' · not eligible for OT'}
                     </option>
                   ))}
                 </select>
@@ -272,7 +274,7 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
       {selected && totals ? (
         <>
           <KPIGrid columns={4}>
-            <KPICard label="OT days" value={String(totals.days)} subtitle={`${selected.employeeCode} · ${selected.employeeName}`} />
+            <KPICard label="OT days" value={String(totals.days)} subtitle={`${empId(selected)} · ${selected.employeeName}`} />
             <KPICard label="OT Raw" value={fmtMin(totals.raw)} subtitle={`${totals.raw} min worked`} />
             <KPICard label="Approved OT Pay" value={fmtMin(totals.pay)} subtitle="Goes to payroll" tone="success" />
             <KPICard label="On hold / declined" value={`${totals.hold} / ${totals.declined}`} subtitle="Hold · Declined days" tone="warning" />
@@ -322,7 +324,7 @@ export default function OtDetail360({ rows, viewer, periodLabel }: { rows: OtPer
                     >
                       <td className="px-3 py-2.5">
                         <span className="font-medium" style={{ color: 'var(--primary)' }}>{s.person.employeeName}</span>
-                        <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>{s.person.employeeCode}{s.person.id === own?.id ? ' · me' : ''}</span>
+                        <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>{empId(s.person)}{s.person.id === own?.id ? ' · me' : ''}</span>
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{s.days}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{fmtMin(s.raw)}</td>

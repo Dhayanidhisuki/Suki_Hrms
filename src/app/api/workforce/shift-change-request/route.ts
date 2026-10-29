@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     const data = await prisma.shiftChangeRequest.findMany({
       where: { employeeId: ownEmployeeId },
       include: {
-        employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+        employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
         currentShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
         requestedShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
       },
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
     const data = await prisma.shiftChangeRequest.findMany({
       where: { status: 'pending', employee: { companyId: scope.companyId } },
       include: {
-        employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
+        employee: { select: { id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true, reportingManagerId: true } },
         currentShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
         requestedShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
       },
@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
     const data = await prisma.shiftChangeRequest.findMany({
       where: { employee: { companyId: scope.companyId } },
       include: {
-        employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+        employee: { select: { employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true } },
         currentShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
         requestedShiftMaster: { select: { code: true, name: true, startTime: true, endTime: true } },
       },

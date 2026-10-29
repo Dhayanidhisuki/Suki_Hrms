@@ -15,6 +15,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import { empId } from '@/lib/employeeId';
 
 interface DayRecord {
   id: number;
@@ -506,7 +507,7 @@ export default function MonthlyAttendancePage() {
         }).then(async (res) => {
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            throw new Error(`${r.emp.employeeCode} — ${err.error ?? 'failed'}`);
+            throw new Error(`${empId(r.emp)} — ${err.error ?? 'failed'}`);
           }
         })
       )
@@ -933,8 +934,7 @@ export default function MonthlyAttendancePage() {
                               {emp.name.toLowerCase()}
                             </Link>
                             <span className="block max-w-[170px] truncate text-xs" style={{ color: 'var(--text-muted)' }}>
-                              {emp.employeeCode}
-                              {emp.oldEmployeeCode ? ` · ${emp.oldEmployeeCode}` : ''}
+                              {empId(emp)}
                               {emp.department ? ` · ${emp.department}` : ''}
                             </span>
                             {flag && (
