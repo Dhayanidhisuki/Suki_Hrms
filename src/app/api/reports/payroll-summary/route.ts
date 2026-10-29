@@ -12,6 +12,11 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { employeeOrgWhere, hasOrgFilter, parseOrgFilter } from '@/lib/dashboardOrgFilter';
 
+// Paid lines: OK, plus PROCESSED (set by Auto Payroll) and PAID — the same
+// rule as the other payroll reports. Counting only OK showed ₹0 for a run
+// whose lines Auto Payroll had already processed.
+const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
+
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'payroll.processing.view');
   if (permErr) return permErr;
@@ -47,7 +52,7 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  const okLines = lines.filter((l) => l.status === 'OK');
+  const okLines = lines.filter((l) => PAYABLE.includes(l.status));
   const holdLines = lines.filter((l) => l.status === 'HOLD');
 
   const totals = okLines.reduce(

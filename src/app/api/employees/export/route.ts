@@ -14,7 +14,6 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -147,11 +146,10 @@ export async function GET(request: NextRequest) {
     unitId && `Unit #${unitId}`,
   ].filter((f): f is string => Boolean(f));
 
-  const wb = buildEmployeeExportWorkbook(rows, { generatedAt: new Date(), filters, kycFull });
-  const buffer: Buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const buffer = await buildEmployeeExportWorkbook(rows, { generatedAt: new Date(), filters, kycFull });
   const filename = `employee-master-${new Date().toISOString().slice(0, 10)}.xlsx`;
 
-  return new NextResponse(new Uint8Array(buffer), {
+  return new NextResponse(buffer, {
     status: 200,
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -34,11 +34,41 @@ interface MonthSlice {
   label: string;
   run: RunRow;
   report: PayrollSummaryReport & { totals: Totals };
+  /** Days of this run's month inside the range, when that's only part of it (amounts are pro-rata). */
+  partial?: { days: number; of: number };
 }
 
 const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** At most this many run months are summarised (newest kept). */
 const MAX_MONTHS = 12;
+
+/**
+ * A run covers a whole month, so a range that takes only part of it (a day,
+ * a week, 01–15 Sep) gets the run pro-rata: days of the month inside the
+ * range ÷ days in the month. A full month is 1 — unchanged.
+ */
+function monthShare(year: number, month: number, from: string, to: string): { factor: number; days: number; of: number } {
+  const of = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const first = `${year}-${String(month).padStart(2, '0')}-01`;
+  const last = `${year}-${String(month).padStart(2, '0')}-${String(of).padStart(2, '0')}`;
+  const start = from > first ? from : first;
+  const end = to < last ? to : last;
+  const days = end < start ? 0 : Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;
+  return { factor: days / of, days, of };
+}
+
+/** The report with every money figure scaled by `factor` (headcounts untouched). */
+function scaleReport(report: MonthSlice['report'], factor: number): MonthSlice['report'] {
+  if (factor === 1) return report;
+  const totals = Object.fromEntries(
+    Object.entries(report.totals).map(([k, v]) => [k, typeof v === 'number' ? v * factor : v]),
+  ) as Totals;
+  const byDepartment = report.byDepartment.map((d) => {
+    const ext = d as typeof d & { earnings?: number };
+    return { ...d, gross: d.gross * factor, net: d.net * factor, ...(ext.earnings !== undefined ? { earnings: ext.earnings * factor } : {}) };
+  });
+  return { ...report, totals, byDepartment };
+}
 
 export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
   const [slices, setSlices] = useState<MonthSlice[] | null>(null);
@@ -47,6 +77,7 @@ export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
   /** Set when the range had no paid run and the latest earlier paid run is shown instead. */
   const [fallback, setFallback] = useState<string | null>(null);
   const oq = orgQuery(filters);
+  const { from, to } = filters;
   const monthsKey = filters.months.map((m) => `${m.year}-${m.month}`).join(',');
 
   useEffect(() => {
@@ -67,7 +98,17 @@ export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
           if (!r.ok) return null;
           return { label: `${SHORT[run.month - 1]} ${run.year}`, run, report: await r.json() } as MonthSlice;
         };
+        // Runs inside the range are pro-rata to the days of their month it covers.
+        const prorate = (slice: MonthSlice): MonthSlice => {
+          const share = monthShare(slice.run.year, slice.run.month, from, to);
+          return share.factor === 1
+            ? slice
+            : { ...slice, report: scaleReport(slice.report, share.factor), partial: { days: share.days, of: share.of } };
+        };
         let got = (await Promise.all(runs.map(summarise))).filter((x): x is MonthSlice => x !== null);
+        // The fallback below looks at headcount, not money, so prorating first is safe;
+        // a fallback run (outside the range) is shown whole.
+        got = got.map(prorate);
         let shown = runs;
         let note: string | null = null;
         // Nothing paid in the range (e.g. this month's run is still a draft):
@@ -101,7 +142,7 @@ export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
     return () => {
       cancelled = true;
     };
-  }, [oq, monthsKey]);
+  }, [oq, monthsKey, from, to]);
 
   const agg = useMemo(() => {
     const s = slices ?? [];
@@ -159,6 +200,7 @@ export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
 
   const latest = runsInRange[runsInRange.length - 1] ?? null;
   const latestSlice = slices[slices.length - 1] ?? null;
+  const partial = slices.filter((s) => s.partial);
   // Under the fallback the charts show that run, not the (empty) range.
   const rangeLabel = fallback ?? `${filters.from} → ${filters.to}`;
   const monthDrill = chartDrill('', agg.months, [
@@ -190,8 +232,14 @@ export function PayrollOnePage({ filters }: { filters: DashboardFilters }) {
         </Alert>
       ) : (
         <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-          {runsInRange.length} payroll run{runsInRange.length === 1 ? '' : 's'} in {rangeLabel} · paid (OK) lines of the filtered employees
+          {runsInRange.length} payroll run{runsInRange.length === 1 ? '' : 's'} in {rangeLabel} · paid lines of the filtered employees
         </p>
+      )}
+      {partial.length > 0 && (
+        <Alert tone="info">
+          Pro-rata: payroll is calculated per month, so amounts are scaled to the days in the range —{' '}
+          {partial.map((s) => `${s.label}: ${s.partial!.days} of ${s.partial!.of} days`).join(', ')}.
+        </Alert>
       )}
 
       <HideableKpiRow

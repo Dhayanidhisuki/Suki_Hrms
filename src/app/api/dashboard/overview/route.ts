@@ -46,6 +46,9 @@ const OFF_STATUSES = ['WeeklyOff', 'Holiday'];
  */
 const EXITED_EMPLOYEE_STATUSES = ['terminated', 'resigned'];
 
+/** Payroll line statuses that mean "paid": OK, plus PROCESSED (Auto Payroll) and PAID — as in the payroll reports. */
+const PAYABLE_LINE = ['OK', 'PROCESSED', 'PAID'];
+
 function startOfDay(d: Date) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
@@ -456,7 +459,7 @@ export async function GET(request: NextRequest) {
     ? await prisma.payrollLine.findMany({
         where: {
           employeeId: { in: heldIds },
-          status: 'OK',
+          status: { in: PAYABLE_LINE },
           netSalary: { gt: 0 },
           payrollRun: {
             companyId,
@@ -515,7 +518,7 @@ export async function GET(request: NextRequest) {
       }
     : null;
 
-  const okLines = latestLineStatus.find((r) => r.status === 'OK')?._count._all ?? 0;
+  const okLines = latestLineStatus.filter((r) => PAYABLE_LINE.includes(r.status)).reduce((a, r) => a + r._count._all, 0);
   const holdLines = latestLineStatus.find((r) => r.status === 'HOLD')?._count._all ?? 0;
   const latestRun = runs[0]
     ? {

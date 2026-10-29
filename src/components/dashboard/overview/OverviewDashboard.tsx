@@ -384,7 +384,10 @@ function OverviewDashboardInner() {
     };
     const q = orgParams('onlyEmployeeId');
     q.set('date', todayIso);
-    const time = (t: string | null) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—');
+    // inTime/outTime are wall-clock values stored as UTC ("09:30" = 09:30 at the
+    // workplace) — read them in UTC, as Daily Attendance does, or the browser's
+    // timezone shifts them (IST showed 09:30 as 03:00 pm).
+    const time = (t: string | null) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '—');
     const base = {
       title: 'Total Punched In',
       subtitle: `Employees with an in-punch on ${todayIso}`,

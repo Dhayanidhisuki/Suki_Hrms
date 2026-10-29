@@ -29,6 +29,9 @@ const ID_TINT = 'FFEAF2F8';
 const ENTRY_ID_TINT = 'FFF3F7FB';
 const RULE = 'FFD6E1EA';
 const GRID = 'FFD6DEE8';
+const MUTED = 'FF5B6B7C';
+const READ_ONLY_HEAD = 'FF8A96A3';
+const READ_ONLY_TINT = 'FFF2F4F7';
 const FONT = 'Aptos';
 
 /** Header / tab colour per data sheet — the Device ID column header is always navy. */
@@ -163,39 +166,115 @@ function addReadMe(wb: ExcelJS.Workbook) {
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 }
 
-function addDataSheet(wb: ExcelJS.Workbook, name: string, columns: readonly string[], example: readonly (string | number)[]) {
+export type StyledCell = string | number | null | undefined;
+
+export interface StyledSheetOptions {
+  /** Template mode: row 2 is the example row and the sheet is gridded down to this row for typing in. */
+  entryRows?: number;
+  /** Trailing columns that are for reading only (ignored on upload) — grey header and cells. */
+  readOnlyColumns?: number;
+}
+
+/**
+ * One data sheet in the bulk-upload layout: Device ID column first, coloured
+ * header, sized columns, frozen header + ID column, filter, gridded rows.
+ * Used by the template (one example row + empty entry rows) and by the
+ * Employee Master export (real rows), so both files look the same.
+ */
+export function addStyledDataSheet(
+  wb: ExcelJS.Workbook,
+  name: string,
+  columns: readonly string[],
+  rows: readonly (readonly StyledCell[])[],
+  options: StyledSheetOptions = {},
+) {
   const color = SHEET_COLOR[name] ?? ACCENT;
+  const readOnlyFrom = columns.length - (options.readOnlyColumns ?? 0) + 1;
+  const template = options.entryRows !== undefined;
+  const lastRow = Math.max(options.entryRows ?? 0, rows.length + 1);
   const ws = wb.addWorksheet(name, {
     properties: { tabColor: { argb: color } },
     views: [{ state: 'frozen', xSplit: 1, ySplit: 1, showGridLines: false }],
   });
   ws.addRow([...columns]);
-  // Example values stay text (dates included) — exactly what the plain template holds.
-  ws.addRow(columns.map((_, i) => (example[i] === '' || example[i] === undefined ? null : String(example[i]))));
+  for (const r of rows) ws.addRow(columns.map((_, i) => (r[i] === '' || r[i] === undefined ? null : r[i])));
   styleHeaderRow(ws, columns.length, color);
+  for (let c = readOnlyFrom; c <= columns.length; c++) ws.getRow(1).getCell(c).fill = solid(READ_ONLY_HEAD);
 
   columns.forEach((header, i) => {
     const c = i + 1;
-    ws.getColumn(c).width = c === 1 ? 18 : widthFor(header, example[i]);
+    const readOnly = c >= readOnlyFrom;
+    // Size from the header and the longest value in the first rows (enough to judge the column).
+    const sample = rows.slice(0, 300).reduce<string>((m, r) => (String(r[i] ?? '').length > m.length ? String(r[i] ?? '') : m), '');
+    ws.getColumn(c).width = c === 1 ? 18 : widthFor(header, sample);
     const center = isDate(header) || isYesNo(header) || isShortCode(header);
-    for (let r = 2; r <= ENTRY_ROWS; r++) {
+    for (let r = 2; r <= lastRow; r++) {
       const cell = ws.getRow(r).getCell(c);
       cell.alignment = center ? { horizontal: 'center', vertical: 'middle' } : { horizontal: 'left', vertical: 'middle', indent: 1 };
-      cell.font = { name: FONT, size: 10, bold: c === 1, color: { argb: c === 1 ? ACCENT : INK } };
+      cell.font = { name: FONT, size: 10, bold: c === 1, color: { argb: c === 1 ? ACCENT : readOnly ? MUTED : INK } };
       if (isDate(header)) cell.numFmt = 'yyyy-mm-dd';
-      if (r === 2) {
+      if (template && r === 2) {
         // The example row.
         cell.fill = solid(c === 1 ? ID_TINT : STRIPE);
         cell.border = { bottom: thin(RULE) };
-      } else {
-        cell.fill = solid(c === 1 ? ENTRY_ID_TINT : WHITE);
-        cell.border = GRID_BORDER;
+        continue;
       }
+      const stripe = !template && r % 2 === 1;
+      cell.fill = solid(readOnly ? READ_ONLY_TINT : c === 1 ? ENTRY_ID_TINT : stripe ? STRIPE : WHITE);
+      cell.border = GRID_BORDER;
     }
   });
-  for (let r = 2; r <= ENTRY_ROWS; r++) ws.getRow(r).height = ROW_HEIGHT;
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: ENTRY_ROWS, column: columns.length } };
+  for (let r = 2; r <= lastRow; r++) ws.getRow(r).height = ROW_HEIGHT;
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(lastRow, 2), column: columns.length } };
   pageSetup(ws);
+}
+
+/**
+ * A two-column notes sheet (label | text) in the Read Me First style — a
+ * navy title row, then rows that are either a heading (label only), a
+ * key/value pair, or an indented note (blank label). Used for Export Info.
+ */
+export function addStyledNotesSheet(wb: ExcelJS.Workbook, name: string, title: string, rows: StyledCell[][]) {
+  const ws = wb.addWorksheet(name, {
+    properties: { tabColor: { argb: ORANGE } },
+    views: [{ showGridLines: false }],
+  });
+  const W = [22, 100];
+  W.forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  const head = ws.addRow([title, null]);
+  ws.mergeCells(1, 1, 1, 2);
+  head.height = 30;
+  const t = head.getCell(1);
+  t.font = { name: FONT, size: 12, bold: true, color: { argb: WHITE } };
+  t.fill = solid(NAVY);
+  t.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  t.border = { bottom: { style: 'medium', color: { argb: ORANGE } } };
+
+  const blank = (v: StyledCell) => v === undefined || v === null || v === '';
+  for (const [label, text] of rows) {
+    const row = ws.addRow([blank(label) ? null : label, blank(text) ? null : text]);
+    const [a, b] = [row.getCell(1), row.getCell(2)];
+    if (blank(label) && blank(text)) {
+      row.height = 10;
+      continue;
+    }
+    if (blank(text)) {
+      // A heading: label only.
+      ws.mergeCells(row.number, 1, row.number, 2);
+      a.font = { name: FONT, size: 11, bold: true, color: { argb: ACCENT } };
+      a.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      a.border = { bottom: { style: 'thin', color: { argb: ACCENT } } };
+      row.height = 26;
+      continue;
+    }
+    a.font = { name: FONT, size: 10, bold: true, color: { argb: ACCENT } };
+    b.font = { name: FONT, size: 10, color: { argb: INK } };
+    a.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    b.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true, indent: 1 };
+    for (const cell of [a, b]) { cell.fill = solid(row.number % 2 === 0 ? STRIPE : WHITE); cell.border = { bottom: thin(RULE) }; }
+    row.height = Math.max(ROW_HEIGHT, 14 * lines(text, W[1]) + 10);
+  }
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 }
 
 function addReferenceSheet(wb: ExcelJS.Workbook, referenceColumns: string[][]) {
@@ -230,7 +309,10 @@ export async function buildStyledEmployeeTemplate(referenceColumns: string[][]):
   const wb = new ExcelJS.Workbook();
   wb.creator = 'HRMS';
   addReadMe(wb);
-  for (const s of TEMPLATE_SHEETS) addDataSheet(wb, s.name, s.columns, s.example);
+  // Example values stay text (dates included) — exactly what the plain template holds.
+  for (const s of TEMPLATE_SHEETS) {
+    addStyledDataSheet(wb, s.name, s.columns, [s.example.map((v) => String(v))], { entryRows: ENTRY_ROWS });
+  }
   addReferenceSheet(wb, referenceColumns);
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
