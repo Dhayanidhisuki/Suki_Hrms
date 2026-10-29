@@ -13,6 +13,8 @@ interface ConfirmDialogProps {
   isOpen: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** 'nested' stacks above an OverlayModal (z-60); default 'base' is unchanged. */
+  layer?: 'base' | 'nested';
 }
 
 export default function ConfirmDialog({
@@ -24,12 +26,13 @@ export default function ConfirmDialog({
   isOpen,
   onConfirm,
   onClose,
+  layer = 'base',
 }: ConfirmDialogProps) {
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      className={`fixed inset-0 ${layer === 'nested' ? 'z-[70]' : 'z-50'} flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm`}
       onClick={onClose}
     >
       <div

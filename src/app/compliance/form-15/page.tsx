@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
-import { downloadUrl } from '@/lib/downloadUrl';
+import { downloadUrl, exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 
@@ -91,6 +91,16 @@ export default function Form15Page() {
     { key: 'closing', label: 'Closing', numeric: true, numericValue: (r) => r.closing, render: (r) => <span className="font-semibold">{num(r.closing)}</span> },
   ], []);
 
+  // The server CSV covers the monthly register only; the yearly register is
+  // already loaded, so it is exported straight from the table rows.
+  const exportYearCsv = () => {
+    exportCsv(
+      `form-15-${year}`,
+      [EMP_ID_LABEL, 'Employee', 'Leave Type', 'Opening', 'Carried In', 'Accrued', 'Availed', 'Encashed', 'Lapsed', 'Closing'],
+      rows.map((r) => [r.employeeCode, r.employeeName, r.leaveType ?? '', r.opening, r.carryForwardIn, r.accrued, r.availed, r.encashed, r.lapsed, r.closing]),
+    );
+  };
+
   const cat = (label: string, c: Cell, earned = true) => (
     <>
       <td className={tdN}>{num(c.begin)}</td>
@@ -110,11 +120,17 @@ export default function Form15Page() {
 
       <SectionCard
         title="Period"
-        actions={month ? (
-          <Button variant="secondary" size="sm" onClick={() => downloadUrl(`/api/compliance/form-15?year=${year}&month=${month}&format=csv`)} leftIcon={<Icon name="export" size={14} />}>
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={loading || (!month && rows.length === 0)}
+            onClick={month ? () => downloadUrl(`/api/compliance/form-15?year=${year}&month=${month}&format=csv`) : exportYearCsv}
+            leftIcon={<Icon name="export" size={14} />}
+          >
             Export CSV
           </Button>
-        ) : undefined}
+        }
       >
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-40">

@@ -53,6 +53,11 @@ interface FormModalProps {
    */
   dirty?: boolean;
   /**
+   * Opened from inside another overlay (e.g. an OverlayModal at z-60): 'nested'
+   * stacks above it instead of rendering behind it. Default 'base' is unchanged.
+   */
+  layer?: 'base' | 'nested';
+  /**
    * Called once, right after a specific field changes (before compute), with
    * that field's new value and the form's other current values — for a
    * one-time "suggest a value" prefill on a different, still-freely-editable
@@ -97,6 +102,7 @@ export default function FormModal({
   size,
   layout = 'single-column',
   dirty = false,
+  layer = 'base',
   onFieldChange,
 }: FormModalProps) {
   const effectiveSize = size ?? (layout === 'two-column' ? 'lg' : 'md');
@@ -254,7 +260,7 @@ export default function FormModal({
   // would position it against that box instead of the viewport.
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex bg-black/50 backdrop-blur-sm ${effectiveSize === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
+      className={`fixed inset-0 ${layer === 'nested' ? 'z-[70]' : 'z-50'} flex bg-black/50 backdrop-blur-sm ${effectiveSize === 'drawer' ? 'justify-end' : 'items-center justify-center p-4'}`}
       onClick={requestClose}
     >
       <div

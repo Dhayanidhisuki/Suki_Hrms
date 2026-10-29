@@ -116,15 +116,15 @@ export default function LetterTemplateEditor({
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   }, [pdfUrl]);
 
-  const input = 'mt-1 w-full rounded-lg border border-[var(--border-main)] bg-[var(--bg-card)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--primary)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--text-muted)]';
+  const input = 'form-control';
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className="space-y-4">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className="space-y-5">
         {hasLogoField && (
-          <div className="space-y-2">
+          <div className="space-y-3 rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
             <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Logo</div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex h-12 w-28 items-center justify-center rounded-lg border border-[var(--border-main)] bg-white">
                 {logoDataUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- logo picked for this letter (data URL)
@@ -163,11 +163,11 @@ export default function LetterTemplateEditor({
           </div>
         )}
         {groups.map((g) => (
-          <div key={g.title} className="space-y-2">
+          <div key={g.title} className="space-y-3 rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
             <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">{g.title}</div>
             {g.items.map((f) => (
               <label key={f.key} className="block text-sm">
-                <span className="text-[var(--text-secondary)]">
+                <span className="form-label">
                   {f.label}
                   {!f.editable && <span className="ml-1 text-[10px] text-[var(--text-muted)]">(locked)</span>}
                 </span>
@@ -192,7 +192,10 @@ export default function LetterTemplateEditor({
         ))}
         <p className="text-[11px] text-[var(--text-muted)]">The reference number is assigned when the letter is generated. Edits apply to this letter only.</p>
       </div>
-      <div className="relative min-h-[520px] overflow-hidden rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)]">
+      <div className="relative min-h-[520px] overflow-hidden rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] lg:sticky lg:top-4 lg:self-start">
+        {!pdfUrl && !error && (
+          <div className="flex h-[520px] items-center justify-center text-sm text-[var(--text-muted)]">Preparing preview…</div>
+        )}
         {pdfUrl && <iframe src={`${pdfUrl}#toolbar=0&navpanes=0&view=FitH`} title="Letter preview" className="h-[72vh] min-h-[520px] w-full bg-white" />}
         {loading && (
           <div className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-[var(--bg-card)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] shadow">

@@ -244,13 +244,18 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
 
   if (!project) return null;
 
+  // The Assign form and the Remove confirmation are siblings of the overlay, not
+  // children: inside its animated, clipped card they would be trapped under it.
+  // layer="nested" lifts them above the overlay (z-60).
   return (
+    <>
     <OverlayModal
       open
       size="xl"
       title={`${project.code} — ${project.name}`}
       subtitle={project.clientName ? `Client: ${project.clientName}` : 'Assigned employees'}
-      onClose={onClose}
+      // Esc belongs to the nested form / confirmation while one is open.
+      onClose={formOpen || deleteRow !== null ? () => {} : onClose}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -276,8 +281,10 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
           onDelete={canEdit ? (row) => setDeleteRow(row) : undefined}
         />
       </div>
+    </OverlayModal>
 
       <FormModal
+        layer="nested"
         title={editing ? `Edit assignment — ${editing.employeeName}` : `Assign employee to ${project.code}`}
         fields={ASSIGNMENT_DETAIL_FIELDS}
         initialValues={initialValues}
@@ -313,6 +320,7 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
       </FormModal>
 
       <ConfirmDialog
+        layer="nested"
         title={deleteRow ? `Remove ${deleteRow.employeeName} from ${project.code}?` : 'Remove assignment'}
         message="The assignment is removed from both the project and the employee's profile. This cannot be undone."
         confirmLabel="Remove"
@@ -320,6 +328,6 @@ export default function ProjectAssignmentsPanel({ project, onClose, onChanged, c
         onConfirm={handleDelete}
         onClose={() => setDeleteRow(null)}
       />
-    </OverlayModal>
+    </>
   );
 }
