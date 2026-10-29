@@ -259,7 +259,7 @@ export function FySummarySection({ filters }: DashboardSectionProps) {
 
   return (
     <div className="space-y-6">
-      <FilterScopeNote filters={filters} applies={['date', 'unit', 'department', 'shift', 'employee']} />
+      <FilterScopeNote filters={filters} applies={['date', 'unit', 'department', 'shift', 'employee']} monthly />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
           {data

@@ -30,6 +30,21 @@ export async function GET(request: NextRequest) {
 
   // Optional dashboard filter (?unitId=&departmentId=&shiftId=&employeeId=).
   const org = parseOrgFilter(request.nextUrl.searchParams);
-  const data = await attendanceOverview(scope.companyId, startOfDay(new Date()), groupBy, org);
+  // Optional ?from=&to= (the dashboard's range): end the scan at `to` and, for
+  // ranges of ≤35 days, add per-day buckets — the same rule as /api/dashboard/overview.
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  const from = request.nextUrl.searchParams.get('from');
+  const to = request.nextUrl.searchParams.get('to');
+  let end = startOfDay(new Date());
+  let dayFrom: Date | undefined;
+  if (from && to && iso.test(from) && iso.test(to)) {
+    const s = new Date(`${from}T00:00:00Z`);
+    const e = new Date(`${to}T00:00:00Z`);
+    if (!Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime()) && s <= e) {
+      if (e < end) end = e;
+      if (Math.round((e.getTime() - s.getTime()) / 86_400_000) + 1 <= 35) dayFrom = s;
+    }
+  }
+  const data = await attendanceOverview(scope.companyId, end, groupBy, org, dayFrom);
   return NextResponse.json(data);
 }

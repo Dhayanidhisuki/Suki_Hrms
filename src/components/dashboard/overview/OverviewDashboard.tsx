@@ -36,6 +36,7 @@ import { Panel, PanelEmpty, Row } from './Panel';
 import { DashboardStatCard } from './DashboardStatCard';
 import { AttendanceOverviewChart } from './AttendanceOverviewChart';
 import { AttendanceTodayPanel } from './AttendanceTodayPanel';
+import { monthShare } from '@/lib/dashboardProRate';
 import { DepartmentHeadcountPanel } from './DepartmentHeadcountPanel';
 import { OvertimePanel } from './OvertimePanel';
 import type { OverviewData } from './types';
@@ -60,7 +61,25 @@ type OverviewPayload = Omit<OverviewData, 'attendanceToday' | 'salaryCost' | 'st
     exits?: Array<{ employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string; exitDate: string }>;
   };
   leaveToday?: LeaveTodayRow[];
+  salaryCostByDept?: { year: number; month: number; rows: Array<{ department: string; employees: number; gross: number; totalEarnings: number; ot: number; net: number }> } | null;
+  punchedInRange?: {
+    total: number; days: number; avgPerDay: number; byDay: Array<{ date: string; count: number }>;
+    rows?: Array<{ date: string; employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string; inTime: string | null; outTime: string | null }>;
+  } | null;
+  leaveInRange?: Array<LeaveTodayRow & { days: number }> | null;
+  attendanceRows?: Array<{ date: string; status: string; lateMinutes: number; inTime: string | null; outTime: string | null; employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string }> | null;
+  absentInRange?: Array<{ date: string; status: string; employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string }> | null;
 };
+
+interface HeadcountMember {
+  employeeId: number;
+  employeeCode: string;
+  oldEmployeeCode?: string | null;
+  name: string;
+  department: string;
+  designation: string;
+  unit: string;
+}
 
 interface LeaveTodayRow {
   employeeId: number;
@@ -291,6 +310,13 @@ function OverviewDashboardInner() {
   // Gross holds recurring components only; OT and other earnings sit in
   // otherEarningsTotal, so the cost figure is gross + other earnings.
   const earningsOf = (c: { gross: number; totalEarnings?: number }) => c.totalEarnings ?? c.gross;
+  // A run covers a whole month: with a range, the latest run is shown pro-rata
+  // (days of that month inside the range ÷ days in the month), like Payroll Overview.
+  const costRange = (data as { range?: { from: string; to: string } | null }).range ?? null;
+  const costShare = latestCost && costRange && latestCost.year && latestCost.month
+    ? monthShare(latestCost.year, latestCost.month, costRange.from, costRange.to)
+    : null;
+  const costFactor = costShare ? costShare.factor : 1;
   const asOf = new Date(data.asOf).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
@@ -315,7 +341,25 @@ function OverviewDashboardInner() {
   // The day snapshots are taken on the range's end date (the API caps it at today).
   const todayIso = (data as { range?: { to: string } | null }).range?.to ?? data.asOf.slice(0, 10);
   /** "today" or the snapshot date when the range ends earlier. */
-  const dayLabel = todayIso === new Date().toISOString().slice(0, 10) ? 'today' : `on ${todayIso}`;
+  const dayLabel = todayIso === new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10) ? 'today' : `on ${todayIso}`;
+  // A multi-day range turns Punched In and On Leave from end-date snapshots
+  // into range figures; a single date keeps the snapshot.
+  const rangeSpan = (data as { range?: { from: string; to: string } | null }).range;
+  const isRange = !!rangeSpan && rangeSpan.from !== rangeSpan.to;
+  const rangeLabel = rangeSpan ? `${rangeSpan.from} → ${rangeSpan.to}` : '';
+  const attendanceRangeData = (data as { attendanceRange?: { present: number; absent: number; leave: number; other: number; marked: number; counted: number; rate: number | null } | null }).attendanceRange ?? null;
+  const punchRange = isRange ? data.punchedInRange ?? null : null;
+  const leaveRange = isRange ? data.leaveInRange ?? null : null;
+  // Who did not punch in (absent / LOP / leave / permission) across the range — the On Leave card and dialog.
+  const absentRows = data.absentInRange ?? null;
+  const attendanceDayRows = data.attendanceRows ?? null;
+  const lateRangeCount = attendanceDayRows ? attendanceDayRows.filter((r) => ['Present', 'HalfDay', 'OnDuty'].includes(r.status) && r.lateMinutes > 0).length : 0;
+  const absentEmployees = absentRows ? new Set(absentRows.map((r) => r.employeeId)).size : 0;
+  const absentDayCount = absentRows ? absentRows.filter((r) => r.status === 'Absent' || r.status === 'LOP').length : 0;
+  const noPunchCount = absentRows ? absentRows.filter((r) => r.status === 'NoRecord').length : 0;
+  const leaveDayCount = absentRows ? absentRows.length - absentDayCount - noPunchCount : 0;
+  const leaveRangeEmployees = leaveRange ? new Set(leaveRange.map((l) => l.employeeId)).size : 0;
+  const leaveRangeDays = leaveRange ? leaveRange.reduce((s, l) => s + l.days, 0) : 0;
   /** The dashboard's own filter params, for links back into HR / Payroll Overview. */
   const dashQs = (section: string) => {
     const q = new URLSearchParams(params.toString());
@@ -363,6 +407,27 @@ function OverviewDashboardInner() {
       { label: 'Designation', value: (e: Emp) => e.jobInfos?.[0]?.designation?.name ?? '—' },
       { label: 'Unit', value: (e: Emp) => e.jobInfos?.[0]?.unit?.name ?? '—' },
     ];
+    // The API returns the people behind the figure, so the list always matches the count (and the "as on" date).
+    const members = (data.headcount as { members?: HeadcountMember[] }).members;
+    if (members) {
+      const rows = [...members].sort((a, b) => a.department.localeCompare(b.department) || empId(a).localeCompare(empId(b)));
+      const perDept = new Map<string, number>();
+      for (const m of rows) perDept.set(m.department, (perDept.get(m.department) ?? 0) + 1);
+      setDrill({
+        ...base,
+        subtitle: `Active employees by department · as on ${todayIso} · ${rows.length} in ${perDept.size} department${perDept.size === 1 ? '' : 's'}`,
+        groupBy: (m: HeadcountMember) => m.department,
+        groupLabel: (k: string, n: number) => `${k} · ${n} employee${n === 1 ? '' : 's'}`,
+        columns: [
+          { label: EMP_ID_LABEL, value: (m: HeadcountMember) => empId(m) },
+          { label: 'Employee', value: (m: HeadcountMember) => m.name },
+          { label: 'Designation', value: (m: HeadcountMember) => m.designation },
+          { label: 'Unit', value: (m: HeadcountMember) => m.unit },
+        ],
+        rows,
+      });
+      return;
+    }
     setDrill({ ...base, columns, rows: null, loading: true });
     const apiQ = orgParams();
     apiQ.delete('employeeId');
@@ -380,6 +445,43 @@ function OverviewDashboardInner() {
   };
 
   const openPunchedIn = () => {
+    if (punchRange?.rows && punchRange.rows.length > 0) {
+      const rows = [...punchRange.rows].sort((a, b) => a.date.localeCompare(b.date) || empId(a).localeCompare(empId(b)));
+      type PRow = (typeof rows)[number];
+      setDrill({
+        title: 'Total Punched In',
+        subtitle: `Who punched in each day · ${rangeLabel} · average ${punchRange.avgPerDay} a day`,
+        rows,
+        groupBy: (r: PRow) => r.date,
+        groupLabel: (k: string, n: number) => `${k} · ${n} punched in`,
+        columns: [
+          { label: EMP_ID_LABEL, value: (r: PRow) => empId(r) },
+          { label: 'Employee', value: (r: PRow) => r.name },
+          { label: 'Department', value: (r: PRow) => r.department },
+          { label: 'In', value: (r: PRow) => r.inTime ?? '—' },
+          { label: 'Out', value: (r: PRow) => r.outTime ?? '—' },
+        ],
+        emptyMessage: 'Nobody matching the filters punched in during these dates.',
+        fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+        fullPageLabel: 'Open Daily Attendance',
+      });
+      return;
+    }
+    if (punchRange) {
+      setDrill({
+        title: 'Total Punched In',
+        subtitle: `In-punches per day · ${rangeLabel} · average ${punchRange.avgPerDay} a day`,
+        rows: punchRange.byDay,
+        columns: [
+          { label: 'Date', value: (d: { date: string; count: number }) => d.date },
+          { label: 'Punched In', value: (d: { date: string; count: number }) => d.count, align: 'right' as const },
+        ],
+        emptyMessage: 'Nobody matching the filters punched in during these dates.',
+        fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+        fullPageLabel: 'Open Daily Attendance',
+      });
+      return;
+    }
     type Row = {
       employeeId: number; status: string; inTime: string | null; outTime: string | null; lateMinutes: number | null;
       employee?: { employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string | null } | null;
@@ -415,11 +517,111 @@ function OverviewDashboardInner() {
       .catch((e) => setDrill({ ...base, columns, rows: [], error: e instanceof Error ? e.message : 'Could not load attendance' }));
   };
 
-  const openLeaveToday = () =>
+  /** The people behind one slice of the Attendance gauge, listed under each date of the range. */
+  // Not punched in = absent (display only): on the gauge, add the no-record days to Absent.
+  const gaugeRange = attendanceRangeData
+    ? {
+        ...attendanceRangeData,
+        late: lateRangeCount,
+        absent: attendanceRangeData.absent + noPunchCount,
+        marked: attendanceRangeData.marked + noPunchCount,
+        counted: attendanceRangeData.counted + noPunchCount,
+        rate: attendanceRangeData.counted + noPunchCount > 0 ? Number(((attendanceRangeData.present / (attendanceRangeData.counted + noPunchCount)) * 100).toFixed(1)) : null,
+      }
+    : null;
+
+  const openAttendanceStatus = (key: string) => {
+    if (!attendanceDayRows) return;
+    type AR = (typeof attendanceDayRows)[number];
+    const PRESENT = ['Present', 'HalfDay', 'OnDuty'];
+    const bucket = (r: AR) =>
+      PRESENT.includes(r.status) ? (r.lateMinutes > 0 ? 'late' : 'present')
+        : ['Leave', 'Permission'].includes(r.status) ? 'leave'
+        : ['Absent', 'LOP'].includes(r.status) ? 'absent' : 'other';
+    const titles: Record<string, string> = { present: 'Present', late: 'Late arrivals', leave: 'On Leave', absent: 'Absent', other: 'Other (week-off / holiday / missing punch)' };
+    // Employees with no record on a marked day are absent: add them to the Absent list.
+    const noPunch: AR[] = key === 'absent' && absentRows
+      ? absentRows.filter((r) => r.status === 'NoRecord').map((r) => ({ ...r, status: 'NoRecord', lateMinutes: 0, inTime: null, outTime: null }))
+      : [];
+    const rows = [...attendanceDayRows.filter((r) => bucket(r) === key), ...noPunch]
+      .sort((a, b) => a.date.localeCompare(b.date) || empId(a).localeCompare(empId(b)));
+    setDrill({
+      title: titles[key] ?? 'Attendance',
+      subtitle: `${titles[key] ?? 'Attendance'} by date · ${rangeLabel} · ${rows.length} record${rows.length === 1 ? '' : 's'}`,
+      rows,
+      groupBy: (r: AR) => r.date,
+      groupLabel: (k: string, n: number) => `${k} · ${n}`,
+      columns: [
+        { label: EMP_ID_LABEL, value: (r: AR) => empId(r) },
+        { label: 'Employee', value: (r: AR) => r.name },
+        { label: 'Department', value: (r: AR) => r.department },
+        { label: 'In', value: (r: AR) => r.inTime ?? '—' },
+        { label: 'Out', value: (r: AR) => r.outTime ?? '—' },
+        { label: 'Status', value: (r: AR) => (key === 'late' ? `Late +${r.lateMinutes}m` : r.status === 'NoRecord' ? 'Absent (no punch)' : r.status) },
+      ],
+      emptyMessage: 'Nobody matching the filters in this status for these dates.',
+      fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+      fullPageLabel: 'Open Daily Attendance',
+    });
+  };
+
+  const statusText = (s: string) => (s === 'LOP' ? 'Loss of pay' : s === 'Leave' ? 'On leave' : s === 'NoRecord' ? 'Absent (no punch)' : s);
+  const openLeaveToday = () => {
+    if (absentRows) {
+      type ARow = NonNullable<typeof absentRows>[number];
+      const rows = [...absentRows].sort((a, b) => a.date.localeCompare(b.date) || empId(a).localeCompare(empId(b)));
+      setDrill({
+        title: 'Absent / On Leave',
+        subtitle: `Employees who did not punch in each day · ${rangeLabel} · ${absentEmployees} employee${absentEmployees === 1 ? '' : 's'}`,
+        rows,
+        groupBy: (r: ARow) => r.date,
+        groupLabel: (k: string, n: number) => `${k} · ${n} absent / on leave`,
+        columns: [
+          { label: EMP_ID_LABEL, value: (r: ARow) => empId(r) },
+          { label: 'Employee', value: (r: ARow) => r.name },
+          { label: 'Department', value: (r: ARow) => r.department },
+          { label: 'Status', value: (r: ARow) => statusText(r.status) },
+        ],
+        emptyMessage: 'Nobody matching the filters was absent or on leave in these dates.',
+        fullPageHref: `/workforce/attendance/daily?date=${todayIso}`,
+        fullPageLabel: 'Open Daily Attendance',
+      });
+      return;
+    }
+    if (leaveRange && rangeSpan) {
+      // One row per person per day of leave inside the range (same layout as Total Punched In).
+      const days: string[] = [];
+      for (let t = Date.parse(rangeSpan.from); t <= Date.parse(rangeSpan.to) && days.length < 62; t += 86_400_000) days.push(new Date(t).toISOString().slice(0, 10));
+      type LRow = LeaveTodayRow & { date: string };
+      const rows: LRow[] = days
+        .flatMap((d) => leaveRange.filter((l) => l.from <= d && l.to >= d).map((l) => ({ ...l, date: d })))
+        .sort((a, b) => a.date.localeCompare(b.date) || empId(a).localeCompare(empId(b)));
+      setDrill({
+        title: 'On Leave',
+        subtitle: `Who is on approved leave each day · ${rangeLabel} · ${leaveRangeEmployees} employee${leaveRangeEmployees === 1 ? '' : 's'}`,
+        rows,
+        groupBy: (r: LRow) => r.date,
+        groupLabel: (k: string, n: number) => `${k} · ${n} on leave`,
+        columns: [
+          { label: EMP_ID_LABEL, value: (r: LRow) => empId(r) },
+          { label: 'Employee', value: (r: LRow) => r.name },
+          { label: 'Department', value: (r: LRow) => r.department },
+          { label: 'Leave Type', value: (r: LRow) => `${r.leaveType}${r.halfDay ? ' (½ day)' : ''}` },
+        ],
+        emptyMessage: 'Nobody matching the filters had approved leave in these dates.',
+        fullPageHref: `/dashboard/hr?${dashQs('leave')}`,
+        fullPageLabel: 'Open HR Overview · Leave',
+      });
+      return;
+    }
+    openLeaveSnapshot();
+  };
+
+  const openLeaveSnapshot = () =>
     setDrill({
       title: 'On Leave',
-      subtitle: `Approved leave covering ${todayIso}`,
-      rows: leaveToday,
+      subtitle: leaveRange ? `Approved leave overlapping ${rangeLabel}` : `Approved leave covering ${todayIso}`,
+      rows: leaveRange ?? leaveToday,
       columns: [
         { label: EMP_ID_LABEL, value: (l: LeaveTodayRow) => empId(l) },
         { label: 'Employee', value: (l: LeaveTodayRow) => l.name },
@@ -428,7 +630,7 @@ function OverviewDashboardInner() {
         { label: 'From', value: (l: LeaveTodayRow) => l.from },
         { label: 'To', value: (l: LeaveTodayRow) => l.to },
       ],
-      emptyMessage: 'Nobody matching the filters is on approved leave today.',
+      emptyMessage: leaveRange ? 'Nobody matching the filters had approved leave in these dates.' : 'Nobody matching the filters is on approved leave today.',
       fullPageHref: `/dashboard/hr?${dashQs('leave')}`,
       fullPageLabel: 'Open HR Overview · Leave',
     });
@@ -467,6 +669,40 @@ function OverviewDashboardInner() {
 
   const openSalaryCost = () => {
     type Row = (typeof salaryCost)[number];
+    const byDept = data.salaryCostByDept;
+    if (byDept && byDept.rows.length > 0 && latestCost) {
+      const first = `${byDept.year}-${String(byDept.month).padStart(2, '0')}-01`;
+      const monthDays = new Date(Date.UTC(byDept.year, byDept.month, 0)).getUTCDate();
+      const last = `${byDept.year}-${String(byDept.month).padStart(2, '0')}-${String(monthDays).padStart(2, '0')}`;
+      const f = costFactor;
+      const partial = costShare && f !== 1;
+      const from = partial && costRange ? (costRange.from > first ? costRange.from : first) : first;
+      const to = partial && costRange ? (costRange.to < last ? costRange.to : last) : last;
+      type DeptRow = { department: string; employees: number; gross: number; totalEarnings: number; ot: number; net: number };
+      const scaled: DeptRow[] = byDept.rows.map((r) => ({ ...r, gross: r.gross * f, totalEarnings: r.totalEarnings * f, ot: r.ot * f, net: r.net * f }));
+      const total: DeptRow = scaled.reduce(
+        (t, r) => ({ ...t, employees: t.employees + r.employees, gross: t.gross + r.gross, totalEarnings: t.totalEarnings + r.totalEarnings, ot: t.ot + r.ot, net: t.net + r.net }),
+        { department: 'Total', employees: 0, gross: 0, totalEarnings: 0, ot: 0, net: 0 },
+      );
+      setDrill({
+        title: 'Monthly Salary Cost',
+        subtitle: partial
+          ? `${latestCost.label} payroll, pro-rata for ${from} → ${to} (${costShare!.days} of ${costShare!.of} days) · by department`
+          : `${latestCost.label} payroll · ${from} → ${to} (full month) · by department`,
+        rows: [...scaled, total],
+        columns: [
+          { label: 'Department', value: (r: DeptRow) => r.department },
+          { label: 'Employees', value: (r: DeptRow) => r.employees, align: 'right' as const },
+          { label: 'Gross', value: (r: DeptRow) => inr(r.gross), align: 'right' as const },
+          { label: 'Total Earnings', value: (r: DeptRow) => inr(r.totalEarnings), align: 'right' as const },
+          { label: 'OT', value: (r: DeptRow) => inr(r.ot), align: 'right' as const },
+          { label: 'Net', value: (r: DeptRow) => inr(r.net), align: 'right' as const },
+        ],
+        fullPageHref: `/dashboard/payroll?${dashQs('cost')}`,
+        fullPageLabel: 'Open Payroll Overview · Salary Cost',
+      });
+      return;
+    }
     setDrill({
       title: 'Monthly Salary Cost',
       subtitle: 'Last 6 payroll runs · paid lines of the filtered employees',
@@ -549,22 +785,34 @@ function OverviewDashboardInner() {
         <Hideable title="Total Punched In">
         <DashboardStatCard
           label="Total Punched In"
-          value={punchedIn ?? '—'}
-          count={punchedIn ?? undefined}
+          value={punchRange ? punchRange.avgPerDay : punchedIn ?? '—'}
+          count={punchRange ? punchRange.avgPerDay : punchedIn ?? undefined}
           hint={
-            punchedIn == null
-              ? 'Punch data unavailable'
-              : `of ${nf.format(headcount.total)} active employee${headcount.total === 1 ? '' : 's'} · ${dayLabel}`
+            punchRange
+              ? `avg a day over ${punchRange.days} day${punchRange.days === 1 ? '' : 's'} · ${nf.format(punchRange.total)} punch-ins · ${rangeLabel}`
+              : punchedIn == null
+                ? 'Punch data unavailable'
+                : `of ${nf.format(headcount.total)} active employee${headcount.total === 1 ? '' : 's'} · ${dayLabel}`
           }
           onClick={openPunchedIn}
         />
         </Hideable>
         <Hideable title="On Leave">
         <DashboardStatCard
-          label="On Leave"
-          value={leaveToday.length}
-          count={leaveToday.length}
-          hint={leaveToday.length ? `${leaveToday.filter((l) => l.halfDay).length} half day · approved leave · ${dayLabel}` : `No approved leave · ${dayLabel}`}
+          label={absentRows ? 'Absent / On Leave' : 'On Leave'}
+          value={absentRows ? absentEmployees : leaveRange ? leaveRangeEmployees : leaveToday.length}
+          count={absentRows ? absentEmployees : leaveRange ? leaveRangeEmployees : leaveToday.length}
+          hint={
+            absentRows
+              ? `${absentDayCount + noPunchCount} absent · ${leaveDayCount} on leave · ${rangeLabel}`
+              : leaveRange
+              ? leaveRangeEmployees
+                ? `employee${leaveRangeEmployees === 1 ? '' : 's'} · ${nf.format(leaveRangeDays)} leave day${leaveRangeDays === 1 ? '' : 's'} approved · ${rangeLabel}`
+                : `No approved leave · ${rangeLabel}`
+              : leaveToday.length
+                ? `${leaveToday.filter((l) => l.halfDay).length} half day · approved leave · ${dayLabel}`
+                : `No approved leave · ${dayLabel}`
+          }
           onClick={openLeaveToday}
         />
         </Hideable>
@@ -580,13 +828,13 @@ function OverviewDashboardInner() {
         <Hideable title="Monthly Salary Cost">
         <DashboardStatCard
           label="Monthly Salary Cost"
-          value={latestCost ? inrShort(earningsOf(latestCost)) : '—'}
-          count={latestCost ? earningsOf(latestCost) : undefined}
+          value={latestCost ? inrShort(earningsOf(latestCost) * costFactor) : '—'}
+          count={latestCost ? earningsOf(latestCost) * costFactor : undefined}
           format={inrShort}
           hint={
             latestCost
               ? latestCost.totalEarnings != null
-                ? `${latestCost.label} total earnings · incl. ${inrShort(latestCost.ot)} OT`
+                ? `${costShare && costFactor !== 1 ? `${latestCost.label} · ${costShare.days} of ${costShare.of} days (pro-rata)` : `${latestCost.label} total earnings · incl. ${inrShort(latestCost.ot * costFactor)} OT`}`
                 : `${latestCost.label} gross · excl. ${inrShort(latestCost.ot)} OT`
               : 'No payroll run calculated yet'
           }
@@ -616,7 +864,7 @@ function OverviewDashboardInner() {
         <section className="card p-5">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <AttendanceOverviewChart
-              key={oq}
+              key={`${oq}|${filters.from}|${filters.to}`}
               bare
               overview={data.attendanceOverview}
               orgQuery={oq}
@@ -625,7 +873,7 @@ function OverviewDashboardInner() {
               presetUnit={orgName('unit')}
             />
             <div className="border-t pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0" style={{ borderColor: 'var(--border-main)' }}>
-              <AttendanceTodayPanel bare key={`${oq}|${todayIso}`} today={attendanceToday} asOf={`${todayIso}T00:00:00.000Z`} orgMatch={orgMatch} />
+              <AttendanceTodayPanel bare key={`${oq}|${todayIso}|${rangeSpan?.from ?? ''}`} range={isRange && rangeSpan && gaugeRange ? { from: rangeSpan.from, to: rangeSpan.to, ...gaugeRange } : null} onOpenStatus={attendanceDayRows ? openAttendanceStatus : undefined} today={attendanceToday} asOf={`${todayIso}T00:00:00.000Z`} orgMatch={orgMatch} />
             </div>
           </div>
         </section>

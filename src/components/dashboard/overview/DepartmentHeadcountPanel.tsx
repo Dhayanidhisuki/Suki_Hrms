@@ -64,7 +64,8 @@ export function DepartmentHeadcountPanel({
   const loadMembers = () => {
     if (fetchStarted.current) return;
     fetchStarted.current = true;
-    fetch('/api/employees?limit=500')
+    // Active only and uncapped enough for the whole company, so the list matches the headcount count.
+    fetch('/api/employees?limit=2000&status=active')
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -133,7 +134,7 @@ export function DepartmentHeadcountPanel({
                 key={s.department}
                 type="button"
                 onClick={() => openDept(s.department)}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
                 title={`Open ${s.department}`}
               >
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
@@ -157,7 +158,7 @@ export function DepartmentHeadcountPanel({
         onClose={() => setDept(null)}
         title={dept ?? 'Department'}
         subtitle={`${nf.format(members.length)} member${members.length === 1 ? '' : 's'}`}
-        size="md"
+        size="xl"
       >
         {!employees && !loadError ? (
           <p className="pb-6 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
@@ -172,40 +173,38 @@ export function DepartmentHeadcountPanel({
             No employees found in {dept}.
           </p>
         ) : (
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr
-                className="border-b text-left text-[11px] uppercase tracking-wide"
-                style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
-              >
-                <th className="pb-2 font-semibold">Employee</th>
-                <th className="pb-2 font-semibold">Designation</th>
-                <th className="pb-2 font-semibold">Unit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((e) => (
-                <tr
-                  key={e.id}
-                  className="border-b last:border-b-0"
-                  style={{ borderColor: 'var(--border-main)' }}
-                >
-                  <td className="py-2.5 pr-3 font-medium" style={{ color: 'var(--text-primary)' }}>
-                    <Link href={`/employees/${e.id}`} className="hover:underline" style={{ color: 'var(--primary)' }}>
-                      {empId(e) ? `${empId(e)} · ` : ''}
-                      {nameOf(e)}
-                    </Link>
-                  </td>
-                  <td className="py-2.5 pr-3" style={{ color: 'var(--text-secondary)' }}>
-                    {e.jobInfos?.[0]?.designation?.name ?? '—'}
-                  </td>
-                  <td className="py-2.5" style={{ color: 'var(--text-secondary)' }}>
-                    {e.jobInfos?.[0]?.unit?.name ?? '—'}
-                  </td>
+          <div className="max-h-[60vh] overflow-auto rounded-xl border" style={{ borderColor: 'var(--border-main)' }}>
+            <table className="w-full text-[12.5px]">
+              <thead className="sticky top-0" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                <tr className="text-left text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  <th className="px-3 py-2.5 font-semibold">Emp ID</th>
+                  <th className="px-3 py-2.5 font-semibold">Employee</th>
+                  <th className="px-3 py-2.5 font-semibold">Designation</th>
+                  <th className="px-3 py-2.5 font-semibold">Unit</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-main)]">
+                {members.map((e) => (
+                  <tr key={e.id} className="transition-colors hover:bg-[var(--bg-hover)]">
+                    <td className="whitespace-nowrap px-3 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>
+                      {empId(e) || '—'}
+                    </td>
+                    <td className="px-3 py-2.5 font-medium">
+                      <Link href={`/employees/${e.id}`} className="hover:underline" style={{ color: 'var(--primary)' }}>
+                        {nameOf(e)}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2.5" style={{ color: 'var(--text-secondary)' }}>
+                      {e.jobInfos?.[0]?.designation?.name ?? '—'}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5" style={{ color: 'var(--text-secondary)' }}>
+                      {e.jobInfos?.[0]?.unit?.name ?? '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </OverlayModal>
     </Panel>

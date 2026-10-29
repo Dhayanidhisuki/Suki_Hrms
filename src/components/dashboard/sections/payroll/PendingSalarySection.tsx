@@ -391,7 +391,7 @@ export function PendingSalarySection({ filters }: DashboardSectionProps) {
   // Render
   return (
     <div className="space-y-6">
-      <FilterScopeNote filters={filters} applies={ALL_FILTERS} />
+      <FilterScopeNote filters={filters} applies={ALL_FILTERS} monthly />
 
       {loading ? (
         <div className="flex items-center justify-center py-16"><Spinner /></div>

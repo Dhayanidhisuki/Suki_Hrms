@@ -110,7 +110,7 @@ export function SalaryCostSection({ filters }: DashboardSectionProps) {
 
   return (
     <div className="space-y-6">
-      <FilterScopeNote filters={filters} applies={ALL_FILTERS} />
+      <FilterScopeNote filters={filters} applies={ALL_FILTERS} monthly />
       <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
         {month === 'all' ? `All months · ${year}` : `${MONTH_NAMES[month - 1]} ${year}`}
       </p>

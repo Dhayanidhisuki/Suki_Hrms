@@ -9,7 +9,7 @@ export interface AttendanceTrendPoint {
   counted: number;
 }
 
-export type AttendanceGranularity = 'week' | 'month' | 'year';
+export type AttendanceGranularity = 'day' | 'week' | 'month' | 'year';
 
 /**
  * One period x department x unit cell of the Attendance Overview.
@@ -67,7 +67,7 @@ export interface OverviewData {
   attendanceOverview: AttendanceOverview;
   /** Empty when no leave was applied for in the window. */
   leaveByStatus: Array<{ label: string; approved: number; pending: number; rejected: number }>;
-  salaryCost: Array<{ label: string; gross: number; net: number; ot: number }>;
+  salaryCost: Array<{ label: string; year?: number; month?: number; gross: number; net: number; ot: number }>;
   statutory: {
     pfEmployee: number; pfEmployer: number;
     esiEmployee: number; esiEmployer: number;

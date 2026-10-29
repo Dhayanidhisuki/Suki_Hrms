@@ -87,8 +87,8 @@ export function summarize(rows: Array<{ status: string; lateMinutes: number | nu
 
 function Legend({ color, children }: { color: string; children: React.ReactNode }) {
   return (
-    <span className="flex items-center gap-2">
-      <i className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
+    <span className="flex items-center gap-3">
+      <i className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: color }} />
       {children}
     </span>
   );
@@ -108,8 +108,9 @@ interface DayRow {
 
 type StatusKey = 'present' | 'late' | 'leave' | 'absent' | 'other' | 'unmarked';
 
-function bucketOf(r: DayRow): StatusKey {
-  if (r.status === 'NoRecord') return 'unmarked';
+/** `foldNoRecord`: on a day that was marked, an employee with no record did not punch in, so counts as absent. */
+function bucketOf(r: DayRow, foldNoRecord = false): StatusKey {
+  if (r.status === 'NoRecord') return foldNoRecord ? 'absent' : 'unmarked';
   if (PRESENT_STATUSES.includes(r.status)) {
     return (r.lateMinutes ?? 0) > 0 ? 'late' : 'present';
   }
@@ -141,11 +142,17 @@ export function AttendanceTodayPanel({
   asOf,
   orgMatch,
   bare = false,
+  range = null,
+  onOpenStatus,
 }: {
+  /** In range mode, called with the clicked status ('present' | 'late' | 'leave' | 'absent' | 'other') to show who it covers. */
+  onOpenStatus?: (key: string) => void;
   /** Global Unit / Department / Shift / Employee filter on Admin Overview, by employee code. */
   orgMatch?: (employeeCode: string) => boolean;
   /** Rendered inside a shared container (no card of its own). */
   bare?: boolean;
+  /** A multi-day dashboard range: the gauge totals every marked day in it until a single date is picked. */
+  range?: { from: string; to: string; late?: number; present: number; absent: number; leave: number; other: number; marked: number; counted: number; rate: number | null } | null;
   /** The payload's attendanceToday slice (may carry the newer other/off/counted fields). */
   today: OverviewData['attendanceToday'] & { other?: number; off?: number; counted?: number };
   asOf: string;
@@ -153,6 +160,9 @@ export function AttendanceTodayPanel({
   // The API works in UTC dates; asOf's leading YYYY-MM-DD is "today" there.
   const todayIso = asOf.slice(0, 10);
   const [date, setDate] = useState(todayIso);
+  // With a range the gauge starts on the range total; picking a date switches to that day.
+  const [picked, setPicked] = useState(false);
+  const viewingRange = !!range && !picked;
   const [remote, setRemote] = useState<DaySummary | null>(null);
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -206,7 +216,19 @@ export function AttendanceTodayPanel({
   }, [date, todayIso, rowsNeeded]);
 
   const viewingToday = date === todayIso;
-  const day: DaySummary | null = viewingToday
+  const rawDay: DaySummary | null = viewingRange
+    ? {
+        present: range.present,
+        late: Math.min(range.late ?? 0, range.present),
+        onLeave: range.leave,
+        absent: range.absent,
+        other: range.other,
+        marked: range.marked,
+        counted: range.counted,
+        unmarked: 0,
+        rate: range.rate,
+      }
+    : viewingToday
     ? {
         present: today.present,
         // Late is a subset of present — carved out so the slices sum to marked.
@@ -224,6 +246,20 @@ export function AttendanceTodayPanel({
     : orgMatch && rowsMap[date]
       ? summarize(rowsMap[date].filter((r) => !!r.employee && orgMatch(r.employee.employeeCode)))
       : remote;
+  // Not punched in = absent: on a day that was marked, employees with no record move into Absent
+  // (display only — nothing is written to attendance). An unmarked day (nothing processed yet) stays "not marked".
+  const foldNoRecord = !!rawDay && rawDay.marked > 0;
+  const day: DaySummary | null =
+    rawDay && foldNoRecord && rawDay.unmarked > 0
+      ? {
+          ...rawDay,
+          absent: rawDay.absent + rawDay.unmarked,
+          marked: rawDay.marked + rawDay.unmarked,
+          counted: rawDay.counted + rawDay.unmarked,
+          unmarked: 0,
+          rate: rawDay.counted + rawDay.unmarked > 0 ? Number(((rawDay.present / (rawDay.counted + rawDay.unmarked)) * 100).toFixed(1)) : null,
+        }
+      : rawDay;
 
   const gaugeSegments: GaugeSegment[] = day
     ? [
@@ -265,7 +301,7 @@ export function AttendanceTodayPanel({
 
   const chipsFor = (key: StatusKey): Array<{ name: string; suffix?: string }> =>
     (dayRows ?? [])
-      .filter((r) => bucketOf(r) === key)
+      .filter((r) => bucketOf(r, foldNoRecord) === key)
       .map((r) => ({
         name: empName(r),
         suffix:
@@ -273,11 +309,18 @@ export function AttendanceTodayPanel({
             ? `+${r.lateMinutes}m`
             : key === 'other'
               ? r.status
-              : undefined,
+              : key === 'absent' && r.status === 'NoRecord'
+                ? 'not punched in'
+                : undefined,
       }))
       .sort((a, b) => (a.name < b.name ? -1 : 1));
 
   const toggleStatus = (key: StatusKey) => {
+    if (viewingRange) {
+      // The range total has no per-person rows here; the parent shows them in a dialog.
+      if (onOpenStatus && key !== 'unmarked') onOpenStatus(key);
+      return;
+    }
     setRowsNeeded(true); // today's rows are fetched on first expand
     setOpenStatus((s) => (s === key ? null : key));
   };
@@ -286,10 +329,20 @@ export function AttendanceTodayPanel({
     <Panel
       bare={bare}
       title="Attendance"
-      caption={viewingToday ? 'Track real-time attendance' : dateLabel}
+      caption={viewingRange ? `${range.from} → ${range.to} · all marked days` : viewingToday ? 'Track real-time attendance' : dateLabel}
       action={
         <div className="flex items-center gap-2">
-          {!viewingToday && (
+          {range && picked && (
+            <button
+              type="button"
+              onClick={() => setPicked(false)}
+              className="text-[11px] font-semibold"
+              style={{ color: 'var(--primary)' }}
+            >
+              Range
+            </button>
+          )}
+          {!viewingToday && !viewingRange && (
             <button
               type="button"
               onClick={() => setDate(todayIso)}
@@ -304,7 +357,10 @@ export function AttendanceTodayPanel({
             value={date}
             max={todayIso}
             onChange={(e) => {
-              if (e.target.value) setDate(e.target.value);
+              if (e.target.value) {
+                setDate(e.target.value);
+                setPicked(true);
+              }
             }}
             aria-label="Pick attendance date"
             className="h-8 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
@@ -337,7 +393,7 @@ export function AttendanceTodayPanel({
             }
           />
           <div className="mt-auto pt-3">
-            {STATUS_ROWS.map(({ key, label, color }) => {
+            {STATUS_ROWS.filter(({ key }) => key !== 'unmarked' || countFor(key) > 0).map(({ key, label, color }) => {
               const open = openStatus === key;
               const chips = open ? chipsFor(key) : [];
               return (
@@ -352,7 +408,7 @@ export function AttendanceTodayPanel({
                     aria-expanded={open}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 py-2.5 text-left text-[12.5px]"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                    <span className="flex min-w-0 items-center gap-2.5" style={{ color: 'var(--text-muted)' }}>
                       <ChevronRight
                         className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
                       />
@@ -363,7 +419,7 @@ export function AttendanceTodayPanel({
                     </span>
                   </button>
                   {open && (
-                    <div className="max-h-24 overflow-y-auto pb-2.5 pl-6">
+                    <div className="max-h-44 overflow-y-auto pb-3 pl-7 pr-2 pt-0.5">
                       {!dayRows ? (
                         <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                           Loading…
@@ -373,11 +429,11 @@ export function AttendanceTodayPanel({
                           Nobody in this status.
                         </span>
                       ) : (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {chips.map((c) => (
                             <span
                               key={c.name}
-                              className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium"
+                              className="rounded-md px-2 py-1 text-[11.5px] font-medium leading-snug"
                               style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
                             >
                               {c.name}
@@ -393,7 +449,7 @@ export function AttendanceTodayPanel({
                 </div>
               );
             })}
-            {!viewingToday && (
+            {!viewingToday && !viewingRange && (
               <Row
                 label={
                   <Link

@@ -95,7 +95,7 @@ export function ProcessingStatusSection({ filters }: DashboardSectionProps) {
 
   return (
     <div className="space-y-5">
-      <FilterScopeNote filters={filters} applies={ALL_FILTERS} />
+      <FilterScopeNote filters={filters} applies={ALL_FILTERS} monthly />
       {loading ? (
         <div className="flex items-center justify-center py-16"><Spinner /></div>
       ) : (

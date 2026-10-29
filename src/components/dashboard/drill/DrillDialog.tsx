@@ -6,7 +6,7 @@
  * link that carries the same filters to the module page that owns the data.
  */
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { OverlayModal } from '@/components/ui/OverlayModal';
 import { Spinner } from '@/components/ui';
@@ -31,6 +31,10 @@ export interface DrillState<T> {
   fullPageHref?: string;
   fullPageLabel?: string;
   emptyMessage?: string;
+  /** Group rows under a heading (rows must already be sorted by it). */
+  groupBy?: (row: T) => string;
+  /** Heading text for a group; defaults to the key. `count` is the rows shown in it. */
+  groupLabel?: (key: string, count: number) => string;
 }
 
 export function DrillDialog<T>({ state, onClose }: { state: DrillState<T> | null; onClose: () => void }) {
@@ -47,6 +51,12 @@ export function DrillDialog<T>({ state, onClose }: { state: DrillState<T> | null
       }),
     );
   }, [rows, state, query]);
+
+  const groupCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    if (state?.groupBy) for (const r of shown ?? []) m.set(state.groupBy(r), (m.get(state.groupBy(r)) ?? 0) + 1);
+    return m;
+  }, [shown, state]);
 
   return (
     <OverlayModal
@@ -104,19 +114,36 @@ export function DrillDialog<T>({ state, onClose }: { state: DrillState<T> | null
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-main)]">
-                {(shown ?? []).map((r, i) => (
-                  <tr key={i} className="transition-colors hover:bg-[var(--bg-hover)]">
-                    {state.columns.map((c) => (
-                      <td
-                        key={c.label}
-                        className={`px-3 py-2 text-xs ${c.align === 'right' ? 'text-right tabular-nums' : ''}`}
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {c.value(r)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {(shown ?? []).map((r, i, all) => {
+                  const key = state.groupBy ? state.groupBy(r) : null;
+                  const startsGroup = key !== null && (i === 0 || state.groupBy!(all[i - 1]) !== key);
+                  return (
+                    <Fragment key={i}>
+                      {startsGroup && key !== null && (
+                        <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                          <td
+                            colSpan={state.columns.length}
+                            className="px-3 py-2 text-xs font-semibold"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {state.groupLabel ? state.groupLabel(key, groupCounts.get(key) ?? 0) : key}
+                          </td>
+                        </tr>
+                      )}
+                      <tr className="transition-colors hover:bg-[var(--bg-hover)]">
+                        {state.columns.map((c) => (
+                          <td
+                            key={c.label}
+                            className={`px-3 py-2 text-xs ${c.align === 'right' ? 'text-right tabular-nums' : ''}`}
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {c.value(r)}
+                          </td>
+                        ))}
+                      </tr>
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

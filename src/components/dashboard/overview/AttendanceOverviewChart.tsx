@@ -55,6 +55,13 @@ function weekRangeLabel(sort: string): string | null {
   return `${s}–${e}`;
 }
 
+/** "2026-09-03" → "Sep 3". Null when the key isn't a full date. */
+function dayLabel(sort: string): string | null {
+  const d = new Date(`${sort}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}`;
+}
+
 interface ChartRow {
   label: string;
   sort: string;
@@ -205,7 +212,7 @@ function rollUp(
     let row = byPeriod.get(b.sort);
     if (!row) {
       row = {
-        label: g === 'week' ? (weekRangeLabel(b.sort) ?? b.label) : b.label,
+        label: g === 'week' ? (weekRangeLabel(b.sort) ?? b.label) : g === 'day' ? (dayLabel(b.sort) ?? b.label) : b.label,
         sort: b.sort,
         present: 0,
         absent: 0,
@@ -230,6 +237,7 @@ function rollUp(
 }
 
 const GRANULARITY_TITLE: Record<AttendanceGranularity, string> = {
+  day: 'Daily',
   week: 'Weekly',
   month: 'Monthly',
   year: 'Yearly',
@@ -442,7 +450,7 @@ export function AttendanceOverviewChart({
   const rangeStart = period ? new Date(`${period.from}T00:00:00Z`).getTime() : 0;
   const rangeEnd = period ? new Date(`${period.to}T00:00:00Z`).getTime() : 0;
   const spanDays = period ? Math.round((rangeEnd - rangeStart) / DAY) + 1 : 0;
-  const granularity: AttendanceGranularity = period ? (spanDays <= 35 ? 'week' : spanDays <= 400 ? 'month' : 'year') : granState;
+  const granularity: AttendanceGranularity = period ? (spanDays <= 35 ? 'day' : spanDays <= 400 ? 'month' : 'year') : granState;
   /** Does a bucket's period (week start / YYYY-MM / YYYY) overlap the global range? */
   const inPeriod = (sort: string) => {
     if (!period) return true;
@@ -450,7 +458,7 @@ export function AttendanceOverviewChart({
     let end: number;
     if (/^\d{4}-\d{2}-\d{2}$/.test(sort)) {
       start = new Date(`${sort}T00:00:00Z`).getTime();
-      end = start + 6 * DAY;
+      end = start + (granularity === 'day' ? 0 : 6) * DAY;
     } else if (/^\d{4}-\d{2}$/.test(sort)) {
       const [y, m] = sort.split('-').map(Number);
       start = Date.UTC(y, m - 1, 1);
@@ -495,7 +503,9 @@ export function AttendanceOverviewChart({
     if (employeeFetchStarted.current) return;
     employeeFetchStarted.current = true;
     setLoadingEmployees(true);
-    fetch(`/api/dashboard/attendance-overview?groupBy=employee${orgQuery ? `&${orgQuery}` : ''}`)
+    // A short range also needs per-day buckets for the employee view.
+    const rangeQuery = period && spanDays <= 35 ? `&from=${period.from}&to=${period.to}` : '';
+    fetch(`/api/dashboard/attendance-overview?groupBy=employee${orgQuery ? `&${orgQuery}` : ''}${rangeQuery}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => { if (json) setByEmployee(json); })
       .catch(() => { employeeFetchStarted.current = false; })

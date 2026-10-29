@@ -183,6 +183,8 @@ export async function GET(request: NextRequest) {
       { exitInterview: { is: null } },
       { exitInterview: { is: { exitDate: { gt: d } } } },
     ];
+    // Nor anyone who joined after the as-of date.
+    where.AND = [{ jobInfos: { some: { joinDate: { lte: d } } } }];
   }
 
   const employees = await prisma.employee.findMany({

@@ -39,6 +39,17 @@
   box-sizing: border-box;
 }
 
+/*
+ * Desktop scale: rem-based sizing (Tailwind spacing, text-sm/base, widths) at 14px
+ * instead of the browser default 16px, so 100% browser zoom is not oversized.
+ * Phones and tablets keep the default. To restore: delete this block.
+ */
+@media (min-width: 1024px) {
+  html {
+    font-size: 87.5%;
+  }
+}
+
 body {
   font-family: var(--font-poppins), system-ui, -apple-system, sans-serif !important;
   background-color: var(--bg-app);

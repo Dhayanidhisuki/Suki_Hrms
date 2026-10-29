@@ -10,17 +10,32 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Activity, CalendarCheck, CalendarDays, Landmark, TrendingUp, UserMinus, Users, UserX } from 'lucide-react';
+import Link from 'next/link';
+import { Activity, CalendarCheck, CalendarDays, ClipboardCheck, Footprints, Landmark, TrendingUp, UserMinus, UserPlus, Users, UserX } from 'lucide-react';
 import { Alert, Spinner } from '@/components/ui';
 import { ReportAreaChart, ReportBarChart, ReportDonutChart, ReportStackedBarChart } from '@/components/ui/ReportCharts';
 import { DashSection, HideableChartCard, HideableKpiRow } from '@/components/dashboard/hide/Hideable';
-import { chartDrill, inrCol } from '@/components/dashboard/drill/DrillDialog';
+import { chartDrill, inrCol, type DrillState } from '@/components/dashboard/drill/DrillDialog';
 import { orgQuery, rangeQuery, type DashboardFilters } from '@/components/dashboard/filters/useDashboardFilters';
 import { inr, inrShort } from '@/lib/payrollSummaryTypes';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { monthShare } from '@/lib/dashboardProRate';
+
+interface PersonRef { employeeId: number; employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string }
 
 interface OverviewSlice {
-  headcount: { total: number; byDepartment: Array<{ department: string; count: number }> };
+  headcount: {
+    total: number;
+    byDepartment: Array<{ department: string; count: number }>;
+    members?: Array<PersonRef & { designation: string; unit: string }>;
+  };
+  punchedInRange?: {
+    total: number; days: number; avgPerDay: number; byDay: Array<{ date: string; count: number }>;
+    rows?: Array<PersonRef & { date: string; inTime: string | null; outTime: string | null }>;
+  } | null;
+  absentInRange?: Array<PersonRef & { date: string; status: string }> | null;
+  pendingApprovals?: { leave: number; overtime: number; compOff: number; total: number };
+  joinersInRange?: Array<PersonRef & { designation: string; joinDate: string }>;
   attendanceRange: {
     present: number; absent: number; leave: number; off: number; other: number; marked: number; counted: number; rate: number | null;
     byDepartment: Array<{ department: string; present: number; absent: number; leave: number; off: number; other: number; marked: number }>;
@@ -35,7 +50,7 @@ interface OverviewSlice {
     rate: number;
     exits?: Array<{ employeeCode: string; oldEmployeeCode?: string | null; name: string; department: string; exitDate: string }>;
   };
-  salaryCost: Array<{ label: string; gross: number; totalEarnings?: number; net: number; ot: number }>;
+  salaryCost: Array<{ label: string; year?: number; month?: number; gross: number; totalEarnings?: number; net: number; ot: number }>;
   payrollRun: { id: number; label: string; status: string; totalLines: number; holdLines: number; clearedLines: number } | null;
 }
 
@@ -56,6 +71,8 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
   useEffect(() => {
     let cancelled = false;
     const amp = oq ? `&${oq}` : '';
+    // Drop the previous filter's numbers so they never sit under the new filter bar.
+    setData(null);
     Promise.all([
       fetch(`/api/dashboard/overview?${rq}${amp}`).then((r) => (r.ok ? r.json() : r.json().then((b) => Promise.reject(new Error(b.error ?? `HTTP ${r.status}`))))),
       fetch(`/api/reports/headcount?asOfDate=${filters.to}${amp}`).then((r) => (r.ok ? r.json() : null)),
@@ -92,8 +109,102 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
     { key: 'off', label: 'Week-off / Holiday', align: 'right' },
     { key: 'rate', label: 'Present %', align: 'right' },
   ]);
-  const runs = [...data.salaryCost].reverse();
+  // A run covers a whole month: a range taking only part of it shows that run pro-rata (as Payroll Overview does).
+  const runs = [...data.salaryCost].reverse().map((r) => {
+    const f = r.year && r.month ? monthShare(r.year, r.month, filters.from, filters.to).factor : 1;
+    return f === 1 ? r : { ...r, gross: r.gross * f, totalEarnings: r.totalEarnings != null ? r.totalEarnings * f : undefined, net: r.net * f, ot: r.ot * f };
+  });
   const rangeLabel = `${filters.from} → ${filters.to}`;
+
+  // Not punched in = absent (display only): employees with no record on a marked day count as absent.
+  const absentRows = data.absentInRange ?? null;
+  const noPunchDays = absentRows ? absentRows.filter((r) => r.status === 'NoRecord').length : 0;
+  const absentDays = absentRows ? absentRows.filter((r) => ['Absent', 'LOP', 'NoRecord'].includes(r.status)).length : 0;
+  const leaveDays = absentRows ? absentRows.length - absentDays : 0;
+  const absentPeople = absentRows ? new Set(absentRows.map((r) => r.employeeId)).size : 0;
+  const adjCounted = (att?.counted ?? 0) + noPunchDays;
+  const adjRate = att && adjCounted > 0 ? Number(((att.present / adjCounted) * 100).toFixed(1)) : att?.rate ?? null;
+  const joiners = data.joinersInRange ?? [];
+
+  const statusText = (s: string) => (s === 'LOP' ? 'Loss of pay' : s === 'Leave' ? 'On leave' : s === 'NoRecord' ? 'Absent (no punch)' : s);
+  const people = <T extends PersonRef>(cols: Array<{ label: string; value: (r: T) => string | number }>) => [
+    { label: EMP_ID_LABEL, value: (r: T) => empId(r) },
+    { label: 'Employee', value: (r: T) => r.name },
+    ...cols,
+  ];
+  const headcountDrill: DrillState<NonNullable<OverviewSlice['headcount']['members']>[number]> | null = data.headcount.members
+    ? {
+        title: '',
+        subtitle: `Active employees by department · as on ${filters.to}`,
+        rows: [...data.headcount.members].sort((a, b) => a.department.localeCompare(b.department) || empId(a).localeCompare(empId(b))),
+        groupBy: (m) => m.department,
+        groupLabel: (k, n) => `${k} · ${n} employee${n === 1 ? '' : 's'}`,
+        columns: people([{ label: 'Designation', value: (m) => m.designation }, { label: 'Unit', value: (m) => m.unit }]),
+        fullPageHref: '/employees',
+        fullPageLabel: 'Open Employees',
+      }
+    : null;
+  const punchRows = data.punchedInRange?.rows ?? null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the per-person list and the per-day fallback have different row shapes
+  const punchedDrill: DrillState<any> | null = punchRows
+    ? {
+        title: '',
+        subtitle: `Who punched in each day · ${rangeLabel}`,
+        rows: [...punchRows].sort((a, b) => a.date.localeCompare(b.date) || empId(a).localeCompare(empId(b))),
+        groupBy: (r) => r.date,
+        groupLabel: (k, n) => `${k} · ${n} punched in`,
+        columns: people([{ label: 'Department', value: (r) => r.department }, { label: 'In', value: (r) => r.inTime ?? '—' }, { label: 'Out', value: (r) => r.outTime ?? '—' }]),
+        emptyMessage: 'Nobody matching the filters punched in during these dates.',
+        fullPageHref: `/workforce/attendance/daily?date=${filters.to}`,
+        fullPageLabel: 'Open Daily Attendance',
+      }
+    : data.punchedInRange
+      ? chartDrill('', data.punchedInRange.byDay, [{ key: 'date', label: 'Date' }, { key: 'count', label: 'Punched In', align: 'right' }])
+      : null;
+  const absentDrill: DrillState<NonNullable<typeof absentRows>[number]> | null = absentRows
+    ? {
+        title: '',
+        subtitle: `Employees who did not punch in each day · ${rangeLabel}`,
+        rows: [...absentRows].sort((a, b) => a.date.localeCompare(b.date) || empId(a).localeCompare(empId(b))),
+        groupBy: (r) => r.date,
+        groupLabel: (k, n) => `${k} · ${n} absent / on leave`,
+        columns: people([{ label: 'Department', value: (r) => r.department }, { label: 'Status', value: (r) => statusText(r.status) }]),
+        emptyMessage: 'Nobody matching the filters was absent or on leave in these dates.',
+        fullPageHref: `/workforce/attendance/daily?date=${filters.to}`,
+        fullPageLabel: 'Open Daily Attendance',
+      }
+    : null;
+  const pa = data.pendingApprovals;
+  const approvalRows = pa
+    ? [
+        { queue: 'Leave', count: pa.leave, href: '/approvals/workforce/leave' },
+        { queue: 'Overtime', count: pa.overtime, href: '/approvals/workforce/overtime' },
+        { queue: 'Comp-off', count: pa.compOff, href: '/approvals/workforce/overtime' },
+      ]
+    : [];
+  const approvalsDrill: DrillState<(typeof approvalRows)[number]> | null = pa
+    ? {
+        title: '',
+        subtitle: 'Requests from employees matching the dashboard filters',
+        rows: approvalRows,
+        columns: [
+          { label: 'Queue', value: (r) => r.queue },
+          { label: 'Pending', value: (r) => r.count, align: 'right' },
+          { label: 'Open', value: (r) => <Link href={r.href} className="font-semibold hover:underline" style={{ color: 'var(--primary)' }}>Open queue →</Link>, align: 'right' },
+        ],
+        fullPageHref: '/approvals/workforce/leave',
+        fullPageLabel: 'Open Leave Approvals',
+      }
+    : null;
+  const joinersDrill: DrillState<(typeof joiners)[number]> = {
+    title: '',
+    subtitle: `Joined in ${rangeLabel}`,
+    rows: joiners,
+    columns: people([{ label: 'Department', value: (r) => r.department }, { label: 'Designation', value: (r) => r.designation }, { label: 'Joined', value: (r) => r.joinDate }]),
+    emptyMessage: 'Nobody joined in this range.',
+    fullPageHref: '/employees',
+    fullPageLabel: 'Open Employees',
+  };
 
   return (
     <div className="space-y-5">
@@ -103,14 +214,21 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
 
       <HideableKpiRow
         className="mb-0"
-        columns={5}
+        columns={4}
         wrapSubtext
         drill={(item) => {
           switch (item.id) {
             case 'headcount':
-              return chartDrill('', deptRows, [{ key: 'department', label: 'Department' }, { key: 'count', label: 'Employees', align: 'right' }]);
+              return headcountDrill;
+            case 'punched':
+              return punchedDrill;
+            case 'absentpeople':
+              return absentDrill;
+            case 'approvals':
+              return approvalsDrill;
+            case 'joiners':
+              return joinersDrill;
             case 'attendance':
-            case 'absent':
               return attDrill;
             case 'leave':
               return chartDrill('', lv?.byType ?? [], [{ key: 'leaveType', label: 'Leave Type' }, { key: 'applications', label: 'Applications', align: 'right' }, { key: 'approved', label: 'Approved', align: 'right' }, { key: 'days', label: 'Approved Days', align: 'right' }]);
@@ -125,19 +243,35 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
         items={[
           { id: 'headcount', label: 'Headcount', value: data.headcount.total, icon: Users, subtext: `${deptRows.length} department${deptRows.length === 1 ? '' : 's'} · as on ${filters.to}` },
           {
-            id: 'attendance',
-            label: 'Attendance Rate',
-            value: att?.rate != null ? `${att.rate}%` : '—',
-            icon: CalendarCheck,
-            subtext: att ? `${att.present} present of ${att.counted} working person-days` : 'No attendance in range',
+            id: 'punched',
+            label: 'Total Punched In',
+            value: data.punchedInRange ? data.punchedInRange.avgPerDay : '—',
+            icon: Footprints,
+            subtext: data.punchedInRange
+              ? `avg a day over ${data.punchedInRange.days} day${data.punchedInRange.days === 1 ? '' : 's'} · ${data.punchedInRange.total.toLocaleString('en-IN')} punch-ins`
+              : 'Punch data unavailable',
           },
           {
-            id: 'absent',
-            label: 'Absent · Leave Days',
-            value: att ? `${att.absent} · ${att.leave}` : '—',
+            id: 'absentpeople',
+            label: 'Absent / On Leave',
+            value: absentRows ? absentPeople : '—',
             icon: UserX,
-            subtext: 'Person-days in the range',
-            badge: att && att.absent > 0 ? { label: 'Unpaid risk', type: 'warning' } : undefined,
+            subtext: absentRows ? `${absentDays} absent day${absentDays === 1 ? '' : 's'} · ${leaveDays} on leave` : 'Range too long for a day-by-day list',
+            badge: absentRows && absentDays > 0 ? { label: 'Unpaid risk', type: 'warning' } : undefined,
+          },
+          {
+            id: 'attendance',
+            label: 'Attendance Rate',
+            value: adjRate != null ? `${adjRate}%` : '—',
+            icon: CalendarCheck,
+            subtext: att ? `${att.present} present of ${adjCounted} working person-days` : 'No attendance in range',
+          },
+          {
+            id: 'approvals',
+            label: 'Pending Approvals',
+            value: data.pendingApprovals?.total ?? 0,
+            icon: ClipboardCheck,
+            subtext: data.pendingApprovals ? `${data.pendingApprovals.leave} leave · ${data.pendingApprovals.overtime} OT · ${data.pendingApprovals.compOff} comp-off` : '—',
           },
           {
             id: 'leave',
@@ -152,6 +286,13 @@ export function HrOnePage({ filters }: { filters: DashboardFilters }) {
             value: data.attrition.totalExits12m,
             icon: UserMinus,
             subtext: data.attrition.totalExits12m ? `${data.attrition.rate}% of average headcount` : 'No exits in the range',
+          },
+          {
+            id: 'joiners',
+            label: 'New Joiners',
+            value: joiners.length,
+            icon: UserPlus,
+            subtext: joiners.length ? `Joined in the range` : 'Nobody joined in the range',
           },
         ]}
       />

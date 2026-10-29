@@ -32,6 +32,8 @@ interface AttendanceDimRow {
   yr: number;
   mo: number;
   wk: Date;
+  /** The calendar day, only for days on or after `dayFrom` (else null). */
+  dy: Date | null;
   department: string | null;
   unit: string | null;
   employeeCode: string | null;
@@ -40,7 +42,7 @@ interface AttendanceDimRow {
   n: number;
 }
 
-export type Granularity = 'week' | 'month' | 'year';
+export type Granularity = 'day' | 'week' | 'month' | 'year';
 
 export interface OverviewBucket {
   g: Granularity;
@@ -61,17 +63,26 @@ export async function attendanceOverview(
   today: Date,
   groupBy: AttendanceGroupBy = 'department',
   /** Optional dashboard filter (current job placement); `{}` = every employee. */
-  org: OrgFilter = {}
+  org: OrgFilter = {},
+  /** Also bucket per calendar day from this date on (the dashboard's short ranges); omit for no daily grain. */
+  dayFrom?: Date
 ) {
   const byEmployee = groupBy === 'employee';
   // Three calendar years back, so the yearly view has something to compare.
   const scanStart = new Date(Date.UTC(today.getUTCFullYear() - 2, 0, 1));
+
+  // The cutoff is a literal built from a Date (not user text), and the same
+  // text is used in SELECT and GROUP BY — SQL Server cannot match two
+  // expressions that differ only by parameter.
+  const dayCutoff = dayFrom ? dayFrom.toISOString().slice(0, 10) : '9999-12-31';
+  const dayExpr = Prisma.raw(`CASE WHEN a.[date] >= '${dayCutoff}' THEN CAST(a.[date] AS date) END`);
 
   const rows = await prisma.$queryRaw<AttendanceDimRow[]>`
     SELECT
       DATEPART(year, a.[date])  AS yr,
       DATEPART(month, a.[date]) AS mo,
       CAST(DATEADD(day, -((DATEPART(weekday, a.[date]) + @@DATEFIRST - 2) % 7), a.[date]) AS date) AS wk,
+      ${dayExpr} AS dy,
       d.[name] AS department,
       u.[name] AS unit,
       ${byEmployee ? Prisma.sql`COALESCE(NULLIF(LTRIM(RTRIM(e.[oldEmployeeCode])), ''), e.[employeeCode]) AS employeeCode, LTRIM(RTRIM(e.[firstName] + ' ' + ISNULL(e.[lastName], ''))) AS employeeName,` : Prisma.sql`CAST(NULL AS NVARCHAR(50)) AS employeeCode, CAST(NULL AS NVARCHAR(200)) AS employeeName,`}
@@ -94,6 +105,7 @@ export async function attendanceOverview(
       DATEPART(year, a.[date]),
       DATEPART(month, a.[date]),
       CAST(DATEADD(day, -((DATEPART(weekday, a.[date]) + @@DATEFIRST - 2) % 7), a.[date]) AS date),
+      ${dayExpr},
       d.[name], u.[name], a.[status]${byEmployee ? Prisma.sql`, e.[oldEmployeeCode], e.[employeeCode], e.[firstName], e.[lastName]` : Prisma.empty}
   `;
 
@@ -146,6 +158,11 @@ export async function attendanceOverview(
     bump('week', wk.toISOString().slice(0, 10),
       wk.toISOString().slice(5, 10).replace('-', '/'), department, unit, employee, row.status, n);
 
+    if (row.dy) {
+      const dayIso = new Date(row.dy).toISOString().slice(0, 10);
+      bump('day', dayIso, dayIso.slice(5).replace('-', '/'), department, unit, employee, row.status, n);
+    }
+
     const monthStart = new Date(Date.UTC(yr, mo - 1, 1));
     bump('month', `${yr}-${String(mo).padStart(2, '0')}`,
       monthStart.toLocaleString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
@@ -162,6 +179,7 @@ export async function attendanceOverview(
     return new Set(sorts.slice(-limit));
   };
   const windows: Record<Granularity, Set<string>> = {
+    day: keep('day', 62),
     week: keep('week', 12),
     month: keep('month', 12),
     year: keep('year', 3),

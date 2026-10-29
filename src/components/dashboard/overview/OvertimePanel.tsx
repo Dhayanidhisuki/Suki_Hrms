@@ -392,7 +392,7 @@ export function OvertimePanel({
                 key={s.key}
                 type="button"
                 onClick={() => setSelected(s)}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
                 title={`Open ${s.label} overtime`}
               >
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />

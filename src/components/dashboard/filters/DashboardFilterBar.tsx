@@ -86,8 +86,10 @@ function Slot({ icon: Icon, label, active = false, onClear, children }: {
   );
 }
 
+// Fixed month names: the browser's en-GB short month is "Sept" for September, which is one letter wider than every other month.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtDay = (iso: string, withYear: boolean) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
+  `${iso.slice(8, 10)} ${MONTHS[Number(iso.slice(5, 7)) - 1]}${withYear ? ` ${iso.slice(0, 4)}` : ''}`;
 
 /** "01 Oct – 26 Oct", with years only when the range leaves the current year. */
 function rangeLabel(from: string, to: string) {
@@ -136,6 +138,7 @@ function DateRangePicker({ from, to, presetKey, presets, onChange }: {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="dialog"
+        title={`${presetLabel} · ${rangeLabel(from, to)}`}
         className="form-control flex h-9 w-full cursor-pointer items-center gap-2 text-left"
       >
         <CalendarDays size={15} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
@@ -274,7 +277,7 @@ export function DashboardFilterBar({
       role="search"
       aria-label="Dashboard filters"
     >
-      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(16rem,1.5fr)_repeat(4,minmax(0,1fr))_auto]">
+      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(22rem,1.7fr)_repeat(4,minmax(0,1fr))_auto]">
         <Slot icon={CalendarDays} label={FILTER_LABEL.date} active={dateActive} onClear={() => setRange(thisMonth.from, thisMonth.to)}>
           <DateRangePicker from={filters.from} to={filters.to} presetKey={preset} presets={presets} onChange={setRange} />
         </Slot>

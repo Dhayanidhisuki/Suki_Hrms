@@ -225,7 +225,7 @@ export function SalaryBiSection({ filters }: DashboardSectionProps) {
 
   return (
     <div className="space-y-6">
-      <FilterScopeNote filters={filters} applies={ALL_FILTERS} />
+      <FilterScopeNote filters={filters} applies={ALL_FILTERS} monthly />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
           {periodLabel} · {includeLeavers ? 'active and past employees' : 'active employees'} · {scopeLabel}

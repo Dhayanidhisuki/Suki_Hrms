@@ -121,7 +121,8 @@ export async function GET(request: NextRequest) {
   /** PayrollLine fragment for the same filter (lines key on employeeId). */
   const lineOrg = hasOrgFilter(org) ? { employee: orgWhere } : {};
 
-  const realToday = startOfDay(new Date());
+  // "Today" is the Indian calendar day (IST = UTC+5:30), not the UTC day — otherwise it is a day behind from midnight to 05:30.
+  const realToday = startOfDay(new Date(Date.now() + 330 * 60_000));
   const range = parseRange(sp.get('from'), sp.get('to'), realToday);
   // With a range, its end date is the day every "today" snapshot is taken on.
   const today = range ? range.end : realToday;
@@ -149,6 +150,8 @@ export async function GET(request: NextRequest) {
     isActive: true,
     status: { notIn: EXITED_EMPLOYEE_STATUSES },
     ...orgWhere,
+    // A past end date is "as on that day": leave out people who joined after it.
+    ...(range && range.end < realToday ? { AND: [{ jobInfos: { some: { joinDate: { lte: range.end } } } }] } : {}),
   };
   const activeEmployeeScope = { employee: activeEmployeeWhere };
 
@@ -174,10 +177,14 @@ export async function GET(request: NextRequest) {
       where: activeEmployeeWhere,
       select: {
         id: true,
+        employeeCode: true,
+        oldEmployeeCode: true,
+        firstName: true,
+        lastName: true,
         jobInfos: {
           where: { effectiveTo: null },
           take: 1,
-          select: { department: { select: { name: true } } },
+          select: { joinDate: true, department: { select: { name: true } }, designation: { select: { name: true } }, unit: { select: { name: true } } },
         },
       },
     }),
@@ -279,7 +286,7 @@ export async function GET(request: NextRequest) {
   ]);
 
   // ---- Range totals (only with ?from=&to=) ----------------------------------
-  const [rangeAttendance, rangeLeave] = range
+  const [rangeAttendance, rangeLeave, rangePunchDays, rangeLeaveRows, rangePunchRows, rangeAbsentRows] = range
     ? await Promise.all([
         prisma.dailyAttendance.groupBy({
           by: ['employeeId', 'status'],
@@ -290,8 +297,63 @@ export async function GET(request: NextRequest) {
           where: { fromDate: { lte: range.end }, toDate: { gte: range.start }, ...employeeScope },
           select: { status: true, numberOfDays: true, leaveMaster: { select: { name: true } } },
         }),
+        // In-punches per day — the range form of the Total Punched In KPI.
+        prisma.dailyAttendance.groupBy({
+          by: ['date'],
+          where: { date: { gte: range.start, lte: range.end }, inTime: { not: null }, ...employeeScope },
+          _count: { _all: true },
+          orderBy: { date: 'asc' },
+        }),
+        // Approved leave overlapping the range — the range form of On Leave.
+        prisma.leaveApplication.findMany({
+          where: { status: 'approved', fromDate: { lte: range.end }, toDate: { gte: range.start }, ...employeeScope },
+          select: {
+            fromDate: true, toDate: true, isHalfDay: true, numberOfDays: true,
+            leaveMaster: { select: { name: true } },
+            employee: {
+              select: {
+                id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
+                jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
+              },
+            },
+          },
+          orderBy: { fromDate: 'asc' },
+        }),
+        // Who punched in on each day — only for ranges under 62 days, to keep the payload small.
+        (range.end.getTime() - range.start.getTime()) / 86_400_000 < 62
+          ? prisma.dailyAttendance.findMany({
+              where: { date: { gte: range.start, lte: range.end }, inTime: { not: null }, ...employeeScope },
+              select: {
+                date: true, inTime: true, outTime: true,
+                employee: {
+                  select: {
+                    id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
+                    jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
+                  },
+                },
+              },
+              orderBy: [{ date: 'asc' }],
+            })
+          : Promise.resolve([]),
+        // Every employee-day in the range (ranges of ≤35 days): feeds the Attendance gauge's per-status
+        // dialogs and the Absent / On Leave card.
+        (range.end.getTime() - range.start.getTime()) / 86_400_000 < 35
+          ? prisma.dailyAttendance.findMany({
+              where: { date: { gte: range.start, lte: range.end }, ...employeeScope },
+              select: {
+                date: true, status: true, lateMinutes: true, inTime: true, outTime: true,
+                employee: {
+                  select: {
+                    id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
+                    jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } },
+                  },
+                },
+              },
+              orderBy: [{ date: 'asc' }],
+            })
+          : Promise.resolve([]),
       ])
-    : [[], []];
+    : [[], [], [], [], [], []];
   const rangeDeptOf = new Map<number, string>();
   if (range && rangeAttendance.length) {
     const ids = [...new Set(rangeAttendance.map((r) => r.employeeId))];
@@ -377,7 +439,9 @@ export async function GET(request: NextRequest) {
     if (PRESENT_STATUSES.includes(row.status)) bucket.present += row._count._all;
     else if (ABSENT_STATUSES.includes(row.status)) bucket.absent += row._count._all;
   }
-  const overview = await attendanceOverview(companyId, today, 'department', org);
+  // A short range (≤35 days) also gets per-day buckets so the chart can show each day.
+  const rangeDays = range ? Math.round((range.end.getTime() - range.start.getTime()) / 86_400_000) + 1 : 0;
+  const overview = await attendanceOverview(companyId, today, 'department', org, range && rangeDays <= 35 ? range.start : undefined);
 
   const attendanceTrendMonthly = Array.from(monthBuckets.values())
     .filter((b) => b.counted > 0)
@@ -483,6 +547,29 @@ export async function GET(request: NextRequest) {
     0
   );
 
+  // The card's run (latest with lines) split by the employee's current department,
+  // for the Monthly Salary Cost drill-down.
+  const costDeptLines = settledRun
+    ? await prisma.payrollLine.findMany({
+        where: { payrollRunId: settledRun.id, ...lineOrg },
+        select: {
+          grossEarnings: true, otherEarningsTotal: true, netSalary: true, otAmount: true,
+          employee: { select: { jobInfos: { where: { effectiveTo: null }, take: 1, select: { department: { select: { name: true } } } } } },
+        },
+      })
+    : [];
+  const costByDept = new Map<string, { employees: number; gross: number; totalEarnings: number; ot: number; net: number }>();
+  for (const l of costDeptLines) {
+    const dept = l.employee.jobInfos[0]?.department?.name ?? 'Unassigned';
+    const e = costByDept.get(dept) ?? { employees: 0, gross: 0, totalEarnings: 0, ot: 0, net: 0 };
+    e.employees += 1;
+    e.gross += Number(l.grossEarnings);
+    e.totalEarnings += Number(l.grossEarnings) + Number(l.otherEarningsTotal);
+    e.ot += Number(l.otAmount);
+    e.net += Number(l.netSalary);
+    costByDept.set(dept, e);
+  }
+
   const salaryCost = runs
     .slice()
     .reverse()
@@ -491,6 +578,8 @@ export async function GET(request: NextRequest) {
       return {
         label: new Date(Date.UTC(r.year, r.month - 1, 1))
           .toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }),
+        year: r.year,
+        month: r.month,
         gross: Number(sums?.grossEarnings ?? 0),
         /** gross + other earnings (OT, OT incentive, allowances, bonuses). */
         totalEarnings:
@@ -557,9 +646,46 @@ export async function GET(request: NextRequest) {
   const attritionRate =
     averageHeadcount > 0 ? Number(((totalExits12m / averageHeadcount) * 100).toFixed(1)) : 0;
 
+  // Who joined in the range, for the HR Overview "New Joiners" card (same window as joins12m).
+  const joinersRows = await prisma.employee.findMany({
+    where: { companyId, deletedAt: null, ...orgWhere, jobInfos: { some: { joinDate: { gte: exitStart, lt: tomorrow } } } },
+    take: 300,
+    select: {
+      id: true, employeeCode: true, oldEmployeeCode: true, firstName: true, lastName: true,
+      jobInfos: { orderBy: { joinDate: 'asc' }, take: 1, select: { joinDate: true, department: { select: { name: true } }, designation: { select: { name: true } } } },
+    },
+  });
+
+  // Active employees with no attendance row on a day the company did mark — they have not punched in.
+  const noRecordRows: Array<{ date: string; employee: (typeof activeEmployees)[number] }> = [];
+  if (range && rangeDays <= 35) {
+    const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+    const hasRow = new Set(rangeAbsentRows.map((r) => `${dayOf(r.date)}|${r.employee.id}`));
+    for (const day of new Set(rangeAbsentRows.map((r) => dayOf(r.date)))) {
+      for (const e of activeEmployees) {
+        const joined = e.jobInfos[0]?.joinDate;
+        if ((joined && dayOf(joined) > day) || hasRow.has(`${day}|${e.id}`)) continue;
+        noRecordRows.push({ date: day, employee: e });
+      }
+    }
+  }
+
   return NextResponse.json({
     asOf: new Date().toISOString(),
-    headcount: { total: totalHeadcount, byDepartment },
+    headcount: {
+      total: totalHeadcount,
+      byDepartment,
+      /** The people behind the count (same rule as the figure), for the KPI drill-down. */
+      members: activeEmployees.map((e) => ({
+        employeeId: e.id,
+        employeeCode: e.employeeCode,
+        oldEmployeeCode: e.oldEmployeeCode,
+        name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
+        department: e.jobInfos[0]?.department?.name ?? 'Unassigned',
+        designation: e.jobInfos[0]?.designation?.name ?? '—',
+        unit: e.jobInfos[0]?.unit?.name ?? '—',
+      })),
+    },
     attendanceToday: {
       present,
       /** Present, but arrived after shift start. A subset of `present`. */
@@ -579,6 +705,18 @@ export async function GET(request: NextRequest) {
       punchedIn: punchedInToday,
       rate: countedToday > 0 ? Number(((present / countedToday) * 100).toFixed(1)) : null,
     },
+    /** Employees who joined in the range (HR Overview). */
+    joinersInRange: joinersRows
+      .map((e) => ({
+        employeeId: e.id,
+        employeeCode: e.employeeCode,
+        oldEmployeeCode: e.oldEmployeeCode,
+        name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
+        department: e.jobInfos[0]?.department?.name ?? 'Unassigned',
+        designation: e.jobInfos[0]?.designation?.name ?? '—',
+        joinDate: e.jobInfos[0]?.joinDate ? e.jobInfos[0].joinDate.toISOString().slice(0, 10) : '—',
+      }))
+      .sort((a, b) => b.joinDate.localeCompare(a.joinDate)),
     /** The requested range (null without ?from=&to=). */
     range: range ? { from: range.start.toISOString().slice(0, 10), to: range.end.toISOString().slice(0, 10) } : null,
     /** Attendance rows in the range by status, overall and per department. */
@@ -630,6 +768,77 @@ export async function GET(request: NextRequest) {
           };
         })()
       : null,
+    /** In-punches across the range, per day (null without ?from=&to=). */
+    punchedInRange: range
+      ? (() => {
+          const byDay = rangePunchDays.map((d) => ({ date: d.date.toISOString().slice(0, 10), count: d._count._all }));
+          const total = byDay.reduce((s, d) => s + d.count, 0);
+          const hhmm = (t: Date | null) => (t ? t.toISOString().slice(11, 16) : null);
+          const rows = rangePunchRows.map((r) => ({
+            date: r.date.toISOString().slice(0, 10),
+            employeeId: r.employee.id,
+            employeeCode: r.employee.employeeCode,
+            oldEmployeeCode: r.employee.oldEmployeeCode,
+            name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
+            department: r.employee.jobInfos[0]?.department?.name ?? 'Unassigned',
+            inTime: hhmm(r.inTime),
+            outTime: hhmm(r.outTime),
+          }));
+          return { total, days: byDay.length, avgPerDay: byDay.length ? Math.round(total / byDay.length) : 0, byDay, rows };
+        })()
+      : null,
+    /** Employees not punched in on each day of the range — absent, LOP, leave, permission (null without ?from=&to=). */
+    attendanceRows: range && rangeDays <= 35
+      ? rangeAbsentRows.map((r) => ({
+          date: r.date.toISOString().slice(0, 10),
+          status: r.status,
+          lateMinutes: r.lateMinutes ?? 0,
+          inTime: r.inTime ? r.inTime.toISOString().slice(11, 16) : null,
+          outTime: r.outTime ? r.outTime.toISOString().slice(11, 16) : null,
+          employeeId: r.employee.id,
+          employeeCode: r.employee.employeeCode,
+          oldEmployeeCode: r.employee.oldEmployeeCode,
+          name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
+          department: r.employee.jobInfos[0]?.department?.name ?? 'Unassigned',
+        }))
+      : null,
+    absentInRange: range && rangeDays <= 35
+      ? [
+          ...noRecordRows.map(({ date, employee: e }) => ({
+            date,
+            status: 'NoRecord',
+            employeeId: e.id,
+            employeeCode: e.employeeCode,
+            oldEmployeeCode: e.oldEmployeeCode,
+            name: `${e.firstName} ${e.lastName ?? ''}`.trim(),
+            department: e.jobInfos[0]?.department?.name ?? 'Unassigned',
+          })),
+          ...rangeAbsentRows.filter((r) => [...ABSENT_STATUSES, ...LEAVE_STATUSES].includes(r.status)).map((r) => ({
+          date: r.date.toISOString().slice(0, 10),
+          status: r.status,
+          employeeId: r.employee.id,
+          employeeCode: r.employee.employeeCode,
+          oldEmployeeCode: r.employee.oldEmployeeCode,
+          name: `${r.employee.firstName} ${r.employee.lastName ?? ''}`.trim(),
+          department: r.employee.jobInfos[0]?.department?.name ?? 'Unassigned',
+        })),
+        ]
+      : null,
+    /** Approved leave overlapping the range (null without ?from=&to=). */
+    leaveInRange: range
+      ? rangeLeaveRows.map((l) => ({
+          employeeId: l.employee.id,
+          employeeCode: l.employee.employeeCode,
+          oldEmployeeCode: l.employee.oldEmployeeCode,
+          name: `${l.employee.firstName} ${l.employee.lastName ?? ''}`.trim(),
+          department: l.employee.jobInfos[0]?.department?.name ?? 'Unassigned',
+          leaveType: l.leaveMaster?.name ?? 'Leave',
+          from: l.fromDate.toISOString().slice(0, 10),
+          to: l.toDate.toISOString().slice(0, 10),
+          halfDay: l.isHalfDay,
+          days: Number(l.numberOfDays),
+        }))
+      : null,
     /** Approved leave covering today (additive) — the On Leave Today KPI and its dialog. */
     leaveToday: leaveTodayRows.map((l) => ({
       employeeId: l.employee.id,
@@ -653,6 +862,16 @@ export async function GET(request: NextRequest) {
     attendanceOverview: overview,
     leaveByStatus: hasLeaveData ? leaveByStatus : [],
     salaryCost,
+    /** The card's run split by department (null when no run has lines yet). */
+    salaryCostByDept: settledRun
+      ? {
+          year: settledRun.year,
+          month: settledRun.month,
+          rows: [...costByDept.entries()]
+            .map(([department, e]) => ({ department, ...e }))
+            .sort((a, b) => b.totalEarnings - a.totalEarnings),
+        }
+      : null,
     statutory,
     settledRun: settledRun
       ? { id: settledRun.id, label: runLabel(settledRun.year, settledRun.month) }
