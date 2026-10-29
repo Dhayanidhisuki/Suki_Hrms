@@ -7,7 +7,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
+import Icon from '@/components/layout/NavIcons';
+import { exportCsv } from '@/lib/downloadUrl';
 
 interface AsiMonth {
   id: number;
@@ -76,7 +78,24 @@ export default function AsiReturnPage() {
         Contract-worker and office-staff classifications are pending the client's rules — the derivable figures are shown here.
       </Alert>
 
-      <SectionCard title="Financial Year">
+      <SectionCard
+        title="Financial Year"
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={loading || months.length === 0}
+            onClick={() => exportCsv(
+              `asi-return-fy-${fy}-${(fy + 1) % 100}`,
+              ['Month', 'Working Days', 'Male (1st)', 'Female (1st)', 'Male (Last)', 'Female (Last)', 'Mandays', 'Absent Days', 'Trainees'],
+              months.map((m) => [m.label, m.workingDays, m.maleFirstDay, m.femaleFirstDay, m.maleLastDay, m.femaleLastDay, m.mandays, m.absentDays, m.traineesOnRoll]),
+            )}
+            leftIcon={<Icon name="export" size={14} />}
+          >
+            Export CSV
+          </Button>
+        }
+      >
         <div className="w-48">
           <SearchableSelect
             options={[CURRENT_FY, CURRENT_FY - 1].map((y) => ({ label: `FY ${y}–${(y + 1) % 100}`, value: y }))}

@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Button, PageHeader } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, SearchSelect, SectionCard, type Column } from '@/components/ui';
 import type { LetterType } from '@/lib/letters/generate-letter';
 import { downloadFile } from '@/lib/downloadUrl';
 import { empId } from '@/lib/employeeId';
@@ -20,6 +20,9 @@ type LetterRow = {
   platformDocumentId: number | null;
   purpose: string | null;
 };
+
+/** One pickable employee / applicant: `code` is the Emp ID (or application no.), `name` the full name. */
+type Person = { id: number; code: string; name: string };
 
 const EXTRA: Record<string, Array<{ name: string; label: string; type?: string }>> = {
   OFFER_LETTER: [
@@ -102,7 +105,11 @@ function LetterIssuePageInner({
   const [rows, setRows] = useState<LetterRow[]>([]);
   const [ownerId, setOwnerId] = useState('');
   const [query, setQuery] = useState('');
-  const [options, setOptions] = useState<Array<{ id: number; label: string }>>([]);
+  const [options, setOptions] = useState<Person[]>([]);
+  // The chosen person is kept apart from `options`: a new search replaces the
+  // options, and the pick must survive that instead of silently blanking.
+  const [selected, setSelected] = useState<Person | null>(null);
+  const [searching, setSearching] = useState(false);
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -139,10 +146,12 @@ function LetterIssuePageInner({
       .then((r) => (r.ok ? r.json() : null))
       .then((person) => {
         if (!person) return;
-        const label = ownerKind === 'EMPLOYEE'
-          ? `${empId(person)} — ${person.firstName} ${person.lastName}`
-          : `${person.applicationNo} — ${person.firstName} ${person.lastName}`;
-        setOptions((prev) => (prev.some((o) => o.id === person.id) ? prev : [{ id: person.id, label }, ...prev]));
+        const picked: Person = {
+          id: person.id,
+          code: ownerKind === 'EMPLOYEE' ? empId(person) : person.applicationNo,
+          name: `${person.firstName} ${person.lastName}`,
+        };
+        setSelected(picked);
         setOwnerId(String(person.id));
       })
       .catch(() => {});
@@ -160,8 +169,9 @@ function LetterIssuePageInner({
   useEffect(() => {
     const t = setTimeout(() => {
       const q = query.trim();
+      setSearching(true);
       if (ownerKind === 'EMPLOYEE') {
-        const url = q ? `/api/employees?search=${encodeURIComponent(q)}&limit=15` : '/api/employees?limit=15';
+        const url = q ? `/api/employees?search=${encodeURIComponent(q)}&limit=50` : '/api/employees?limit=50';
         fetch(url)
           .then(async (r) => {
             const json = await r.json().catch(() => ({}));
@@ -172,14 +182,16 @@ function LetterIssuePageInner({
             setOptions(
               (json.data ?? []).map((e: { id: number; employeeCode: string; oldEmployeeCode?: string | null; firstName: string; lastName: string }) => ({
                 id: e.id,
-                label: `${empId(e)} — ${e.firstName} ${e.lastName}`,
+                code: empId(e),
+                name: `${e.firstName} ${e.lastName}`,
               })),
             ),
           )
           .catch((err) => {
             setOptions([]);
             setError(err instanceof Error ? err.message : 'Failed to search employees');
-          });
+          })
+          .finally(() => setSearching(false));
       } else {
         const url = q ? `/api/recruitment/applicants?search=${encodeURIComponent(q)}` : '/api/recruitment/applicants';
         fetch(url)
@@ -192,14 +204,16 @@ function LetterIssuePageInner({
             setOptions(
               (json.data ?? []).map((a: { id: number; applicationNo: string; firstName: string; lastName: string }) => ({
                 id: a.id,
-                label: `${a.applicationNo} — ${a.firstName} ${a.lastName}`,
+                code: a.applicationNo,
+                name: `${a.firstName} ${a.lastName}`,
               })),
             ),
           )
           .catch((err) => {
             setOptions([]);
             setError(err instanceof Error ? err.message : 'Failed to search applicants');
-          });
+          })
+          .finally(() => setSearching(false));
       }
     }, 200);
     return () => clearTimeout(t);
@@ -277,91 +291,108 @@ function LetterIssuePageInner({
     }
   };
 
+  const personLabel = ownerKind === 'EMPLOYEE' ? 'Employee' : 'Applicant';
+  const extraFields = EXTRA[letterType] ?? [];
+
+  const columns = useMemo<Column<LetterRow>[]>(() => [
+    { key: 'referenceNo', label: 'Reference', render: (r) => <span className="font-medium">{r.referenceNo}</span> },
+    { key: 'issuedDate', label: 'Issued', render: (r) => String(r.issuedDate).slice(0, 10) },
+    { key: 'purpose', label: 'Purpose', render: (r) => r.purpose ?? '—' },
+    {
+      key: 'download',
+      label: '',
+      render: (r) =>
+        r.platformDocumentId ? (
+          <button
+            type="button"
+            className="text-sm font-semibold hover:underline"
+            style={{ color: 'var(--primary)' }}
+            onClick={() => {
+              setError(null);
+              downloadFile(`/api/platform/document/${r.platformDocumentId}/download`).catch((err) =>
+                setError(err instanceof Error ? err.message : 'Download failed'),
+              );
+            }}
+          >
+            Download
+          </button>
+        ) : null,
+    },
+  ], []);
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader title={title} description={description} eyebrow="Letters" />
-      <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border-main)' }}>
-        <input
-          className="w-full rounded-lg border px-3 py-2 text-sm"
-          placeholder={ownerKind === 'EMPLOYEE' ? 'Search employee' : 'Search applicant'}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <select className="w-full rounded-lg border px-3 py-2 text-sm" value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
-          <option value="">Select {ownerKind === 'EMPLOYEE' ? 'employee' : 'applicant'}</option>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {(EXTRA[letterType] ?? []).map((f) => (
-          <label key={f.name} className="block text-sm">
-            <span style={{ color: 'var(--text-muted)' }}>{f.label}</span>
-            <input
-              type={f.type ?? 'text'}
-              className="mt-1 w-full rounded-lg border px-3 py-2"
-              value={extra[f.name] ?? ''}
-              onChange={(e) => setExtra((x) => ({ ...x, [f.name]: e.target.value }))}
-            />
-          </label>
-        ))}
-        {template && baseBody && (
-          <div className="space-y-2 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
-            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Using your company template <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{template.fileName}</span> — edit any field; the preview updates as you type.
+
+      <SectionCard title="Issue letter" description={`Choose the ${personLabel.toLowerCase()} and fill in the letter details.`}>
+        <div className="space-y-5">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className={extraFields.length % 2 === 0 ? 'md:col-span-2' : undefined}>
+              <SearchSelect
+                label={personLabel}
+                placeholder={`Search ${personLabel.toLowerCase()} by name or ID…`}
+                query={query}
+                onQueryChange={setQuery}
+                items={options.map((o) => ({ id: String(o.id), primary: o.code, secondary: o.name }))}
+                selected={selected ? { primary: selected.code, secondary: selected.name } : null}
+                onSelect={(item) => {
+                  const person = options.find((o) => String(o.id) === item.id);
+                  if (!person) return;
+                  setSelected(person);
+                  setOwnerId(String(person.id));
+                  setQuery('');
+                }}
+                onClear={() => {
+                  setSelected(null);
+                  setOwnerId('');
+                }}
+                loading={searching}
+                emptyText={`No ${personLabel.toLowerCase()} found`}
+              />
             </div>
-            <LetterTemplateEditor
-              key={`${ownerKind}-${ownerId}`}
-              fields={template.fields}
-              baseBody={baseBody}
-              hasCompanyLogo={template.hasCompanyLogo}
-              onChange={onEdits}
-            />
+            {extraFields.map((fld) => (
+              <div key={fld.name}>
+                <label htmlFor={`letter-${fld.name}`} className="form-label">{fld.label}</label>
+                <input
+                  id={`letter-${fld.name}`}
+                  type={fld.type ?? 'text'}
+                  className="form-control"
+                  value={extra[fld.name] ?? ''}
+                  onChange={(e) => setExtra((x) => ({ ...x, [fld.name]: e.target.value }))}
+                />
+              </div>
+            ))}
           </div>
-        )}
-        {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
-        <Button type="button" variant="primary" loading={busy} onClick={issue}>
-          {template ? 'Generate, archive and download' : 'Generate and archive'}
-        </Button>
-      </div>
-      {rows.length > 1 && <div className="flex flex-wrap items-center gap-2">{f.controls}</div>}
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
-            <th className="py-2">Reference</th>
-            <th>Issued</th>
-            <th>Purpose</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {f.filtered.map((r) => (
-            <tr key={r.id}>
-              <td className="py-2 font-medium">{r.referenceNo}</td>
-              <td>{String(r.issuedDate).slice(0, 10)}</td>
-              <td>{r.purpose ?? '—'}</td>
-              <td>
-                {r.platformDocumentId ? (
-                  <button
-                    type="button"
-                    className="text-sm"
-                    style={{ color: 'var(--primary)' }}
-                    onClick={() => {
-                      setError(null);
-                      downloadFile(`/api/platform/document/${r.platformDocumentId}/download`).catch((err) =>
-                        setError(err instanceof Error ? err.message : 'Download failed'),
-                      );
-                    }}
-                  >
-                    Download
-                  </button>
-                ) : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+
+          {template && baseBody && (
+            <div className="space-y-3 border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Using your company template <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{template.fileName}</span> — edit any field; the preview updates as you type.
+              </p>
+              <LetterTemplateEditor
+                key={`${ownerKind}-${ownerId}`}
+                fields={template.fields}
+                baseBody={baseBody}
+                hasCompanyLogo={template.hasCompanyLogo}
+                onChange={onEdits}
+              />
+            </div>
+          )}
+
+          {error && <Alert tone="danger">{error}</Alert>}
+
+          <div className="flex justify-end border-t pt-4" style={{ borderColor: 'var(--border-main)' }}>
+            <Button type="button" variant="primary" loading={busy} onClick={issue}>
+              {template ? 'Generate, archive and download' : 'Generate and archive'}
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Issued letters" description={rows.length ? `${rows.length} issued` : undefined}>
+        {rows.length > 1 && <div className="mb-4 flex flex-wrap items-center gap-2">{f.controls}</div>}
+        <DataTable columns={columns} data={f.filtered} emptyMessage="No letters issued yet." />
+      </SectionCard>
     </div>
   );
 }
