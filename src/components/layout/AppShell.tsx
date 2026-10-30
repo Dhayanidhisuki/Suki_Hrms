@@ -11,6 +11,7 @@ import { AnnouncementPopup } from "@/components/ess/AnnouncementPopup";
 import ChatPanel, { CHAT_PANEL_WIDTH } from "@/components/chat/ChatPanel";
 import ChatMessageToaster from "@/components/chat/ChatMessageToaster";
 import FilterMemory from "./FilterMemory";
+import PageBackButton from "./PageBackButton";
 
 const COLLAPSE_KEY = "suki_sidebar_collapsed";
 
@@ -76,6 +77,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             (e.g. a settings page's Save) can scroll clear of the fixed
             assistant robot (~6.4rem tall) instead of sitting under it. */}
         <main className="min-w-0 flex-1 overflow-x-auto px-4 pt-4 pb-28 md:pt-5">
+            <PageBackButton />
             <Suspense fallback={null}>
               <FilterMemory />
             </Suspense>

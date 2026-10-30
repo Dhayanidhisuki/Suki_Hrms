@@ -38,7 +38,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { loadVisitorGateConfig } = await import('@/lib/visitorConfig');
   const cfg = await loadVisitorGateConfig(scope.companyId);
 
-  const now = new Date();
+  // Compared with the pass window on the same (Indian wall-clock) footing — see istWallNow.
+  const { istWallNow } = await import('@/lib/istClock');
+  const now = istWallNow();
   // Early check-in grace: security can let a visitor in up to
   // cfg.earlyCheckInGraceMinutes before the approved window opens.
   const earliestIn = new Date(pass.validFrom.getTime() - cfg.earlyCheckInGraceMinutes * 60 * 1000);

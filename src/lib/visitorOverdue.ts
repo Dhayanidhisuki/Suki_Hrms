@@ -10,11 +10,44 @@
 import { prisma } from '@/lib/prisma';
 import { notifyVisitorEvent } from '@/lib/visitor-notifications';
 import { logVisitorAudit } from '@/lib/visitor-audit';
+import { istWallNow } from '@/lib/istClock';
 
 const INTERVAL_MS = 15 * 60 * 1000; // 15 min
 
+/**
+ * A pass nobody checked in with by the end of its window (validTo) is no
+ * longer usable: mark it EXPIRED so it leaves the Approved list and its QR is
+ * refused at the gate. Covers approved passes and ones still waiting for approval.
+ */
+export async function runVisitorExpiryScan(): Promise<{ expired: number }> {
+  const now = istWallNow();
+  const stale = await prisma.visitorGatePass.findMany({
+    where: {
+      deletedAt: null,
+      status: { in: ['APPROVED', 'PENDING_APPROVAL'] },
+      checkInTime: null,
+      validTo: { lt: now },
+    },
+    select: { id: true, companyId: true, gatePassNo: true, status: true, validTo: true },
+    take: 500,
+  });
+  let expired = 0;
+  for (const pass of stale) {
+    // Claim the row by status so a concurrent scan or a late check-in can't be overwritten.
+    const done = await prisma.visitorGatePass.updateMany({
+      where: { id: pass.id, status: pass.status, checkInTime: null },
+      data: { status: 'EXPIRED' },
+    });
+    if (done.count === 0) continue;
+    expired += 1;
+    logVisitorAudit(pass.companyId, 'VISITOR', pass.id, 'EXPIRED', null,
+      `Not checked in by ${pass.validTo.toISOString()} (was ${pass.status})`);
+  }
+  return { expired };
+}
+
 export async function runVisitorOverdueScan(): Promise<{ flagged: number }> {
-  const now = new Date();
+  const now = istWallNow();
   const overdue = await prisma.visitorGatePass.findMany({
     where: {
       deletedAt: null,
@@ -113,8 +146,11 @@ export function startVisitorOverdueScheduler() {
   if (g.__visitorOverdueStarted) return;
   g.__visitorOverdueStarted = true;
 
-  const tick = () => runVisitorOverdueScan().catch(() => {});
+  const tick = () => {
+    runVisitorExpiryScan().catch(() => {});
+    runVisitorOverdueScan().catch(() => {});
+  };
   setTimeout(tick, 60_000); // let the app settle before the first scan
   setInterval(tick, INTERVAL_MS);
-  console.log('[visitor-overdue] scheduler started: every 15min');
+  console.log('[visitor-overdue] scheduler started: every 15min (also expires unused passes)');
 }

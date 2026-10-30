@@ -74,8 +74,8 @@ interface GatePassListProps {
 
 const PAGE_SIZE = 15;
 
-// Pass lifecycle. COMPLETED / EXPIRED exist in the schema but nothing writes them, so they get no tab.
-const PASS_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'REJECTED', 'CANCELLED'];
+// Pass lifecycle. COMPLETED exists in the schema but nothing writes it, so it gets no tab. EXPIRED is written by the visitor expiry scan (visitorOverdue.ts).
+const PASS_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'REJECTED', 'CANCELLED', 'EXPIRED'];
 const PASS_TAB_TONES = { pending_approval: 'warning', approved: 'default', checked_in: 'success', checked_out: 'neutral', returned: 'warning' } as const;
 const getPassStatus = (p: Pass) => p.status;
 
@@ -329,6 +329,13 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
       const err = await res.json();
       toast.error(err.error ?? 'Action failed');
       return;
+    }
+    if (action === 'approve') {
+      const done = await res.json().catch(() => null);
+      const mail = done?.mailStatus as string | undefined;
+      if (mail === 'not_configured') toast.warning('Pass approved, but no email was sent: the mail server is not set up (Admin → Email Configuration).');
+      else if (mail === 'failed') toast.warning('Pass approved, but the email to the visitor could not be sent.');
+      else if (mail === 'no_email') toast.warning('Pass approved. The visitor has no email address, so no pass was mailed.');
     }
     fetchPasses();
   };
