@@ -19,6 +19,7 @@ import {
   type Column, type FieldDef,
 } from '@/components/ui';
 import { MEASUREMENT_FREQUENCIES, MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Kpi {
   id: number;
@@ -262,9 +263,7 @@ function KpiMasterInner() {
                 <option value="INACTIVE">Inactive</option>
               </select>
               {(search !== '' || status !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setStatus(''); setPage(1); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (status !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setStatus(''); setPage(1); }} />
               )}
             </>
           }

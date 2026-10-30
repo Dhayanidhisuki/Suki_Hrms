@@ -22,6 +22,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Cycle { id: number; code: string; name: string; status: string; startDate: string; endDate: string }
 interface Employee {
@@ -139,7 +140,7 @@ export default function GoalAssignmentPage() {
     ],
     [dir],
   );
-  const f = useTableFilters(tabs.filtered, filterDefs);
+  const f = useTableFilters(tabs.filtered, filterDefs, { showReset: false });
 
   const fetchRows = useCallback(async () => {
     setLoading(true);
@@ -466,10 +467,8 @@ export default function GoalAssignmentPage() {
                 />
               </div>
               {f.controls}
-              {(cycleId !== '' || departmentId !== '') && (
-                <Button variant="secondary" onClick={() => { setCycleId(''); setDepartmentId(''); }}>
-                  Reset
-                </Button>
+              {(cycleId !== '' || departmentId !== '' || f.activeCount > 0) && (
+                <ResetFiltersButton count={[(cycleId !== ''), (departmentId !== '')].filter(Boolean).length + f.activeCount} onClick={() => { setCycleId(''); setDepartmentId(''); f.reset(); }} />
               )}
             </>
           }

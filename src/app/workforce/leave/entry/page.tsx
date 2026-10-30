@@ -21,6 +21,7 @@ import { buildLeaveTemplateWorkbook } from '@/lib/leave-bulk-import';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory, type EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface BulkRowResult {
   row: number;
@@ -959,7 +960,7 @@ export default function LeaveEntryPage() {
                   ))}
                 </select>
                 {monthFilter && (
-                  <Button variant="ghost" size="xs" onClick={() => setMonthFilterMonth('')}>Clear</Button>
+                  <ResetFiltersButton count={1} onClick={() => setMonthFilterMonth('')} />
                 )}
               </div>
               {applicationFilters.controls}

@@ -13,6 +13,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type Column } from '@/components/ui';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Project { id: number; code: string; name: string }
 interface Option { id: number; name: string }
@@ -288,7 +289,7 @@ export default function ProjectAllocationsPage() {
         </div>
         {(search !== '' || departmentId !== '') && (
         <div className="flex items-end">
-          <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setPage(1); }}>Reset</Button>
+          <ResetFiltersButton count={[(search !== ''), (departmentId !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartmentId(''); setPage(1); }} />
         </div>
         )}
         <Button variant="secondary" onClick={copyPrev} disabled={copying}>

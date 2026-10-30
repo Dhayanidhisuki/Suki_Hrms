@@ -27,6 +27,7 @@ import {
   type StageGroupKey,
 } from './pipelineSteps';
 import { useStageActions, type StatusOption } from './useStageActions';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface OrgOption { id: number; name: string; code: string; }
 
@@ -350,14 +351,7 @@ export default function PipelineTab() {
               />
             </div>
             {anyFilter && (
-              <button
-                type="button"
-                onClick={() => { setFilterDept(''); setFilterDesig(''); setFilterPosting(''); setFilterSource(''); setFilterStatus(''); setPage(1); }}
-                className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-              >
-                Clear
-              </button>
+              <ResetFiltersButton count={[!!filterDept, !!filterDesig, !!filterPosting, !!filterSource, !!filterStatus].filter(Boolean).length} onClick={() => { setFilterDept(''); setFilterDesig(''); setFilterPosting(''); setFilterSource(''); setFilterStatus(''); setPage(1); }} />
             )}
           </>
         }

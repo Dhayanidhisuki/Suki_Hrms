@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
-import { Button, useToast, StatusFilterTabs } from '@/components/ui';
+import { useToast, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FormModal from '@/components/ui/FormModal';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
@@ -12,6 +12,7 @@ import GatePassFormModal from './GatePassFormModal';
 import VisitorRequestModal from './VisitorRequestModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { ReportChartCard, ReportLineChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Pass {
   id: number;
@@ -479,9 +480,7 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
               title="To date"
             />
             {(search !== '' || passType !== '' || personToMeetId !== '' || gateFilter !== '' || dateFrom !== '' || dateTo !== '') && (
-              <Button variant="secondary" onClick={() => { setSearch(''); setPassType(''); setPersonToMeetId(''); setGateFilter(''); setDateFrom(''); setDateTo(''); }}>
-                Reset
-              </Button>
+              <ResetFiltersButton count={[(search !== ''), (passType !== ''), (personToMeetId !== ''), (gateFilter !== ''), (dateFrom !== ''), (dateTo !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setPassType(''); setPersonToMeetId(''); setGateFilter(''); setDateFrom(''); setDateTo(''); }} />
             )}
           </>
         }

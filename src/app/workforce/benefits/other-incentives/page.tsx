@@ -35,6 +35,7 @@ import {
   parseDoubleMachineWorkbookRows,
   type DoubleMachineImportRow,
 } from '@/lib/double-machine-bulk-import';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface IncentiveRow {
   recordId: number | null;
@@ -856,14 +857,7 @@ export default function DoubleMachineIncentivePage() {
                             search.trim() ? `search "${search.trim()}"` : null,
                           ].filter(Boolean).join(' and ')} {' '}excluded them.
                         </p>
-                        <Button
-                          size="xs"
-                          variant="secondary"
-                          onClick={clearFilters}
-                          className="mt-2"
-                        >
-                          Clear filters
-                        </Button>
+                        <ResetFiltersButton count={[(departmentId !== ''), (statusFilter !== ''), (search.trim() !== '')].filter(Boolean).length} onClick={clearFilters} className="mt-2" />
                       </>
                     ) : (
                       'No records found. Use Add to create one.'

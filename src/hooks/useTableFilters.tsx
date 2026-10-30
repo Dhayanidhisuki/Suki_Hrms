@@ -3,7 +3,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import SearchableSelect from '@/components/ui/SearchableSelect';
-import Button from '@/components/ui/Button';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 /**
  * A dropdown filter over a table's rows. Two flavours:
@@ -70,8 +70,8 @@ const isPredicate = <T,>(def: FilterDef<T>): def is Extract<FilterDef<T>, { opti
  * A pick whose value has since left the rows (after a refetch) is ignored
  * instead of hiding everything.
  */
-export function useTableFilters<T>(rows: T[], defs: FilterDef<T>[], opts: { enabled?: boolean } = {}) {
-  const { enabled = true } = opts;
+export function useTableFilters<T>(rows: T[], defs: FilterDef<T>[], opts: { enabled?: boolean; /** false when the page shows one combined Reset (it calls the returned reset). */ showReset?: boolean } = {}) {
+  const { enabled = true, showReset = true } = opts;
   // Remembered across navigation (open a record, come back); cleared by 'Clear filters'.
   const [selected, setSelected] = usePersistedState<Record<string, string>>('filters:' + defs.map((d) => d.key).join(','), {});
 
@@ -133,11 +133,7 @@ export function useTableFilters<T>(rows: T[], defs: FilterDef<T>[], opts: { enab
               </div>
             );
           })}
-          {activeCount > 0 && (
-            <Button variant="ghost" size="xs" onClick={reset}>
-              Clear filters
-            </Button>
-          )}
+          {showReset && activeCount > 0 && <ResetFiltersButton onClick={reset} count={activeCount} />}
         </>
       )
     : null;

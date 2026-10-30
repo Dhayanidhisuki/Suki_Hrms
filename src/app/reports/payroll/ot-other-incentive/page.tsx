@@ -34,6 +34,7 @@ import Icon from '@/components/layout/NavIcons';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -546,14 +547,7 @@ export default function OtOtherIncentiveReportPage() {
                 extraFilters.activeCount > 0 ? 'the dropdown filters' : null,
               ].filter(Boolean).join(' and ')} excluded {totalCount === 1 ? 'it' : 'them'}.
             </p>
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={clearFilters}
-              className="mt-2"
-            >
-              Clear filters
-            </Button>
+            <ResetFiltersButton count={[(department !== ''), (search.trim() !== '')].filter(Boolean).length + extraFilters.activeCount} onClick={clearFilters} className="mt-2" />
           </>
         ) : (
           'No employees on this payroll run.'

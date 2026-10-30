@@ -21,6 +21,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -241,7 +242,7 @@ export default function FullAndFinalRegisterPage() {
           </div>
         {(from !== '' || to !== '' || status !== '') && (
         <div className="flex items-end">
-          <Button variant="secondary" onClick={() => { setFrom(''); setTo(''); setStatus(''); }}>Reset</Button>
+          <ResetFiltersButton count={[(from !== ''), (to !== ''), (status !== '')].filter(Boolean).length} onClick={() => { setFrom(''); setTo(''); setStatus(''); }} />
         </div>
         )}
         </div>

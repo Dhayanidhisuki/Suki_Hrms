@@ -30,6 +30,7 @@ import Icon from '@/components/layout/NavIcons';
 import EmployeeAvatar from '@/components/employees/EmployeeAvatar';
 import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 import { useModuleStats } from '@/hooks/useModuleStats';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { displayName } from '@/lib/displayName';
 
 interface ExpirySummary {
@@ -414,16 +415,14 @@ function EmployeeListPageInner() {
                   onChange={(v) => updateParams({ employeeTypeId: v || null, page: 1 })}
                 />
               </div>
-              {(departmentId || designationId || unitId || employeeTypeId || status || search) && (
-                <Button
-                  variant="secondary"
+              {[departmentId, designationId, unitId, employeeTypeId, status, search].filter(Boolean).length > 0 && (
+                <ResetFiltersButton
+                  count={[departmentId, designationId, unitId, employeeTypeId, status, search].filter(Boolean).length}
                   onClick={() => {
                     setSearchInput('');
                     updateParams({ departmentId: null, designationId: null, unitId: null, employeeTypeId: null, status: null, search: null, shiftId: null, page: 1 });
                   }}
-                >
-                  Reset
-                </Button>
+                />
               )}
             </>
           }

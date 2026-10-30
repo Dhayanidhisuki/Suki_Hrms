@@ -32,6 +32,7 @@ import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBa
 import { ANNOUNCEMENT_CATEGORIES } from '@/lib/validations/platform-announcement';
 import FilePicker from '@/components/ui/FilePicker';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Announcement {
   id: number;
@@ -679,9 +680,7 @@ export default function AdminAnnouncementsPage() {
               onChange={(v) => { setCategory(String(v)); setPage(1); }}
             />
             {(search !== '' || status !== '' || category !== '') && (
-              <Button variant="secondary" onClick={() => { setSearch(''); setStatus(''); setCategory(''); setPage(1); }}>
-                Reset
-              </Button>
+              <ResetFiltersButton count={[(search !== ''), (status !== ''), (category !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setStatus(''); setCategory(''); setPage(1); }} />
             )}
           </>
         }

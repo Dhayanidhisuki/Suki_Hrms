@@ -7,9 +7,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
-import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
+import { DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import { displayName } from '@/lib/displayName';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface ActivityItem {
   id: number;
@@ -135,9 +136,7 @@ export default function EmployeeActivityPage() {
                 />
               </div>
               {(search !== '' || moduleFilter !== '' || activityTypeFilter !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setModuleFilter(''); setActivityTypeFilter(''); setPage(1); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (moduleFilter !== ''), (activityTypeFilter !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setModuleFilter(''); setActivityTypeFilter(''); setPage(1); }} />
               )}
             </>
           }

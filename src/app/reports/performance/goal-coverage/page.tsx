@@ -22,6 +22,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Row {
   // DataTable keys rows by `id`; coverage is per employee, and an employee
@@ -309,7 +310,7 @@ export default function GoalCoverageReportPage() {
             />
           {(departmentId !== '' || status !== '' || q !== '') && (
           <div className="flex items-end">
-            <Button variant="secondary" onClick={() => { setDepartmentId(''); setStatus(''); setQ(''); }}>Reset</Button>
+            <ResetFiltersButton count={[(departmentId !== ''), (status !== ''), (q !== '')].filter(Boolean).length} onClick={() => { setDepartmentId(''); setStatus(''); setQ(''); }} />
           </div>
           )}
           </div>

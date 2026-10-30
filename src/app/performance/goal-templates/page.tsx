@@ -17,6 +17,7 @@ import {
 } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import WeightageBuilder, { type BuilderKra, type MasterKpi, type MasterKra } from '@/components/performance/WeightageBuilder';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface TemplateKpi {
   id: number;
@@ -375,9 +376,7 @@ export default function GoalTemplatesPage() {
                 />
               </div>
               {(search !== '' || filterDept !== '' || filterDesig !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setFilterDept(''); setFilterDesig(''); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (filterDept !== ''), (filterDesig !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setFilterDept(''); setFilterDesig(''); }} />
               )}
             </>
           }

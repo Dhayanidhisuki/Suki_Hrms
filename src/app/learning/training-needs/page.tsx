@@ -6,6 +6,7 @@ import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, P
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface TrainingNeed {
   id: number;
@@ -314,9 +315,7 @@ export default function TrainingNeedsPage() {
               <SearchableSelect value={yearFilter} options={[{ value: '', label: 'All Years' }, ...YEAR_OPTIONS]} onChange={(v) => { setYearFilter(String(v)); setPage(1); }} placeholder="All Years" />
             </div>
             {(search !== '' || priorityFilter !== '' || yearFilter !== '') && (
-              <Button variant="secondary" onClick={() => { setSearch(''); setPriorityFilter(''); setYearFilter(''); setPage(1); }}>
-                Reset
-              </Button>
+              <ResetFiltersButton count={[(search !== ''), (priorityFilter !== ''), (yearFilter !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setPriorityFilter(''); setYearFilter(''); setPage(1); }} />
             )}
           </>
         }

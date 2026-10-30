@@ -29,6 +29,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import Icon from '@/components/layout/NavIcons';
 import { useModuleStats } from '@/hooks/useModuleStats';
 import { formatDate } from '@/lib/format-date';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface OrgOption {
   id: number;
@@ -393,9 +394,7 @@ export default function JdMasterPage() {
                 Clear
               </Button>
               {(search !== '' || departmentId !== '' || designationId !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setPage(1); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (departmentId !== ''), (designationId !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setPage(1); }} />
               )}
             </>
           }

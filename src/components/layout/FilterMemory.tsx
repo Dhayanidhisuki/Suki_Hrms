@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 import { FILTER_MEMORY_EVENT } from '@/hooks/usePersistedState';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
@@ -110,19 +110,25 @@ export default function FilterMemory() {
     window.location.assign(pathname);
   };
 
-  if (!remembered) return null;
+  // Hide this one when the page already shows its own Reset, so there is never a pair.
+  const [hasOwnReset, setHasOwnReset] = useState(false);
+  useEffect(() => {
+    const look = () => setHasOwnReset(!!document.querySelector('main [data-filter-reset]'));
+    look();
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pathname, remembered]);
+
+  if (!remembered || hasOwnReset) return null;
   return (
-    <div className="mb-2 flex justify-end">
-      <button
-        type="button"
+    <div className="mb-1 flex justify-end">
+      <ResetFiltersButton
         onClick={reset}
+        label="Reset"
         title="This page remembers the filters you set. Reset puts them back to the defaults."
-        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
-        style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
-      >
-        <RotateCcw size={13} aria-hidden="true" />
-        Reset filters
-      </button>
+        global
+      />
     </div>
   );
 }

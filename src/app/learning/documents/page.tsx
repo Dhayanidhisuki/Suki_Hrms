@@ -14,6 +14,7 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Doc {
   id: number;
@@ -44,7 +45,7 @@ export default function DocumentsPage() {
   const [refresh, setRefresh] = useState(0);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
-  const f = useTableFilters(rows, DOC_FILTERS);
+  const f = useTableFilters(rows, DOC_FILTERS, { showReset: false });
   const fileRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [uploadType, setUploadType] = useState('MATERIAL');
@@ -218,10 +219,8 @@ export default function DocumentsPage() {
               />
             </div>
             {f.controls}
-            {(docType !== '' || search !== '') && (
-              <Button variant="secondary" onClick={() => { setDocType(''); setSearch(''); }}>
-                Reset
-              </Button>
+            {(docType !== '' || search !== '' || f.activeCount > 0) && (
+              <ResetFiltersButton count={[(docType !== ''), (search !== '')].filter(Boolean).length + f.activeCount} onClick={() => { setDocType(''); setSearch(''); f.reset(); }} />
             )}
           </>
         }

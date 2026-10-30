@@ -16,6 +16,7 @@ import {
   Alert, Button, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge,
   type Column, type FieldDef,
 } from '@/components/ui';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Kra {
   id: number;
@@ -265,9 +266,7 @@ export default function KraMasterPage() {
                 <option value="INACTIVE">Inactive</option>
               </select>
               {(search !== '' || departmentId !== '' || designationId !== '' || status !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setStatus(''); setPage(1); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (departmentId !== ''), (designationId !== ''), (status !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setStatus(''); setPage(1); }} />
               )}
             </>
           }

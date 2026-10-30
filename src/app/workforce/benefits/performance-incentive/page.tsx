@@ -16,6 +16,7 @@ import FilePicker from '@/components/ui/FilePicker';
 import Icon from '@/components/layout/NavIcons';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface UserAccess {
   canViewAll: boolean;
@@ -291,7 +292,7 @@ export default function PerformanceIncentivePage() {
     ],
     [directory],
   );
-  const recordFilters = useTableFilters(savedRecords, recordFilterDefs);
+  const recordFilters = useTableFilters(savedRecords, recordFilterDefs, { showReset: false });
   const records = recordFilters.filtered;
 
   // Selected ids that are still in the visible grid — a filter change must never leave hidden rows selected for a bulk action.
@@ -866,10 +867,8 @@ export default function PerformanceIncentivePage() {
                 />
               </div>
               {recordFilters.controls}
-              {(statusFilter || search || departmentFilter !== '') && (
-                <Button variant="secondary" onClick={() => { setStatusFilter(''); setSearch(''); setDepartmentFilter(''); }}>
-                  Reset
-                </Button>
+              {(statusFilter || search || departmentFilter !== '' || recordFilters.activeCount > 0) && (
+                <ResetFiltersButton count={[!!statusFilter, !!search, (departmentFilter !== '')].filter(Boolean).length + recordFilters.activeCount} onClick={() => { setStatusFilter(''); setSearch(''); setDepartmentFilter(''); recordFilters.reset(); }} />
               )}
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Button

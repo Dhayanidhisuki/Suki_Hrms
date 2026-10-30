@@ -3,13 +3,14 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, useToast, RowAction, StatusFilterTabs } from '@/components/ui';
+import { useToast, RowAction, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import DataTable, { type Column, type Pagination } from '@/components/ui/DataTable';
 import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import GNRFormModal from './GNRFormModal';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface LineItem {
   id?: number;
@@ -319,9 +320,7 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
             <input type="date" value={dateFrom} onChange={(e) => withReset(setDateFrom)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="From date" />
             <input type="date" value={dateTo} onChange={(e) => withReset(setDateTo)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="To date" />
             {(search !== '' || dateFrom !== '' || dateTo !== '') && (
-              <Button variant="secondary" onClick={() => { setSearch(''); setDateFrom(''); setDateTo(''); }}>
-                Reset
-              </Button>
+              <ResetFiltersButton count={[(search !== ''), (dateFrom !== ''), (dateTo !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDateFrom(''); setDateTo(''); }} />
             )}
           </>
         }

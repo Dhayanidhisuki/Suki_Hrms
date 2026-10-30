@@ -5,6 +5,7 @@ import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface PlanLine {
   id: number;
@@ -333,9 +334,7 @@ export default function MonthlyPlanPage() {
               />
             </div>
             {(monthFilter !== '' || deptFilter !== '') && (
-              <Button variant="secondary" onClick={() => { setMonthFilter(''); setDeptFilter(''); setPage(1); }}>
-                Reset
-              </Button>
+              <ResetFiltersButton count={[(monthFilter !== ''), (deptFilter !== '')].filter(Boolean).length} onClick={() => { setMonthFilter(''); setDeptFilter(''); setPage(1); }} />
             )}
           </>
         }

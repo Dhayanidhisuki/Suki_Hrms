@@ -29,6 +29,7 @@ import ConfirmationActionDialog, { type ConfirmationTarget } from '@/components/
 import { formatDateNumeric, formatMonthYear } from '@/lib/format-date';
 import { displayName } from '@/lib/displayName';
 import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface PendingConfirmation extends ConfirmationTarget {
   employeeType: { name: string } | null;
@@ -344,9 +345,7 @@ export default function ConfirmationPendingPage() {
                 <SearchableSelect value={employeeType} options={employeeTypes} placeholder="Type" onChange={withReset(setEmployeeType)} />
               </div>
               {(search !== '' || department !== '' || designation !== '' || employeeType !== '' || rangeFrom !== '' || rangeTo !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setDepartment(''); setDesignation(''); setEmployeeType(''); setRangeFrom(''); setRangeTo(''); setPage(1); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (department !== ''), (designation !== ''), (employeeType !== ''), (rangeFrom !== ''), (rangeTo !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartment(''); setDesignation(''); setEmployeeType(''); setRangeFrom(''); setRangeTo(''); setPage(1); }} />
               )}
             </>
           }

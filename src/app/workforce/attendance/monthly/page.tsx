@@ -18,6 +18,7 @@ import { dayStatus, type DayStatusBucket } from '@/lib/attendanceDayStatus';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface DayRecord {
   id: number;
@@ -798,9 +799,7 @@ export default function MonthlyAttendancePage() {
           {filtering ? (
             <>
               Showing {filteredRows.length} of {rows.length} ·{' '}
-              <button type="button" onClick={clearFilters} className="font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-                Clear filters
-              </button>
+              <ResetFiltersButton count={[!!search.trim(), !!departmentFilter, !!designationFilter, !!typeFilter, !!issueFilter, !!verifiedFilter].filter(Boolean).length + extraFilters.activeCount} onClick={clearFilters} />
             </>
           ) : (
             `${rows.length} employees`

@@ -10,6 +10,7 @@ import { printTable } from '@/lib/printTable';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface SkillLevel {
   id: number;
@@ -381,9 +382,7 @@ export default function SkillMatrixPage() {
                 label="My Team"
               />
               {(search !== '' || departmentId !== '' || designationId !== '' || locationId !== '') && (
-                <Button variant="secondary" onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setLocationId(''); }}>
-                  Reset
-                </Button>
+                <ResetFiltersButton count={[(search !== ''), (departmentId !== ''), (designationId !== ''), (locationId !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartmentId(''); setDesignationId(''); setLocationId(''); }} />
               )}
             </>
           }

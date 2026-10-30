@@ -16,6 +16,7 @@ import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendan
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -1202,9 +1203,7 @@ export default function DailyAttendancePage() {
               Status breakdown
             </strong>
             {filtering && (
-              <button type="button" onClick={clearFilters} className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-                Clear filters
-              </button>
+              <ResetFiltersButton count={[!!statusFilter, !!search.trim()].filter(Boolean).length + tableFilters.activeCount} onClick={clearFilters} />
             )}
           </div>
           <div className="flex h-3 gap-[3px] overflow-hidden rounded-md" style={{ backgroundColor: 'var(--bg-subtle)' }} aria-hidden>

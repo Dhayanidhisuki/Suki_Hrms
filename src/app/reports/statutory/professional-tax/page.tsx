@@ -14,6 +14,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface EmployeeOption {
   id: number;
@@ -246,7 +247,7 @@ export default function ProfessionalTaxReportPage() {
         </div>
       {(unitId !== '' || employeeId !== '' || status !== 'active') && (
       <div className="flex items-end">
-        <Button variant="secondary" onClick={() => { setUnitId(''); setEmployeeId(''); setStatus('active'); }}>Reset</Button>
+        <ResetFiltersButton count={[(unitId !== ''), (employeeId !== ''), (status !== 'active')].filter(Boolean).length} onClick={() => { setUnitId(''); setEmployeeId(''); setStatus('active'); }} />
       </div>
       )}
       </SectionCard>
