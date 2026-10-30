@@ -33,20 +33,28 @@ export default function EmployeeDocumentsTab({
   const [preview, setPreview] = useState<PlatformDocument | null>(null);
   const [historyOf, setHistoryOf] = useState<PlatformDocument | null>(null);
   const [group, setGroup] = useState<DocumentBusinessCategory | 'ALL'>('ALL');
+  const [typeNames, setTypeNames] = useState<Map<string, string>>(new Map());
+  const names = (codes: string[]) => codes.map((c) => typeNames.get(c) ?? c).join(', ');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [listRes, compRes] = await Promise.all([
+      const [listRes, compRes, typesRes] = await Promise.all([
         fetch(`/api/platform/document?ownerEntityType=EMPLOYEE&ownerEntityId=${employeeId}`),
         fetch(`/api/platform/document/completeness?ownerEntityType=EMPLOYEE&ownerEntityId=${employeeId}&stage=JOINING`),
+        // Completeness lists type codes (DOC001…); show their names instead.
+        fetch('/api/platform/document/types?appliesToEntity=EMPLOYEE&includeInactive=1').catch(() => null),
       ]);
       const listJson = await listRes.json();
       const compJson = await compRes.json();
       if (!listRes.ok) throw new Error(listJson.error ?? 'Failed to load documents');
       setRows(listJson.data ?? []);
       if (compRes.ok) setCompleteness(compJson);
+      if (typesRes?.ok) {
+        const types = ((await typesRes.json()).data ?? []) as { code: string; name: string }[];
+        setTypeNames(new Map(types.map((t) => [t.code, t.name])));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load documents');
     } finally {
@@ -94,7 +102,7 @@ export default function EmployeeDocumentsTab({
         <div className="mb-4 rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}>
           {completeness.complete
             ? 'Mandatory joining documents are complete.'
-            : `Missing: ${completeness.missing.join(', ') || '—'} · Pending: ${completeness.pending.join(', ') || '—'}${completeness.expired.length ? ` · Expired: ${completeness.expired.join(', ')}` : ''}`}
+            : `Missing: ${names(completeness.missing) || '—'} · Pending: ${names(completeness.pending) || '—'}${completeness.expired.length ? ` · Expired: ${names(completeness.expired)}` : ''}`}
         </div>
       )}
       <div className="mb-3 flex flex-wrap gap-2">
