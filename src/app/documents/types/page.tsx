@@ -340,7 +340,10 @@ export default function DocumentTypesPage() {
       const res = await fetch('/api/platform/document/types/import-joining', { method: 'POST' });
       if (!res.ok) throw new Error(await readApiError(res));
       const j = await res.json();
-      setNotice(j.addedCount > 0 ? 'Added ' + j.addedCount + ' type(s) from Joining Documents: ' + j.added.join(', ') + '.' : 'Nothing new. All ' + j.alreadyThere + ' Joining Documents types are already here.');
+      const parts: string[] = [];
+      if (j.addedCount > 0) parts.push('Added ' + j.addedCount + ' type(s) from Joining Documents: ' + j.added.join(', '));
+      if (j.updatedCount > 0) parts.push('updated ' + j.updatedCount + ' to match Masters: ' + j.updated.join(', '));
+      setNotice(parts.length ? parts.join('; ') + '.' : 'Already in step with Masters > Joining Documents.');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Import failed');

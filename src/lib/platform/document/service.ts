@@ -13,6 +13,7 @@
  */
 
 import { verifierRecipients } from '@/lib/platform/document/verificationFlow';
+import { activeJoiningCodes } from '@/lib/platform/document/joiningSync';
 import { loadEmployeeJobProfile, typeAppliesTo } from '@/lib/platform/document/applicability';
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -880,9 +881,12 @@ export async function completeness(
   const codeById = new Map(types.map((t) => [t.id, t.code]));
   // A type limited to certain departments / designations / employment types only counts for those people.
   const profile = ownerEntityType === 'EMPLOYEE' ? await loadEmployeeJobProfile(owner.ownerEntityId) : null;
+  // For an employee, what has to be uploaded is the Joining Documents list (Masters); letters, payslips and
+  // other HR-filed types are not the employee's to provide.
+  const joining = ownerEntityType === 'EMPLOYEE' ? await activeJoiningCodes() : null;
   return computeCompleteness(
     // HR-only types (Form 16, F&F statement…) are filed by HR, so the employee is never "missing" them.
-    types.filter((t) => t.uploadMode !== 'HR_ONLY' && typeAppliesTo(t, profile)),
+    types.filter((t) => t.uploadMode !== 'HR_ONLY' && (!joining || joining.has(t.code)) && typeAppliesTo(t, profile)),
     docs
       .filter((d) => codeById.has(d.documentTypeId))
       .map((d) => ({ documentTypeCode: codeById.get(d.documentTypeId)!, verificationStatus: d.verificationStatus })),
