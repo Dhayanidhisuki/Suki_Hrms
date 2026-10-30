@@ -24,6 +24,7 @@ interface DocType {
   allowedFileTypes: string;
   maxFileSizeMb: number;
   maxFileCount: number;
+  uploadMode?: string;
 }
 
 interface DocRow {
@@ -98,7 +99,7 @@ export default function EssDocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // What HR requires of this employee, and where each one stands (Verified beats in-review beats needs-action).
   const required = useMemo(() => {
-    return types.filter((t) => t.mandatoryFlag).map((t) => {
+    return types.filter((t) => t.mandatoryFlag && t.uploadMode !== 'HR_ONLY').map((t) => {
       const mine = docs.filter((d) => d.documentTypeCode === t.code && d.verificationStatus !== 'Superseded' && d.verificationStatus !== 'Withdrawn' && d.verificationStatus !== 'Revoked');
       const has = (...st: string[]) => mine.some((d) => st.includes(d.verificationStatus));
       const state: 'done' | 'review' | 'action' | 'missing' = has('Verified') ? 'done'

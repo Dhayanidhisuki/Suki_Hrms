@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
       allowedFileTypes: true,
       maxFileSizeMb: true,
       maxFileCount: true,
+      uploadMode: true,
       applicableDepartment: true,
       applicableDesignation: true,
       applicableEmploymentType: true,

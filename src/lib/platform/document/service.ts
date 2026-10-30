@@ -866,7 +866,7 @@ export async function completeness(
       where: { companyId, appliesToEntity: ownerEntityType },
       select: {
         id: true, code: true, appliesToEntity: true, mandatoryFlag: true, mandatoryFromStage: true, isActive: true,
-        applicableDepartment: true, applicableDesignation: true, applicableEmploymentType: true,
+        applicableDepartment: true, applicableDesignation: true, applicableEmploymentType: true, uploadMode: true,
       },
     }),
     prisma.platformDocument.findMany({
@@ -878,7 +878,8 @@ export async function completeness(
   // A type limited to certain departments / designations / employment types only counts for those people.
   const profile = ownerEntityType === 'EMPLOYEE' ? await loadEmployeeJobProfile(owner.ownerEntityId) : null;
   return computeCompleteness(
-    types.filter((t) => typeAppliesTo(t, profile)),
+    // HR-only types (Form 16, F&F statement…) are filed by HR, so the employee is never "missing" them.
+    types.filter((t) => t.uploadMode !== 'HR_ONLY' && typeAppliesTo(t, profile)),
     docs
       .filter((d) => codeById.has(d.documentTypeId))
       .map((d) => ({ documentTypeCode: codeById.get(d.documentTypeId)!, verificationStatus: d.verificationStatus })),
