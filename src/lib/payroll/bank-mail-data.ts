@@ -8,7 +8,7 @@
 import { prisma } from '@/lib/prisma';
 import { loadCompanyProfile } from '@/lib/company-profile';
 import { generateBankLetterPdf } from '@/lib/payroll/bank-letter-pdf';
-import { MISSING_BANK, MONTH_NAMES, buildMailValues, rupees, type MailValues } from '@/lib/payroll/bank-mail';
+import { MISSING_BANK, MONTH_NAMES, bankKey, buildMailValues, rupees, type MailValues } from '@/lib/payroll/bank-mail';
 
 export const PAYABLE = ['OK', 'PROCESSED', 'PAID'];
 
@@ -36,10 +36,13 @@ export async function loadRunBankRows(runId: number): Promise<{ rows: BankRow[];
   });
 
   const branches = new Map<string, string>();
-  const banks = new Map<string, { count: number; totalNet: number; employees: BankRow['employees'] }>();
+  // Spelling variants of one bank ("IDFC", "IDFC FIRST BANK"…) are one group, shown under the most common spelling.
+  const banks = new Map<string, { count: number; totalNet: number; employees: BankRow['employees']; spellings: Map<string, number> }>();
   for (const l of lines) {
-    const bank = l.employee.bankDetail?.bankName?.trim() || MISSING_BANK;
-    const g = banks.get(bank) ?? { count: 0, totalNet: 0, employees: [] };
+    const raw = l.employee.bankDetail?.bankName?.trim() || MISSING_BANK;
+    const bank = bankKey(raw);
+    const g = banks.get(bank) ?? { count: 0, totalNet: 0, employees: [], spellings: new Map<string, number>() };
+    g.spellings.set(raw, (g.spellings.get(raw) ?? 0) + 1);
     g.count += 1;
     if (!branches.get(bank) && l.employee.bankDetail?.branchName) branches.set(bank, l.employee.bankDetail.branchName);
     g.totalNet += Number(l.netSalary);
@@ -53,9 +56,14 @@ export async function loadRunBankRows(runId: number): Promise<{ rows: BankRow[];
     banks.set(bank, g);
   }
 
-  const rows = [...banks.entries()].sort((a, b) => b[1].totalNet - a[1].totalNet).map(([bank, g], i) => ({
+  const rows = [...banks.entries()].sort((a, b) => b[1].totalNet - a[1].totalNet).map(([key, g], i) => {
+    const name = [...g.spellings.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
+    // branches were collected under the key; expose them under the display name too
+    if (branches.has(key)) branches.set(name, branches.get(key)!);
+    return { g, name, i };
+  }).map(({ g, name, i }) => ({
     id: i,
-    bank,
+    bank: name,
     count: g.count,
     totalNet: Math.round(g.totalNet * 100) / 100,
     employees: g.employees.sort((a, b) => a.code.localeCompare(b.code)),
@@ -188,8 +196,8 @@ export async function buildBankFile(
 
   let eligible = lines.filter((l) => Number(l.netSalary) > 0);
   if (opts.onlyBank) {
-    const k = opts.onlyBank.trim().toLowerCase();
-    eligible = eligible.filter((l) => (l.employee.bankDetail?.bankName?.trim() || '').toLowerCase() === k);
+    const k = bankKey(opts.onlyBank);
+    eligible = eligible.filter((l) => bankKey(l.employee.bankDetail?.bankName?.trim() || '') === k);
   }
   const missingBank = eligible.filter((l) => !l.employee.bankDetail?.accountNumber);
   const withBank = eligible.filter((l) => l.employee.bankDetail?.accountNumber);

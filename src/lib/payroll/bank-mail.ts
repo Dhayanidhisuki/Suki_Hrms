@@ -179,10 +179,22 @@ export function buildMailValues(p: {
   };
 }
 
-/** The saved contact for a bank — names match case-insensitively, ignoring stray spaces. */
+/**
+ * One key per real bank, however it was typed: "IDFC", "IDFC FIRST BANK" and
+ * "Idfc First bank" are all "idfc". Case, punctuation and the filler words
+ * bank / first / ltd / limited / pvt / private / the are ignored.
+ */
+export function bankKey(name: string): string {
+  const t = name.trim();
+  if (t === MISSING_BANK) return t;
+  const words = t.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w && !['bank', 'first', 'ltd', 'limited', 'pvt', 'private', 'the'].includes(w));
+  return words.join(' ') || t.toLowerCase();
+}
+
+/** The saved contact for a bank — spelling variants of the same bank match. */
 export function findContact<T extends { bankName: string }>(contacts: T[], bank: string): T | undefined {
-  const k = bank.trim().toLowerCase();
-  return contacts.find((c) => c.bankName.trim().toLowerCase() === k);
+  const k = bankKey(bank);
+  return contacts.find((c) => bankKey(c.bankName) === k);
 }
 
 const safeName = (s: string) => s.replace(/[^\w-]+/g, '_');

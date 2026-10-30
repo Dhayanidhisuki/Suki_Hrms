@@ -93,3 +93,12 @@ describe('bank summary helpers', () => {
     expect(findContact([{ bankName: 'SBI' }], 'HDFC Bank')).toBeUndefined();
   });
 });
+
+describe('bankKey', () => {
+  it('treats spelling variants of one bank as the same bank', async () => {
+    const { bankKey } = await import('@/lib/payroll/bank-mail');
+    const k = ['IDFC', 'IDFC First Bank', 'IDFC FIRST', 'IDFC Bank'].map(bankKey);
+    expect(new Set(k).size).toBe(1);
+    expect(bankKey('Icici')).not.toBe(bankKey('IDFC'));
+  });
+});
