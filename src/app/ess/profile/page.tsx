@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, Tabs, statusTone, useToast, type TabDef } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { FormSection, RecordsSection, essSend, type FieldSpec } from '@/components/ess/SelfEditForm';
+import ProfileDocumentsPanel from '@/components/ess/ProfileDocumentsPanel';
 import { AADHAAR_RE, IFSC_RE, PAN_RE } from '@/lib/essSelfEditFields';
 import { STATE_OPTIONS, districtOptions, districtsOf } from '@/lib/indiaRegions';
 import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
@@ -540,16 +541,7 @@ export default function EssProfilePage() {
             />
           )}
 
-          {tab === 'documents' && (
-            <SectionCard title="Documents">
-              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                Upload certificates, ID proofs and other documents. They are filed against your employee record.
-              </p>
-              <div className="mt-3">
-                <Link href="/ess/documents"><Button variant="primary">Open My Documents</Button></Link>
-              </div>
-            </SectionCard>
-          )}
+          {tab === 'documents' && <ProfileDocumentsPanel />}
 
           {EXTRA_TABS.includes(tab) && !extra && (
             <Alert tone="danger">Could not load these details. Refresh the page to try again.</Alert>
