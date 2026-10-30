@@ -2,14 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Eye, EyeOff } from 'lucide-react';
 import { Alert, Button, ConfirmDialog, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { DOCUMENT_CATEGORIES } from '@/lib/platform/document/rules';
-import {
-  BUSINESS_CATEGORY_LABELS,
-  describeCompanyUploadPolicy,
-} from '@/lib/platform/document/categories';
+import { describeCompanyUploadPolicy } from '@/lib/platform/document/categories';
 import { readApiError } from '@/components/documents/types';
 
 interface DocType {
@@ -38,10 +36,17 @@ const TYPE_STATUSES = ['active', 'inactive'];
 const TYPE_TONES = { active: 'success', inactive: 'neutral' } as const;
 const getTypeStatus = (r: DocType) => (r.isActive ? 'active' : 'inactive');
 
+const titleCase = (v: string) => v.charAt(0) + v.slice(1).toLowerCase();
+const yesNoText = (v: boolean | null | undefined) => (v ? 'Yes' : 'No');
+
+// One filter per column the table shows, plus who the document belongs to (employee, candidate, …).
 const TYPE_FILTERS: FilterDef<DocType>[] = [
-  { key: 'bucket', label: 'Buckets', get: (r) => r.businessCategory, format: (v) => BUSINESS_CATEGORY_LABELS[v as keyof typeof BUSINESS_CATEGORY_LABELS] ?? v, width: 'w-52' },
-  { key: 'uploadMode', label: 'Uploaders', get: (r) => r.uploadMode, format: (v) => (v === 'HR_ONLY' ? 'HR only' : 'Employee + HR verify'), width: 'w-48' },
-  { key: 'owner', label: 'Owners', get: (r) => r.appliesToEntity },
+  { key: 'category', label: 'Categories', get: (r) => r.category, format: titleCase },
+  { key: 'department', label: 'Departments', get: (r) => r.applicableDepartment || 'All' },
+  { key: 'designation', label: 'Designations', get: (r) => r.applicableDesignation || 'All' },
+  { key: 'mandatory', label: 'Mandatory', get: (r) => yesNoText(r.mandatoryFlag) },
+  { key: 'verification', label: 'Verification', get: (r) => yesNoText(r.verificationRequired) },
+  { key: 'owner', label: 'Belongs to', get: (r) => r.appliesToEntity, format: titleCase },
 ];
 
 /** Document codes are numbered automatically in this series, shared with Masters > Joining Documents. */
@@ -200,6 +205,48 @@ export default function DocumentTypesPage() {
 
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [toggling, setToggling] = useState<number | null>(null);
+  /** Eye icon: switch a type on or off without opening the form. */
+  async function toggleActive(row: DocType) {
+    setToggling(row.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/platform/document/types/${row.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        // Send the type's current settings too: the update schema fills defaults for fields that are
+        // left out (verification on, not mandatory…), so a bare { isActive } would reset them.
+        body: JSON.stringify({
+          name: row.name,
+          category: row.category,
+          businessCategory: row.businessCategory,
+          uploadMode: row.uploadMode,
+          appliesToEntity: row.appliesToEntity,
+          documentClass: row.documentClass,
+          mandatoryFlag: !!row.mandatoryFlag,
+          applicableDepartment: row.applicableDepartment,
+          applicableDesignation: row.applicableDesignation,
+          applicableEmploymentType: row.applicableEmploymentType,
+          verificationRequired: row.verificationRequired,
+          verifierRole: row.verificationRequired ? row.verifierRole || 'hr-admin' : row.verifierRole,
+          expiryRequired: row.expiryRequired,
+          allowedFileTypes: row.allowedFileTypes,
+          maxFileSizeMb: row.maxFileSizeMb,
+          maxFileCount: row.maxFileCount ?? 1,
+          isActive: !row.isActive,
+        }),
+      });
+      if (!res.ok) throw new Error(await readApiError(res));
+      setNotice(`${row.name} is now ${row.isActive ? 'inactive' : 'active'}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the status');
+    } finally {
+      setToggling(null);
+    }
+  }
+
   const [deleting, setDeleting] = useState<DocType | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   async function confirmDelete() {
@@ -251,8 +298,6 @@ export default function DocumentTypesPage() {
     { key: 'mandatoryFlag', label: 'Mandatory', render: (r) => yesNo(!!r.mandatoryFlag) },
     { key: 'verificationRequired', label: 'Verification', render: (r) => yesNo(r.verificationRequired) },
     { key: 'maxFileSizeMb', label: 'Max Size', render: (r) => r.maxFileSizeMb + ' MB' },
-    { key: 'uploadMode', label: 'Who uploads', render: (r) => (r.uploadMode === 'HR_ONLY' ? 'HR only' : 'Employee + HR verify') },
-    { key: 'appliesToEntity', label: 'Owner' },
     {
       key: 'isActive',
       label: 'Status',
@@ -299,6 +344,19 @@ export default function DocumentTypesPage() {
         emptyMessage={tabs.value ? 'No ' + tabs.value + ' document types.' : 'No document types. Seed types or add one.'}
         onEdit={openEdit}
         onDelete={(r) => setDeleting(r)}
+        renderRowActions={(r) => (
+          <button
+            type="button"
+            onClick={() => void toggleActive(r)}
+            disabled={toggling === r.id}
+            title={r.isActive ? 'Deactivate' : 'Activate'}
+            aria-label={r.isActive ? 'Deactivate' : 'Activate'}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40"
+            style={{ color: r.isActive ? 'var(--color-success)' : 'var(--text-muted)' }}
+          >
+            {r.isActive ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+          </button>
+        )}
         rowKey={(r) => r.id}
       />
 
