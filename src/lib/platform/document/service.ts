@@ -12,6 +12,7 @@
  * expiry, and a simplified §17.3 access check (canAccessDocument).
  */
 
+import { verifierRecipients } from '@/lib/platform/document/verificationFlow';
 import { loadEmployeeJobProfile, typeAppliesTo } from '@/lib/platform/document/applicability';
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -469,9 +470,11 @@ export async function uploadDocument(input: UploadDocumentInput): Promise<Platfo
   }
 
   // Step 12 — notify.
+  // Approvers set on Masters > Approval Chain > Document Verification (empty = the type's own verifier role).
+  const flowRecipients = verificationRequired ? await verifierRecipients(companyId) : [];
   await emitPlatformEvent(companyId, 'DOCUMENT_UPLOADED', {
     ...eventContext(created, type),
-    ...(verificationRequired && type.verifierRole ? { recipients: [`ROLE:${type.verifierRole}`] } : {}),
+    ...(verificationRequired && flowRecipients.length > 0 ? { recipients: flowRecipients } : verificationRequired && type.verifierRole ? { recipients: [`ROLE:${type.verifierRole}`] } : {}),
   });
   if (!verificationRequired) {
     await emitPlatformEvent(companyId, 'DOCUMENT_VERIFIED', eventContext(created, type));

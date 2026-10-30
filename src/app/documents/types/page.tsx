@@ -1,14 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Alert, Button, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
-import { DOCUMENT_CATEGORIES, DOCUMENT_CLASSES, OWNER_ENTITY_TYPES } from '@/lib/platform/document/rules';
+import { DOCUMENT_CATEGORIES } from '@/lib/platform/document/rules';
 import {
   BUSINESS_CATEGORY_LABELS,
-  DOCUMENT_BUSINESS_CATEGORIES,
-  DOCUMENT_UPLOAD_MODES,
   describeCompanyUploadPolicy,
 } from '@/lib/platform/document/categories';
 import { readApiError } from '@/components/documents/types';
@@ -54,7 +53,7 @@ const emptyForm = {
   appliesToEntity: 'EMPLOYEE',
   documentClass: 'INTERNAL',
   verificationRequired: true,
-  verifierRole: 'hr-admin',
+  verifierRole: '',
   expiryRequired: false,
   allowedFileTypes: 'pdf,jpg,png',
   maxFileSizeMb: 5,
@@ -77,7 +76,6 @@ export default function DocumentTypesPage() {
   // Same dropdowns as Masters > Joining Documents: department, designation, employment type; plus the verifying role.
   const [deptOptions, setDeptOptions] = useState<{ label: string; value: string }[]>([]);
   const [desigOptions, setDesigOptions] = useState<{ label: string; value: string }[]>([]);
-  const [roleOptions, setRoleOptions] = useState<{ label: string; value: string }[]>([]);
 
   useEffect(() => {
     const names = (rows: { name?: string; designationName?: string }[], key: 'name' | 'designationName') =>
@@ -85,11 +83,9 @@ export default function DocumentTypesPage() {
     void Promise.all([
       fetch('/api/masters/departments?limit=500').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch('/api/masters/designations?limit=500').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/admin/roles?limit=500').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ]).then(([d, g, r]) => {
+    ]).then(([d, g]) => {
       setDeptOptions(names(d?.data ?? [], 'name'));
       setDesigOptions(names(g?.data ?? [], 'name'));
-      setRoleOptions(((r?.data ?? []) as { name: string; code: string }[]).map((x) => ({ label: x.name, value: x.code })));
     });
   }, []);
 
@@ -132,7 +128,7 @@ export default function DocumentTypesPage() {
       appliesToEntity: row.appliesToEntity,
       documentClass: row.documentClass,
       verificationRequired: row.verificationRequired,
-      verifierRole: row.verifierRole ?? 'hr-admin',
+      verifierRole: row.verifierRole ?? '',
       expiryRequired: row.expiryRequired,
       allowedFileTypes: row.allowedFileTypes,
       maxFileSizeMb: row.maxFileSizeMb,
@@ -158,7 +154,7 @@ export default function DocumentTypesPage() {
         applicableDepartment: form.applicableDepartment.trim() || null,
         applicableDesignation: form.applicableDesignation.trim() || null,
         applicableEmploymentType: form.applicableEmploymentType.trim() || null,
-        verifierRole: form.verificationRequired ? form.verifierRole : null,
+        verifierRole: form.verificationRequired ? form.verifierRole || null : null,
       };
       const res = editing
         ? await fetch(`/api/platform/document/types/${editing.id}`, {
@@ -302,42 +298,23 @@ export default function DocumentTypesPage() {
           <Field def={{ name: 'expiryRequired', label: 'Expiry date required', type: 'checkbox', helpText: 'e.g. passport, driving licence' }} value={form.expiryRequired} onChange={(v) => set('expiryRequired', Boolean(v))} />
           <Field def={{ name: 'isActive', label: 'Active', type: 'checkbox' }} value={form.isActive} onChange={(v) => set('isActive', Boolean(v))} />
 
-          <div className="sm:col-span-2 mt-1 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
-            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Verification (approval)</p>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>When on, an uploaded file waits for the chosen role to verify it. When off, it is accepted as soon as it is uploaded.</p>
-          </div>
-          <Field def={{ name: 'verificationRequired', label: 'Verification required', type: 'checkbox' }} value={form.verificationRequired} onChange={(v) => set('verificationRequired', Boolean(v))} />
+          <Field
+            def={{
+              name: 'verificationRequired',
+              label: 'Verification required',
+              type: 'checkbox',
+              helpText: 'When on, an uploaded file is verified by the approvers set on Masters > Approval Chain > Document Verification.',
+            }}
+            value={form.verificationRequired}
+            onChange={(v) => set('verificationRequired', Boolean(v))}
+          />
           {form.verificationRequired && (
-            <Field
-              def={{ name: 'verifierRole', label: 'Verified by (role)', type: 'select', options: withCurrent(roleOptions, form.verifierRole) }}
-              value={form.verifierRole}
-              onChange={(v) => set('verifierRole', String(v ?? ''))}
-            />
+            <div className="self-end pb-1 text-xs">
+              <Link href="/masters/approval-chain" className="font-medium underline" style={{ color: 'var(--primary)' }}>
+                Open Approval Chain to choose the approvers
+              </Link>
+            </div>
           )}
-
-          <div className="sm:col-span-2 mt-1 border-t pt-3" style={{ borderColor: 'var(--border-main)' }}>
-            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Where it lives in the Documents module</p>
-          </div>
-          <Field
-            def={{ name: 'businessCategory', label: 'Repository bucket', type: 'select', options: DOCUMENT_BUSINESS_CATEGORIES.map((c) => ({ value: c, label: BUSINESS_CATEGORY_LABELS[c] })) }}
-            value={form.businessCategory}
-            onChange={(v) => set('businessCategory', String(v))}
-          />
-          <Field
-            def={{ name: 'uploadMode', label: 'Who uploads', type: 'select', options: DOCUMENT_UPLOAD_MODES.map((m) => ({ value: m, label: m === 'HR_ONLY' ? 'HR only' : 'Employee + HR verify' })) }}
-            value={form.uploadMode}
-            onChange={(v) => set('uploadMode', String(v))}
-          />
-          <Field
-            def={{ name: 'appliesToEntity', label: 'Applies to', type: 'select', options: OWNER_ENTITY_TYPES.map((c) => ({ value: c, label: c })) }}
-            value={form.appliesToEntity}
-            onChange={(v) => set('appliesToEntity', String(v))}
-          />
-          <Field
-            def={{ name: 'documentClass', label: 'Confidentiality class', type: 'select', options: DOCUMENT_CLASSES.map((c) => ({ value: c, label: c })) }}
-            value={form.documentClass}
-            onChange={(v) => set('documentClass', String(v))}
-          />
         </div>
       </OverlayModal>
     </div>

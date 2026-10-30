@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pdocResubmissionSchema } from '@/lib/validations/platform-document';
 import { requestResubmission } from '@/lib/platform/document/service';
+import { requireChainApprover } from '@/lib/platform/document/verificationFlow';
 import { documentErrorResponse, openDocumentRequest, parseId, readJsonBody } from '@/lib/platform/document/http';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -16,6 +17,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if ('error' in opened) return opened.error;
   const id = parseId((await params).id);
   if (!id) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
+  const notApprover = await requireChainApprover(request, opened.ctx.companyId, opened.ctx.actor.userId ?? null, id);
+  if (notApprover) return notApprover;
 
   const parsed = pdocResubmissionSchema.safeParse(await readJsonBody(request));
   if (!parsed.success) {
