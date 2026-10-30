@@ -14,7 +14,9 @@
  * one. Pages that keep filters in component state use `usePersistedState`.
  */
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { FILTER_MEMORY_EVENT } from '@/hooks/usePersistedState';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 const PREFIX = 'filters:';
@@ -72,5 +74,55 @@ export default function FilterMemory() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `params` is covered by `query`
   }, [pathname, query]);
 
-  return null;
+  // Shared Reset: shown on any page that is currently remembering a filter that differs from its default.
+  const [remembered, setRemembered] = useState(false);
+  const check = useCallback(() => {
+    try {
+      const urlKey = PREFIX + pathname;
+      const statePrefix = `filterstate:${pathname}:`;
+      let any = sessionStorage.getItem(urlKey) !== null;
+      for (let i = 0; !any && i < sessionStorage.length; i++) {
+        if (sessionStorage.key(i)?.startsWith(statePrefix)) any = true;
+      }
+      setRemembered(any);
+    } catch {
+      setRemembered(false);
+    }
+  }, [pathname]);
+  useEffect(() => {
+    check();
+    window.addEventListener(FILTER_MEMORY_EVENT, check);
+    return () => window.removeEventListener(FILTER_MEMORY_EVENT, check);
+  }, [check, query]);
+
+  const reset = () => {
+    try {
+      const keys: string[] = [PREFIX + pathname];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k?.startsWith(`filterstate:${pathname}:`)) keys.push(k);
+      }
+      keys.forEach((k) => sessionStorage.removeItem(k));
+    } catch {
+      /* ignore */
+    }
+    // A full load puts every filter back to its default, the URL ones and the in-page ones alike.
+    window.location.assign(pathname);
+  };
+
+  if (!remembered) return null;
+  return (
+    <div className="mb-2 flex justify-end">
+      <button
+        type="button"
+        onClick={reset}
+        title="This page remembers the filters you set. Reset puts them back to the defaults."
+        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
+        style={{ borderColor: 'var(--border-main)', color: 'var(--primary)' }}
+      >
+        <RotateCcw size={13} aria-hidden="true" />
+        Reset filters
+      </button>
+    </div>
+  );
 }

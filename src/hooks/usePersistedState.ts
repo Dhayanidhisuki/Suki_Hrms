@@ -16,11 +16,15 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePathname } from 'next/navigation';
 
+/** Fired whenever remembered filter state is written or cleared, so the shared Reset button can re-check. */
+export const FILTER_MEMORY_EVENT = 'filter-memory-change';
+
 export function usePersistedState<T>(name: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const pathname = usePathname();
   const key = `filterstate:${pathname}:${name}`;
   const [value, setValue] = useState<T>(initial);
   const loaded = useRef(false);
+  const initialJson = useRef(JSON.stringify(initial));
 
   // Restore after mount.
   useEffect(() => {
@@ -41,7 +45,11 @@ export function usePersistedState<T>(name: string, initial: T): [T, Dispatch<Set
   useEffect(() => {
     if (!loaded.current) return;
     try {
-      sessionStorage.setItem(key, JSON.stringify(value));
+      const json = JSON.stringify(value);
+      // Back at its default: forget it, so "is anything remembered?" means "differs from the default".
+      if (json === initialJson.current) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, json);
+      window.dispatchEvent(new Event(FILTER_MEMORY_EVENT));
     } catch {
       /* ignore */
     }
