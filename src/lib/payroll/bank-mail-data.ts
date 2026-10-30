@@ -170,7 +170,7 @@ export async function buildBankFile(
   }
 
   const lines = await prisma.payrollLine.findMany({
-    where: { payrollRunId: run.id, status: 'OK' },
+    where: { payrollRunId: run.id, status: { in: PAYABLE } },
     include: {
       employee: {
         select: {
