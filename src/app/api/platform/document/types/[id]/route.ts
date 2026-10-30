@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
@@ -50,4 +51,37 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { actor } = await resolveDocumentActor(request, scope.companyId);
   await audit({ companyId: scope.companyId, entityType: 'PlatformDocumentType', entityId: updated.id, entityRef: updated.code, action: 'UPDATE', actor, before, after: updated });
   return NextResponse.json(updated);
+}
+
+/**
+ * DELETE /api/platform/document/types/[id] — platform.document.admin
+ * A type nothing refers to is removed. A type with filed documents (or other links) is
+ * soft-deleted instead — made inactive — so those documents keep their type and history.
+ */
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const permErr = await checkSpecificPermission(request, 'platform.document.admin');
+  if (permErr) return permErr;
+  const scope = getCompanyId(request);
+  if ('error' in scope) return scope.error;
+  const id = parseId((await params).id);
+  if (!id) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
+
+  const before = await prisma.platformDocumentType.findFirst({ where: { id, companyId: scope.companyId } });
+  if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const { actor } = await resolveDocumentActor(request, scope.companyId);
+
+  const documentCount = await prisma.platformDocument.count({ where: { documentTypeId: id } });
+  if (documentCount === 0) {
+    try {
+      await prisma.platformDocumentType.delete({ where: { id } });
+      await audit({ companyId: scope.companyId, entityType: 'PlatformDocumentType', entityId: id, entityRef: before.code, action: 'DELETE', actor, before });
+      return NextResponse.json({ deleted: true, deactivated: false, documentCount: 0 });
+    } catch (err) {
+      // Still referenced elsewhere (e.g. a checklist): fall through to a soft delete.
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003')) throw err;
+    }
+  }
+  const updated = await prisma.platformDocumentType.update({ where: { id }, data: { isActive: false } });
+  await audit({ companyId: scope.companyId, entityType: 'PlatformDocumentType', entityId: id, entityRef: before.code, action: 'UPDATE', actor, before, after: updated });
+  return NextResponse.json({ deleted: false, deactivated: true, documentCount });
 }

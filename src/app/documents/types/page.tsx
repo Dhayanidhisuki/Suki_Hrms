@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Button, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { DOCUMENT_CATEGORIES } from '@/lib/platform/document/rules';
@@ -154,7 +154,8 @@ export default function DocumentTypesPage() {
         applicableDepartment: form.applicableDepartment.trim() || null,
         applicableDesignation: form.applicableDesignation.trim() || null,
         applicableEmploymentType: form.applicableEmploymentType.trim() || null,
-        verifierRole: form.verificationRequired ? form.verifierRole || null : null,
+        // Who verifies follows Masters > Approval Chain; the role here is only the fallback notification.
+        verifierRole: form.verificationRequired ? form.verifierRole || 'hr-admin' : null,
       };
       const res = editing
         ? await fetch(`/api/platform/document/types/${editing.id}`, {
@@ -179,6 +180,30 @@ export default function DocumentTypesPage() {
 
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<DocType | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  async function confirmDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/platform/document/types/${deleting.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await readApiError(res));
+      const j = await res.json();
+      setNotice(
+        j.deleted
+          ? `${deleting.name} was deleted.`
+          : `${deleting.name} is in use${j.documentCount ? ` by ${j.documentCount} filed document(s)` : ''}, so it was made inactive instead. Those documents are kept.`,
+      );
+      setDeleting(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
   async function importJoining() {
     setImporting(true);
     setError(null);
@@ -253,6 +278,7 @@ export default function DocumentTypesPage() {
         loading={loading}
         emptyMessage={tabs.value ? 'No ' + tabs.value + ' document types.' : 'No document types. Seed types or add one.'}
         onEdit={openEdit}
+        onDelete={(r) => setDeleting(r)}
         rowKey={(r) => r.id}
       />
 
@@ -317,6 +343,19 @@ export default function DocumentTypesPage() {
           )}
         </div>
       </OverlayModal>
+
+      <ConfirmDialog
+        isOpen={deleting !== null}
+        title="Delete document type"
+        message={
+          deleting
+            ? `Delete "${deleting.name}" (${deleting.code})? If documents are already filed under it, it is made inactive instead so they are kept.`
+            : ''
+        }
+        confirmLabel={deleteBusy ? 'Deleting…' : 'Delete'}
+        onConfirm={() => void confirmDelete()}
+        onClose={() => (deleteBusy ? undefined : setDeleting(null))}
+      />
     </div>
   );
 }
