@@ -34,20 +34,25 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const id = parseId((await params).id);
   if (!id) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
 
-  const parsed = pdocTypeUpdateSchema.safeParse(await request.json().catch(() => null));
+  const raw = await request.json().catch(() => null);
+  const parsed = pdocTypeUpdateSchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   }
+  // The schema fills in a default for every field the request leaves out (not mandatory, 5 MB, one file,
+  // retention 8 years…). An update must change only what was sent, so keep just the keys present in the body.
+  const sent = new Set(Object.keys((raw ?? {}) as Record<string, unknown>));
+  const changes = Object.fromEntries(Object.entries(parsed.data).filter(([key]) => sent.has(key))) as typeof parsed.data;
 
   const before = await prisma.platformDocumentType.findFirst({ where: { id, companyId: scope.companyId } });
   if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const merged = { ...before, ...parsed.data };
+  const merged = { ...before, ...changes };
   if (merged.verificationRequired && !merged.verifierRole) {
     return NextResponse.json({ error: 'verifierRole is required when verificationRequired is true' }, { status: 400 });
   }
 
-  const updated = await prisma.platformDocumentType.update({ where: { id: before.id }, data: parsed.data });
+  const updated = await prisma.platformDocumentType.update({ where: { id: before.id }, data: changes });
   const { actor } = await resolveDocumentActor(request, scope.companyId);
   await audit({ companyId: scope.companyId, entityType: 'PlatformDocumentType', entityId: updated.id, entityRef: updated.code, action: 'UPDATE', actor, before, after: updated });
   return NextResponse.json(updated);
