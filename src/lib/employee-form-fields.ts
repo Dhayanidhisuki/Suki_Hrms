@@ -142,7 +142,12 @@ export function buildBasicFields(
       disabled: true,
       helpText: 'Assigned automatically in sequence (e.g. EMP003) — not editable',
     },
-    { name: 'oldEmployeeCode', label: 'Emp ID (Biometric)', type: 'text' },
+    {
+      name: 'oldEmployeeCode',
+      label: 'Emp ID (Biometric)',
+      type: 'text',
+      helpText: 'The ID on the biometric device. Suggested as the next number when adding; use Import from Biometric above if this person is already enrolled.',
+    },
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: toOptions(opts.companies) },
     { name: 'unitId', label: 'Unit / Branch / Site', type: 'select', options: toOptions(opts.units) },
     { name: 'departmentId', label: 'Department', type: 'select', required: true, options: toOptions(opts.departments) },
