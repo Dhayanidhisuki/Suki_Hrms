@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button, StatusBadge } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { downloadFile } from '@/lib/downloadUrl';
@@ -122,8 +123,9 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }} onClick={onClose}>
+  // Rendered on <body> (like OverlayModal) so the top bar and the assistant can't sit on top of it.
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex justify-end" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }} onClick={onClose}>
       <aside
         className="flex h-full w-full max-w-xl flex-col shadow-2xl"
         style={{ backgroundColor: 'var(--bg-card)', borderLeft: '1px solid var(--border-main)' }}
@@ -291,6 +293,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
           )}
         </footer>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
