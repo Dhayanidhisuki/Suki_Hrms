@@ -111,3 +111,9 @@ export async function syncJoiningDocumentTypesIfStale(companyId: number, maxAgeM
   lastSync.set(companyId, now);
   await syncJoiningDocumentTypes(companyId);
 }
+
+/** Codes of every Joining Document in Masters that has not been deleted — the types managed there, not on the Document types screen. */
+export async function joiningCodes(): Promise<Set<string>> {
+  const rows = await prisma.documentType.findMany({ where: { deletedAt: null }, select: { documentCode: true } });
+  return new Set(rows.map((r) => r.documentCode.trim().toUpperCase()));
+}

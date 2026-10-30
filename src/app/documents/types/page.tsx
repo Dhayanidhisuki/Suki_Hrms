@@ -11,6 +11,8 @@ import { describeCompanyUploadPolicy } from '@/lib/platform/document/categories'
 import { readApiError } from '@/components/documents/types';
 
 interface DocType {
+  /** A Joining Document from Masters — managed there, not on this screen. */
+  fromJoining?: boolean;
   id: number;
   code: string;
   name: string;
@@ -49,8 +51,8 @@ const TYPE_FILTERS: FilterDef<DocType>[] = [
   { key: 'owner', label: 'Belongs to', get: (r) => r.appliesToEntity, format: titleCase },
 ];
 
-/** Document codes are numbered automatically in this series, shared with Masters > Joining Documents. */
-const CODE_PREFIX = 'DOC';
+/** Codes are numbered automatically (DT001, DT002…). A different series from Masters > Joining Documents (DOC…) so the two never clash. */
+const CODE_PREFIX = 'DT';
 
 const emptyForm = {
   code: '',
@@ -110,7 +112,8 @@ export default function DocumentTypesPage() {
       const res = await fetch('/api/platform/document/types?includeInactive=1');
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed to load types');
-      setRows(json.data ?? []);
+      // Joining Documents (what employees upload) are set up in Masters; this screen is for the other types.
+      setRows(((json.data ?? []) as DocType[]).filter((t) => !t.fromJoining));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load types');
     } finally {
@@ -122,24 +125,17 @@ export default function DocumentTypesPage() {
     void load();
   }, [load]);
 
-  async function openCreate() {
+  function openCreate() {
     setEditing(null);
-    setForm({ ...emptyForm, code: nextCode([]) });
+    setForm({ ...emptyForm, code: nextCode() });
     setOpen(true);
-    // The DOC series is shared with Masters > Joining Documents, so count its codes too —
-    // otherwise a later import from there could meet a code already taken here.
-    const masters = await fetch('/api/masters/document-types?limit=500')
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    const masterCodes = ((masters?.data ?? []) as { documentCode?: string }[]).map((m) => String(m.documentCode ?? ''));
-    setForm((f) => ({ ...f, code: nextCode(masterCodes) }));
   }
 
-  /** Next code in the DOC series: highest DOCnnn here or in Joining Documents, plus one (DOC016, DOC017…). */
-  function nextCode(extra: string[]): string {
+  /** Next code in the DT series: highest DTnnn among the types here (active or not) plus one. */
+  function nextCode(): string {
     let max = 0;
-    for (const c of [...rows.map((r) => r.code), ...extra]) {
-      const m = /^DOC(\d+)$/i.exec(c.trim());
+    for (const r of rows) {
+      const m = /^DT(\d+)$/i.exec(r.code.trim());
       if (m) max = Math.max(max, Number(m[1]));
     }
     return CODE_PREFIX + String(max + 1).padStart(3, '0');
@@ -206,7 +202,6 @@ export default function DocumentTypesPage() {
     }
   }
 
-  const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [toggling, setToggling] = useState<number | null>(null);
   /** Eye icon: switch a type on or off without opening the form. */
@@ -332,25 +327,6 @@ export default function DocumentTypesPage() {
     await load();
   }
 
-  async function importJoining() {
-    setImporting(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch('/api/platform/document/types/import-joining', { method: 'POST' });
-      if (!res.ok) throw new Error(await readApiError(res));
-      const j = await res.json();
-      const parts: string[] = [];
-      if (j.addedCount > 0) parts.push('Added ' + j.addedCount + ' type(s) from Joining Documents: ' + j.added.join(', '));
-      if (j.updatedCount > 0) parts.push('updated ' + j.updatedCount + ' to match Masters: ' + j.updated.join(', '));
-      setNotice(parts.length ? parts.join('; ') + '.' : 'Already in step with Masters > Joining Documents.');
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed');
-    } finally {
-      setImporting(false);
-    }
-  }
 
   const yesNo = (v: boolean) => <StatusBadge tone={v ? 'success' : 'neutral'}>{v ? 'Yes' : 'No'}</StatusBadge>;
   const columns: Column<DocType>[] = [
@@ -380,13 +356,8 @@ export default function DocumentTypesPage() {
       <PageHeader
         eyebrow="Documents"
         title="Document types"
-        description="The same setup as Masters > Joining Documents: what is required, from whom, and how it is verified. Employees never see HR-only types."
-        actions={
-          <div className="flex gap-2">
-            <Button variant="secondary" loading={importing} onClick={() => void importJoining()}>Import from Joining Documents</Button>
-            <Button variant="primary" onClick={() => void openCreate()}>Add type</Button>
-          </div>
-        }
+        description="The kinds of document HR files for employees (letters, payslips, statements…) and their rules. Employees never see HR-only types."
+        actions={<Button variant="primary" onClick={() => openCreate()}>Add type</Button>}
       />
       {rows.length > 0 && (
         <Alert tone="info">
@@ -396,6 +367,10 @@ export default function DocumentTypesPage() {
           </strong>
         </Alert>
       )}
+      <Alert tone="info">
+        Documents employees upload (Aadhar, PAN, certificates…) are not set up here. They come from{' '}
+        <Link href="/masters/document-types" className="font-medium underline">Masters &gt; Joining Documents</Link>.
+      </Alert>
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
       <StatusFilterTabs tabs={tabs} className="" />
@@ -458,7 +433,7 @@ export default function DocumentTypesPage() {
       >
         <div className="grid grid-cols-1 gap-3 pb-2 sm:grid-cols-2">
           <Field
-            def={{ name: 'code', label: 'Document Code', type: 'text', required: true, disabled: true, helpText: editing ? 'Codes cannot be changed' : 'Assigned automatically in sequence (e.g. DOC016)' }}
+            def={{ name: 'code', label: 'Document Code', type: 'text', required: true, disabled: true, helpText: editing ? 'Codes cannot be changed' : 'Assigned automatically in sequence (e.g. DT001)' }}
             value={form.code}
             onChange={() => undefined}
           />

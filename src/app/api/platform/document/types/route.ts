@@ -12,6 +12,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { pdocTypeCreateSchema } from '@/lib/validations/platform-document';
 import { audit } from '@/lib/platform/audit/service';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
+import { joiningCodes } from '@/lib/platform/document/joiningSync';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'platform.document.view');
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
     },
     orderBy: [{ appliesToEntity: 'asc' }, { code: 'asc' }],
   });
-  return NextResponse.json({ data });
+  // Joining Documents (Masters) have a type here only so uploads can be stored; flag them so screens can leave them out.
+  const joining = await joiningCodes();
+  return NextResponse.json({ data: data.map((t) => ({ ...t, fromJoining: joining.has(t.code) })) });
 }
 
 export async function POST(request: NextRequest) {
