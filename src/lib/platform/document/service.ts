@@ -12,6 +12,7 @@
  * expiry, and a simplified §17.3 access check (canAccessDocument).
  */
 
+import { loadEmployeeJobProfile, typeAppliesTo } from '@/lib/platform/document/applicability';
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -863,7 +864,10 @@ export async function completeness(
   const [types, docs] = await Promise.all([
     prisma.platformDocumentType.findMany({
       where: { companyId, appliesToEntity: ownerEntityType },
-      select: { id: true, code: true, appliesToEntity: true, mandatoryFlag: true, mandatoryFromStage: true, isActive: true },
+      select: {
+        id: true, code: true, appliesToEntity: true, mandatoryFlag: true, mandatoryFromStage: true, isActive: true,
+        applicableDepartment: true, applicableDesignation: true, applicableEmploymentType: true,
+      },
     }),
     prisma.platformDocument.findMany({
       where: { companyId, ownerEntityType, ownerEntityId: owner.ownerEntityId, deletedAt: null },
@@ -871,8 +875,10 @@ export async function completeness(
     }),
   ]);
   const codeById = new Map(types.map((t) => [t.id, t.code]));
+  // A type limited to certain departments / designations / employment types only counts for those people.
+  const profile = ownerEntityType === 'EMPLOYEE' ? await loadEmployeeJobProfile(owner.ownerEntityId) : null;
   return computeCompleteness(
-    types,
+    types.filter((t) => typeAppliesTo(t, profile)),
     docs
       .filter((d) => codeById.has(d.documentTypeId))
       .map((d) => ({ documentTypeCode: codeById.get(d.documentTypeId)!, verificationStatus: d.verificationStatus })),

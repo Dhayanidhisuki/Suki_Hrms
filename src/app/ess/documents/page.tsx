@@ -96,6 +96,18 @@ export default function EssDocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // What HR requires of this employee, and where each one stands (Verified beats in-review beats needs-action).
+  const required = useMemo(() => {
+    return types.filter((t) => t.mandatoryFlag).map((t) => {
+      const mine = docs.filter((d) => d.documentTypeCode === t.code && d.verificationStatus !== 'Superseded' && d.verificationStatus !== 'Withdrawn' && d.verificationStatus !== 'Revoked');
+      const has = (...st: string[]) => mine.some((d) => st.includes(d.verificationStatus));
+      const state: 'done' | 'review' | 'action' | 'missing' = has('Verified') ? 'done'
+        : has('Uploaded', 'UnderVerification') ? 'review'
+        : has('Rejected', 'ReuploadRequired', 'Expired') ? 'action' : 'missing';
+      return { type: t, state };
+    });
+  }, [types, docs]);
+  const requiredOpen = required.filter((r) => r.state !== 'done').length;
   const presentStatuses = useMemo(() => DOC_STATUSES.filter((st) => docs.some((d) => d.verificationStatus === st)), [docs]);
   const tabs = useStatusTabs(docs, getDocStatus, { statuses: presentStatuses, labels: DOC_STATUS_LABELS, tones: DOC_PILL_TONES });
 
@@ -245,6 +257,29 @@ export default function EssDocumentsPage() {
         title="My Documents"
         description="Upload a document for your record and track its verification status. Letters and certificates issued by HR also appear here."
       />
+
+      {required.length > 0 && (
+        <SectionCard
+          title="Documents HR needs from you"
+          description={requiredOpen === 0 ? 'All required documents are verified. Thank you.' : `${requiredOpen} of ${required.length} still need your attention.`}
+        >
+          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
+            {required.map(({ type, state }) => (
+              <li key={type.code} className="flex items-center justify-between gap-3 py-2">
+                <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{type.name}</span>
+                <span className="flex items-center gap-3">
+                  <StatusBadge tone={state === 'done' ? 'success' : state === 'review' ? 'info' : state === 'action' ? 'danger' : 'warning'}>
+                    {state === 'done' ? 'Verified' : state === 'review' ? 'With HR for review' : state === 'action' ? 'Upload again' : 'Not uploaded'}
+                  </StatusBadge>
+                  {(state === 'missing' || state === 'action') && (
+                    <Button size="sm" variant="secondary" onClick={() => { setSelectedType(type.code); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }}>Upload</Button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
 
       <SectionCard title="Upload a document" description="Pick the document type and attach the file — HR verifies it after upload.">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

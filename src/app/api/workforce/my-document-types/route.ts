@@ -10,6 +10,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
+import { resolveOwnEmployeeId } from '@/lib/reportingManager';
+import { loadEmployeeJobProfile, typeAppliesTo } from '@/lib/platform/document/applicability';
 
 export async function GET(request: NextRequest) {
   const userId = Number(request.headers.get('x-user-id'));
@@ -30,9 +32,19 @@ export async function GET(request: NextRequest) {
       allowedFileTypes: true,
       maxFileSizeMb: true,
       maxFileCount: true,
+      applicableDepartment: true,
+      applicableDesignation: true,
+      applicableEmploymentType: true,
     },
     orderBy: { code: 'asc' },
   });
 
-  return NextResponse.json({ data });
+  // Types limited to other departments / designations / employment types are not offered to this employee.
+  const employeeId = await resolveOwnEmployeeId(userId).catch(() => null);
+  const profile = employeeId ? await loadEmployeeJobProfile(employeeId) : null;
+  const visible = data
+    .filter((t) => typeAppliesTo(t, profile))
+    .map(({ applicableDepartment, applicableDesignation, applicableEmploymentType, ...rest }) => rest);
+
+  return NextResponse.json({ data: visible });
 }

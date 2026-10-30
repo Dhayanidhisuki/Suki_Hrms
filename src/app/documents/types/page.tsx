@@ -27,6 +27,11 @@ interface DocType {
   expiryRequired: boolean;
   allowedFileTypes: string;
   maxFileSizeMb: number;
+  maxFileCount: number;
+  mandatoryFlag: boolean;
+  applicableDepartment: string | null;
+  applicableDesignation: string | null;
+  applicableEmploymentType: string | null;
   isActive: boolean;
 }
 
@@ -53,6 +58,11 @@ const emptyForm = {
   expiryRequired: false,
   allowedFileTypes: 'pdf,jpg,png',
   maxFileSizeMb: 5,
+  maxFileCount: 1,
+  mandatoryFlag: false,
+  applicableDepartment: '',
+  applicableDesignation: '',
+  applicableEmploymentType: '',
   isActive: true,
 };
 
@@ -108,6 +118,11 @@ export default function DocumentTypesPage() {
       expiryRequired: row.expiryRequired,
       allowedFileTypes: row.allowedFileTypes,
       maxFileSizeMb: row.maxFileSizeMb,
+      maxFileCount: row.maxFileCount ?? 1,
+      mandatoryFlag: row.mandatoryFlag ?? false,
+      applicableDepartment: row.applicableDepartment ?? '',
+      applicableDesignation: row.applicableDesignation ?? '',
+      applicableEmploymentType: row.applicableEmploymentType ?? '',
       isActive: row.isActive,
     });
     setOpen(true);
@@ -120,6 +135,11 @@ export default function DocumentTypesPage() {
       const body = {
         ...form,
         maxFileSizeMb: Number(form.maxFileSizeMb),
+        maxFileCount: Number(form.maxFileCount) || 1,
+        // Blank = applies to everyone.
+        applicableDepartment: form.applicableDepartment.trim() || null,
+        applicableDesignation: form.applicableDesignation.trim() || null,
+        applicableEmploymentType: form.applicableEmploymentType.trim() || null,
         verifierRole: form.verificationRequired ? form.verifierRole : null,
       };
       const res = editing
@@ -236,6 +256,11 @@ export default function DocumentTypesPage() {
               />
               <Field def={{ name: 'allowedFileTypes', label: 'Allowed extensions', type: 'text' }} value={form.allowedFileTypes} onChange={(v) => setForm((f) => ({ ...f, allowedFileTypes: String(v) }))} />
               <Field def={{ name: 'maxFileSizeMb', label: 'Max MB', type: 'number', min: 1, max: 25 }} value={form.maxFileSizeMb} onChange={(v) => setForm((f) => ({ ...f, maxFileSizeMb: Number(v) }))} />
+              <Field def={{ name: 'mandatoryFlag', label: 'Mandatory (employee must provide it)', type: 'checkbox' }} value={form.mandatoryFlag} onChange={(v) => setForm((f) => ({ ...f, mandatoryFlag: Boolean(v) }))} />
+              <Field def={{ name: 'maxFileCount', label: 'Files allowed', type: 'number', min: 1, max: 20 }} value={form.maxFileCount} onChange={(v) => setForm((f) => ({ ...f, maxFileCount: Number(v) }))} />
+              <Field def={{ name: 'applicableDepartment', label: 'Only for departments (comma separated, blank = all)', type: 'text' }} value={form.applicableDepartment} onChange={(v) => setForm((f) => ({ ...f, applicableDepartment: String(v) }))} />
+              <Field def={{ name: 'applicableDesignation', label: 'Only for designations (comma separated, blank = all)', type: 'text' }} value={form.applicableDesignation} onChange={(v) => setForm((f) => ({ ...f, applicableDesignation: String(v) }))} />
+              <Field def={{ name: 'applicableEmploymentType', label: 'Only for employment types (comma separated, blank = all)', type: 'text' }} value={form.applicableEmploymentType} onChange={(v) => setForm((f) => ({ ...f, applicableEmploymentType: String(v) }))} />
               <Field def={{ name: 'verificationRequired', label: 'HR must verify', type: 'checkbox' }} value={form.verificationRequired} onChange={(v) => setForm((f) => ({ ...f, verificationRequired: Boolean(v) }))} />
               <Field def={{ name: 'expiryRequired', label: 'Expiry date required', type: 'checkbox' }} value={form.expiryRequired} onChange={(v) => setForm((f) => ({ ...f, expiryRequired: Boolean(v) }))} />
               <Field def={{ name: 'isActive', label: 'Active', type: 'checkbox' }} value={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: Boolean(v) }))} />
