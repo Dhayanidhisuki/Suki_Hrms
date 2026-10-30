@@ -97,6 +97,8 @@ export default function EssDocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<File | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   // Two lists: what I uploaded (can be updated or withdrawn) and what HR issued to me (download only).
   const [scope, setScope] = useState<'uploaded' | 'issued'>('uploaded');
   const mine = useMemo(() => docs.filter((d) => !isIssuedByHr(d)), [docs]);
@@ -198,15 +200,47 @@ export default function EssDocumentsPage() {
     }
   };
 
+  /** Why a file can't be used for the chosen type, or null when it's fine. */
+  const fileProblem = (file: File): string | null => {
+    const def = types.find((t) => t.code === selectedType);
+    if (!def) return null;
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const allowed = def.allowedFileTypes.split(',').map((x) => x.trim().toLowerCase());
+    if (!allowed.includes(ext)) return `${def.name} must be a ${def.allowedFileTypes.toUpperCase()} file.`;
+    if (file.size > def.maxFileSizeMb * 1024 * 1024) return `The file is larger than ${def.maxFileSizeMb}MB.`;
+    return null;
+  };
+  const choose = (file: File | null | undefined) => {
+    if (!file) return;
+    const problem = fileProblem(file);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setPicked(file);
+  };
+  const clearPicked = () => {
+    setPicked(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   const handleUpload = async () => {
-    const file = fileInputRef.current?.files?.[0];
-    if (!file || !selectedType) return;
+    if (!picked || !selectedType) return;
+    const problem = fileProblem(picked);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    if (selectedTypeDef?.expiryRequired && !expiryDate) {
+      toast.error('Enter the expiry date.');
+      return;
+    }
     setUploading(true);
-    const ok = await sendFile(selectedType, file, expiryDate);
+    const ok = await sendFile(selectedType, picked, expiryDate);
     if (ok) {
       setSelectedType('');
       setExpiryDate('');
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      clearPicked();
     }
     setUploading(false);
   };
@@ -327,59 +361,101 @@ export default function EssDocumentsPage() {
 
       <input ref={updateFileRef} type="file" className="hidden" onChange={onUpdateFile} />
 
-      <SectionCard title="Upload a document" description="Pick the document type and attach the file — HR verifies it after upload. Documents marked * are required.">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Document Type</label>
-            <SearchableSelect
-              value={selectedType}
-              options={pickable.map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
-              onChange={(v) => setSelectedType(String(v))}
-              placeholder="Select…"
-            />
-            {selectedTypeDef && (
-              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                {selectedTypeDef.allowedFileTypes.toUpperCase()} · max {selectedTypeDef.maxFileSizeMb}MB
-                {alreadyUploaded.has(selectedTypeDef.code) ? ' · this replaces your current upload' : ''}
-              </p>
-            )}
-            {pickable.length === 0 && (
-              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                You have uploaded every document type. To change one, use Update in My uploads below.
-              </p>
+      <SectionCard title="Upload a document" description="Choose what you are uploading, then add the file. Documents marked * are required.">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+          <div className="space-y-4 lg:col-span-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>1. Document type</label>
+              <SearchableSelect
+                value={selectedType}
+                options={pickable.map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
+                onChange={(v) => {
+                  setSelectedType(String(v));
+                  clearPicked();
+                }}
+                placeholder="Select a document…"
+              />
+              {selectedTypeDef && alreadyUploaded.has(selectedTypeDef.code) && (
+                <p className="mt-1 text-xs" style={{ color: 'var(--color-warning-text, var(--text-muted))' }}>This replaces your current upload.</p>
+              )}
+              {pickable.length === 0 && (
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  You have uploaded every document type. To change one, use Update in My uploads below.
+                </p>
+              )}
+            </div>
+            {selectedTypeDef?.expiryRequired && (
+              <div>
+                <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Expiry date</label>
+                <input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className="form-control" />
+              </div>
             )}
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>File</label>
+
+          <div className="lg:col-span-3">
+            <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>2. File</label>
             <input
               ref={fileInputRef}
               type="file"
+              className="hidden"
               accept={selectedTypeDef ? selectedTypeDef.allowedFileTypes.split(',').map((e) => `.${e.trim()}`).join(',') : undefined}
-              className="form-control"
+              onChange={(e) => choose(e.target.files?.[0])}
             />
-          </div>
-          {selectedTypeDef?.expiryRequired && (
-            <div>
-              <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Expiry Date</label>
-              <input
-                type="date"
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="form-control"
-              />
+            {picked ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--primary-light, var(--bg-hover))', color: 'var(--primary)' }}>
+                    <Icon name="document" size={18} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{picked.name}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{fileSize(picked.size)}</p>
+                  </div>
+                </div>
+                <button type="button" onClick={clearPicked} className="text-xs font-medium hover:underline" style={{ color: 'var(--color-danger)' }}>Remove</button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!selectedType}
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (selectedType) setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  if (selectedType) choose(e.dataTransfer.files?.[0]);
+                }}
+                className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center transition disabled:cursor-not-allowed disabled:opacity-60"
+                style={{
+                  borderColor: dragOver ? 'var(--primary)' : 'var(--border-main)',
+                  backgroundColor: dragOver ? 'var(--primary-light, var(--bg-hover))' : 'var(--bg-card)',
+                }}
+              >
+                <Icon name="upload" size={22} />
+                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                  {selectedType ? 'Drop the file here, or click to browse' : 'Choose a document type first'}
+                </span>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {selectedTypeDef ? `${selectedTypeDef.allowedFileTypes.toUpperCase()} · up to ${selectedTypeDef.maxFileSizeMb}MB` : 'PDF, JPG or PNG'}
+                </span>
+              </button>
+            )}
+            <div className="mt-3 flex justify-end">
+              <Button
+                variant="primary"
+                onClick={handleUpload}
+                loading={uploading}
+                disabled={!selectedType || !picked}
+                leftIcon={<Icon name="upload" size={16} />}
+              >
+                {uploading ? 'Uploading…' : 'Upload'}
+              </Button>
             </div>
-          )}
-        </div>
-        <div className="mt-4">
-          <Button
-            variant="primary"
-            onClick={handleUpload}
-            loading={uploading}
-            disabled={!selectedType}
-            leftIcon={<Icon name="upload" size={16} />}
-          >
-            {uploading ? 'Uploading…' : 'Upload'}
-          </Button>
+          </div>
         </div>
       </SectionCard>
 
@@ -399,10 +475,12 @@ export default function EssDocumentsPage() {
             onChange={setScope}
           />
         </div>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <StatusFilterTabs tabs={tabs} className="" />
-          {f.controls}
-        </div>
+        {scoped.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <StatusFilterTabs tabs={tabs} className="" />
+            {f.controls}
+          </div>
+        )}
         <DataTable
           variant="card"
           columns={columns}
