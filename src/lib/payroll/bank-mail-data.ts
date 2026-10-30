@@ -250,3 +250,41 @@ export async function buildBankFile(
     totalAmount,
   };
 }
+
+/**
+ * The bank file as an email attachment, in the template's own format: a real
+ * .xlsx workbook for XLSX templates (amounts as numbers, everything else as
+ * text so account numbers keep their leading zeros), otherwise the text file.
+ */
+export async function encodeBankFileAttachment(
+  file: Extract<BankFileResult, { ok: true }>,
+): Promise<{ content: Buffer; contentType: string; ext: string }> {
+  const format = (file.template.fileFormat || 'CSV').toUpperCase();
+  if (format !== 'XLSX') {
+    return {
+      content: Buffer.from(file.content, 'utf-8'),
+      contentType: format === 'CSV' ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8',
+      ext: format === 'TXT' || format === 'FIXED_WIDTH' ? 'txt' : 'csv',
+    };
+  }
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Salary credit');
+  const delimiter = file.template.delimiter || ',';
+  for (const line of file.content.split('\n')) {
+    ws.addRow(line.split(delimiter).map((cell) => (/^\d+\.\d{2}$/.test(cell) ? Number(cell) : cell)));
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  return {
+    content: Buffer.from(buf),
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ext: 'xlsx',
+  };
+}
+
+/** File extension the bank file will have, for showing the attachment name before sending. */
+export async function bankFileExtension(companyId: number): Promise<string> {
+  const t = await prisma.bankFileTemplate.findFirst({ where: { companyId, isActive: true }, select: { fileFormat: true } });
+  const f = (t?.fileFormat || 'CSV').toUpperCase();
+  return f === 'XLSX' ? 'xlsx' : f === 'TXT' || f === 'FIXED_WIDTH' ? 'txt' : 'csv';
+}

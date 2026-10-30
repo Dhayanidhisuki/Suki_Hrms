@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { isMailConfigured } from '@/lib/email/mailConfig';
-import { prepareBankMail } from '@/lib/payroll/bank-mail-data';
+import { bankFileExtension, prepareBankMail } from '@/lib/payroll/bank-mail-data';
 import {
   DEFAULT_BODY,
   DEFAULT_SUBJECT,
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     values,
     attachments: {
       letter: letterFileName(row.bank, run),
-      bankFile: bankFileAttachmentName(row.bank, run),
+      bankFile: bankFileAttachmentName(row.bank, run, await bankFileExtension(scope.companyId)),
     },
   });
 }

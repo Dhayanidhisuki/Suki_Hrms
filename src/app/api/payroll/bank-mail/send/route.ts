@@ -14,7 +14,7 @@ import { checkSpecificPermission } from '@/lib/rbac-employee';
 import { getCompanyId } from '@/lib/companyScope';
 import { isMailConfigured } from '@/lib/email/mailConfig';
 import { sendEmail } from '@/lib/email/sendEmail';
-import { buildBankFile, buildBankLetter, prepareBankMail } from '@/lib/payroll/bank-mail-data';
+import { buildBankFile, buildBankLetter, encodeBankFileAttachment, prepareBankMail } from '@/lib/payroll/bank-mail-data';
 import {
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
@@ -85,7 +85,8 @@ export async function POST(request: NextRequest) {
     if (file.withBank === 0) {
       return NextResponse.json({ error: `No payable employees with account numbers at ${row.bank} for the bank file` }, { status: 400 });
     }
-    attachments.push({ filename: bankFileAttachmentName(row.bank, run), content: Buffer.from(file.content, 'utf-8'), contentType: 'text/csv; charset=utf-8' });
+    const enc = await encodeBankFileAttachment(file);
+    attachments.push({ filename: bankFileAttachmentName(row.bank, run, enc.ext), content: enc.content, contentType: enc.contentType });
   }
 
   const toEmails = to.emails.join(', ');
