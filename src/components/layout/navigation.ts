@@ -545,6 +545,7 @@ export const navigation: NavModule[] = [
           { label: "Payslip (Individual)", short: "Payslip", href: "/payroll/outputs/payslip", ready: true },
           { label: "Payslip (Bulk)", short: "Bulk Payslip", href: "/payroll/outputs/payslip-bulk", ready: true },
           { label: "Bank Transfer File", short: "Bank Transfer", href: "/payroll/outputs/bank-transfer", ready: true },
+          { label: "Send to Bank", short: "Send to Bank", href: "/payroll/outputs/bank-mail", ready: true },
           { label: "Salary Reconciliation", short: "Reconciliation", href: "/payroll/outputs/reconciliation", ready: true },
         ],
       },

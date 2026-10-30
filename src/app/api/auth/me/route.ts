@@ -19,6 +19,7 @@ import { hasAnyPermission, hasAnyPermissionInModule, hasPermission, permissionMo
 import { disabledModuleKeys } from '@/lib/moduleCatalog';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { MASTER_GROUPS, type MasterGroup } from '@/lib/rbac-masters';
+import { isSelfEditEnabled } from '@/lib/essSelfEdit';
 
 export async function GET(request: NextRequest) {
   const userId = request.headers.get('x-user-id');
@@ -92,6 +93,10 @@ export async function GET(request: NextRequest) {
     ? (await prisma.interviewSchedule.count({ where: { interviewerId: employeeId } })) > 0
     : false;
 
+  // Company switch for ESS profile self-editing — its own guarded query so a
+  // missing column (migration not applied yet) can't break this endpoint.
+  const essSelfEditEnabled = companyId ? await isSelfEditEnabled(Number(companyId)) : false;
+
   return NextResponse.json({
     userId: Number(userId),
     email: user?.email ?? null,
@@ -112,6 +117,7 @@ export async function GET(request: NextRequest) {
     hasEmployeeAccess: !!employeeId,
     essServicesEnabled,
     essServicesHidden,
+    essSelfEditEnabled,
     isManager,
     /** Role is "Reporting Manager": dashboard is My Dashboard, not the HR overviews. */
     isReportingManagerRole: await isReportingManagerRole(roleId ? Number(roleId) : null),

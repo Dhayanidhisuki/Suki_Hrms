@@ -288,6 +288,8 @@ model Company {
   biometricSyncEnabled       Boolean   @default(true)
   appSyncEnabled             Boolean   @default(true)
   hrmsAttendancePunchEnabled Boolean   @default(false)
+  // ESS: lets employees edit their own full profile (personal, bank, KYC, education, ...). Default off.
+  essSelfEditEnabled         Boolean   @default(false)
   deletedAt DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -9451,6 +9453,54 @@ model ChatMessage {
 // Secrets (SMTP password, MS365 client secret) are stored encrypted with
 // ENCRYPTION_KEY (lib/crypto.ts) and are never returned by the API. When no
 // active row exists the SMTP_* / MS365_* environment variables apply as before.
+// Salary-credit mail to the bank. Contacts (to / cc) per bank name, one editable
+// mail draft per company, and a log of every request sent after a payroll run.
+model BankMailContact {
+  id          Int      @id @default(autoincrement())
+  companyId   Int
+  bankName    String   @db.NVarChar(100)
+  toEmails    String   @db.NVarChar(500) // comma separated
+  ccEmails    String?  @db.NVarChar(500)
+  contactName String?  @db.NVarChar(100)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, bankName])
+  @@map("BankMailContact")
+}
+
+model BankMailTemplate {
+  id              Int      @id @default(autoincrement())
+  companyId       Int      @unique
+  subject         String   @db.NVarChar(300)
+  body            String   @db.NVarChar(Max) // {{placeholders}} filled per send
+  updatedByUserId Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("BankMailTemplate")
+}
+
+model BankMailDispatch {
+  id           Int      @id @default(autoincrement())
+  companyId    Int
+  payrollRunId Int
+  bankName     String   @db.NVarChar(100)
+  toEmails     String   @db.NVarChar(500)
+  ccEmails     String?  @db.NVarChar(500)
+  subject      String   @db.NVarChar(300)
+  body         String   @db.NVarChar(Max)
+  attachments  String?  @db.NVarChar(500)
+  status       String   @db.NVarChar(20) // SENT | FAILED
+  error        String?  @db.NVarChar(500)
+  sentByUserId Int?
+  sentAt       DateTime @default(now())
+
+  @@index([companyId, payrollRunId])
+  @@map("BankMailDispatch")
+}
+
 model MailSettings {
   id                   Int       @id @default(autoincrement())
   companyId            Int       @unique
