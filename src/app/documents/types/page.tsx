@@ -44,6 +44,9 @@ const TYPE_FILTERS: FilterDef<DocType>[] = [
   { key: 'owner', label: 'Owners', get: (r) => r.appliesToEntity },
 ];
 
+/** Document codes are numbered automatically in this series, shared with Masters > Joining Documents. */
+const CODE_PREFIX = 'DOC';
+
 const emptyForm = {
   code: '',
   name: '',
@@ -111,10 +114,27 @@ export default function DocumentTypesPage() {
     void load();
   }, [load]);
 
-  function openCreate() {
+  async function openCreate() {
     setEditing(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, code: nextCode([]) });
     setOpen(true);
+    // The DOC series is shared with Masters > Joining Documents, so count its codes too —
+    // otherwise a later import from there could meet a code already taken here.
+    const masters = await fetch('/api/masters/document-types?limit=500')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    const masterCodes = ((masters?.data ?? []) as { documentCode?: string }[]).map((m) => String(m.documentCode ?? ''));
+    setForm((f) => ({ ...f, code: nextCode(masterCodes) }));
+  }
+
+  /** Next code in the DOC series: highest DOCnnn here or in Joining Documents, plus one (DOC016, DOC017…). */
+  function nextCode(extra: string[]): string {
+    let max = 0;
+    for (const c of [...rows.map((r) => r.code), ...extra]) {
+      const m = /^DOC(\d+)$/i.exec(c.trim());
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    return CODE_PREFIX + String(max + 1).padStart(3, '0');
   }
 
   function openEdit(row: DocType) {
@@ -255,7 +275,7 @@ export default function DocumentTypesPage() {
         actions={
           <div className="flex gap-2">
             <Button variant="secondary" loading={importing} onClick={() => void importJoining()}>Import from Joining Documents</Button>
-            <Button variant="primary" onClick={openCreate}>Add type</Button>
+            <Button variant="primary" onClick={() => void openCreate()}>Add type</Button>
           </div>
         }
       />
@@ -295,7 +315,11 @@ export default function DocumentTypesPage() {
         }
       >
         <div className="grid grid-cols-1 gap-3 pb-2 sm:grid-cols-2">
-          <Field def={{ name: 'code', label: 'Document Code', type: 'text', required: true, disabled: !!editing, placeholder: 'e.g. AADHAAR' }} value={form.code} onChange={(v) => set('code', String(v).toUpperCase())} />
+          <Field
+            def={{ name: 'code', label: 'Document Code', type: 'text', required: true, disabled: true, helpText: editing ? 'Codes cannot be changed' : 'Assigned automatically in sequence (e.g. DOC016)' }}
+            value={form.code}
+            onChange={() => undefined}
+          />
           <Field def={{ name: 'name', label: 'Document Name', type: 'text', required: true, placeholder: 'e.g. Aadhaar Card' }} value={form.name} onChange={(v) => set('name', String(v))} />
           <Field
             def={{ name: 'category', label: 'Category', type: 'select', required: true, options: DOCUMENT_CATEGORIES.map((c) => ({ value: c, label: c.charAt(0) + c.slice(1).toLowerCase() })) }}
