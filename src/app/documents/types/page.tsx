@@ -307,6 +307,7 @@ export default function DocumentTypesPage() {
     let deleted = 0;
     let kept = 0;
     let failed = 0;
+    const holding: string[] = [];
     for (const row of selectedRows) {
       const res = await fetch(`/api/platform/document/types/${row.id}`, { method: 'DELETE' }).catch(() => null);
       if (!res?.ok) {
@@ -315,11 +316,14 @@ export default function DocumentTypesPage() {
       }
       const j = await res.json().catch(() => ({}));
       if (j.deleted) deleted += 1;
-      else kept += 1;
+      else {
+        kept += 1;
+        holding.push(`${row.name} (${j.documentCount ?? 0} document${j.documentCount === 1 ? '' : 's'})`);
+      }
     }
     setNotice(
       `${deleted} type(s) deleted` +
-        (kept ? `, ${kept} already in use so made inactive instead (their documents are kept)` : '') +
+        (kept ? `. ${kept} could not be removed because documents are filed under them, so they were made inactive instead: ${holding.join(', ')}` : '') +
         (failed ? `, ${failed} could not be deleted` : '') +
         '.',
     );
