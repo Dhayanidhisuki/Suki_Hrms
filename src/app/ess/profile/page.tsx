@@ -16,6 +16,9 @@ import { FormSection, RecordsSection, essSend, type FieldSpec } from '@/componen
 import ProfileDocumentsPanel from '@/components/ess/ProfileDocumentsPanel';
 import { AADHAAR_RE, IFSC_RE, PAN_RE } from '@/lib/essSelfEditFields';
 import { STATE_OPTIONS, districtOptions, districtsOf } from '@/lib/indiaRegions';
+import {
+  AssetsTab, BenefitsTab, EmergencyExtras, JobEmploymentTab, KraTab, MoreGate, PersonalHrFlags, ProjectsTab, SalaryTab, TrainingTab, useMoreProfile,
+} from '@/components/ess/ProfileReadOnlyTabs';
 import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
 
 interface ContactDetails {
@@ -96,10 +99,13 @@ interface ExtraProfile {
   skills: Record<string, unknown>[];
 }
 
-type TabKey = 'overview' | 'personal' | 'contact' | 'bank' | 'kyc' | 'education' | 'experience' | 'family' | 'skills' | 'emergency' | 'documents';
+type TabKey =
+  | 'overview' | 'job' | 'personal' | 'contact' | 'bank' | 'kyc' | 'education' | 'experience' | 'family' | 'skills' | 'emergency' | 'documents'
+  | 'salary' | 'benefits' | 'assets' | 'projects' | 'training' | 'kra';
 
 const TABS: TabDef<TabKey>[] = [
   { key: 'overview', label: 'Overview' },
+  { key: 'job', label: 'Job & Employment' },
   { key: 'personal', label: 'Personal' },
   { key: 'contact', label: 'Contact & Address' },
   { key: 'bank', label: 'Bank' },
@@ -110,8 +116,16 @@ const TABS: TabDef<TabKey>[] = [
   { key: 'skills', label: 'Skills' },
   { key: 'emergency', label: 'Emergency' },
   { key: 'documents', label: 'Documents' },
+  { key: 'salary', label: 'Salary' },
+  { key: 'benefits', label: 'Benefits' },
+  { key: 'assets', label: 'Assets' },
+  { key: 'projects', label: 'Projects' },
+  { key: 'training', label: 'Training' },
+  { key: 'kra', label: 'KPI / KRA' },
 ];
 const EXTRA_TABS: TabKey[] = ['personal', 'bank', 'kyc', 'education', 'experience', 'family', 'skills'];
+// Tabs (and tab sections) fed by GET /api/ess/my-profile/more, loaded on first use.
+const MORE_TABS: TabKey[] = ['job', 'personal', 'emergency', 'salary', 'benefits', 'assets', 'projects', 'training', 'kra'];
 
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 const dateStr = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '');
@@ -131,7 +145,13 @@ const PERSONAL_FIELDS: FieldSpec[] = [
   { name: 'religion', label: 'Religion', maxLength: 50 },
   { name: 'category', label: 'Category', maxLength: 50 },
   { name: 'personalEmail', label: 'Personal Email', type: 'email', maxLength: 100 },
+  { name: 'heightCm', label: 'Height (cm)', type: 'number', validate: (v) => (+v > 0 && +v <= 300 ? null : 'Enter a height up to 300') },
+  { name: 'weightKg', label: 'Weight (kg)', type: 'number', validate: (v) => (+v > 0 && +v <= 500 ? null : 'Enter a weight up to 500') },
+  { name: 'shirtSize', label: 'Shirt Size', maxLength: 10 },
+  { name: 'pantSize', label: 'Pant Size', maxLength: 10 },
+  { name: 'shoeSize', label: 'Shoe Size', maxLength: 10 },
   { name: 'physicallyChallenged', label: 'Physically challenged', type: 'checkbox' },
+  { name: 'physicallyChallengedCategory', label: 'Physically Challenged Category', maxLength: 50 },
   { name: 'internationalWorker', label: 'International worker', type: 'checkbox' },
 ];
 
@@ -222,6 +242,7 @@ export default function EssProfilePage() {
   // Bumped after each save so FormSections re-seed from the reloaded data.
   const [version, setVersion] = useState(0);
   const selfEdit = extra?.selfEditEnabled === true;
+  const more = useMoreProfile(MORE_TABS.includes(tab));
 
   const refreshExtra = useCallback(async () => {
     try {
@@ -434,16 +455,27 @@ export default function EssProfilePage() {
             </>
           )}
 
+          {tab === 'job' && <MoreGate state={more}>{(d) => <JobEmploymentTab job={d.job} />}</MoreGate>}
+          {tab === 'salary' && <MoreGate state={more}>{(d) => <SalaryTab salary={d.salary} />}</MoreGate>}
+          {tab === 'benefits' && <MoreGate state={more}>{(d) => <BenefitsTab benefits={d.benefits} />}</MoreGate>}
+          {tab === 'assets' && <MoreGate state={more}>{(d) => <AssetsTab assets={d.assets} />}</MoreGate>}
+          {tab === 'projects' && <MoreGate state={more}>{(d) => <ProjectsTab projects={d.projects} />}</MoreGate>}
+          {tab === 'training' && <MoreGate state={more}>{(d) => <TrainingTab training={d.training} />}</MoreGate>}
+          {tab === 'kra' && <MoreGate state={more}>{(d) => <KraTab sets={d.kra} />}</MoreGate>}
+
           {tab === 'personal' && extra && (
-            <FormSection
-              key={`personal-${version}`}
-              title="Personal Details"
-              description="Name, date of birth and other personal information."
-              fields={PERSONAL_FIELDS}
-              data={{ ...extra.names, ...(extra.personal ?? {}) }}
-              editable={selfEdit}
-              onSave={(payload) => saveSection('personal', payload)}
-            />
+            <>
+              <FormSection
+                key={`personal-${version}`}
+                title="Personal Details"
+                description="Name, date of birth and other personal information."
+                fields={PERSONAL_FIELDS}
+                data={{ ...extra.names, ...(extra.personal ?? {}) }}
+                editable={selfEdit}
+                onSave={(payload) => saveSection('personal', payload)}
+              />
+              <PersonalHrFlags state={more} />
+            </>
           )}
 
           {tab === 'bank' && extra && (
@@ -479,6 +511,12 @@ export default function EssProfilePage() {
                 editable={selfEdit}
                 onSave={(payload) => saveSection('passport', payload)}
               />
+              <SectionCard title="Verification Status" description="Set by HR once your documents are checked.">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <Field label="KYC Verification Status" value={str(extra.kyc.verificationStatus)} />
+                  <Field label="Passport Verification Status" value={str(extra.passport?.verificationStatus)} />
+                </div>
+              </SectionCard>
             </>
           )}
 
@@ -536,6 +574,9 @@ export default function EssProfilePage() {
                 { label: 'Level', render: (r) => str(r.proficiencyLevel) },
                 { label: 'Certified', render: (r) => (r.certified ? 'Yes' : 'No') },
                 { label: 'Expiry', render: (r) => dateStr(r.expiryDate) },
+                { label: 'Level %', render: (r) => str(r.levelPercentage) },
+                { label: 'Evaluated By', render: (r) => str(r.evaluatedBy) },
+                { label: 'Remarks', render: (r) => str(r.remarks) },
               ]}
               labelOf={(r) => str(r.skillName)} onChanged={refreshExtra}
             />
@@ -694,6 +735,8 @@ export default function EssProfilePage() {
             </form>
           </SectionCard>
           )}
+
+          {tab === 'emergency' && <EmergencyExtras state={more} />}
         </>
       )}
 
