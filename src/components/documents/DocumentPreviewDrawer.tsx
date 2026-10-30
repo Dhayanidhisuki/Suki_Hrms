@@ -30,6 +30,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
   const [revokeOpen, setRevokeOpen] = useState(false);
   const [revokeReason, setRevokeReason] = useState('');
   const [employeeId, setEmployeeId] = useState<number | null>(null);
+  const [mayVerify, setMayVerify] = useState(false);
 
   useEffect(() => {
     fetch('/api/auth/me')
@@ -41,6 +42,17 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
       })
       .catch(() => undefined);
   }, []);
+
+  // The server decides who may verify: the verify permission, plus the approvers set on Masters > Approval Chain.
+  const docId = doc?.id ?? null;
+  useEffect(() => {
+    setMayVerify(false);
+    if (!docId) return;
+    fetch(`/api/platform/document/${docId}/can-verify`)
+      .then((r) => (r.ok ? r.json() : { canVerify: false }))
+      .then((j) => setMayVerify(!!j.canVerify))
+      .catch(() => setMayVerify(false));
+  }, [docId]);
 
   useEffect(() => {
     if (!doc) {
@@ -67,12 +79,27 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
 
   if (!doc) return null;
 
-  const canVerify = isHr && userId !== doc.uploadedByUserId;
+  const canVerify = mayVerify && userId !== doc.uploadedByUserId;
   const canWithdraw =
     doc.verificationStatus === 'Uploaded' &&
     (employeeId != null && doc.ownerEntityType === 'EMPLOYEE' && employeeId === doc.ownerEntityId);
   const canRevoke = isHr && doc.verificationStatus === 'Verified';
   const cat = doc.businessCategory as DocumentBusinessCategory;
+
+  /** Verify, reject or ask for a resubmission in one click: a document still "Uploaded" is claimed first. */
+  async function actOnReview(path: string, body?: unknown) {
+    if (doc && doc.verificationStatus === 'Uploaded') {
+      setBusy(true);
+      setActionError(null);
+      const claim = await fetch(`/api/platform/document/${doc.id}/claim`, { method: 'POST' }).catch(() => null);
+      setBusy(false);
+      if (!claim?.ok) {
+        setActionError(claim ? await readApiError(claim) : 'Could not start the review');
+        return;
+      }
+    }
+    await postAction(path, body);
+  }
 
   async function postAction(path: string, body?: unknown) {
     setBusy(true);
@@ -174,7 +201,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setRejectOpen(false)}>Cancel</Button>
-                <Button size="sm" variant="danger" loading={busy} onClick={() => postAction(`/api/platform/document/${doc.id}/reject`, { reasonCode, remark })}>
+                <Button size="sm" variant="danger" loading={busy} onClick={() => actOnReview(`/api/platform/document/${doc.id}/reject`, { reasonCode, remark })}>
                   Reject
                 </Button>
               </div>
@@ -202,7 +229,7 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
                   size="sm"
                   variant="primary"
                   loading={busy}
-                  onClick={() => postAction(`/api/platform/document/${doc.id}/request-resubmission`, { remark })}
+                  onClick={() => actOnReview(`/api/platform/document/${doc.id}/request-resubmission`, { remark })}
                 >
                   Request resubmission
                 </Button>
@@ -246,12 +273,9 @@ export default function DocumentPreviewDrawer({ doc, onClose, onChanged, onViewH
             Download
           </Button>
           <Button size="sm" variant="secondary" onClick={() => onViewHistory(doc)}>Version history</Button>
-          {canVerify && doc.verificationStatus === 'Uploaded' && (
-            <Button size="sm" variant="primary" loading={busy} onClick={() => postAction(`/api/platform/document/${doc.id}/claim`)}>Claim for review</Button>
-          )}
-          {canVerify && doc.verificationStatus === 'UnderVerification' && (
+          {canVerify && (doc.verificationStatus === 'Uploaded' || doc.verificationStatus === 'UnderVerification') && (
             <>
-              <Button size="sm" variant="success" loading={busy} onClick={() => postAction(`/api/platform/document/${doc.id}/verify`, { remark: 'Verified' })}>Verify</Button>
+              <Button size="sm" variant="success" loading={busy} onClick={() => actOnReview(`/api/platform/document/${doc.id}/verify`, { remark: 'Verified' })}>Verify</Button>
               <Button size="sm" variant="secondary" onClick={() => setResubmitOpen(true)}>Request resubmission</Button>
               <Button size="sm" variant="danger" onClick={() => setRejectOpen(true)}>Reject</Button>
             </>
