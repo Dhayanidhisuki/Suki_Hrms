@@ -139,7 +139,7 @@ export default function BulkUploadEmployeesPage() {
     () => async (): Promise<{ masters: BulkImportMasters; employees: EmployeeRef[] }> => {
       const [
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,
-        assetMasters, benefitRates, employees,
+        assetMasters, benefitRates, managers, employees,
       ] = await Promise.all([
         fetchAllMaster('companies'),
         fetchAllMaster('units'),
@@ -153,10 +153,12 @@ export default function BulkUploadEmployeesPage() {
         fetchAllMaster('asset-masters'),
         fetchAllMaster('benefit-rates'),
         fetchEmployeeRefs(undefined, true),
+        fetchEmployeeRefs(undefined, false),
       ]);
+      // Managers: active employees only. Everyone (inactive too) is needed to know which Device IDs already exist.
       const masters: BulkImportMasters = {
         companies, units, departments, subDepartments, designations, employeeTypes, categories, grades, levels,
-        assetMasters, benefitRates, reportingManagers: employees,
+        assetMasters, benefitRates, reportingManagers: managers,
       };
       setMastersCache(masters);
       setAllEmployees(employees);
@@ -585,8 +587,8 @@ export default function BulkUploadEmployeesPage() {
           {fileError && <Alert tone="danger">{fileError}</Alert>}
           {blankCodeCount > 0 && (
             <Alert tone="warning">
-              {blankCodeCount} row{blankCodeCount !== 1 ? 's' : ''} across the workbook had a blank Device ID (Biometric) and could not be
-              matched to anyone — they were skipped.
+              {blankCodeCount} row{blankCodeCount !== 1 ? 's' : ''} had a blank Device ID (Biometric) and could not be matched to anyone — skipped.
+              (A new employee on the Basic sheet with a blank Device ID is given the next Emp ID automatically; other sheets are linked by Device ID.)
             </Alert>
           )}
           {rows.length > 0 && sheetsSeen.length < 3 && (
