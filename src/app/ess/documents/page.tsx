@@ -8,12 +8,12 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Button, ConfirmDialog, DataTable, ModuleKpiRow, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 import { downloadFile } from '@/lib/downloadUrl';
-import { ESS_SUPERSEDED_LABEL, REQUIRED_STATE_LABEL, REQUIRED_STATE_TONE, essStatusLabel, isIssuedByHr, requiredDocumentStates, visibleEssDocuments } from '@/lib/essDocuments';
+import { ESS_SUPERSEDED_LABEL, essStatusLabel, isIssuedByHr, visibleEssDocuments } from '@/lib/essDocuments';
 
 interface DocType {
   code: string;
@@ -97,17 +97,6 @@ export default function EssDocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // What HR requires of this employee, and where each one stands (Verified beats in-review beats needs-action).
-  const required = useMemo(() => requiredDocumentStates(types, docs), [types, docs]);
-  const countState = (st: string) => required.filter((r) => r.state === st).length;
-  const requiredDone = countState('done');
-  const donePct = required.length ? Math.round((requiredDone / required.length) * 100) : 100;
-  // Per-row upload: the checklist's Upload button opens the file picker and sends the file straight away.
-  const rowFileRef = useRef<HTMLInputElement>(null);
-  const rowCode = useRef('');
-  const [rowBusy, setRowBusy] = useState<string | null>(null);
-  const [rowExpiry, setRowExpiry] = useState<Record<string, string>>({});
-  const requiredOpen = required.filter((r) => r.state !== 'done').length;
   const presentStatuses = useMemo(() => DOC_STATUSES.filter((st) => docs.some((d) => d.verificationStatus === st)), [docs]);
   const tabs = useStatusTabs(docs, getDocStatus, { statuses: presentStatuses, labels: DOC_STATUS_LABELS, tones: DOC_PILL_TONES });
 
@@ -204,34 +193,6 @@ export default function EssDocumentsPage() {
     setUploading(false);
   };
 
-  const pickForRow = (code: string) => {
-    const def = types.find((t) => t.code === code);
-    if (def?.expiryRequired && !rowExpiry[code]) {
-      toast.error(`Enter the expiry date for ${def.name} first.`);
-      return;
-    }
-    rowCode.current = code;
-    if (rowFileRef.current) {
-      rowFileRef.current.accept = def ? def.allowedFileTypes.split(',').map((e) => `.${e.trim()}`).join(',') : '';
-      rowFileRef.current.click();
-    }
-  };
-
-  const onRowFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    const code = rowCode.current;
-    e.target.value = '';
-    if (!file || !code) return;
-    setRowBusy(code);
-    const ok = await sendFile(code, file, rowExpiry[code] ?? '');
-    if (ok) setRowExpiry((x) => ({ ...x, [code]: '' }));
-    setRowBusy(null);
-  };
-
-  // Why a document came back, so the checklist can say what to fix.
-  const rejectionFor = (code: string) =>
-    docs.find((d) => d.documentTypeCode === code && d.rejectionReasonCode && ['Rejected', 'ReuploadRequired'].includes(d.verificationStatus))?.rejectionReasonCode ?? null;
-
   const handleWithdraw = async (id: number) => {
     const res = await fetch(`/api/platform/document/${id}/withdraw`, { method: 'POST' });
     if (!res.ok) {
@@ -295,81 +256,7 @@ export default function EssDocumentsPage() {
         description="Upload a document for your record and track its verification status. Letters and certificates issued by HR also appear here."
       />
 
-      <input ref={rowFileRef} type="file" className="hidden" onChange={onRowFile} />
-
-      {required.length > 0 && (
-        <ModuleKpiRow
-          variant="simple"
-          items={[
-            { id: 'req', label: 'Required by HR', value: required.length },
-            { id: 'ok', label: 'Verified', value: countState('done') },
-            { id: 'rev', label: 'With HR for review', value: countState('review') },
-            { id: 'todo', label: 'Still to upload', value: countState('missing') + countState('action') },
-          ]}
-        />
-      )}
-
-      {required.length > 0 && (
-        <SectionCard
-          title="Documents HR needs from you"
-          description={requiredDone === required.length ? 'All required documents are verified. Thank you.' : `${requiredDone} of ${required.length} verified — upload the rest below.`}
-        >
-          <div
-            className="mb-3 h-2 w-full overflow-hidden rounded-full"
-            style={{ backgroundColor: 'var(--bg-hover)' }}
-            role="progressbar"
-            aria-valuenow={donePct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Required documents verified"
-          >
-            <div className="h-full rounded-full transition-all" style={{ width: `${donePct}%`, backgroundColor: 'var(--primary)' }} />
-          </div>
-          <ul className="divide-y" style={{ borderColor: 'var(--border-main)' }}>
-            {required.map(({ type, state }) => {
-              const reason = state === 'action' ? rejectionFor(type.code) : null;
-              return (
-                <li key={type.code} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{type.name}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {type.allowedFileTypes.toUpperCase()} · max {type.maxFileSizeMb}MB
-                      {reason && <span style={{ color: 'var(--color-danger)' }}> · sent back: {reason}</span>}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge tone={REQUIRED_STATE_TONE[state]}>{REQUIRED_STATE_LABEL[state]}</StatusBadge>
-                    {type.expiryRequired && (state === 'missing' || state === 'action') && (
-                      <input
-                        type="date"
-                        aria-label={`Expiry date for ${type.name}`}
-                        value={rowExpiry[type.code] ?? ''}
-                        onChange={(e) => setRowExpiry((x) => ({ ...x, [type.code]: e.target.value }))}
-                        className="rounded-lg border px-2 py-1 text-xs"
-                        style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-                      />
-                    )}
-                    {(state === 'missing' || state === 'action') && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={rowBusy === type.code}
-                        disabled={rowBusy !== null}
-                        leftIcon={<Icon name="upload" size={14} />}
-                        onClick={() => pickForRow(type.code)}
-                      >
-                        {state === 'action' ? 'Upload again' : 'Upload'}
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </SectionCard>
-      )}
-
-      <SectionCard title="Upload another document" description="Optional certificates and proofs. Pick the type and attach the file — HR verifies it after upload.">
+      <SectionCard title="Upload a document" description="Pick the document type and attach the file — HR verifies it after upload. Documents marked * are required.">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Document Type</label>
