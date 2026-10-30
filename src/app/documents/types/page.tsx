@@ -98,7 +98,10 @@ export default function DocumentTypesPage() {
   }, []);
 
   const tabs = useStatusTabs(rows, getTypeStatus, { statuses: TYPE_STATUSES, tones: TYPE_TONES });
-  const f = useTableFilters(tabs.filtered, TYPE_FILTERS);
+  // A filter that could only ever offer one value ("All departments" when no type is limited to a department)
+  // filters nothing, so it is left out until the data gives it a second value.
+  const usefulFilters = TYPE_FILTERS.filter((d) => new Set(rows.map((r) => String(('get' in d ? d.get(r) : '') ?? ''))).size > 1);
+  const f = useTableFilters(tabs.filtered, usefulFilters);
 
   const load = useCallback(async () => {
     setLoading(true);
