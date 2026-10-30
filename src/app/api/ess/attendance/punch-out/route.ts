@@ -10,7 +10,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
+import { Prisma } from '@prisma/client';
+import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
@@ -68,16 +69,39 @@ export async function POST(request: NextRequest) {
       where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
       select: { inTime: true, outTime: true },
     });
-    if (!existing?.inTime) {
+    // Checked in on the biometric device or the app and leaving through the web: the web row
+    // carries only the out time; the merge pairs it with the earliest check-in of the day.
+    const checkedInElsewhere = existing ? null : await loadEffectiveIn(employeeId, today);
+    if (checkedInElsewhere) {
+      try {
+        await prisma.attendanceSourceDay.create({
+          data: { employeeId, date: today, source: 'hrms', outTime: wall, outLatitude: latitude, outLongitude: longitude, outPhoto: photo, lastSeenAt: now },
+        });
+      } catch (err) {
+        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+        // A concurrent punch-out created the row first.
+        return NextResponse.json(
+          { error: 'Already punched out today.', inTime: fromIstWallClock(checkedInElsewhere.inTime), outTime: null },
+          { status: 409 }
+        );
+      }
+    } else if (!existing) {
       return NextResponse.json(
         { error: 'Punch in first.', inTime: null, outTime: null },
         { status: 400 }
       );
+    } else {
+      // A row exists: either already punched out, or a web row with an out time recorded after a device check-in.
+      const effectiveIn = existing.inTime ? { inTime: existing.inTime } : await loadEffectiveIn(employeeId, today);
+      return NextResponse.json(
+        {
+          error: 'Already punched out today.',
+          inTime: effectiveIn ? fromIstWallClock(effectiveIn.inTime) : null,
+          outTime: existing.outTime ? fromIstWallClock(existing.outTime) : null,
+        },
+        { status: 409 }
+      );
     }
-    return NextResponse.json(
-      { error: 'Already punched out today.', inTime: fromIstWallClock(existing.inTime), outTime: existing.outTime ? fromIstWallClock(existing.outTime) : null },
-      { status: 409 }
-    );
   }
 
   const shiftConfig = await resolveEmployeeShiftConfig(employeeId);

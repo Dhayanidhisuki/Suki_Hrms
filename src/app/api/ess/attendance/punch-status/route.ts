@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, utcMidnight } from '@/lib/attendancePunch';
+import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight } from '@/lib/attendancePunch';
 
 export async function GET(request: NextRequest) {
   await ensureDbConnected();
@@ -35,11 +35,15 @@ export async function GET(request: NextRequest) {
     where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
     select: { inTime: true, outTime: true },
   });
+  // Checked in on the biometric device or the app counts: show that time and let them punch out here.
+  const effectiveIn = await loadEffectiveIn(employeeId, today);
 
   // Stored as an IST wall clock; the page wants the real instant for its clock and timer.
   return NextResponse.json({
     enabled: true,
-    inTime: row?.inTime ? fromIstWallClock(row.inTime) : null,
+    inTime: effectiveIn ? fromIstWallClock(effectiveIn.inTime) : null,
+    inSource: effectiveIn?.source ?? null,
+    inSourceLabel: effectiveIn ? SOURCE_LABEL[effectiveIn.source] ?? effectiveIn.source : null,
     outTime: row?.outTime ? fromIstWallClock(row.outTime) : null,
   });
 }

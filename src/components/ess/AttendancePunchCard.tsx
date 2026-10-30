@@ -43,7 +43,7 @@ function fmtElapsed(fromIso: string, toMs: number): string {
   return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-type Status = { inTime: string | null; outTime: string | null } | null;
+type Status = { inTime: string | null; outTime: string | null; inSourceLabel?: string | null } | null;
 type CameraMode = 'in' | 'out' | null;
 
 export default function AttendancePunchCard() {
@@ -69,7 +69,7 @@ export default function AttendancePunchCard() {
       const res = await fetch('/api/ess/attendance/punch-status');
       if (!res.ok) { setStatusLoadError(true); return; }
       const json = await res.json();
-      setStatus({ inTime: json.inTime, outTime: json.outTime });
+      setStatus({ inTime: json.inTime, outTime: json.outTime, inSourceLabel: json.inSourceLabel ?? null });
       setStatusLoadError(false);
     } catch {
       setStatusLoadError(true);
@@ -224,6 +224,9 @@ export default function AttendancePunchCard() {
             <LogIn className="h-3 w-3" /> Punched In
           </span>
           <span className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{fmtTime(status?.inTime ?? null)}</span>
+          {status?.inTime && status.inSourceLabel && (
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>via {status.inSourceLabel}</span>
+          )}
         </div>
         <div className="card flex flex-col items-center gap-1 p-4">
           <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
