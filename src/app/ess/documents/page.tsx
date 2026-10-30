@@ -288,7 +288,7 @@ export default function EssDocumentsPage() {
             <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Document Type</label>
             <SearchableSelect
               value={selectedType}
-              options={types.map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
+              options={types.filter((t) => t.uploadMode !== 'HR_ONLY').map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
               onChange={(v) => setSelectedType(String(v))}
               placeholder="Select…"
             />
