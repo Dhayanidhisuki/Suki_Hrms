@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
-import { Alert, Button, ConfirmDialog, DataTable, Field, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, DataTable, Field, ModuleKpiRow, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { DOCUMENT_CATEGORIES } from '@/lib/platform/document/rules';
-import { describeCompanyUploadPolicy } from '@/lib/platform/document/categories';
 import { readApiError } from '@/components/documents/types';
 
 interface DocType {
   /** A Joining Document from Masters — managed there, not on this screen. */
   fromJoining?: boolean;
+  /** Documents filed under this type. */
+  documentCount?: number;
   id: number;
   code: string;
   name: string;
@@ -39,16 +40,12 @@ const TYPE_TONES = { active: 'success', inactive: 'neutral' } as const;
 const getTypeStatus = (r: DocType) => (r.isActive ? 'active' : 'inactive');
 
 const titleCase = (v: string) => v.charAt(0) + v.slice(1).toLowerCase();
-const yesNoText = (v: boolean | null | undefined) => (v ? 'Yes' : 'No');
 
 // One filter per column the table shows, plus who the document belongs to (employee, candidate, …).
+const uploaderText = (r: DocType) => (r.uploadMode === 'HR_ONLY' ? 'HR only' : 'Employee + HR verify');
 const TYPE_FILTERS: FilterDef<DocType>[] = [
   { key: 'category', label: 'Categories', get: (r) => r.category, format: titleCase },
-  { key: 'department', label: 'Departments', get: (r) => r.applicableDepartment || 'All' },
-  { key: 'designation', label: 'Designations', get: (r) => r.applicableDesignation || 'All' },
-  { key: 'mandatory', label: 'Mandatory', get: (r) => yesNoText(r.mandatoryFlag) },
-  { key: 'verification', label: 'Verification', get: (r) => yesNoText(r.verificationRequired) },
-  { key: 'owner', label: 'Belongs to', get: (r) => r.appliesToEntity, format: titleCase },
+  { key: 'uploader', label: 'Who uploads', get: uploaderText },
 ];
 
 /** Codes are numbered automatically (DT001, DT002…). A different series from Masters > Joining Documents (DOC…) so the two never clash. */
@@ -334,15 +331,12 @@ export default function DocumentTypesPage() {
   }
 
 
-  const yesNo = (v: boolean) => <StatusBadge tone={v ? 'success' : 'neutral'}>{v ? 'Yes' : 'No'}</StatusBadge>;
   const columns: Column<DocType>[] = [
     { key: 'code', label: 'Code', className: 'font-medium' },
     { key: 'name', label: 'Document' },
     { key: 'category', label: 'Category', render: (r) => r.category.charAt(0) + r.category.slice(1).toLowerCase() },
-    { key: 'applicableDepartment', label: 'Department', render: (r) => r.applicableDepartment || 'All' },
-    { key: 'applicableDesignation', label: 'Designation', render: (r) => r.applicableDesignation || 'All' },
-    { key: 'mandatoryFlag', label: 'Mandatory', render: (r) => yesNo(!!r.mandatoryFlag) },
-    { key: 'verificationRequired', label: 'Verification', render: (r) => yesNo(r.verificationRequired) },
+    { key: 'uploadMode', label: 'Who uploads', render: (r) => <StatusBadge tone={r.uploadMode === 'HR_ONLY' ? 'info' : 'neutral'}>{uploaderText(r)}</StatusBadge> },
+    { key: 'documentCount', label: 'Documents filed', numeric: true, render: (r) => (r.documentCount ?? 0).toLocaleString('en-IN') },
     { key: 'maxFileSizeMb', label: 'Max Size', render: (r) => r.maxFileSizeMb + ' MB' },
     {
       key: 'isActive',
@@ -365,14 +359,15 @@ export default function DocumentTypesPage() {
         description="The kinds of document HR files for employees (letters, payslips, statements…) and their rules. Employees never see HR-only types."
         actions={<Button variant="primary" onClick={() => openCreate()}>Add type</Button>}
       />
-      {rows.length > 0 && (
-        <Alert tone="info">
-          Company upload policy:{' '}
-          <strong>
-            {describeCompanyUploadPolicy(rows.filter((r) => r.isActive).map((r) => r.uploadMode)).label}
-          </strong>
-        </Alert>
-      )}
+      <ModuleKpiRow
+        variant="simple"
+        items={[
+          { id: 'types', label: 'Document types', value: rows.length },
+          { id: 'active', label: 'Active', value: rows.filter((r) => r.isActive).length },
+          { id: 'hr', label: 'Filed by HR / system', value: rows.filter((r) => r.uploadMode === 'HR_ONLY').length },
+          { id: 'filed', label: 'Documents filed', value: rows.reduce((sum, r) => sum + (r.documentCount ?? 0), 0).toLocaleString('en-IN') },
+        ]}
+      />
       <Alert tone="info">
         Documents employees upload (Aadhar, PAN, certificates…) are not set up here. They come from{' '}
         <Link href="/masters/document-types" className="font-medium underline">Masters &gt; Joining Documents</Link>.

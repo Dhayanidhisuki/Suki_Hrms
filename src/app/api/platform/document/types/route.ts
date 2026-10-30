@@ -34,7 +34,15 @@ export async function GET(request: NextRequest) {
   });
   // Joining Documents (Masters) have a type here only so uploads can be stored; flag them so screens can leave them out.
   const joining = await joiningCodes();
-  return NextResponse.json({ data: data.map((t) => ({ ...t, fromJoining: joining.has(t.code) })) });
+  const filed = await prisma.platformDocument.groupBy({
+    by: ['documentTypeId'],
+    where: { companyId: scope.companyId, documentTypeId: { in: data.map((t) => t.id) } },
+    _count: { _all: true },
+  });
+  const filedBy = new Map(filed.map((g) => [g.documentTypeId, g._count._all]));
+  return NextResponse.json({
+    data: data.map((t) => ({ ...t, fromJoining: joining.has(t.code), documentCount: filedBy.get(t.id) ?? 0 })),
+  });
 }
 
 export async function POST(request: NextRequest) {
