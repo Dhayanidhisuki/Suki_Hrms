@@ -193,9 +193,17 @@ export default function AttendancePunchCard() {
           </Button>
         )}
         {done && (
-          <div className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--color-success)' }}>
-            <CheckCircle2 className="h-4 w-4" /> All done for today
-          </div>
+          <>
+            <div className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--color-success)' }}>
+              <CheckCircle2 className="h-4 w-4" /> Punched out for now
+            </div>
+            <Button variant="secondary" disabled={submitting} onClick={() => setCameraMode('out')} className="w-full">
+              <LogOut className="mr-2 h-4 w-4" /> Punch out again
+            </Button>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Your first punch in and last punch out of the day are the ones that count.
+            </p>
+          </>
         )}
 
         <p className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
