@@ -33,7 +33,7 @@ export function fromIstWallClock(stored: Date): Date {
   return new Date(stored.getTime() - IST_OFFSET_MS);
 }
 
-export const SOURCE_LABEL: Record<string, string> = { biometric: 'Biometric', app: 'App', hrms: 'Web' };
+export const SOURCE_LABEL: Record<string, string> = { biometric: 'Biometric', app: 'App', hrms: 'Web', daily: 'Attendance record' };
 
 /** The earliest check-in among a day's per-source rows (biometric / app / hrms), and which source it came from. */
 export function earliestIn<T extends { source: string; inTime: Date | null }>(rows: T[]): { inTime: Date; source: string } | null {
@@ -54,7 +54,12 @@ export async function loadEffectiveIn(employeeId: number, date: Date): Promise<{
     where: { employeeId, date },
     select: { source: true, inTime: true },
   });
-  return earliestIn(rows);
+  const fromSources = earliestIn(rows);
+  if (fromSources) return fromSources;
+  // No capture row yet, but the day's merged attendance record already has a check-in (e.g. a regularised or
+  // imported day): that counts too — if the daily attendance shows an in time, the employee has started work.
+  const day = await prisma.dailyAttendance.findFirst({ where: { employeeId, date, inTime: { not: null } }, select: { inTime: true } });
+  return day?.inTime ? { inTime: day.inTime, source: 'daily' } : null;
 }
 
 /** Whether this company has opted in to the in-app punch feature. */
