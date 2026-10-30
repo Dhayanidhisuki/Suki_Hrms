@@ -303,8 +303,13 @@ export default function DocumentTypesPage() {
     let kept = 0;
     let failed = 0;
     const holding: string[] = [];
+    const protectedNames: string[] = [];
     for (const row of selectedRows) {
       const res = await fetch(`/api/platform/document/types/${row.id}`, { method: 'DELETE' }).catch(() => null);
+      if (res?.status === 409) {
+        protectedNames.push(row.name);
+        continue;
+      }
       if (!res?.ok) {
         failed += 1;
         continue;
@@ -319,6 +324,7 @@ export default function DocumentTypesPage() {
     setNotice(
       `${deleted} type(s) deleted` +
         (kept ? `. ${kept} could not be removed because documents are filed under them, so they were made inactive instead: ${holding.join(', ')}` : '') +
+        (protectedNames.length ? `. Kept (used by the system for documents HR has issued): ${protectedNames.join(', ')}` : '') +
         (failed ? `, ${failed} could not be deleted` : '') +
         '.',
     );

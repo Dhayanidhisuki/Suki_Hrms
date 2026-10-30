@@ -47,6 +47,17 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const before = await prisma.platformDocumentType.findFirst({ where: { id, companyId: scope.companyId } });
   if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+  // Switching off a type the system files issued documents under would stop new payslips/letters being filed.
+  if (changes.isActive === false && before.isActive && before.uploadMode === 'HR_ONLY') {
+    const filed = await prisma.platformDocument.count({ where: { documentTypeId: id } });
+    if (filed > 0) {
+      return NextResponse.json(
+        { error: `${before.name} is used by the system to file documents HR has issued (${filed} so far), so it cannot be switched off.`, protected: true },
+        { status: 409 },
+      );
+    }
+  }
+
   const merged = { ...before, ...changes };
   if (merged.verificationRequired && !merged.verifierRole) {
     return NextResponse.json({ error: 'verifierRole is required when verificationRequired is true' }, { status: 400 });
@@ -76,6 +87,18 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const { actor } = await resolveDocumentActor(request, scope.companyId);
 
   const documentCount = await prisma.platformDocument.count({ where: { documentTypeId: id } });
+  // HR-only types with documents are the ones the system files generated payslips, letters and statements under.
+  // Switching one off stops new ones being filed, and removing it would delete what HR has already issued.
+  if (documentCount > 0 && before.uploadMode === 'HR_ONLY') {
+    return NextResponse.json(
+      {
+        error: `${before.name} is used by the system to file documents HR has issued (${documentCount} so far), so it cannot be deleted or switched off.`,
+        protected: true,
+        documentCount,
+      },
+      { status: 409 },
+    );
+  }
   if (documentCount === 0) {
     try {
       await prisma.platformDocumentType.delete({ where: { id } });
