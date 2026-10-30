@@ -187,7 +187,9 @@ export default function EssDocumentsPage() {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error ?? 'Upload failed');
       }
-      toast.success('Uploaded. HR will verify it.');
+      // With document approval switched off the file is accepted at once; otherwise HR verifies it.
+      const saved = await res.json().catch(() => null);
+      toast.success(saved?.verificationStatus === 'Verified' ? 'Uploaded and saved to your record.' : 'Uploaded. HR will verify it.');
       await fetchAll();
       return true;
     } catch (err) {

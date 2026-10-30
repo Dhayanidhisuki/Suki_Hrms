@@ -126,7 +126,8 @@ export default function ProfileDocumentsPanel() {
       if (expiry[code]) form.set('expiryDate', expiry[code]);
       const res = await fetch('/api/platform/document', { method: 'POST', body: form });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Upload failed');
-      toast.success('Document uploaded. HR will verify it.');
+      const saved = await res.json().catch(() => null);
+      toast.success(saved?.verificationStatus === 'Verified' ? 'Document uploaded and saved to your record.' : 'Document uploaded. HR will verify it.');
       setExpiry((x) => ({ ...x, [code]: '' }));
       await load();
     } catch (err) {

@@ -15,6 +15,19 @@ import { HR_MANAGER_ROLE_CODES } from '@/lib/platform/document/rules';
 
 export const DOCUMENT_VERIFICATION_FLOW = 'DOCUMENT_VERIFICATION';
 
+/**
+ * True when the "Document Verification" flow is Blocked (status HOLD) on Masters > Approval Chain.
+ * Then employee documents need no approval: an upload is accepted (Verified) as soon as it is saved.
+ * Connected (the default, no row) keeps the normal verification.
+ */
+export async function documentApprovalBlocked(companyId: number): Promise<boolean> {
+  const row = await prisma.approvalFlowSetting.findFirst({
+    where: { companyId, module: DOCUMENT_VERIFICATION_FLOW },
+    select: { status: true },
+  });
+  return row?.status === 'HOLD';
+}
+
 /** null = allowed; otherwise the 403 to return. */
 export async function requireChainApprover(
   request: NextRequest,

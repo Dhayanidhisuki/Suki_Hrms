@@ -12,7 +12,7 @@
  * expiry, and a simplified §17.3 access check (canAccessDocument).
  */
 
-import { verifierRecipients } from '@/lib/platform/document/verificationFlow';
+import { documentApprovalBlocked, verifierRecipients } from '@/lib/platform/document/verificationFlow';
 import { activeJoiningCodes } from '@/lib/platform/document/joiningSync';
 import { loadEmployeeJobProfile, typeAppliesTo } from '@/lib/platform/document/applicability';
 import { createHash } from 'crypto';
@@ -384,7 +384,10 @@ export async function uploadDocument(input: UploadDocumentInput): Promise<Platfo
   }
 
   // Step 10 — initial state.
-  const verificationRequired = type.verificationRequired;
+  // Masters > Approval Chain > "Document Verification" set to Blocked means no approval step for employee
+  // documents: what the employee uploads or updates is accepted and on their record straight away.
+  const verificationRequired =
+    type.verificationRequired && !(ownerEntityType === 'EMPLOYEE' && (await documentApprovalBlocked(companyId)));
   const initialStatus: DocStatus = verificationRequired ? DOC_STATUS.Uploaded : DOC_STATUS.Verified;
   const now = new Date();
   const originalFileName = sanitizeFileName(input.file.name);

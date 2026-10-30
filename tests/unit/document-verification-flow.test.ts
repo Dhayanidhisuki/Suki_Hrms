@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   doc: vi.fn(),
   user: vi.fn(),
   role: vi.fn(),
+  flowSetting: vi.fn(),
   loadChain: vi.fn(),
   canActOnStage: vi.fn(),
 }));
@@ -13,11 +14,12 @@ vi.mock('@/lib/prisma', () => ({
     platformDocument: { findFirst: mocks.doc },
     user: { findUnique: mocks.user },
     role: { findMany: mocks.role },
+    approvalFlowSetting: { findFirst: mocks.flowSetting },
   },
 }));
 vi.mock('@/lib/approvalChainEngine', () => ({ loadChain: mocks.loadChain, canActOnStage: mocks.canActOnStage }));
 
-import { requireChainApprover, verifierRecipients } from '@/lib/platform/document/verificationFlow';
+import { documentApprovalBlocked, requireChainApprover, verifierRecipients } from '@/lib/platform/document/verificationFlow';
 
 const req = {} as never;
 const employeeDoc = { ownerEntityType: 'EMPLOYEE', ownerEntityId: 77 };
@@ -79,5 +81,20 @@ describe('verifierRecipients', () => {
     mocks.role.mockResolvedValue([{ code: 'finance-head' }]);
     const out = await verifierRecipients(1);
     expect(out).toEqual(expect.arrayContaining(['ROLE:hr-admin', 'ROLE:company-admin', 'ROLE:finance-head']));
+  });
+});
+
+describe('documentApprovalBlocked', () => {
+  it('is off (approval applies) when the flow has no setting — the default, Connected', async () => {
+    mocks.flowSetting.mockResolvedValue(null);
+    expect(await documentApprovalBlocked(1)).toBe(false);
+  });
+  it('is off when the flow is Connected (LIVE)', async () => {
+    mocks.flowSetting.mockResolvedValue({ status: 'LIVE' });
+    expect(await documentApprovalBlocked(1)).toBe(false);
+  });
+  it('is on when the flow is Blocked (HOLD): employee uploads are accepted without approval', async () => {
+    mocks.flowSetting.mockResolvedValue({ status: 'HOLD' });
+    expect(await documentApprovalBlocked(1)).toBe(true);
   });
 });
