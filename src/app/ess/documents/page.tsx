@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
+import { Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs, Tabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
@@ -97,8 +97,25 @@ export default function EssDocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [withdrawDoc, setWithdrawDoc] = useState<DocRow | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const presentStatuses = useMemo(() => DOC_STATUSES.filter((st) => docs.some((d) => d.verificationStatus === st)), [docs]);
-  const tabs = useStatusTabs(docs, getDocStatus, { statuses: presentStatuses, labels: DOC_STATUS_LABELS, tones: DOC_PILL_TONES });
+  // Two lists: what I uploaded (can be updated or withdrawn) and what HR issued to me (download only).
+  const [scope, setScope] = useState<'uploaded' | 'issued'>('uploaded');
+  const mine = useMemo(() => docs.filter((d) => !isIssuedByHr(d)), [docs]);
+  const issued = useMemo(() => docs.filter((d) => isIssuedByHr(d)), [docs]);
+  const scoped = scope === 'issued' ? issued : mine;
+  // A document type already uploaded (and not sent back) is changed with Update, so it is not offered again in the dropdown.
+  const alreadyUploaded = useMemo(() => {
+    const live = new Set<string>();
+    for (const d of mine) {
+      if (!['Superseded', 'Withdrawn', 'Revoked', 'Rejected', 'ReuploadRequired', 'Expired'].includes(d.verificationStatus)) live.add(d.documentTypeCode);
+    }
+    return live;
+  }, [mine]);
+  const pickable = useMemo(
+    () => types.filter((t) => t.uploadMode !== 'HR_ONLY' && (!alreadyUploaded.has(t.code) || t.code === selectedType)),
+    [types, alreadyUploaded, selectedType],
+  );
+  const presentStatuses = useMemo(() => DOC_STATUSES.filter((st) => scoped.some((d) => d.verificationStatus === st)), [scoped]);
+  const tabs = useStatusTabs(scoped, getDocStatus, { statuses: presentStatuses, labels: DOC_STATUS_LABELS, tones: DOC_PILL_TONES });
 
   // Rows carry only the type code/name; the category lives on the type list.
   const filterDefs = useMemo<FilterDef<DocRow>[]>(() => {
@@ -106,7 +123,6 @@ export default function EssDocumentsPage() {
     return [
       { key: 'type', label: 'Document Types', get: (d) => d.documentTypeName },
       { key: 'category', label: 'Categories', get: (d) => categoryByCode.get(d.documentTypeCode) },
-      { key: 'source', label: 'Sources', get: (d) => (isIssuedByHr(d) ? 'Issued by HR' : 'Uploaded by me') },
     ];
   }, [types]);
   const f = useTableFilters(tabs.filtered, filterDefs);
@@ -193,6 +209,57 @@ export default function EssDocumentsPage() {
     setUploading(false);
   };
 
+  // Update = send a new version of a document already uploaded; the platform keeps the old one as an earlier copy.
+  const updateFileRef = useRef<HTMLInputElement>(null);
+  const updateCode = useRef('');
+  const updateDoc = useRef<DocRow | null>(null);
+  const [updatingCode, setUpdatingCode] = useState<string | null>(null);
+  const startUpdate = (d: DocRow) => {
+    const def = types.find((t) => t.code === d.documentTypeCode);
+    if (def?.expiryRequired) {
+      // These need an expiry date, which the form below asks for.
+      setSelectedType(d.documentTypeCode);
+      toast.info(`Enter the new expiry date and choose the file for ${d.documentTypeName} below.`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    updateCode.current = d.documentTypeCode;
+    updateDoc.current = d;
+    if (updateFileRef.current) {
+      updateFileRef.current.accept = def ? def.allowedFileTypes.split(',').map((e) => `.${e.trim()}`).join(',') : '';
+      updateFileRef.current.click();
+    }
+  };
+  const onUpdateFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const code = updateCode.current;
+    e.target.value = '';
+    if (!file || !code) return;
+    setUpdatingCode(code);
+    const current = updateDoc.current;
+    const def = types.find((t) => t.code === code);
+    // A document still waiting for HR holds its slot, so it is withdrawn first. Check the new file is acceptable
+    // before that, so a bad file never costs the employee their current upload.
+    if (current?.verificationStatus === 'Uploaded') {
+      const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+      const allowed = (def?.allowedFileTypes ?? '').split(',').map((x) => x.trim().toLowerCase());
+      if (def && (!allowed.includes(ext) || file.size > def.maxFileSizeMb * 1024 * 1024)) {
+        toast.error(`Choose a ${def.allowedFileTypes.toUpperCase()} file up to ${def.maxFileSizeMb}MB.`);
+        setUpdatingCode(null);
+        return;
+      }
+      const w = await fetch(`/api/platform/document/${current.id}/withdraw`, { method: 'POST' });
+      if (!w.ok) {
+        const j = await w.json().catch(() => ({}));
+        toast.error(j.error ?? 'Could not replace your current upload.');
+        setUpdatingCode(null);
+        return;
+      }
+    }
+    await sendFile(code, file, '');
+    setUpdatingCode(null);
+  };
+
   const handleWithdraw = async (id: number) => {
     const res = await fetch(`/api/platform/document/${id}/withdraw`, { method: 'POST' });
     if (!res.ok) {
@@ -256,19 +323,27 @@ export default function EssDocumentsPage() {
         description="Upload a document for your record and track its verification status. Letters and certificates issued by HR also appear here."
       />
 
+      <input ref={updateFileRef} type="file" className="hidden" onChange={onUpdateFile} />
+
       <SectionCard title="Upload a document" description="Pick the document type and attach the file — HR verifies it after upload. Documents marked * are required.">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Document Type</label>
             <SearchableSelect
               value={selectedType}
-              options={types.filter((t) => t.uploadMode !== 'HR_ONLY').map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
+              options={pickable.map((t) => ({ value: t.code, label: `${t.name}${t.mandatoryFlag ? ' *' : ''}` }))}
               onChange={(v) => setSelectedType(String(v))}
               placeholder="Select…"
             />
             {selectedTypeDef && (
               <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {selectedTypeDef.allowedFileTypes.toUpperCase()} · max {selectedTypeDef.maxFileSizeMb}MB
+                {alreadyUploaded.has(selectedTypeDef.code) ? ' · this replaces your current upload' : ''}
+              </p>
+            )}
+            {pickable.length === 0 && (
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                You have uploaded every document type. To change one, use Update in My uploads below.
               </p>
             )}
           </div>
@@ -312,7 +387,16 @@ export default function EssDocumentsPage() {
         </div>
       ) : (
         <div>
-        <h2 className="mb-3 text-base font-semibold" style={{ color: 'var(--text-primary)' }}>My documents</h2>
+        <div className="mb-3">
+          <Tabs
+            tabs={[
+              { key: 'uploaded', label: 'My uploads', count: mine.length },
+              { key: 'issued', label: 'Issued by HR', count: issued.length },
+            ]}
+            active={scope}
+            onChange={setScope}
+          />
+        </div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <StatusFilterTabs tabs={tabs} className="" />
           {f.controls}
@@ -321,7 +405,13 @@ export default function EssDocumentsPage() {
           variant="card"
           columns={columns}
           data={f.filtered}
-          emptyMessage={tabs.value ? `No ${tabLabel.toLowerCase()} documents.` : 'Nothing here yet. Upload from the checklist above, and letters or payslips HR issues to you will appear here too.'}
+          emptyMessage={
+            tabs.value
+              ? `No ${tabLabel.toLowerCase()} documents.`
+              : scope === 'issued'
+                ? 'HR has not issued any letters or payslips to you yet.'
+                : 'You have not uploaded anything yet. Pick a document type above and upload it.'
+          }
           renderRowActions={(d) => (
             <>
               <button
@@ -336,6 +426,17 @@ export default function EssDocumentsPage() {
               >
                 Download
               </button>
+              {!isIssuedByHr(d) && ['Uploaded', 'Verified', 'Rejected', 'ReuploadRequired', 'Expired'].includes(d.verificationStatus) && (
+                <button
+                  type="button"
+                  className="mr-3 text-xs font-medium hover:underline disabled:opacity-50"
+                  style={{ color: 'var(--primary)' }}
+                  disabled={updatingCode === d.documentTypeCode}
+                  onClick={() => startUpdate(d)}
+                >
+                  {updatingCode === d.documentTypeCode ? 'Updating…' : 'Update'}
+                </button>
+              )}
               {d.verificationStatus === 'Uploaded' && !isIssuedByHr(d) && (
                 <Button size="xs" variant="danger" onClick={() => setWithdrawDoc(d)}>
                   Withdraw
