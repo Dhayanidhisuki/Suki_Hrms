@@ -215,27 +215,7 @@ export default function DocumentTypesPage() {
       const res = await fetch(`/api/platform/document/types/${row.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        // Send the type's current settings too: the update schema fills defaults for fields that are
-        // left out (verification on, not mandatory…), so a bare { isActive } would reset them.
-        body: JSON.stringify({
-          name: row.name,
-          category: row.category,
-          businessCategory: row.businessCategory,
-          uploadMode: row.uploadMode,
-          appliesToEntity: row.appliesToEntity,
-          documentClass: row.documentClass,
-          mandatoryFlag: !!row.mandatoryFlag,
-          applicableDepartment: row.applicableDepartment,
-          applicableDesignation: row.applicableDesignation,
-          applicableEmploymentType: row.applicableEmploymentType,
-          verificationRequired: row.verificationRequired,
-          verifierRole: row.verificationRequired ? row.verifierRole || 'hr-admin' : row.verifierRole,
-          expiryRequired: row.expiryRequired,
-          allowedFileTypes: row.allowedFileTypes,
-          maxFileSizeMb: row.maxFileSizeMb,
-          maxFileCount: row.maxFileCount ?? 1,
-          isActive: !row.isActive,
-        }),
+        body: JSON.stringify({ isActive: !row.isActive }),
       });
       if (!res.ok) throw new Error(await readApiError(res));
       setNotice(`${row.name} is now ${row.isActive ? 'inactive' : 'active'}.`);
@@ -271,6 +251,80 @@ export default function DocumentTypesPage() {
       setDeleteBusy(false);
     }
   }
+  // ── Bulk actions on the ticked rows ──
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  // Only rows still in the filtered list count — a filter change never leaves hidden rows ticked.
+  const selectedRows = f.filtered.filter((r) => selected.has(r.id));
+
+  function toggleRow(row: DocType) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(row.id)) next.delete(row.id);
+      else next.add(row.id);
+      return next;
+    });
+  }
+  /** Select all = every row matching the current filters and status tab, not just the page on screen. */
+  function toggleAll(checked: boolean) {
+    setSelected(checked ? new Set(f.filtered.map((r) => r.id)) : new Set());
+  }
+
+  async function bulkSetActive(active: boolean) {
+    const targets = selectedRows.filter((r) => r.isActive !== active);
+    if (targets.length === 0) {
+      setNotice(`The selected types are already ${active ? 'active' : 'inactive'}.`);
+      return;
+    }
+    setBulkBusy(true);
+    setError(null);
+    setNotice(null);
+    let done = 0;
+    let failed = 0;
+    for (const row of targets) {
+      const res = await fetch(`/api/platform/document/types/${row.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: active }),
+      }).catch(() => null);
+      if (res?.ok) done += 1;
+      else failed += 1;
+    }
+    setNotice(`${done} type(s) made ${active ? 'active' : 'inactive'}${failed ? `, ${failed} could not be changed` : ''}.`);
+    setSelected(new Set());
+    setBulkBusy(false);
+    await load();
+  }
+
+  async function bulkDelete() {
+    setBulkBusy(true);
+    setError(null);
+    setNotice(null);
+    let deleted = 0;
+    let kept = 0;
+    let failed = 0;
+    for (const row of selectedRows) {
+      const res = await fetch(`/api/platform/document/types/${row.id}`, { method: 'DELETE' }).catch(() => null);
+      if (!res?.ok) {
+        failed += 1;
+        continue;
+      }
+      const j = await res.json().catch(() => ({}));
+      if (j.deleted) deleted += 1;
+      else kept += 1;
+    }
+    setNotice(
+      `${deleted} type(s) deleted` +
+        (kept ? `, ${kept} already in use so made inactive instead (their documents are kept)` : '') +
+        (failed ? `, ${failed} could not be deleted` : '') +
+        '.',
+    );
+    setSelected(new Set());
+    setBulkBusy(false);
+    await load();
+  }
+
   async function importJoining() {
     setImporting(true);
     setError(null);
@@ -335,7 +389,27 @@ export default function DocumentTypesPage() {
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
       <StatusFilterTabs tabs={tabs} className="" />
+      {selectedRows.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5"
+          style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}
+          role="toolbar"
+          aria-label="Actions for the selected document types"
+        >
+          <span className="mr-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {selectedRows.length} selected
+          </span>
+          <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void bulkSetActive(true)}>Activate</Button>
+          <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void bulkSetActive(false)}>Deactivate</Button>
+          <Button size="sm" variant="danger" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}>Delete</Button>
+          <Button size="sm" variant="ghost" disabled={bulkBusy} onClick={() => setSelected(new Set())}>Clear</Button>
+          {bulkBusy && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Working…</span>}
+        </div>
+      )}
       <DataTable
+        selectedKeys={selected}
+        onToggleRow={toggleRow}
+        onToggleAll={toggleAll}
         variant="card"
         columns={columns}
         data={f.filtered}
@@ -426,6 +500,24 @@ export default function DocumentTypesPage() {
         </div>
       </OverlayModal>
 
+      <ConfirmDialog
+        isOpen={bulkDeleteOpen}
+        title={`Delete ${selectedRows.length} document type(s)`}
+        message={
+          <div className="space-y-2">
+            <ul className="max-h-40 list-disc space-y-0.5 overflow-auto pl-5">
+              {selectedRows.slice(0, 8).map((r) => (
+                <li key={r.id}>{r.name} <span style={{ color: 'var(--text-muted)' }}>({r.code})</span></li>
+              ))}
+              {selectedRows.length > 8 && <li>…and {selectedRows.length - 8} more</li>}
+            </ul>
+            <p>Types nothing uses are deleted for good. A type that already has documents filed under it is made inactive instead, so those documents are kept.</p>
+          </div>
+        }
+        confirmLabel="Delete"
+        onConfirm={() => void bulkDelete()}
+        onClose={() => setBulkDeleteOpen(false)}
+      />
       <ConfirmDialog
         isOpen={deleting !== null}
         title="Delete document type"
