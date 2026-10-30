@@ -510,16 +510,10 @@ export default function DocumentTypesPage() {
       <ConfirmDialog
         isOpen={bulkDeleteOpen}
         title={`Delete ${selectedRows.length} document type(s)`}
+        // Plain text: the dialog puts its message inside a paragraph, where a list or block is invalid HTML.
         message={
-          <div className="space-y-2">
-            <ul className="max-h-40 list-disc space-y-0.5 overflow-auto pl-5">
-              {selectedRows.slice(0, 8).map((r) => (
-                <li key={r.id}>{r.name} <span style={{ color: 'var(--text-muted)' }}>({r.code})</span></li>
-              ))}
-              {selectedRows.length > 8 && <li>…and {selectedRows.length - 8} more</li>}
-            </ul>
-            <p>Types nothing uses are deleted for good. A type that already has documents filed under it is made inactive instead, so those documents are kept.</p>
-          </div>
+          `${selectedRows.slice(0, 8).map((r) => `${r.name} (${r.code})`).join(', ')}${selectedRows.length > 8 ? ` and ${selectedRows.length - 8} more` : ''}. ` +
+          'Types nothing uses are deleted for good. A type that already has documents filed under it cannot be removed, so it is made inactive instead and its documents are kept.'
         }
         confirmLabel="Delete"
         onConfirm={() => void bulkDelete()}
