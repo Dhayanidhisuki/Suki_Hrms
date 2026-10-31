@@ -139,7 +139,7 @@ export default function BankStatementPage() {
             {loading ? (
               <div className="flex justify-center py-10"><Spinner /></div>
             ) : (
-              <DataTable columns={summaryColumns} data={rows} emptyMessage="No payable lines in this run." />
+              <DataTable zebra columns={summaryColumns} data={rows} emptyMessage="No payable lines in this run." />
             )}
           </SectionCard>
 
@@ -186,7 +186,7 @@ export default function BankStatementPage() {
               </div>
 
               <div className="mt-4">
-                <DataTable columns={empColumns} data={open.employees.map((e, i) => ({ id: i, ...e }))} emptyMessage="No employees." />
+                <DataTable clientPaging zebra columns={empColumns} data={open.employees.map((e, i) => ({ id: i, ...e }))} emptyMessage="No employees." />
                 <div className="mt-2 flex justify-end text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                   Total: {inr(open.totalNet)} ({open.count} employees)
                 </div>

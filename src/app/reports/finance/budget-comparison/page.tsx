@@ -172,7 +172,7 @@ export default function BudgetComparisonPage() {
             Total — Budget {grand.budget ? inr(grand.budget) : '—'} · Actual {inr(grand.actual)} · Variance {grand.variance > 0 ? '+' : ''}{inr(grand.variance)}{grand.variancePct !== null ? ` (${grand.variancePct}%)` : ''}
           </p>
         )}
-        <DataTable columns={columns} data={rows} loading={loading} emptyMessage="No data for this run — enter budgets below" />
+        <DataTable zebra columns={columns} data={rows} loading={loading} emptyMessage="No data for this run — enter budgets below" />
       </SectionCard>
 
       {run && <BudgetEditor year={run.year} month={run.month} onSaved={() => runId && load(runId)} />}

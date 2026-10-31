@@ -106,7 +106,7 @@ export default function SalaryReconciliationPage() {
           </KPIGrid>
 
           <SectionCard title={`Pay-head movement${data.previous ? ` — ${data.previous.month}/${data.previous.year} → ${data.period.month}/${data.period.year}` : ''}`}>
-            <DataTable columns={columns} data={data.rows} emptyMessage="No payroll components for this period." />
+            <DataTable clientPaging zebra columns={columns} data={data.rows} emptyMessage="No payroll components for this period." />
             {data.rows.length > 0 && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>(A) {inr(data.totals.prevTotal)}</span>

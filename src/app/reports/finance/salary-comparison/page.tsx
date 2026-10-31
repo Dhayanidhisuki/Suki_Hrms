@@ -124,7 +124,7 @@ export default function SalaryComparisonPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No payroll lines for this period." />
+          <DataTable clientPaging zebra columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No payroll lines for this period." />
         )}
       </SectionCard>
     </div>

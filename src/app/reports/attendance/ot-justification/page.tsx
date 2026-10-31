@@ -202,13 +202,13 @@ function OtJustificationInner() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No attendance data for this month." />
+          <DataTable clientPaging zebra columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No attendance data for this month." />
         )}
       </SectionCard>
 
       {deptSummary.length > 0 && (
         <SectionCard title="Department Consolidation">
-          <DataTable columns={deptColumns} data={deptSummary} />
+          <DataTable zebra columns={deptColumns} data={deptSummary} />
         </SectionCard>
       )}
       </>

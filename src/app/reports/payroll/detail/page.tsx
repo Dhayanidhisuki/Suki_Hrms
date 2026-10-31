@@ -9,10 +9,10 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, useToast,
+  Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  StatusBadge, useToast, type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
@@ -182,6 +182,203 @@ export default function PayrollDetailReportPage() {
     setExpandedRows(new Set());
   };
 
+  const columns = useMemo<Column<PayrollRow>[]>(() => [
+    {
+      key: 'expand',
+      label: '',
+      icon: false,
+      className: 'w-8',
+      render: (r) => <Icon name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'} size={14} strokeWidth={2} style={{ color: 'var(--primary)' }} />,
+    },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-medium">{empId(r)}</span> },
+    { key: 'employeeName', label: 'Name', sortable: true },
+    { key: 'department', label: 'Dept', sortable: true },
+    { key: 'payableDays', label: 'Payable', numeric: true, numericValue: (r) => r.payableDays },
+    { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (r) => r.lopDays },
+    { key: 'sourceGrossSalary', label: 'Source Gross', numeric: true, numericValue: (r) => r.sourceGrossSalary, render: (r) => money(r.sourceGrossSalary) },
+    {
+      key: 'grossEarnings',
+      label: 'Computed Gross',
+      numeric: true,
+      numericValue: (r) => r.grossEarnings,
+      render: (r) => (
+        <span className="font-medium">
+          {money(r.grossEarnings)}
+          {!r.grossMatch && (
+            <span
+              className="ml-1 inline-flex align-middle"
+              title={`Source: ${r.sourceEarningsTotal.toFixed(2)}, Computed: ${r.computedGrossEarnings.toFixed(2)}`}
+            >
+              <Icon name="alert-circle" size={13} strokeWidth={2} style={{ color: 'var(--color-warning)' }} />
+            </span>
+          )}
+        </span>
+      ),
+    },
+    { key: 'otAmount', label: 'OT', numeric: true, numericValue: (r) => r.otAmount, render: (r) => money(r.otAmount) },
+    { key: 'otherEarningsTotal', label: 'Other Earn', numeric: true, numericValue: (r) => r.otherEarningsTotal, render: (r) => money(r.otherEarningsTotal) },
+    { key: 'pfEmployee', label: 'PF', numeric: true, numericValue: (r) => r.pfEmployee, render: (r) => money(r.pfEmployee) },
+    { key: 'esiEmployee', label: 'ESI', numeric: true, numericValue: (r) => r.esiEmployee, render: (r) => money(r.esiEmployee) },
+    { key: 'professionalTax', label: 'PT', numeric: true, numericValue: (r) => r.professionalTax, render: (r) => money(r.professionalTax) },
+    { key: 'tds', label: 'TDS', numeric: true, numericValue: (r) => r.tds, render: (r) => money(r.tds) },
+    { key: 'otherDeductionsTotal', label: 'Other Ded', numeric: true, numericValue: (r) => r.otherDeductionsTotal, render: (r) => money(r.otherDeductionsTotal) },
+    { key: 'netSalary', label: 'Net Salary', numeric: true, numericValue: (r) => r.netSalary, render: (r) => <span className="font-bold">{money(r.netSalary)}</span> },
+    { key: 'lineStatus', label: 'Status', render: (r) => <StatusBadge tone={r.lineStatus === 'OK' ? 'success' : 'danger'}>{r.lineStatus}</StatusBadge> },
+  ], [expandedRows]);
+
+  const renderDetail = (r: PayrollRow) => (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      {/* Source: Salary Components */}
+      <div>
+        <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--text-secondary)' }}>
+          Source: Salary Components (Revision)
+        </h3>
+        <table className="min-w-full text-xs">
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Type</th>
+              <th className="px-2 py-1 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Amount</th>
+              <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>PF</th>
+              <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>ESI</th>
+              <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Gross</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.sourceSalaryComponents.map((c, i) => (
+              <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.code}</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.name}</td>
+                <td className="px-2 py-1" style={{ color: c.type === 'earning' ? 'var(--color-success)' : 'var(--color-danger)' }}>{c.type}</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.amount)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: c.includeInPf ? 'var(--color-success)' : 'var(--text-muted)' }}>{c.includeInPf ? '✓' : '—'}</td>
+                <td className="px-2 py-1 text-center" style={{ color: c.includeInEsi ? 'var(--color-success)' : 'var(--text-muted)' }}>{c.includeInEsi ? '✓' : '—'}</td>
+                <td className="px-2 py-1 text-center" style={{ color: c.includeInGross ? 'var(--color-success)' : 'var(--text-muted)' }}>{c.includeInGross ? '✓' : '—'}</td>
+              </tr>
+            ))}
+            <tr style={{ borderTop: '2px solid var(--border-main)' }}>
+              <td colSpan={3} className="px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Source Gross Total:</td>
+              <td className="px-2 py-1 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.sourceEarningsTotal)}</td>
+              <td colSpan={3}></td>
+            </tr>
+          </tbody>
+        </table>
+        {/* Attendance source */}
+        <div className="mt-3 space-y-1 text-xs">
+          <div style={{ color: 'var(--text-muted)' }}>
+            Attendance: <span style={{ color: 'var(--text-primary)' }}>{r.attendanceStatus}</span>
+            {' · '}Payable: <span style={{ color: 'var(--text-primary)' }}>{r.payableDays}</span>
+            {' · '}LOP: <span style={{ color: 'var(--text-primary)' }}>{r.lopDays}</span>
+            {' · '}Wage Type: <span style={{ color: 'var(--text-primary)' }}>{r.wageType}</span>
+          </div>
+          {r.holdReason && (
+            <div style={{ color: 'var(--color-danger)' }}>Hold: {r.holdReason}</div>
+          )}
+        </div>
+      </div>
+
+      {/* Computed: Earnings Components */}
+      <div>
+        <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--color-success)' }}>
+          Computed: Earnings (PayrollLineComponent)
+        </h3>
+        <table className="min-w-full text-xs">
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
+              <th className="px-2 py-1 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Amount</th>
+              <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Adhoc</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.earningsComponents.map((c, i) => (
+              <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.code}</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.name}</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.amount)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: c.isAdhoc ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.isAdhoc ? '✓' : '—'}</td>
+              </tr>
+            ))}
+            <tr style={{ borderTop: '2px solid var(--border-main)' }}>
+              <td colSpan={2} className="px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Total Earnings:</td>
+              <td className="px-2 py-1 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.earningsComponents.reduce((s, c) => s + c.amount, 0))}</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Computed: Deductions Components */}
+      <div>
+        <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--color-danger)' }}>
+          Computed: Deductions (PayrollLineComponent)
+        </h3>
+        <table className="min-w-full text-xs">
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
+              <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
+              <th className="px-2 py-1 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Amount</th>
+              <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Adhoc</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.deductionComponents.map((c, i) => (
+              <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.code}</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.name}</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.amount)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: c.isAdhoc ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.isAdhoc ? '✓' : '—'}</td>
+              </tr>
+            ))}
+            {/* Statutory deductions not in PayrollLineComponent */}
+            {r.pfEmployee > 0 && (
+              <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>PF</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>Provident Fund (Employee)</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.pfEmployee)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
+              </tr>
+            )}
+            {r.esiEmployee > 0 && (
+              <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>ESI</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>ESI (Employee)</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.esiEmployee)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
+              </tr>
+            )}
+            {r.professionalTax > 0 && (
+              <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>PT</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>Professional Tax</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.professionalTax)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
+              </tr>
+            )}
+            {r.tds > 0 && (
+              <tr style={{ borderTop: '1px solid var(--border-main)' }}>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>TDS</td>
+                <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>Tax Deducted at Source</td>
+                <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.tds)}</td>
+                <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
+              </tr>
+            )}
+            <tr style={{ borderTop: '2px solid var(--border-main)' }}>
+              <td colSpan={2} className="px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Total Deductions:</td>
+              <td className="px-2 py-1 text-right font-bold tabular-nums" style={{ color: 'var(--color-danger)' }}>
+                {money(r.pfEmployee + r.esiEmployee + r.professionalTax + r.tds + r.otherDeductionsTotal)}
+              </td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
   const handleExport = (full: boolean) => {
     const params = new URLSearchParams({ year: String(year), month: String(month), format: 'csv' });
     if (full) params.set('view', 'full');
@@ -284,270 +481,30 @@ export default function PayrollDetailReportPage() {
             }
             flush
           >
-            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-              {tableFilters.controls}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Payable</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>LOP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Source Gross</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Computed Gross</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Other Earn</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>PF</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>ESI</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>PT</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>TDS</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Other Ded</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Net Salary</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shownRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={17} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                        {data.rows.length === 0 ? 'No payroll lines for this period.' : 'No employees match the selected filters.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    shownRows.map((r, idx) => (
-                      <Fragment key={r.id}>
-                        <tr
-                          className="transition-colors cursor-pointer"
-                          style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent')}
-                          onClick={() => toggleRow(r.id)}
-                        >
-                          <td className="px-3 py-3 text-center">
-                            <Icon
-                              name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'}
-                              size={14}
-                              strokeWidth={2}
-                              className="inline-block"
-                              style={{ color: 'var(--primary)' }}
-                            />
-                          </td>
-                          <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(r)}</td>
-                          <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
-                          <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
-                          <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.payableDays}</td>
-                          <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.lopDays}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{money(r.sourceGrossSalary)}</td>
-                          <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                            {money(r.grossEarnings)}
-                            {!r.grossMatch && (
-                              <span
-                                className="ml-1 inline-flex align-middle"
-                                title={`Source: ${r.sourceEarningsTotal.toFixed(2)}, Computed: ${r.computedGrossEarnings.toFixed(2)}`}
-                              >
-                                <Icon name="alert-circle" size={13} strokeWidth={2} style={{ color: 'var(--color-warning)' }} />
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otAmount)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otherEarningsTotal)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.pfEmployee)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.esiEmployee)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.professionalTax)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.tds)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otherDeductionsTotal)}</td>
-                          <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.netSalary)}</td>
-                          <td className="px-3 py-3 text-center">
-                            <StatusBadge tone={r.lineStatus === 'OK' ? 'success' : 'danger'}>
-                              {r.lineStatus}
-                            </StatusBadge>
-                          </td>
-                        </tr>
-                        {expandedRows.has(r.id) && (
-                          <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                            <td colSpan={17} className="px-6 py-4">
-                              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                                {/* Source: Salary Components */}
-                                <div>
-                                  <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--text-secondary)' }}>
-                                    Source: Salary Components (Revision)
-                                  </h3>
-                                  <table className="min-w-full text-xs">
-                                    <thead>
-                                      <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Type</th>
-                                        <th className="px-2 py-1 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Amount</th>
-                                        <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>PF</th>
-                                        <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>ESI</th>
-                                        <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Gross</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {r.sourceSalaryComponents.map((c, i) => (
-                                        <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.code}</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.name}</td>
-                                          <td className="px-2 py-1" style={{ color: c.type === 'earning' ? 'var(--color-success)' : 'var(--color-danger)' }}>{c.type}</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.amount)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: c.includeInPf ? 'var(--color-success)' : 'var(--text-muted)' }}>{c.includeInPf ? '✓' : '—'}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: c.includeInEsi ? 'var(--color-success)' : 'var(--text-muted)' }}>{c.includeInEsi ? '✓' : '—'}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: c.includeInGross ? 'var(--color-success)' : 'var(--text-muted)' }}>{c.includeInGross ? '✓' : '—'}</td>
-                                        </tr>
-                                      ))}
-                                      <tr style={{ borderTop: '2px solid var(--border-main)' }}>
-                                        <td colSpan={3} className="px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Source Gross Total:</td>
-                                        <td className="px-2 py-1 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.sourceEarningsTotal)}</td>
-                                        <td colSpan={3}></td>
-                                      </tr>
-                                    </tbody>
-                                  </table>
-                                  {/* Attendance source */}
-                                  <div className="mt-3 space-y-1 text-xs">
-                                    <div style={{ color: 'var(--text-muted)' }}>
-                                      Attendance: <span style={{ color: 'var(--text-primary)' }}>{r.attendanceStatus}</span>
-                                      {' · '}Payable: <span style={{ color: 'var(--text-primary)' }}>{r.payableDays}</span>
-                                      {' · '}LOP: <span style={{ color: 'var(--text-primary)' }}>{r.lopDays}</span>
-                                      {' · '}Wage Type: <span style={{ color: 'var(--text-primary)' }}>{r.wageType}</span>
-                                    </div>
-                                    {r.holdReason && (
-                                      <div style={{ color: 'var(--color-danger)' }}>Hold: {r.holdReason}</div>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Computed: Earnings Components */}
-                                <div>
-                                  <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--color-success)' }}>
-                                    Computed: Earnings (PayrollLineComponent)
-                                  </h3>
-                                  <table className="min-w-full text-xs">
-                                    <thead>
-                                      <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                                        <th className="px-2 py-1 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Amount</th>
-                                        <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Adhoc</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {r.earningsComponents.map((c, i) => (
-                                        <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.code}</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.name}</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.amount)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: c.isAdhoc ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.isAdhoc ? '✓' : '—'}</td>
-                                        </tr>
-                                      ))}
-                                      <tr style={{ borderTop: '2px solid var(--border-main)' }}>
-                                        <td colSpan={2} className="px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Total Earnings:</td>
-                                        <td className="px-2 py-1 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.earningsComponents.reduce((s, c) => s + c.amount, 0))}</td>
-                                        <td></td>
-                                      </tr>
-                                    </tbody>
-                                  </table>
-                                </div>
-
-                                {/* Computed: Deductions Components */}
-                                <div>
-                                  <h3 className="mb-2 text-xs font-semibold uppercase" style={{ color: 'var(--color-danger)' }}>
-                                    Computed: Deductions (PayrollLineComponent)
-                                  </h3>
-                                  <table className="min-w-full text-xs">
-                                    <thead>
-                                      <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Code</th>
-                                        <th className="px-2 py-1 text-left font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                                        <th className="px-2 py-1 text-right font-semibold" style={{ color: 'var(--text-secondary)' }}>Amount</th>
-                                        <th className="px-2 py-1 text-center font-semibold" style={{ color: 'var(--text-secondary)' }}>Adhoc</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {r.deductionComponents.map((c, i) => (
-                                        <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.code}</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>{c.name}</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(c.amount)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: c.isAdhoc ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.isAdhoc ? '✓' : '—'}</td>
-                                        </tr>
-                                      ))}
-                                      {/* Statutory deductions not in PayrollLineComponent */}
-                                      {r.pfEmployee > 0 && (
-                                        <tr style={{ borderTop: '1px solid var(--border-main)' }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>PF</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>Provident Fund (Employee)</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.pfEmployee)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
-                                        </tr>
-                                      )}
-                                      {r.esiEmployee > 0 && (
-                                        <tr style={{ borderTop: '1px solid var(--border-main)' }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>ESI</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>ESI (Employee)</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.esiEmployee)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
-                                        </tr>
-                                      )}
-                                      {r.professionalTax > 0 && (
-                                        <tr style={{ borderTop: '1px solid var(--border-main)' }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>PT</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>Professional Tax</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.professionalTax)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
-                                        </tr>
-                                      )}
-                                      {r.tds > 0 && (
-                                        <tr style={{ borderTop: '1px solid var(--border-main)' }}>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>TDS</td>
-                                          <td className="px-2 py-1" style={{ color: 'var(--text-primary)' }}>Tax Deducted at Source</td>
-                                          <td className="px-2 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.tds)}</td>
-                                          <td className="px-2 py-1 text-center" style={{ color: 'var(--text-muted)' }}>—</td>
-                                        </tr>
-                                      )}
-                                      <tr style={{ borderTop: '2px solid var(--border-main)' }}>
-                                        <td colSpan={2} className="px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>Total Deductions:</td>
-                                        <td className="px-2 py-1 text-right font-bold tabular-nums" style={{ color: 'var(--color-danger)' }}>
-                                          {money(r.pfEmployee + r.esiEmployee + r.professionalTax + r.tds + r.otherDeductionsTotal)}
-                                        </td>
-                                        <td></td>
-                                      </tr>
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    ))
-                  )}
-                </tbody>
-                {data.rows.length > 0 && (
-                  <tfoot>
-                    <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
-                      <td colSpan={4}></td>
-                      <td className="px-3 py-3 text-center font-bold" style={{ color: 'var(--text-primary)' }}>{data.totals.grossEarnings ? '' : ''}</td>
-                      <td colSpan={2}></td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.grossEarnings ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otAmount ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otherEarningsTotal ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.pfEmployee ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.esiEmployee ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.professionalTax ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.tds ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otherDeductionsTotal ?? 0)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.netSalary ?? 0)}</td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
+            <DataTable
+              columns={columns}
+              data={shownRows}
+              rowKey={(r) => r.id}
+              filters={tableFilters.controls}
+              clientPaging
+              zebra
+              onRowClick={(r) => toggleRow(r.id)}
+              renderExpandedRow={(r) => (expandedRows.has(r.id) ? <div className="px-3 py-2">{renderDetail(r)}</div> : null)}
+              emptyMessage={data.rows.length === 0 ? 'No payroll lines for this period.' : 'No employees match the selected filters.'}
+            />
+            {data.rows.length > 0 && (
+              <div className="flex flex-wrap justify-end gap-6 border-t px-4 py-3 text-sm font-semibold tabular-nums" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
+                <span>Gross: {money(data.totals.grossEarnings ?? 0)}</span>
+                <span>OT: {money(data.totals.otAmount ?? 0)}</span>
+                <span>Other Earn: {money(data.totals.otherEarningsTotal ?? 0)}</span>
+                <span>PF: {money(data.totals.pfEmployee ?? 0)}</span>
+                <span>ESI: {money(data.totals.esiEmployee ?? 0)}</span>
+                <span>PT: {money(data.totals.professionalTax ?? 0)}</span>
+                <span>TDS: {money(data.totals.tds ?? 0)}</span>
+                <span>Other Ded: {money(data.totals.otherDeductionsTotal ?? 0)}</span>
+                <span>Net: {money(data.totals.netSalary ?? 0)}</span>
+              </div>
+            )}
           </SectionCard>
         </div>
       ) : null}

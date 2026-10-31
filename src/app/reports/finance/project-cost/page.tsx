@@ -144,13 +144,13 @@ export default function ProjectCostReportPage() {
           </p>
         )}
         {view === 'employee' && (
-          <DataTable<EmployeeViewRow> columns={employeeColumns} data={tableFilters.filtered as EmployeeViewRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No payable lines or allocations for this run" />
+          <DataTable<EmployeeViewRow> clientPaging zebra columns={employeeColumns} data={tableFilters.filtered as EmployeeViewRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No payable lines or allocations for this run" />
         )}
         {view === 'headcount' && (
-          <DataTable<HeadcountRow> columns={headcountColumns} data={tableFilters.filtered as HeadcountRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No allocation data for this run" />
+          <DataTable<HeadcountRow> clientPaging zebra columns={headcountColumns} data={tableFilters.filtered as HeadcountRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No allocation data for this run" />
         )}
         {view === 'cost' && (
-          <DataTable<CostRow> columns={costColumns} data={tableFilters.filtered as CostRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No allocation data for this run — set them up in Payroll → Project Allocations" />
+          <DataTable<CostRow> clientPaging zebra columns={costColumns} data={tableFilters.filtered as CostRow[]} filters={tableFilters.controls} loading={loading} emptyMessage="No allocation data for this run — set them up in Payroll → Project Allocations" />
         )}
       </SectionCard>
     </div>

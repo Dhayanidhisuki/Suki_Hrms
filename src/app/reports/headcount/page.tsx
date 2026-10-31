@@ -8,7 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
-import { Button, KPICard, KPIGrid, PageHeader, SectionCard, SearchableSelect, useToast } from '@/components/ui';
+import { Button, DataTable, KPICard, KPIGrid, PageHeader, SectionCard, SearchableSelect, useToast, type Column } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportTreemap } from '@/components/ui/ReportRanked';
 import { ReportLollipopChart, ReportPieChart } from '@/components/ui/ReportVariety';
@@ -39,6 +39,8 @@ interface MisData {
   groups: MisGroup[];
   grandTotal: MisCell[];
 }
+
+interface BreakdownRow { label: string; count: number }
 
 const th = 'px-2 py-1.5 text-center text-[11px] font-semibold whitespace-nowrap';
 const tdNum = 'px-2 py-1.5 text-right tabular-nums text-xs whitespace-nowrap';
@@ -102,26 +104,29 @@ export default function HeadcountReportPage() {
     [data]
   );
 
-  const renderBreakdown = (title: string, data: Array<{ [key: string]: string | number }>, labelKey: string) => (
-    <SectionCard title={title} count={data.length} flush>
-      <table className="w-full text-sm">
-        <thead>
-          <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-            <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{labelKey}</th>
-            <th className="px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Count</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((item, i) => (
-            <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-              <td className="px-4 py-2 capitalize" style={{ color: 'var(--text-primary)' }}>{String(item[labelKey.toLowerCase()] ?? item[Object.keys(item)[0]])}</td>
-              <td className="px-4 py-2 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{Number(item.count)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </SectionCard>
-  );
+  const breakdownColumns = useMemo<Column<BreakdownRow>[]>(() => [
+    { key: 'label', label: 'Name', render: (r) => <span className="capitalize">{r.label}</span> },
+    { key: 'count', label: 'Count', numeric: true, numericValue: (r) => r.count, render: (r) => <span className="font-medium">{r.count}</span> },
+  ], []);
+
+  const renderBreakdown = (title: string, data: Array<{ [key: string]: string | number }>, labelKey: string) => {
+    const rows: BreakdownRow[] = data.map((item) => ({
+      label: String(item[labelKey.toLowerCase()] ?? item[Object.keys(item)[0]]),
+      count: Number(item.count),
+    }));
+    return (
+      <SectionCard title={title} count={rows.length} flush>
+        <DataTable
+          columns={breakdownColumns.map((c, i) => (i === 0 ? { ...c, label: labelKey } : c))}
+          data={rows}
+          rowKey={(r) => r.label}
+          clientPaging={rows.length > 10}
+          zebra
+          emptyMessage="No data."
+        />
+      </SectionCard>
+    );
+  };
 
   const renderMis = () => {
     if (!mis) return null;

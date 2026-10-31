@@ -136,7 +136,7 @@ export default function ArrearsReportPage() {
                 <StatusPillTabs items={tabs} value={statusFilter} onChange={setStatusFilter} />
               </div>
             )}
-            <DataTable columns={columns} data={shown} filters={tableFilters.controls} emptyMessage="No arrears calculated yet — they appear here once a salary revision covers past months." />
+            <DataTable clientPaging zebra columns={columns} data={shown} filters={tableFilters.controls} emptyMessage="No arrears calculated yet — they appear here once a salary revision covers past months." />
             {shown.length > 0 && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>Gross: {inr(totals.gross)}</span>

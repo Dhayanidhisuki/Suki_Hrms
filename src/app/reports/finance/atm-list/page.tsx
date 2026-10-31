@@ -142,7 +142,7 @@ export default function AtmListPage() {
             {loading ? (
               <div className="flex justify-center py-10"><Spinner /></div>
             ) : (
-              <DataTable columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No incentive amounts in this run — the ATM list covers OT, OT incentive and PMS incentive." />
+              <DataTable clientPaging zebra columns={columns} data={tableFilters.filtered} filters={tableFilters.controls} emptyMessage="No incentive amounts in this run — the ATM list covers OT, OT incentive and PMS incentive." />
             )}
           </SectionCard>
         </>

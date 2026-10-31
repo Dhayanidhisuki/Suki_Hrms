@@ -118,7 +118,7 @@ export default function Tds24qPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={tableFilters.filtered} filters={filterDefs.length > 0 ? tableFilters.controls : undefined} emptyMessage="No payroll lines with TDS in this financial year." />
+          <DataTable clientPaging zebra columns={columns} data={tableFilters.filtered} filters={filterDefs.length > 0 ? tableFilters.controls : undefined} emptyMessage="No payroll lines with TDS in this financial year." />
         )}
       </SectionCard>
     </div>

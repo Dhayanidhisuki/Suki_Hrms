@@ -9,8 +9,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, leaveStatusTone, useToast,
+  Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  StatusBadge, leaveStatusTone, useToast, type Column,
 } from '@/components/ui';
 import {
   ReportBreakdownCard, ReportDonutCard, groupBreakdown,
@@ -299,6 +299,49 @@ export default function LeaveReportPage() {
     XLSX.writeFile(wb, `leave_report_${year}_${String(month).padStart(2, '0')}.xlsx`);
   };
 
+  const appColumns = useMemo<Column<AppRow>[]>(() => [
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (a) => <span className="font-medium">{empId(a)}</span> },
+    { key: 'employeeName', label: 'Name', sortable: true },
+    { key: 'department', label: 'Dept', sortable: true },
+    { key: 'leaveTypeName', label: 'Leave Type', sortable: true },
+    { key: 'fromDate', label: 'From', sortable: true, render: (a) => <span className="tabular-nums">{a.fromDate}</span> },
+    { key: 'toDate', label: 'To', sortable: true, render: (a) => <span className="tabular-nums">{a.toDate}</span> },
+    { key: 'numberOfDays', label: 'Days', numeric: true, numericValue: (a) => a.numberOfDays, sortable: true, render: (a) => <span className="font-medium">{a.numberOfDays.toFixed(2)}</span> },
+    {
+      key: 'isHalfDay',
+      label: 'Half',
+      render: (a) => (a.isHalfDay
+        ? <Icon name="check" size={14} strokeWidth={2.5} className="inline-block" style={{ color: 'var(--color-warning)' }} />
+        : <span style={{ color: 'var(--text-muted)' }}>—</span>),
+    },
+    {
+      key: 'isPaid',
+      label: 'Paid',
+      render: (a) => (a.isPaid
+        ? <Icon name="check" size={14} strokeWidth={2.5} className="inline-block" style={{ color: 'var(--color-success)' }} />
+        : <span style={{ color: 'var(--text-muted)' }}>—</span>),
+    },
+    { key: 'status', label: 'Status', render: (a) => <StatusBadge tone={leaveStatusTone(a.status)} dot>{statusLabel[a.status] ?? a.status}</StatusBadge> },
+    { key: 'appliedAt', label: 'Applied On', render: (a) => <span className="tabular-nums">{a.appliedAt}</span> },
+    { key: 'approvedAt', label: 'Approved On', render: (a) => <span className="tabular-nums">{a.approvedAt ?? '—'}</span> },
+    { key: 'reason', label: 'Reason', render: (a) => <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{a.reason ?? '—'}</span> },
+    { key: 'rejectionReason', label: 'Rejection Reason', render: (a) => <span className="text-xs" style={{ color: 'var(--color-danger)' }}>{a.rejectionReason ?? '—'}</span> },
+  ], []);
+  const balanceIndex = useMemo(() => new Map((data?.balances ?? []).map((b, i) => [b, i] as const)), [data]);
+  const balanceColumns = useMemo<Column<BalanceRow>[]>(() => [
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (b) => <span className="font-medium">{empId(b)}</span> },
+    { key: 'employeeName', label: 'Name', sortable: true },
+    { key: 'leaveTypeName', label: 'Leave Type', sortable: true },
+    { key: 'openingBalance', label: 'Opening', numeric: true, numericValue: (b) => b.openingBalance, sortable: true, render: (b) => <span style={{ color: 'var(--text-muted)' }}>{b.openingBalance.toFixed(2)}</span> },
+    { key: 'accrued', label: 'Accrued', numeric: true, numericValue: (b) => b.accrued, sortable: true, render: (b) => <span style={{ color: 'var(--color-success)' }}>{b.accrued.toFixed(2)}</span> },
+    { key: 'availed', label: 'Availed', numeric: true, numericValue: (b) => b.availed, sortable: true, render: (b) => <span style={{ color: 'var(--color-danger)' }}>{b.availed.toFixed(2)}</span> },
+    { key: 'encashed', label: 'Encashed', numeric: true, numericValue: (b) => b.encashed, sortable: true, render: (b) => b.encashed.toFixed(2) },
+    { key: 'lapsed', label: 'Lapsed', numeric: true, numericValue: (b) => b.lapsed, sortable: true, render: (b) => b.lapsed.toFixed(2) },
+    { key: 'expired', label: 'Expired', numeric: true, numericValue: (b) => b.expired, sortable: true, render: (b) => b.expired.toFixed(2) },
+    { key: 'pendingApproval', label: 'Pending', numeric: true, numericValue: (b) => b.pendingApproval, sortable: true, render: (b) => <span style={{ color: 'var(--color-warning)' }}>{b.pendingApproval.toFixed(2)}</span> },
+    { key: 'closingBalance', label: 'Closing', numeric: true, numericValue: (b) => b.closingBalance, sortable: true, render: (b) => <span className="font-bold">{b.closingBalance.toFixed(2)}</span> },
+  ], []);
+
   const hasRows = (data?.applications.length ?? 0) > 0 || (data?.balances.length ?? 0) > 0;
 
   const statusChartData = useMemo(() => {
@@ -446,122 +489,40 @@ export default function LeaveReportPage() {
             }
             flush
           >
-            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-              {view === 'applications' && (
-                <>
-                  <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    From date
-                    <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="form-control" />
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    To date
-                    <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="form-control" />
-                  </label>
-                </>
-              )}
-              {view === 'applications' ? appFilters.controls : balanceFilters.controls}
-            </div>
-
-            {/* Applications Table */}
-            {view === 'applications' && (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm">
-                  <thead>
-                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>From</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>To</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Days</th>
-                      <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Half</th>
-                      <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Paid</th>
-                      <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Applied On</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved On</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Reason</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Rejection Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownApps.length === 0 ? (
-                      <tr><td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.applications.length === 0 ? 'No leave applications for this period.' : 'No applications match the selected filters.'}</td></tr>
-                    ) : shownApps.map((a, i) => (
-                      <tr key={a.id} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(a)}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.employeeName}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.department}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{a.leaveTypeName}</td>
-                        <td className="px-3 py-3 tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.fromDate}</td>
-                        <td className="px-3 py-3 tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.toDate}</td>
-                        <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.numberOfDays.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-center">
-                          {a.isHalfDay
-                            ? <Icon name="check" size={14} strokeWidth={2.5} className="inline-block" style={{ color: 'var(--color-warning)' }} />
-                            : <span style={{ color: 'var(--text-muted)' }}>—</span>}
-                        </td>
-                        <td className="px-3 py-3 text-center">
-                          {a.isPaid
-                            ? <Icon name="check" size={14} strokeWidth={2.5} className="inline-block" style={{ color: 'var(--color-success)' }} />
-                            : <span style={{ color: 'var(--text-muted)' }}>—</span>}
-                        </td>
-                        <td className="px-3 py-3 text-center">
-                          <StatusBadge tone={leaveStatusTone(a.status)} dot>
-                            {statusLabel[a.status] ?? a.status}
-                          </StatusBadge>
-                        </td>
-                        <td className="px-3 py-3 tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.appliedAt}</td>
-                        <td className="px-3 py-3 tabular-nums" style={{ color: 'var(--text-primary)' }}>{a.approvedAt ?? '—'}</td>
-                        <td className="px-3 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>{a.reason ?? '—'}</td>
-                        <td className="px-3 py-3 text-xs" style={{ color: 'var(--color-danger)' }}>{a.rejectionReason ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Balances Table */}
-            {view === 'balances' && (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm">
-                  <thead>
-                    <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                      <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Leave Type</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Opening</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Accrued</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Availed</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Encashed</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Lapsed</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Expired</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Pending</th>
-                      <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Closing</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownBalances.length === 0 ? (
-                      <tr><td colSpan={11} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.balances.length === 0 ? 'No leave balances for this year.' : 'No balances match the selected filters.'}</td></tr>
-                    ) : shownBalances.map((b, i) => (
-                      <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(b)}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.employeeName}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{b.leaveTypeName}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>{b.openingBalance.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--color-success)' }}>{b.accrued.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--color-danger)' }}>{b.availed.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.encashed.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.lapsed.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.expired.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--color-warning)' }}>{b.pendingApproval.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{b.closingBalance.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            {view === 'applications' ? (
+              <DataTable
+                key="applications"
+                columns={appColumns}
+                data={shownApps}
+                rowKey={(a) => a.id}
+                filters={
+                  <>
+                    <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      From date
+                      <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="form-control" />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      To date
+                      <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="form-control" />
+                    </label>
+                    {appFilters.controls}
+                  </>
+                }
+                clientPaging
+                zebra
+                emptyMessage={data.applications.length === 0 ? 'No leave applications for this period.' : 'No applications match the selected filters.'}
+              />
+            ) : (
+              <DataTable
+                key="balances"
+                columns={balanceColumns}
+                data={shownBalances}
+                rowKey={(b) => balanceIndex.get(b) ?? 0}
+                filters={balanceFilters.controls}
+                clientPaging
+                zebra
+                emptyMessage={data.balances.length === 0 ? 'No leave balances for this year.' : 'No balances match the selected filters.'}
+              />
             )}
           </SectionCard>
         </div>

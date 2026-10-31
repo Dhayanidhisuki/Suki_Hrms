@@ -113,13 +113,15 @@ export default function PtSlabPage() {
             {loading ? (
               <div className="flex justify-center py-10"><Spinner /></div>
             ) : (
-              <DataTable columns={columns} data={rows} emptyMessage="No PT deducted in this run." />
+              <DataTable zebra columns={columns} data={rows} emptyMessage="No PT deducted in this run." />
             )}
           </SectionCard>
 
           {expanded !== null && (
             <SectionCard title={`Employees with PT = ${inr(rows.find((r) => r.id === expanded)?.ptAmount ?? 0)}`}>
               <DataTable
+                clientPaging
+                zebra
                 columns={[
                   { key: 'code', label: EMP_ID_LABEL, render: (e: { id: number; code: string }) => <span className="font-mono text-xs">{e.code}</span> },
                   { key: 'name', label: 'Employee' },

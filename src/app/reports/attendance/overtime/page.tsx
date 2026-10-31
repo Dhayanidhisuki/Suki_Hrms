@@ -6,10 +6,10 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
-  StatusBadge, useToast, type BadgeTone,
+  Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner,
+  StatusBadge, useToast, type BadgeTone, type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
@@ -241,6 +241,42 @@ export default function AttendanceOtReportPage() {
     [data]
   );
 
+  const columns = useMemo<Column<OtRow>[]>(() => [
+    {
+      key: 'expand',
+      label: '',
+      icon: false,
+      className: 'w-8',
+      render: (r) => r.totalOtDays > 0
+        ? <Icon name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'} size={14} strokeWidth={2} className="inline-block" style={{ color: 'var(--primary)' }} />
+        : null,
+    },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-medium">{empId(r)}</span> },
+    { key: 'employeeName', label: 'Name', sortable: true },
+    { key: 'department', label: 'Dept', sortable: true },
+    { key: 'overtimeAllowed', label: 'OT Allowed', render: (r) => <StatusBadge tone={r.overtimeAllowed ? 'success' : 'danger'}>{r.overtimeAllowed ? 'Yes' : 'No'}</StatusBadge> },
+    { key: 'otHoursSource', label: 'OT Hrs (Summary)', numeric: true, numericValue: (r) => r.otHoursSource, sortable: true, render: (r) => r.otHoursSource.toFixed(2) },
+    { key: 'totalPayableOtHours', label: 'Payable OT Hrs (Per-Day)', numeric: true, numericValue: (r) => r.totalPayableOtHours, sortable: true, render: (r) => <span className="font-medium">{r.totalPayableOtHours.toFixed(2)}</span> },
+    { key: 'totalOtDays', label: 'OT Days', numeric: true, numericValue: (r) => r.totalOtDays, sortable: true },
+    { key: 'approvedCashDays', label: 'Approved', numeric: true, numericValue: (r) => r.approvedCashDays, sortable: true, render: (r) => <span style={{ color: 'var(--color-success)' }}>{r.approvedCashDays}</span> },
+    { key: 'compOffDays', label: 'Comp-Off', numeric: true, numericValue: (r) => r.compOffDays, sortable: true, render: (r) => <span style={{ color: 'var(--primary)' }}>{r.compOffDays}</span> },
+    { key: 'pendingDays', label: 'Hold', numeric: true, numericValue: (r) => r.pendingDays, sortable: true, render: (r) => <span style={{ color: 'var(--color-warning)' }}>{r.pendingDays}</span> },
+    { key: 'otAmountComputed', label: 'OT Amount (Payroll)', numeric: true, numericValue: (r) => r.otAmountComputed, sortable: true, render: (r) => <span className="font-medium">{money(r.otAmountComputed)}</span> },
+    { key: 'otIncentiveAmountComputed', label: 'OT Incentive (Payroll)', numeric: true, numericValue: (r) => r.otIncentiveAmountComputed, sortable: true, render: (r) => money(r.otIncentiveAmountComputed) },
+    {
+      key: 'matchedSlabCode',
+      label: 'Slab',
+      render: (r) => (r.matchedSlabCode ? (
+        <span className="text-xs">
+          {r.matchedSlabCode}
+          {r.matchedSlabType === 'FLAT_BONUS' && r.matchedSlabFlatBonus != null && ` (₹${r.matchedSlabFlatBonus})`}
+          {r.matchedSlabType === 'MULTIPLIER' && r.matchedSlabMultiplier != null && ` (${r.matchedSlabMultiplier}x)`}
+        </span>
+      ) : '—'),
+    },
+    { key: 'lineStatus', label: 'Line', render: (r) => <StatusBadge tone={r.lineStatus === 'OK' ? 'success' : 'danger'}>{r.lineStatus}</StatusBadge> },
+  ], [expandedRows]);
+
   // HR / admin: the full report. Anyone else: the OT 360 view only — their own OT, and
   // their team's when they manage people (the API already limits the rows).
   const isHr = data?.viewer ? data.viewer.canSeeAmounts !== false : true;
@@ -370,111 +406,32 @@ export default function AttendanceOtReportPage() {
             }
             flush
           >
-            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-              {tableFilters.controls}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}></th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Allowed</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Hrs<br />(Summary)</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Payable OT Hrs<br />(Per-Day)</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Days</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Approved</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Comp-Off</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Hold</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Amount<br />(Payroll)</th>
-                    <th className="px-3 py-3 text-right font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>OT Incentive<br />(Payroll)</th>
-                    <th className="px-3 py-3 text-left font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Slab</th>
-                    <th className="px-3 py-3 text-center font-semibold text-xs" style={{ color: 'var(--text-secondary)' }}>Line</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shownRows.length === 0 ? (
-                    <tr><td colSpan={15} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{tableRows.length === 0 ? `No OT-eligible employees with overtime match this period${statusFilter !== 'ALL' ? ' and status' : ''}.` : 'No employees match the selected filters.'}</td></tr>
-                  ) : shownRows.map((r, idx) => (
-                    <Fragment key={r.id}>
-                      <tr
-                        className="transition-colors cursor-pointer"
-                        style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent' }}
-                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
-                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = idx % 2 === 1 ? 'var(--bg-subtle)' : 'transparent')}
-                        onClick={() => r.totalOtDays > 0 && toggleRow(r.id)}
-                      >
-                        <td className="px-3 py-3 text-center">
-                          {r.totalOtDays > 0 && (
-                            <Icon
-                              name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'}
-                              size={14}
-                              strokeWidth={2}
-                              className="inline-block"
-                              style={{ color: 'var(--primary)' }}
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(r)}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
-                        <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
-                        <td className="px-3 py-3 text-center">
-                          <StatusBadge tone={r.overtimeAllowed ? 'success' : 'danger'}>
-                            {r.overtimeAllowed ? 'Yes' : 'No'}
-                          </StatusBadge>
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.otHoursSource.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalPayableOtHours.toFixed(2)}</td>
-                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalOtDays}</td>
-                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--color-success)' }}>{r.approvedCashDays}</td>
-                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--primary)' }}>{r.compOffDays}</td>
-                        <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--color-warning)' }}>{r.pendingDays}</td>
-                        <td className="px-3 py-3 text-right font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otAmountComputed)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(r.otIncentiveAmountComputed)}</td>
-                        <td className="px-3 py-3 text-xs" style={{ color: 'var(--text-primary)' }}>
-                          {r.matchedSlabCode ? (
-                            <span>
-                              {r.matchedSlabCode}
-                              {r.matchedSlabType === 'FLAT_BONUS' && r.matchedSlabFlatBonus != null && ` (₹${r.matchedSlabFlatBonus})`}
-                              {r.matchedSlabType === 'MULTIPLIER' && r.matchedSlabMultiplier != null && ` (${r.matchedSlabMultiplier}x)`}
-                            </span>
-                          ) : '—'}
-                        </td>
-                        <td className="px-3 py-3 text-center">
-                          <StatusBadge tone={r.lineStatus === 'OK' ? 'success' : 'danger'}>
-                            {r.lineStatus}
-                          </StatusBadge>
-                        </td>
-                      </tr>
-                      {expandedRows.has(r.id) && r.dailyBreakdown.length > 0 && (
-                        <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                          <td colSpan={15} className="px-6 py-3">
-                            <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
-                              <OtDayTable person={r as unknown as OtPerson} days={(r.dailyBreakdown as unknown as OtDay[]).filter((d) => statusFilter === 'ALL' || d.payableStatus === statusFilter)} />
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-                {data.rows.length > 0 && (
-                  <tfoot>
-                    <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
-                      <td colSpan={5}></td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.totals.otHoursSource.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{data.totals.totalPayableOtHours.toFixed(2)}</td>
-                      <td colSpan={4}></td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otAmountComputed)}</td>
-                      <td className="px-3 py-3 text-right font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(data.totals.otIncentiveAmountComputed)}</td>
-                      <td colSpan={2}></td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
+            <DataTable
+              columns={columns}
+              data={shownRows}
+              rowKey={(r) => r.id}
+              filters={tableFilters.controls}
+              clientPaging
+              zebra
+              onRowClick={(r) => { if (r.totalOtDays > 0) toggleRow(r.id); }}
+              renderExpandedRow={(r) =>
+                expandedRows.has(r.id) && r.dailyBreakdown.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)' }}>
+                    <OtDayTable person={r as unknown as OtPerson} days={(r.dailyBreakdown as unknown as OtDay[]).filter((d) => statusFilter === 'ALL' || d.payableStatus === statusFilter)} />
+                  </div>
+                ) : null
+              }
+              emptyMessage={tableRows.length === 0 ? `No OT-eligible employees with overtime match this period${statusFilter !== 'ALL' ? ' and status' : ''}.` : 'No employees match the selected filters.'}
+            />
+            {data.rows.length > 0 && (
+              <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 border-t px-4 py-3 text-sm font-bold tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-hover)', color: 'var(--text-primary)' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Totals</span>
+                <span>OT Hrs (Summary): {data.totals.otHoursSource.toFixed(2)}</span>
+                <span>Payable OT Hrs: {data.totals.totalPayableOtHours.toFixed(2)}</span>
+                <span>OT Amount: {money(data.totals.otAmountComputed)}</span>
+                <span>OT Incentive: {money(data.totals.otIncentiveAmountComputed)}</span>
+              </div>
+            )}
           </SectionCard>
             </>
           )}

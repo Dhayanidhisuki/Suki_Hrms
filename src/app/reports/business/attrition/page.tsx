@@ -91,7 +91,7 @@ export default function AttritionReportPage() {
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            <DataTable columns={columns} data={months} emptyMessage="No employee data for this year." />
+            <DataTable zebra columns={columns} data={months} emptyMessage="No employee data for this year." />
             {totals && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>Joined: {totals.joined}</span>

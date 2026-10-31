@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, EmptyState, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import { Button, DataTable, EmptyState, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
 import Icon from '@/components/layout/NavIcons';
@@ -73,6 +73,15 @@ export default function ExceptionReportPage() {
   }, [directory]);
   const tableFilters = useTableFilters(data?.exceptions ?? [], filterDefs);
 
+  const rowIndex = useMemo(() => new Map((data?.exceptions ?? []).map((e, i) => [e, i] as const)), [data]);
+  const columns = useMemo<Column<ExceptionRow>[]>(() => [
+    { key: 'employeeCode', label: EMP_ID_LABEL, render: (e) => empId(e) },
+    { key: 'name', label: 'Name' },
+    { key: 'exceptionType', label: 'Type', render: (e) => <span className="font-medium">{e.exceptionType}</span> },
+    { key: 'details', label: 'Details', render: (e) => <span style={{ color: 'var(--text-secondary)' }}>{e.details}</span> },
+    { key: 'severity', label: 'Severity', render: (e) => <StatusBadge tone={e.severity === 'ERROR' ? 'danger' : 'warning'}>{e.severity}</StatusBadge> },
+  ], []);
+
   const byTypeData = useMemo(() => {
     const counts = new Map<string, number>();
     for (const e of data?.exceptions ?? []) counts.set(e.exceptionType, (counts.get(e.exceptionType) ?? 0) + 1);
@@ -128,33 +137,15 @@ export default function ExceptionReportPage() {
           )}
           <SectionCard title="Exceptions" count={tableFilters.filtered.length} flush={data.exceptions.length > 0}>
             {data.exceptions.length > 0 ? (
-              <>
-              <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-                {tableFilters.controls}
-              </div>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Type</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Details</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Severity</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableFilters.filtered.map((e, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{empId(e)}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{e.name}</td>
-                      <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{e.exceptionType}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{e.details}</td>
-                      <td className="px-4 py-2"><StatusBadge tone={e.severity === 'ERROR' ? 'danger' : 'warning'}>{e.severity}</StatusBadge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </>
+              <DataTable
+                columns={columns}
+                data={tableFilters.filtered}
+                rowKey={(e) => rowIndex.get(e) ?? 0}
+                filters={tableFilters.controls}
+                clientPaging
+                zebra
+                emptyMessage="No exceptions match the selected filters."
+              />
             ) : (
               <EmptyState title="No exceptions found." compact />
             )}

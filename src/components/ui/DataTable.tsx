@@ -231,7 +231,7 @@ export function RowAction({
   );
 }
 
-export default function DataTable<T extends { id?: number | string }>({
+export default function DataTable<T extends object>({
   columns,
   data,
   pagination,
@@ -358,7 +358,7 @@ export default function DataTable<T extends { id?: number | string }>({
   // Row identity: rowKey wins, then row.id, then the row index (last resort —
   // fine for React keys on a static slice, wrong for selection membership,
   // which is why the rowKey doc makes it required for id-less selected rows).
-  const keyOf = (row: T, index?: number): string | number => rowKey?.(row) ?? row.id ?? index ?? 0;
+  const keyOf = (row: T, index?: number): string | number => rowKey?.(row) ?? (row as { id?: number | string }).id ?? index ?? 0;
   const allSelected = selectable && displayedData.length > 0 && displayedData.every((row) => selectedKeys!.has(keyOf(row)));
 
   // Scroll the highlighted row into view once per highlightKey — re-running

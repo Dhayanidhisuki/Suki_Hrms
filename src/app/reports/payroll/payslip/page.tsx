@@ -9,7 +9,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_MUTED } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -171,6 +171,40 @@ export default function PayslipReportPage() {
     return Math.min(Math.max(toYear * 12 + (toMonth - 1) - start + 1, 1), MAX_RANGE_MONTHS);
   })();
 
+  const columns = useMemo<Column<PayslipSummaryRow>[]>(() => [
+    { key: 'period', label: 'Month', sortable: true, render: (r) => formatMonthKey(r.period) },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true },
+    { key: 'employeeName', label: 'Employee', sortable: true },
+    { key: 'department', label: 'Department', sortable: true, render: (r) => r.department ?? '' },
+    { key: 'designation', label: 'Designation', sortable: true, render: (r) => r.designation ?? '' },
+    { key: 'netPay', label: 'Net Pay', numeric: true, sortable: true, numericValue: (r) => r.netPay ?? 0, render: (r) => (r.netPay !== null ? r.netPay.toFixed(2) : '—') },
+    {
+      key: 'hasPayslip',
+      label: 'Status',
+      render: (r) => (
+        <StatusBadge tone={r.hasPayslip ? 'success' : 'neutral'}>
+          {r.hasPayslip ? 'Processed' : 'No Payroll'}
+        </StatusBadge>
+      ),
+    },
+    {
+      key: 'download',
+      label: '',
+      icon: false,
+      render: (r) => (
+        <Button
+          variant="secondary"
+          size="xs"
+          onClick={() => downloadPdf(r.employeeId, r.period)}
+          disabled={!r.hasPayslip}
+          title={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
+          aria-label={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
+          leftIcon={<Icon name="download" size={13} />}
+        />
+      ),
+    },
+  ], []);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -238,79 +272,23 @@ export default function PayslipReportPage() {
       )}
 
       <SectionCard title="Employees" count={displayRows.length} flush>
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-          {tableFilters.controls}
-        </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                <Th>Month</Th>
-                <Th>{EMP_ID_LABEL}</Th>
-                <Th>Employee</Th>
-                <Th>Department</Th>
-                <Th>Designation</Th>
-                <ThRight>Net Pay</ThRight>
-                <Th>Status</Th>
-                <Th>{null}</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>Loading...</td></tr>
-              ) : error ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8">
-                    <Alert tone="danger" className="justify-center">{error}</Alert>
-                  </td>
-                </tr>
-              ) : displayRows.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>No employees found.</td></tr>
-              ) : (
-                displayRows.map((r, i) => (
-                  <tr key={`${r.employeeId}-${r.period}`} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                    <Td>{formatMonthKey(r.period)}</Td>
-                    <Td>{r.employeeCode}</Td>
-                    <Td>{r.employeeName}</Td>
-                    <Td>{r.department ?? ''}</Td>
-                    <Td>{r.designation ?? ''}</Td>
-                    <TdRight>{r.netPay !== null ? r.netPay.toFixed(2) : '—'}</TdRight>
-                    <td className="px-4 py-1.5">
-                      <StatusBadge tone={r.hasPayslip ? 'success' : 'neutral'}>
-                        {r.hasPayslip ? 'Processed' : 'No Payroll'}
-                      </StatusBadge>
-                    </td>
-                    <td className="px-4 py-1.5">
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={() => downloadPdf(r.employeeId, r.period)}
-                        disabled={!r.hasPayslip}
-                        title={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
-                        aria-label={r.hasPayslip ? 'Download payslip PDF' : 'No processed payroll for this month'}
-                        leftIcon={<Icon name="download" size={13} />}
-                      />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        {error ? (
+          <div className="px-4 py-8">
+            <Alert tone="danger" className="justify-center">{error}</Alert>
+          </div>
+        ) : (
+          <DataTable
+            columns={columns}
+            data={displayRows}
+            rowKey={(r) => `${r.employeeId}-${r.period}`}
+            loading={loading}
+            filters={tableFilters.controls}
+            clientPaging
+            zebra
+            emptyMessage="No employees found."
+          />
+        )}
       </SectionCard>
     </div>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
-}
-function ThRight({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-4 py-2.5 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
-}
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-4 py-2" style={{ color: 'var(--text-primary)' }}>{children}</td>;
-}
-function TdRight({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{children}</td>;
 }

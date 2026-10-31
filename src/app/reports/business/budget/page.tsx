@@ -101,7 +101,7 @@ export default function BudgetReportPage() {
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            <DataTable columns={columns} data={months} emptyMessage="No budget or payroll data for this year." />
+            <DataTable zebra columns={columns} data={months} emptyMessage="No budget or payroll data for this year." />
             {grand && (
               <div className="mt-3 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>Budget: {fmt(grand.budget)}</span>

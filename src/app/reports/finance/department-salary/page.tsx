@@ -102,7 +102,7 @@ export default function DepartmentSalaryBandsPage() {
             <div className="flex justify-center py-10"><Spinner /></div>
           ) : (
             <>
-              <DataTable columns={columns} data={rows} emptyMessage="No payroll lines for this run." />
+              <DataTable zebra columns={columns} data={rows} emptyMessage="No payroll lines for this run." />
               {rows.length > 0 && (
                 <div className="mt-3 flex flex-wrap justify-end gap-4 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                   {bandLabels.map((b, i) => (

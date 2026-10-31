@@ -168,7 +168,7 @@ export default function SalaryJvPage() {
       )}
 
       <SectionCard title={voucher || 'Journal voucher'}>
-        <DataTable columns={columns} data={rows} loading={loading} emptyMessage="No payable lines in this run" />
+        <DataTable zebra columns={columns} data={rows} loading={loading} emptyMessage="No payable lines in this run" />
         {totals && (
           <div className="mt-3 flex justify-end gap-8 text-sm font-semibold">
             <span>Total Dr: {inr(totals.dr)}</span>

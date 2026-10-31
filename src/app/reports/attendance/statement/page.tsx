@@ -8,8 +8,8 @@
 
 'use client';
 
-import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast } from '@/components/ui';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
@@ -179,6 +179,104 @@ export default function AttendanceStatementReportPage() {
 
   const collapseAll = () => setExpandedRows(new Set());
 
+  const columns = useMemo<Column<EmpRow>[]>(() => [
+    {
+      key: 'expand',
+      label: '',
+      icon: false,
+      className: 'w-8',
+      render: (r) => <Icon name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'} size={14} style={{ color: 'var(--primary)' }} />,
+    },
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (r) => <span className="font-medium">{empId(r)}</span> },
+    { key: 'employeeName', label: 'Name', sortable: true },
+    { key: 'department', label: 'Dept', sortable: true },
+    { key: 'totalDays', label: 'Days', numeric: true, numericValue: (r) => r.totalDays },
+    { key: 'presentDays', label: 'Present', numeric: true, numericValue: (r) => r.presentDays, render: (r) => <span className="text-green-600">{r.presentDays}</span> },
+    { key: 'absentDays', label: 'Absent', numeric: true, numericValue: (r) => r.absentDays, render: (r) => <span className="text-red-500">{r.absentDays}</span> },
+    { key: 'leaveDays', label: 'Leave', numeric: true, numericValue: (r) => r.leaveDays },
+    { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (r) => r.lopDays, render: (r) => <span className="text-red-500">{r.lopDays}</span> },
+    { key: 'weeklyOffDays', label: 'W/Off', numeric: true, numericValue: (r) => r.weeklyOffDays },
+    { key: 'holidayDays', label: 'Holiday', numeric: true, numericValue: (r) => r.holidayDays },
+    { key: 'otMin', label: 'OT Min', numeric: true, numericValue: (r) => r.summary?.otMinutesTotal ?? 0, render: (r) => r.summary?.otMinutesTotal ?? 0 },
+    { key: 'lateMin', label: 'Late Min', numeric: true, numericValue: (r) => r.summary?.lateMinutesTotal ?? 0, render: (r) => r.summary?.lateMinutesTotal ?? 0 },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => (
+        <StatusBadge tone={r.summary?.status === 'FINALIZED' ? 'success' : r.summary?.status === 'FROZEN' ? 'danger' : 'warning'} dot>
+          {r.summary?.status ?? '—'}
+        </StatusBadge>
+      ),
+    },
+  ], [expandedRows]);
+
+  const renderDetail = (r: EmpRow) => (
+    <>
+    {/* Monthly summary */}
+    {r.summary && (
+      <div className="mb-3 grid grid-cols-4 gap-2 md:grid-cols-8 text-xs">
+        <div><span style={{ color: 'var(--text-muted)' }}>WD:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.totalWorkingDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>PD:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.payableDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>LOP:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.lopDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>EL:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.elDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>CL:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.clDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>SL:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.slDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>CompOff:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.compOffDays}</span></div>
+        <div><span style={{ color: 'var(--text-muted)' }}>Holiday Worked:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.holidayWorkedDays}</span></div>
+      </div>
+    )}
+    {/* Daily detail */}
+    <div className="overflow-x-auto">
+      <table className="min-w-full text-xs">
+        <thead>
+          <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Date</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Day</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Shift</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>In</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Out</th>
+            <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Hrs</th>
+            <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Late</th>
+            <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Early</th>
+            <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>OT Calc</th>
+            <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>OT Appr</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Approval</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Settlement</th>
+            <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>LOM</th>
+            <th className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)' }}>H/W</th>
+            <th className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)' }}>WO/W</th>
+          </tr>
+        </thead>
+        <tbody>
+          {r.dailyBreakdown.map((d, i) => (
+            <tr key={i} style={{ borderTop: '1px solid var(--border-main)' }}>
+              <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.date}</td>
+              <td className="px-2 py-2" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</td>
+              <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.shiftCode}</td>
+              <td className="px-2 py-2"><span style={{ color: statusColor[d.status] ?? 'var(--text-primary)' }}>{d.status}</span></td>
+              <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.inTime}</td>
+              <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.outTime}</td>
+              <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.workingHours.toFixed(2)}</td>
+              <td className="px-2 py-2 text-right tabular-nums" style={{ color: d.lateMinutes > 0 ? '#dc2626' : 'var(--text-muted)' }}>{d.lateMinutes}</td>
+              <td className="px-2 py-2 text-right tabular-nums" style={{ color: d.earlyOutMinutes > 0 ? '#dc2626' : 'var(--text-muted)' }}>{d.earlyOutMinutes}</td>
+              <td className="px-2 py-2 text-right tabular-nums" style={{ color: d.otMinutesCalculated > 0 ? '#166534' : 'var(--text-muted)' }}>{d.otMinutesCalculated}</td>
+              <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.otMinutesApproved ?? '—'}</td>
+              <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otApprovalStatus}</td>
+              <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otSettlementType}</td>
+              <td className="px-2 py-2" style={{ color: d.lomApprovalStatus !== '—' && d.lomApprovalStatus !== 'not_applicable' ? '#b45309' : 'var(--text-muted)' }}>
+                {d.lomApprovalStatus !== '—' ? `${d.lomApprovalStatus}${d.lomApprovedMinutes ? ` (${d.lomApprovedMinutes})` : ''}` : '—'}
+              </td>
+              <td className="px-2 py-2 text-center" style={{ color: d.isHolidayWorked ? '#7c3aed' : 'var(--text-muted)' }}>{d.isHolidayWorked ? <Icon name="check" size={14} /> : '—'}</td>
+              <td className="px-2 py-2 text-center" style={{ color: d.isWeeklyOffWorked ? '#2563eb' : 'var(--text-muted)' }}>{d.isWeeklyOffWorked ? <Icon name="check" size={14} /> : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    </>
+  );
+
   const handleExport = () => {
     downloadUrl(`/api/reports/attendance/statement?year=${year}&month=${month}&format=csv`);
   };
@@ -218,127 +316,17 @@ export default function AttendanceStatementReportPage() {
             </>
           }
         >
-          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-            {tableFilters.controls}
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--text-secondary)' }}></th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                  <th className="px-3 py-3 text-left font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Dept</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Days</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Present</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Absent</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Leave</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>LOP</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>W/Off</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Holiday</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>OT Min</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Late Min</th>
-                  <th className="px-3 py-3 text-center font-medium text-xs" style={{ color: 'var(--text-secondary)' }}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shownRows.length === 0 ? (
-                  <tr><td colSpan={14} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>{data.rows.length === 0 ? 'No attendance records for this period.' : 'No employees match the selected filters.'}</td></tr>
-                ) : shownRows.map((r) => (
-                  <Fragment key={r.id}>
-                    <tr className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]" style={{ borderTop: '1px solid var(--border-main)' }} onClick={() => toggleRow(r.id)}>
-                      <td className="px-3 py-3 text-center"><Icon name={expandedRows.has(r.id) ? 'chevron-down' : 'chevron'} size={14} style={{ color: 'var(--primary)' }} /></td>
-                      <td className="px-3 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>{empId(r)}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.employeeName}</td>
-                      <td className="px-3 py-3" style={{ color: 'var(--text-primary)' }}>{r.department}</td>
-                      <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.totalDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums text-green-600">{r.presentDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums text-red-500">{r.absentDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.leaveDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums text-red-500">{r.lopDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-muted)' }}>{r.weeklyOffDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-muted)' }}>{r.holidayDays}</td>
-                      <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary?.otMinutesTotal ?? 0}</td>
-                      <td className="px-3 py-3 text-center tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary?.lateMinutesTotal ?? 0}</td>
-                      <td className="px-3 py-3 text-center">
-                        <StatusBadge tone={r.summary?.status === 'FINALIZED' ? 'success' : r.summary?.status === 'FROZEN' ? 'danger' : 'warning'} dot>
-                          {r.summary?.status ?? '—'}
-                        </StatusBadge>
-                      </td>
-                    </tr>
-                    {expandedRows.has(r.id) && (
-                      <tr style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                        <td colSpan={14} className="px-6 py-3">
-                          {/* Monthly summary */}
-                          {r.summary && (
-                            <div className="mb-3 grid grid-cols-4 gap-2 md:grid-cols-8 text-xs">
-                              <div><span style={{ color: 'var(--text-muted)' }}>WD:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.totalWorkingDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>PD:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.payableDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>LOP:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.lopDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>EL:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.elDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>CL:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.clDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>SL:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.slDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>CompOff:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.compOffDays}</span></div>
-                              <div><span style={{ color: 'var(--text-muted)' }}>Holiday Worked:</span> <span className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{r.summary.holidayWorkedDays}</span></div>
-                            </div>
-                          )}
-                          {/* Daily detail */}
-                          <div className="overflow-x-auto">
-                            <table className="min-w-full text-xs">
-                              <thead>
-                                <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Date</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Day</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Shift</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>In</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Out</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Hrs</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Late</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>Early</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>OT Calc</th>
-                                  <th className="px-2 py-2 text-right font-medium" style={{ color: 'var(--text-secondary)' }}>OT Appr</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Approval</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>Settlement</th>
-                                  <th className="px-2 py-2 text-left font-medium" style={{ color: 'var(--text-secondary)' }}>LOM</th>
-                                  <th className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)' }}>H/W</th>
-                                  <th className="px-2 py-2 text-center font-medium" style={{ color: 'var(--text-secondary)' }}>WO/W</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {r.dailyBreakdown.map((d, i) => (
-                                  <tr key={i} style={{ borderTop: '1px solid var(--border-main)' }}>
-                                    <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.date}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--text-muted)' }}>{d.dayOfWeek}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.shiftCode}</td>
-                                    <td className="px-2 py-2"><span style={{ color: statusColor[d.status] ?? 'var(--text-primary)' }}>{d.status}</span></td>
-                                    <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.inTime}</td>
-                                    <td className="px-2 py-2 tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.outTime}</td>
-                                    <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.workingHours.toFixed(2)}</td>
-                                    <td className="px-2 py-2 text-right tabular-nums" style={{ color: d.lateMinutes > 0 ? '#dc2626' : 'var(--text-muted)' }}>{d.lateMinutes}</td>
-                                    <td className="px-2 py-2 text-right tabular-nums" style={{ color: d.earlyOutMinutes > 0 ? '#dc2626' : 'var(--text-muted)' }}>{d.earlyOutMinutes}</td>
-                                    <td className="px-2 py-2 text-right tabular-nums" style={{ color: d.otMinutesCalculated > 0 ? '#166534' : 'var(--text-muted)' }}>{d.otMinutesCalculated}</td>
-                                    <td className="px-2 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.otMinutesApproved ?? '—'}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otApprovalStatus}</td>
-                                    <td className="px-2 py-2" style={{ color: 'var(--text-primary)' }}>{d.otSettlementType}</td>
-                                    <td className="px-2 py-2" style={{ color: d.lomApprovalStatus !== '—' && d.lomApprovalStatus !== 'not_applicable' ? '#b45309' : 'var(--text-muted)' }}>
-                                      {d.lomApprovalStatus !== '—' ? `${d.lomApprovalStatus}${d.lomApprovedMinutes ? ` (${d.lomApprovedMinutes})` : ''}` : '—'}
-                                    </td>
-                                    <td className="px-2 py-2 text-center" style={{ color: d.isHolidayWorked ? '#7c3aed' : 'var(--text-muted)' }}>{d.isHolidayWorked ? <Icon name="check" size={14} /> : '—'}</td>
-                                    <td className="px-2 py-2 text-center" style={{ color: d.isWeeklyOffWorked ? '#2563eb' : 'var(--text-muted)' }}>{d.isWeeklyOffWorked ? <Icon name="check" size={14} /> : '—'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={columns}
+            data={shownRows}
+            rowKey={(r) => r.id}
+            filters={tableFilters.controls}
+            clientPaging
+            zebra
+            onRowClick={(r) => toggleRow(r.id)}
+            renderExpandedRow={(r) => (expandedRows.has(r.id) ? <div className="px-3 py-2">{renderDetail(r)}</div> : null)}
+            emptyMessage={data.rows.length === 0 ? 'No attendance records for this period.' : 'No employees match the selected filters.'}
+          />
         </SectionCard>
       ) : null}
     </div>

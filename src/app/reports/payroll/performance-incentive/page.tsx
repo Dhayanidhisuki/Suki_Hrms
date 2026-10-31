@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Alert, Button, Checkbox, PageHeader, SearchableSelect, SectionCard, Spinner, useToast,
+  Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column,
 } from '@/components/ui';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
 import { ReportRankedList } from '@/components/ui/ReportRanked';
@@ -215,6 +215,38 @@ export default function PerformanceIncentiveReportPage() {
     XLSX.writeFile(wb, `performance-incentive-${year}-${String(month).padStart(2, '0')}${scopeTag}.xlsx`);
   };
 
+  const tableRows = useMemo(() => displayRows.map((r, i) => ({ ...r, slNo: i + 1 })), [displayRows]);
+  const columns = useMemo<Column<Row & { slNo: number }>[]>(() => {
+    const num = (key: string, label: string, get: (r: Row) => number, render?: (r: Row) => React.ReactNode): Column<Row & { slNo: number }> => ({
+      key, label, numeric: true, numericValue: get, render: render ?? ((r) => get(r).toFixed(2)),
+    });
+    return [
+      { key: 'slNo', label: 'Sl No' },
+      { key: 'employeeCode', label: 'Emp ID' },
+      { key: 'employeeName', label: 'Employee Name' },
+      { key: 'monthYearLabel', label: 'Month/Yr' },
+      { key: 'department', label: 'Department', render: (r) => r.department ?? '' },
+      { key: 'designation', label: 'Designation', render: (r) => r.designation ?? '' },
+      { key: 'dateOfJoining', label: 'DOJ', render: (r) => r.dateOfJoining ?? '' },
+      { key: 'category', label: 'Category', render: (r) => r.category ?? '' },
+      num('ctcAmount', 'PMS INC FI', (r) => r.ctcAmount),
+      num('daysInMonth', 'Sal Cal Days', (r) => r.daysInMonth),
+      num('lopDays', 'LOP Availed', (r) => r.lopDays),
+      num('presentDays', 'Pay Days', (r) => r.presentDays),
+      num('pmsIncEarning', 'PMS Inc Earning', (r) => r.pmsIncEarning),
+      num('percent', 'PMS %', (r) => r.percent ?? Number.NaN, (r) => (r.percent === null ? '—' : r.percent.toFixed(2))),
+      num('pmsIncent', 'PMS Incent', (r) => r.pmsIncent),
+      { key: 'esiEligible', label: 'ESI', render: (r) => (r.esiEligible ? 'Yes' : 'No') },
+      num('esiEmployeeDeduction', 'PMS EMPESI(0.75%)', (r) => (r.esiEligible ? r.esiEmployeeDeduction : 0), (r) => (r.esiEligible ? r.esiEmployeeDeduction.toFixed(2) : '0.00')),
+      num('esiEmployerContribution', 'PMS EMPloyer(3.25%)', (r) => (r.esiEligible ? r.esiEmployerContribution : 0), (r) => (r.esiEligible ? r.esiEmployerContribution.toFixed(2) : '0.00')),
+      num('finalAmount', 'PMS NET', (r) => r.finalAmount, (r) => <span className="font-medium">{r.finalAmount.toFixed(2)}</span>),
+      { key: 'bankAccountNo', label: 'Bank A/c No', render: (r) => r.bankAccountNo ?? '' },
+      { key: 'bankIfsc', label: 'Bank IFSC', render: (r) => r.bankIfsc ?? '' },
+      { key: 'bankName', label: 'Bank Name', render: (r) => r.bankName ?? '' },
+      { key: 'remarks', label: 'Remarks' },
+    ];
+  }, []);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -289,126 +321,37 @@ export default function PerformanceIncentiveReportPage() {
       )}
 
       <SectionCard title="Register" count={loading ? undefined : displayRows.length} flush>
-        {view === 'overall' && (
-          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-            {tableFilters.controls}
+        {error ? (
+          <div className="px-3 py-8">
+            <Alert tone="danger">{error}</Alert>
           </div>
-        )}
-        <div className="overflow-x-auto">
-          <table className="text-sm" style={{ minWidth: '2260px' }}>
-            <thead>
-              <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                {view === 'overall' && (
-                  <th className="px-3 py-2 text-left">
-                    <Checkbox
-                      checked={displayRows.length > 0 && visibleSelectedCount === displayRows.length}
-                      onChange={toggleAll}
-                      aria-label="Select all"
-                    />
-                  </th>
-                )}
-                <Th>Sl No</Th>
-                <Th>Emp ID</Th>
-                <Th>Employee Name</Th>
-                <Th>Month/Yr</Th>
-                <Th>Department</Th>
-                <Th>Designation</Th>
-                <Th>DOJ</Th>
-                <Th>Category</Th>
-                <ThRight>PMS INC FI</ThRight>
-                <ThRight>Sal Cal Days</ThRight>
-                <ThRight>LOP Availed</ThRight>
-                <ThRight>Pay Days</ThRight>
-                <ThRight>PMS Inc Earning</ThRight>
-                <ThRight>PMS %</ThRight>
-                <ThRight>PMS Incent</ThRight>
-                <Th>ESI</Th>
-                <ThRight>PMS EMPESI(0.75%)</ThRight>
-                <ThRight>PMS EMPloyer(3.25%)</ThRight>
-                <ThRight>PMS NET</ThRight>
-                <Th>Bank A/c No</Th>
-                <Th>Bank IFSC</Th>
-                <Th>Bank Name</Th>
-                <Th>Remarks</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr><td colSpan={24} className="px-3 py-8"><div className="flex justify-center"><Spinner /></div></td></tr>
-              ) : error ? (
-                <tr>
-                  <td colSpan={24} className="px-3 py-8">
-                    <Alert tone="danger">{error}</Alert>
-                  </td>
-                </tr>
-              ) : displayRows.length === 0 ? (
-                <tr><td colSpan={24} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                  {view === 'employee' && employeeId === '' ? 'Select an employee.' : 'No data for this period.'}
-                </td></tr>
-              ) : (
-                displayRows.map((r, idx) => (
-                  <tr key={r.employeeId} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                    {view === 'overall' && (
-                      <td className="px-3 py-1.5">
-                        <Checkbox
-                          checked={selectedIds.has(r.employeeId)}
-                          onChange={() => toggleOne(r.employeeId)}
-                          aria-label={`Select ${r.employeeCode}`}
-                        />
-                      </td>
-                    )}
-                    <Td>{idx + 1}</Td>
-                    <Td>{r.employeeCode}</Td>
-                    <Td>{r.employeeName}</Td>
-                    <Td>{r.monthYearLabel}</Td>
-                    <Td>{r.department ?? ''}</Td>
-                    <Td>{r.designation ?? ''}</Td>
-                    <Td>{r.dateOfJoining ?? ''}</Td>
-                    <Td>{r.category ?? ''}</Td>
-                    <TdRight>{r.ctcAmount.toFixed(2)}</TdRight>
-                    <TdRight>{r.daysInMonth.toFixed(2)}</TdRight>
-                    <TdRight>{r.lopDays.toFixed(2)}</TdRight>
-                    <TdRight>{r.presentDays.toFixed(2)}</TdRight>
-                    <TdRight>{r.pmsIncEarning.toFixed(2)}</TdRight>
-                    <TdRight>{r.percent === null ? '—' : r.percent.toFixed(2)}</TdRight>
-                    <TdRight>{r.pmsIncent.toFixed(2)}</TdRight>
-                    <Td>{r.esiEligible ? 'Yes' : 'No'}</Td>
-                    <TdRight>{r.esiEligible ? r.esiEmployeeDeduction.toFixed(2) : '0.00'}</TdRight>
-                    <TdRight>{r.esiEligible ? r.esiEmployerContribution.toFixed(2) : '0.00'}</TdRight>
-                    <TdRight><span className="font-medium">{r.finalAmount.toFixed(2)}</span></TdRight>
-                    <Td>{r.bankAccountNo ?? ''}</Td>
-                    <Td>{r.bankIfsc ?? ''}</Td>
-                    <Td>{r.bankName ?? ''}</Td>
-                    <Td>{r.remarks}</Td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-            {displayRows.length > 0 && (
-              <tfoot>
-                <tr style={{ borderTop: '2px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
-                  <td colSpan={view === 'overall' ? 19 : 18} className="px-3 py-2 text-right font-semibold" style={{ color: 'var(--text-primary)' }}>Total ({displayRows.length} employee{displayRows.length === 1 ? '' : 's'})</td>
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)}</td>
-                  <td colSpan={4}></td>
-                </tr>
-              </tfoot>
+        ) : (
+          <>
+            <DataTable
+              columns={columns}
+              data={tableRows}
+              rowKey={(r) => r.employeeId}
+              loading={loading}
+              filters={view === 'overall' ? tableFilters.controls : undefined}
+              zebra
+              {...(view === 'overall'
+                ? {
+                    selectedKeys: selectedIds,
+                    onToggleRow: (r: Row) => toggleOne(r.employeeId),
+                    onToggleAll: () => toggleAll(),
+                  }
+                : {})}
+              emptyMessage={view === 'employee' && employeeId === '' ? 'Select an employee.' : 'No data for this period.'}
+            />
+            {!loading && displayRows.length > 0 && (
+              <div className="flex items-center justify-end gap-6 border-t px-4 py-2 text-sm font-semibold tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+                <span>Total ({displayRows.length} employee{displayRows.length === 1 ? '' : 's'})</span>
+                <span>PMS NET: {total.toFixed(2)}</span>
+              </div>
             )}
-          </table>
-        </div>
+          </>
+        )}
       </SectionCard>
     </div>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
-}
-function ThRight({ children }: { children: React.ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{children}</th>;
-}
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{children}</td>;
-}
-function TdRight({ children }: { children: React.ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{children}</td>;
 }

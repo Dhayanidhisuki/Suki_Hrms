@@ -19,17 +19,19 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/incentiveExport';
 import {
   Alert,
   Button,
+  DataTable,
   PageHeader,
   SearchableSelect,
   SectionCard,
   Spinner,
   useToast,
+  type Column,
 } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
@@ -175,29 +177,13 @@ const REGISTER_COLUMNS: {
 const VISIBLE_COLUMNS = REGISTER_COLUMNS.filter((c) => !c.uiHidden);
 
 /** The identity columns stay pinned while the rest scrolls (same idea as the OT register). */
-const STICKY_COLS: Record<string, { left: number; width: number }> = {
-  slNo: { left: 0, width: 44 },
-  employeeCode: { left: 44, width: 72 },
-  employeeName: { left: 116, width: 170 },
+const STICKY_COLS: Record<string, number> = {
+  slNo: 44,
+  employeeCode: 72,
+  employeeName: 170,
 };
-const STICKY_TOTAL = 286;
-
-function stickyStyle(key: string, isHeader: boolean): CSSProperties {
-  const s = STICKY_COLS[key];
-  if (!s) return {};
-  return {
-    position: 'sticky',
-    left: s.left,
-    minWidth: s.width,
-    maxWidth: s.width,
-    zIndex: isHeader ? 3 : 1,
-    backgroundColor: 'var(--bg-card)',
-    boxShadow: s.left + s.width === STICKY_TOTAL ? '1px 0 0 var(--border-main)' : undefined,
-  };
-}
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const days = (n: number) => Number.isInteger(n) ? String(n) : n.toFixed(2);
 
 const NOW = new Date();
 
@@ -320,6 +306,20 @@ export default function SalaryRegisterPage() {
     downloadCsv(`salary_register_${year}_${String(month).padStart(2, '0')}.csv`, csv);
   }
 
+  const tableColumns = useMemo<Column<RegisterRow>[]>(() => VISIBLE_COLUMNS.map((c) => ({
+    key: String(c.key),
+    label: c.label,
+    sortable: true,
+    stickyWidth: STICKY_COLS[String(c.key)],
+    ...(c.numeric ? { numeric: true, numericValue: (r: RegisterRow) => Number(r[c.key] ?? 0) } : {}),
+    render: (r: RegisterRow) => {
+      const v = r[c.key];
+      if (v === null || v === undefined || v === '') return '—';
+      if (typeof v === 'number' && c.numeric) return money(v);
+      return String(v);
+    },
+  })), []);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -381,65 +381,25 @@ export default function SalaryRegisterPage() {
           <Alert tone="info">No employees in this run{search ? ' match the search' : ''}.</Alert>
         ) : (
           <>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            {tableFilters.controls}
-          </div>
-          <div className="overflow-x-auto rounded-md" style={{ border: '1px solid var(--border-main)' }}>
-            <table className="min-w-full text-xs">
-              <thead>
-                <tr style={{ background: 'var(--bg-subtle)' }}>
-                  {VISIBLE_COLUMNS.map((c) => (
-                    <th
-                      key={String(c.key)}
-                      className="whitespace-nowrap px-2 py-2 text-left font-semibold"
-                      style={{ ...stickyStyle(String(c.key), true), color: 'var(--text-secondary)' }}
-                    >
-                      {c.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {shownRows.map((r) => (
-                  <tr key={r.employeeId} className="border-t" style={{ borderColor: 'var(--border-main)' }}>
-                    {VISIBLE_COLUMNS.map((c) => {
-                      const v = r[c.key];
-                      const display =
-                        v === null || v === undefined || v === ''
-                          ? '—'
-                          : typeof v === 'number'
-                            ? c.numeric
-                              ? (c.key === 'salCalDays' || c.key === 'lopAvailed' ? days(v) : money(v))
-                              : String(v)
-                            : String(v);
-                      return (
-                        <td
-                          key={String(c.key)}
-                          className="whitespace-nowrap px-2 py-1.5"
-                          style={{ ...stickyStyle(String(c.key), false), ...(c.numeric ? { textAlign: 'right' } : {}) }}
-                        >
-                          {display}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 font-semibold" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-main)' }}>
-                  {VISIBLE_COLUMNS.map((c) => (
-                    <td
-                      key={String(c.key)}
-                      className="whitespace-nowrap px-2 py-2"
-                      style={{ ...stickyStyle(String(c.key), false), ...(c.numeric ? { textAlign: 'right' } : {}) }}
-                    >
-                      {c.total && shownTotals ? money(shownTotals[c.total]) : c.key === 'slNo' ? 'TOTAL' : ''}
-                    </td>
-                  ))}
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <DataTable
+            columns={tableColumns}
+            data={shownRows}
+            rowKey={(r) => r.employeeId}
+            filters={tableFilters.controls}
+            clientPaging
+            zebra
+            emptyMessage="No employees match the selected filters."
+          />
+          {shownTotals && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md px-3 py-2 text-xs font-semibold tabular-nums" style={{ background: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+              <span>TOTAL ({shownTotals.headcount} employee{shownTotals.headcount === 1 ? '' : 's'})</span>
+              <span>Fixed Gross: {money(shownTotals.fixedGross)}</span>
+              <span>Actual Gross: {money(shownTotals.actualGross)}</span>
+              <span>Total Earning: {money(shownTotals.totalEarning)}</span>
+              <span>Total Deduction: {money(shownTotals.totalDeduction)}</span>
+              <span>Net Amount: {money(shownTotals.netAmount)}</span>
+            </div>
+          )}
           </>
         )}
       </SectionCard>

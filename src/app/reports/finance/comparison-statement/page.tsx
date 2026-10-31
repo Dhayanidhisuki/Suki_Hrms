@@ -100,7 +100,7 @@ export default function ComparisonStatementPage() {
         {loading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
-          <DataTable columns={columns} data={rows} emptyMessage="No payroll runs in this financial year." />
+          <DataTable zebra columns={columns} data={rows} emptyMessage="No payroll runs in this financial year." />
         )}
       </SectionCard>
     </div>

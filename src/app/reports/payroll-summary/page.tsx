@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Alert, Button, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast } from '@/components/ui';
+import { Alert, Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import {
   ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_BAD, BREAKDOWN_INFO, BREAKDOWN_MUTED,
   type BreakdownDimension, type BreakdownSegment,
@@ -73,6 +73,13 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
   value: m,
   label: new Date(2000, m - 1, 1).toLocaleString('default', { month: 'long' }),
 }));
+
+type HoldRow = { employeeCode: string; oldEmployeeCode?: string | null; name: string; holdReason: string | null };
+const HOLD_COLUMNS: Column<HoldRow>[] = [
+  { key: 'employeeCode', label: EMP_ID_LABEL, render: (h) => empId(h) },
+  { key: 'name', label: 'Name' },
+  { key: 'holdReason', label: 'Reason', render: (h) => <span style={{ color: 'var(--color-danger)' }}>{h.holdReason ?? 'N/A'}</span> },
+];
 
 export default function PayrollSummaryReportPage() {
   const [year, setYear] = usePersistedState('year', new Date().getFullYear());
@@ -239,24 +246,14 @@ export default function PayrollSummaryReportPage() {
           </SectionCard>
           {data.holdReasons.length > 0 && (
             <SectionCard title="Hold Reasons" count={data.holdReasons.length} flush>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{EMP_ID_LABEL}</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.holdReasons.map((h, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: i % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{empId(h)}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{h.name}</td>
-                      <td className="px-4 py-2" style={{ color: 'var(--color-danger)' }}>{h.holdReason ?? 'N/A'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                columns={HOLD_COLUMNS}
+                data={data.holdReasons}
+                rowKey={(h) => `${h.employeeCode}-${h.name}`}
+                clientPaging
+                zebra
+                emptyMessage="No hold reasons."
+              />
             </SectionCard>
           )}
         </div>

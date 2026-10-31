@@ -23,11 +23,13 @@ import { downloadXlsx, buildCsv, downloadCsv, type Cell } from '@/lib/payroll/in
 import {
   Alert,
   Button,
+  DataTable,
   OverlayModal,
   PageHeader,
   SearchableSelect,
   SectionCard,
   Spinner,
+  type Column,
 } from '@/components/ui';
 import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCharts';
 import Icon from '@/components/layout/NavIcons';
@@ -569,6 +571,37 @@ export default function OtOtherIncentiveReportPage() {
     [filteredDepartments]
   );
 
+  const departmentTableColumns = useMemo<Column<DepartmentRow>[]>(() => DEPARTMENT_COLUMNS.map((c) => {
+    const label = c.hint ? (
+      <span title={c.hint}>{c.label}<span aria-hidden className="ml-0.5" style={{ color: 'var(--text-muted)' }}>†</span></span>
+    ) : c.label;
+    if (c.key === 'department') return { key: 'department', label };
+    return {
+      key: String(c.key),
+      label,
+      numeric: true,
+      numericValue: (d: DepartmentRow) => d[c.key] as number,
+      render: (d: DepartmentRow) => (c.key === 'otHours' ? hours(d[c.key]) : money(d[c.key] as number)),
+    };
+  }), []);
+
+  const trendTableRows = useMemo(() => (trend?.rows ?? []).map((r, i) => ({ ...r, n: i + 1 })), [trend]);
+  const trendTableColumns = useMemo<Column<(typeof trendTableRows)[number]>[]>(() => [
+    { key: 'n', label: 'SL.NO' },
+    { key: 'category', label: 'Overtime Comparison', render: (r) => (r.category === 'Total Amount' ? <span className="font-semibold">{r.category}</span> : r.category) },
+    ...(trend?.periods ?? []).map((p, j) => ({
+      key: `p${j}`,
+      label: <span style={{ color: p.hasRun ? undefined : 'var(--text-muted)' }}>{p.label}</span>,
+      numeric: true,
+      numericValue: (r: (typeof trendTableRows)[number]) => r.values[j] ?? Number.NaN,
+      render: (r: (typeof trendTableRows)[number]) => {
+        const v = r.values[j];
+        if (v === null || v === undefined) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+        return r.category === 'Total Amount' ? <span className="font-semibold">{money(v)}</span> : money(v);
+      },
+    })),
+  ], [trend]);
+
   const noRun = view !== 'trend' && !loading && !error && data !== null && data.run === null;
   const exportDisabled = loading || !!error || (view === 'trend' ? !trend : noRun || filteredRows.length === 0);
 
@@ -959,51 +992,33 @@ export default function OtOtherIncentiveReportPage() {
           count={filteredDepartments.length}
           flush
         >
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
-                  {DEPARTMENT_COLUMNS.map((c) => (
-                    <th
-                      key={String(c.key)}
-                      className={`px-3 py-2 text-xs font-semibold whitespace-nowrap ${c.key === 'department' ? 'text-left' : 'text-right'}`}
-                      style={{ color: 'var(--text-secondary)' }}
-                      title={c.hint}
-                    >
-                      {c.label}{c.hint && <span aria-hidden className="ml-0.5" style={{ color: 'var(--text-muted)' }}>†</span>}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDepartments.length === 0 && emptyBody(DEPARTMENT_COLUMNS.length, data.departmentSummary.length)}
-                {filteredDepartments.map((d, idx) => (
-                  <tr key={d.department} style={{ borderTop: '1px solid var(--border-main)', backgroundColor: idx % 2 === 1 ? 'var(--bg-subtle)' : undefined }}>
-                    {DEPARTMENT_COLUMNS.map((c) => (
-                      <td key={String(c.key)} className={`px-3 py-1.5 whitespace-nowrap ${c.key === 'department' ? 'text-left' : 'text-right tabular-nums'}`} style={{ color: 'var(--text-primary)' }}>
-                        {c.key === 'department' ? d.department : c.key === 'otHours' ? hours(d[c.key]) : money(d[c.key] as number)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot hidden={filteredDepartments.length === 0}>
-                <tr style={{ borderTop: '2px solid var(--border-main)', fontWeight: 600, backgroundColor: 'var(--bg-subtle)' }}>
-                  <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>Grand Total</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{hours(filteredTotals.otHours)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.otAmount)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.otMonthlyIncentive)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.otWeeklyIncentive)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.doubleMachineIncentive)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.attendanceBonus)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.extraWork)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.employeeReferral)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.shiftIncentive)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{money(filteredTotals.totOcEarnings)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          {filteredDepartments.length === 0 ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm"><tbody>{emptyBody(DEPARTMENT_COLUMNS.length, data.departmentSummary.length)}</tbody></table>
+            </div>
+          ) : (
+            <>
+              <DataTable
+                columns={departmentTableColumns}
+                data={filteredDepartments}
+                rowKey={(d) => d.department}
+                zebra
+              />
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t px-4 py-2 text-xs font-semibold tabular-nums" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>
+                <span>Grand Total</span>
+                <span>OT Hrs: {hours(filteredTotals.otHours)}</span>
+                <span>OT: {money(filteredTotals.otAmount)}</span>
+                <span>OT Mon Incentive: {money(filteredTotals.otMonthlyIncentive)}</span>
+                <span>OT Weekly Inc: {money(filteredTotals.otWeeklyIncentive)}</span>
+                <span>DM_INC: {money(filteredTotals.doubleMachineIncentive)}</span>
+                <span>ATT_BONUS: {money(filteredTotals.attendanceBonus)}</span>
+                <span>Extra Work: {money(filteredTotals.extraWork)}</span>
+                <span>Employee Referral: {money(filteredTotals.employeeReferral)}</span>
+                <span>Shift Incentive: {money(filteredTotals.shiftIncentive)}</span>
+                <span>Tot OC Ear: {money(filteredTotals.totOcEarnings)}</span>
+              </div>
+            </>
+          )}
           <p className="px-4 pb-3 pt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
             † The manual workbook labels these columns &ldquo;Cumulative&rdquo; and &ldquo;Shift Cont&rdquo;. They are in fact the
             monthly OT incentive and the OT weekly incentive respectively — renamed here to match the register above.
@@ -1028,41 +1043,12 @@ export default function OtOtherIncentiveReportPage() {
           count={trend.rows.length}
           flush
         >
-          <div className="overflow-x-auto">
-            <table className="text-sm" style={{ minWidth: '1100px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-main)', backgroundColor: 'var(--bg-hover)' }}>
-                  <th className="px-3 py-2 text-left text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>SL.NO</th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>Overtime Comparison</th>
-                  {trend.periods.map((p) => (
-                    <th key={p.label} className="px-3 py-2 text-right text-xs font-semibold whitespace-nowrap" style={{ color: p.hasRun ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
-                      {p.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {trend.rows.map((r, i) => (
-                  <tr
-                    key={r.category}
-                    style={{
-                      borderTop: '1px solid var(--border-main)',
-                      fontWeight: r.category === 'Total Amount' ? 600 : undefined,
-                      backgroundColor: r.category === 'Total Amount' || i % 2 === 1 ? 'var(--bg-subtle)' : undefined,
-                    }}
-                  >
-                    <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>{i + 1}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{r.category}</td>
-                    {r.values.map((v, j) => (
-                      <td key={j} className="px-3 py-1.5 text-right tabular-nums" style={{ color: v === null ? 'var(--text-muted)' : 'var(--text-primary)' }}>
-                        {v === null ? '—' : money(v)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={trendTableColumns}
+            data={trendTableRows}
+            rowKey={(r) => r.category}
+            zebra
+          />
           <p className="px-4 pb-3 pt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
             &ldquo;—&rdquo; marks a month with no payroll run. &ldquo;Total Amount&rdquo; is the sum of the incentive rows above it;
             &ldquo;LOP Salary Recovered&rdquo; is structured gross minus earned gross and sits outside that total.

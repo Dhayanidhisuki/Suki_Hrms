@@ -6,7 +6,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Button, PageHeader, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast } from '@/components/ui';
+import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, periodStatusTone, useToast, type Column } from '@/components/ui';
 import {
   ReportBreakdownCard, ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_WARN, BREAKDOWN_BAD,
   type BreakdownDimension, type BreakdownRow, type BreakdownSegment,
@@ -42,17 +42,6 @@ const ATTENDANCE_SEGMENTS: BreakdownSegment[] = [
   { key: 'lop', label: 'LOP', color: BREAKDOWN_BAD },
 ];
 
-const Th = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
-  <th className={`px-4 py-2.5 text-xs font-semibold ${right ? 'text-right' : 'text-left'}`} style={{ color: 'var(--text-secondary)' }}>{children}</th>
-);
-const Td = ({ children, right, muted, danger }: { children: React.ReactNode; right?: boolean; muted?: boolean; danger?: boolean }) => (
-  <td
-    className={`px-4 py-2 ${right ? 'text-right tabular-nums' : ''}`}
-    style={{ color: danger ? 'var(--color-danger)' : muted ? 'var(--text-secondary)' : 'var(--text-primary)' }}
-  >
-    {children}
-  </td>
-);
 /** Day totals carry half days (0.5) — show one decimal instead of rounding them away. */
 const fmtNum = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
@@ -163,6 +152,25 @@ export default function AttendanceSummaryReportPage() {
     ];
   }, [data]);
 
+  const deptColumns = useMemo<Column<ReportData['byDepartment'][number]>[]>(() => [
+    { key: 'department', label: 'Department', sortable: true },
+    { key: 'count', label: 'Count', numeric: true, numericValue: (d) => d.count, sortable: true },
+    { key: 'lopDays', label: 'LOP Days', numeric: true, numericValue: (d) => d.lopDays, sortable: true, render: (d) => fmtNum(d.lopDays) },
+    { key: 'otMinutes', label: 'OT Min', numeric: true, numericValue: (d) => d.otMinutes, sortable: true },
+    { key: 'lateMinutes', label: 'Late Min', numeric: true, numericValue: (d) => d.lateMinutes, sortable: true },
+  ], []);
+  const employeeIndex = useMemo(() => new Map((data?.employees ?? []).map((e, i) => [e, i] as const)), [data]);
+  const employeeColumns = useMemo<Column<EmployeeRow>[]>(() => [
+    { key: 'employeeCode', label: EMP_ID_LABEL, sortable: true, render: (e) => empId(e) },
+    { key: 'name', label: 'Name', sortable: true },
+    { key: 'totalWorkingDays', label: 'WD', numeric: true, numericValue: (e) => e.totalWorkingDays, sortable: true },
+    { key: 'payableDays', label: 'PD', numeric: true, numericValue: (e) => e.payableDays, sortable: true, render: (e) => fmtNum(e.payableDays) },
+    { key: 'lopDays', label: 'LOP', numeric: true, numericValue: (e) => e.lopDays, sortable: true, render: (e) => <span style={{ color: 'var(--color-danger)' }}>{fmtNum(e.lopDays)}</span> },
+    { key: 'otMinutes', label: 'OT', numeric: true, numericValue: (e) => e.otMinutes, sortable: true },
+    { key: 'lateMinutes', label: 'Late', numeric: true, numericValue: (e) => e.lateMinutes, sortable: true },
+    { key: 'status', label: 'Status', sortable: true, render: (e) => <StatusBadge tone={periodStatusTone(e.status)}>{e.status}</StatusBadge> },
+  ], []);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -216,43 +224,18 @@ export default function AttendanceSummaryReportPage() {
             </table>
           </SectionCard>
           <SectionCard title="By Department" count={data.byDepartment.length} flush>
-            <table className="w-full text-sm">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                  <Th>Department</Th><Th right>Count</Th><Th right>LOP Days</Th><Th right>OT Min</Th><Th right>Late Min</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.byDepartment.map((d, i) => (
-                  <tr key={d.department} style={rowStyle(i)}>
-                    <Td>{d.department}</Td><Td right>{d.count}</Td><Td right>{fmtNum(d.lopDays)}</Td><Td right>{d.otMinutes}</Td><Td right>{d.lateMinutes}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable columns={deptColumns} data={data.byDepartment} rowKey={(d) => d.department} clientPaging zebra emptyMessage="No department data for this period." />
           </SectionCard>
           <SectionCard title="Per Employee" count={tableFilters.filtered.length} flush>
-            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-              {tableFilters.controls}
-            </div>
-            <div className="max-h-96 overflow-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-hover)' }}>
-                    <Th>{EMP_ID_LABEL}</Th><Th>Name</Th><Th right>WD</Th><Th right>PD</Th><Th right>LOP</Th><Th right>OT</Th><Th right>Late</Th><Th>Status</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableFilters.filtered.map((e, i) => (
-                    <tr key={i} style={rowStyle(i)}>
-                      <Td>{empId(e)}</Td><Td>{e.name}</Td><Td right>{e.totalWorkingDays}</Td><Td right>{fmtNum(e.payableDays)}</Td>
-                      <Td right danger>{fmtNum(e.lopDays)}</Td><Td right>{e.otMinutes}</Td><Td right>{e.lateMinutes}</Td>
-                      <td className="px-4 py-2"><StatusBadge tone={periodStatusTone(e.status)}>{e.status}</StatusBadge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={employeeColumns}
+              data={tableFilters.filtered}
+              rowKey={(e) => employeeIndex.get(e) ?? 0}
+              filters={tableFilters.controls}
+              clientPaging
+              zebra
+              emptyMessage="No employees match the selected filters."
+            />
           </SectionCard>
         </div>
       ) : null}

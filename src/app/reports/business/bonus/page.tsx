@@ -123,7 +123,7 @@ export default function BonusReportPage() {
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            <DataTable columns={columns} data={shownRows} filters={tableFilters.controls} emptyMessage="No bonus records for this accounting year — run the bonus batch under Payroll > Processing > Bonus." />
+            <DataTable clientPaging zebra columns={columns} data={shownRows} filters={tableFilters.controls} emptyMessage="No bonus records for this accounting year — run the bonus batch under Payroll > Processing > Bonus." />
             {rows.length > 0 && (
               <div className="mt-3 flex justify-end gap-6 border-t pt-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}>
                 <span>Eligible bonus total: {inr(total)}</span>
