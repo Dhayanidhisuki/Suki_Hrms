@@ -10,7 +10,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
+import { Prisma } from '@prisma/client';
+import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
@@ -48,36 +49,31 @@ export async function POST(request: NextRequest) {
   const wall = istWallClock(now);
   const today = utcMidnight(wall);
 
-  // Atomic: a single conditional updateMany (outTime: null in the WHERE)
-  // either claims the row or touches zero rows — two concurrent punch-outs
-  // can never both "win" and silently overwrite each other's photo/GPS the
-  // way a separate find-then-update could.
-  const result = await prisma.attendanceSourceDay.updateMany({
-    where: { employeeId, date: today, source: 'hrms', inTime: { not: null }, outTime: null },
-    data: {
-      outTime: wall,
-      outLatitude: latitude,
-      outLongitude: longitude,
-      outPhoto: photo,
-      lastSeenAt: now,
-    },
+  // First in, last out: the day keeps the earliest check-in and the latest check-out. Every punch-out
+  // therefore replaces this source's previous out time (the merge also compares it with the biometric and
+  // app outs). A single conditional updateMany keeps two simultaneous punches from interleaving.
+  const outData = { outTime: wall, outLatitude: latitude, outLongitude: longitude, outPhoto: photo, lastSeenAt: now };
+  const updated = await prisma.attendanceSourceDay.updateMany({
+    where: { employeeId, date: today, source: 'hrms' },
+    data: outData,
   });
 
-  if (result.count === 0) {
-    const existing = await prisma.attendanceSourceDay.findUnique({
-      where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
-      select: { inTime: true, outTime: true },
-    });
-    if (!existing?.inTime) {
-      return NextResponse.json(
-        { error: 'Punch in first.', inTime: null, outTime: null },
-        { status: 400 }
-      );
+  if (updated.count === 0) {
+    // No web row yet: fine if they checked in on the biometric device or the app (or the day already
+    // has a check-in) — the web row then carries only the out time. Otherwise there is nothing to punch out of.
+    const checkedIn = await loadEffectiveIn(employeeId, today);
+    if (!checkedIn) {
+      return NextResponse.json({ error: 'Punch in first.', inTime: null, outTime: null }, { status: 400 });
     }
-    return NextResponse.json(
-      { error: 'Already punched out today.', inTime: fromIstWallClock(existing.inTime), outTime: existing.outTime ? fromIstWallClock(existing.outTime) : null },
-      { status: 409 }
-    );
+    try {
+      await prisma.attendanceSourceDay.create({
+        data: { employeeId, date: today, source: 'hrms', ...outData },
+      });
+    } catch (err) {
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+      // A simultaneous punch-out created the row first; this one is the later out.
+      await prisma.attendanceSourceDay.updateMany({ where: { employeeId, date: today, source: 'hrms' }, data: outData });
+    }
   }
 
   const shiftConfig = await resolveEmployeeShiftConfig(employeeId);

@@ -10,6 +10,7 @@
 'use client';
 
 import { Eye } from 'lucide-react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Button, Checkbox, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
@@ -21,6 +22,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { employeeOrgFilters } from '@/hooks/employeeOrgFilters';
 import { ASSESSMENT_STATUS_LABEL, ASSESSMENT_STATUS_TONE } from '@/lib/performance/assessmentWorkflow';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Cycle { id: number; code: string; name: string; status: string; startDate: string; endDate: string }
 interface Employee {
@@ -111,8 +113,8 @@ export default function GoalAssignmentPage() {
   const [departments, setDepartments] = useState<Option[]>([]);
   const [rows, setRows] = useState<AssignmentRow[]>([]);
 
-  const [cycleId, setCycleId] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
+  const [cycleId, setCycleId] = usePersistedState('cycleId', '');
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +140,7 @@ export default function GoalAssignmentPage() {
     ],
     [dir],
   );
-  const f = useTableFilters(tabs.filtered, filterDefs);
+  const f = useTableFilters(tabs.filtered, filterDefs, { showReset: false });
 
   const fetchRows = useCallback(async () => {
     setLoading(true);
@@ -465,6 +467,9 @@ export default function GoalAssignmentPage() {
                 />
               </div>
               {f.controls}
+              {(cycleId !== '' || departmentId !== '' || f.activeCount > 0) && (
+                <ResetFiltersButton count={[(cycleId !== ''), (departmentId !== '')].filter(Boolean).length + f.activeCount} onClick={() => { setCycleId(''); setDepartmentId(''); f.reset(); }} />
+              )}
             </>
           }
           emptyMessage={tabs.value ? `No ${tabs.items.find((i) => i.value === tabs.value)?.label.toLowerCase() ?? ''} goal assignments` : 'No goal assignments yet. Use Assign Goals to copy a template onto employees.'}

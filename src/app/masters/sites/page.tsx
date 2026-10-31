@@ -8,6 +8,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, FormModal, ConfirmDialog, useToast, type Column, type FieldDef, type FieldOption, StatusPillTabs } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
@@ -48,10 +49,10 @@ export default function SitesPage() {
   const toast = useToast();
   const [records, setRecords] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   // Server-side: the list is paginated, so a client-side filter would only
   // hide rows on the current page and misreport the total.
-  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
+  const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [modalOpen, setModalOpen] = useState(false);

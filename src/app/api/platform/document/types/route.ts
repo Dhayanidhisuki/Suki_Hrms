@@ -12,6 +12,7 @@ import { getCompanyId } from '@/lib/companyScope';
 import { pdocTypeCreateSchema } from '@/lib/validations/platform-document';
 import { audit } from '@/lib/platform/audit/service';
 import { resolveDocumentActor } from '@/lib/platform/document/actor';
+import { joiningCodes } from '@/lib/platform/document/joiningSync';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'platform.document.view');
@@ -31,7 +32,17 @@ export async function GET(request: NextRequest) {
     },
     orderBy: [{ appliesToEntity: 'asc' }, { code: 'asc' }],
   });
-  return NextResponse.json({ data });
+  // Joining Documents (Masters) have a type here only so uploads can be stored; flag them so screens can leave them out.
+  const joining = await joiningCodes();
+  const filed = await prisma.platformDocument.groupBy({
+    by: ['documentTypeId'],
+    where: { companyId: scope.companyId, documentTypeId: { in: data.map((t) => t.id) } },
+    _count: { _all: true },
+  });
+  const filedBy = new Map(filed.map((g) => [g.documentTypeId, g._count._all]));
+  return NextResponse.json({
+    data: data.map((t) => ({ ...t, fromJoining: joining.has(t.code), documentCount: filedBy.get(t.id) ?? 0 })),
+  });
 }
 
 export async function POST(request: NextRequest) {

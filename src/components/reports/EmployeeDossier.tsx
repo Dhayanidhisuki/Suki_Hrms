@@ -12,6 +12,7 @@ import { Button, SearchableSelect, SectionCard, useToast } from '@/components/ui
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 export interface DossierEmployeeOption { id: number; label: string }
 
@@ -49,7 +50,7 @@ const n = (v: number) => inr(v);
 
 export default function EmployeeDossier({ employees }: { employees: DossierEmployeeOption[] }) {
   const toast = useToast();
-  const [employeeId, setEmployeeId] = useState<number | ''>('');
+  const [employeeId, setEmployeeId] = usePersistedState<number | ''>('employeeId', '');
   const [dossier, setDossier] = useState<Dossier | null>(null);
   const [loading, setLoading] = useState(false);
 

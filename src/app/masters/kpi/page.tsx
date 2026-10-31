@@ -11,6 +11,7 @@
 'use client';
 
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -18,6 +19,7 @@ import {
   type Column, type FieldDef,
 } from '@/components/ui';
 import { MEASUREMENT_FREQUENCIES, MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Kpi {
   id: number;
@@ -53,9 +55,9 @@ function KpiMasterInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [kraId, setKraId] = useState(kraIdFromUrl);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = usePersistedState('status', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
 
@@ -260,6 +262,9 @@ function KpiMasterInner() {
                 <option value="ACTIVE">Active</option>
                 <option value="INACTIVE">Inactive</option>
               </select>
+              {(search !== '' || status !== '') && (
+                <ResetFiltersButton count={[(search !== ''), (status !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setStatus(''); setPage(1); }} />
+              )}
             </>
           }
           onEdit={handleEdit}

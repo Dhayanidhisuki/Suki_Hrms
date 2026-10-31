@@ -1,6 +1,7 @@
 'use client';
 
 import { Pencil, Trash2 } from 'lucide-react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useToast, RowAction, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -9,6 +10,7 @@ import { formatGnrStatus, gnrStatusTone } from '@/lib/gnr-helpers';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import GNRFormModal from './GNRFormModal';
 import { ReportChartCard, ReportDonutChart } from '@/components/ui/ReportCharts';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface LineItem {
   id?: number;
@@ -87,15 +89,15 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
   const [gnrs, setGnrs] = useState<GNR[]>([]);
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [movementType, setMovementType] = useState(defaultMovementType);
 
   // Server-paged, so no per-status counts; the selected tab is sent to the API as `status`.
   const tabs = useStatusTabs(gnrs, getGnrStatus, { statuses: GNR_STATUSES, tones: GNR_TAB_TONES, initial: defaultStatus, includeUnknown: false, hideCounts: true });
   const statusFilter = tabs.value.toUpperCase();
   const pillTabs = { ...tabs, setValue: (v: string) => { tabs.setValue(v); setPagination((p) => ({ ...p, page: 1 })); } };
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = usePersistedState('dateFrom', '');
+  const [dateTo, setDateTo] = usePersistedState('dateTo', '');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -317,6 +319,9 @@ export default function GNRList({ title, subtitle, defaultMovementType = '', def
             <FilterSelect label="Movement" value={movementType} options={MOVEMENT_TYPES} onChange={withReset(setMovementType)} />
             <input type="date" value={dateFrom} onChange={(e) => withReset(setDateFrom)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="From date" />
             <input type="date" value={dateTo} onChange={(e) => withReset(setDateTo)(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} title="To date" />
+            {(search !== '' || dateFrom !== '' || dateTo !== '') && (
+              <ResetFiltersButton count={[(search !== ''), (dateFrom !== ''), (dateTo !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDateFrom(''); setDateTo(''); }} />
+            )}
           </>
         }
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}

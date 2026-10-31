@@ -7,12 +7,14 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, DataTable, ConfirmDialog, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard } from '@/components/ui';
 import type { Column } from '@/components/ui';
 import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { printTable } from '@/lib/printTable';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Doc {
   id: number;
@@ -38,12 +40,12 @@ export default function DocumentsPage() {
   const [rows, setRows] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [docType, setDocType] = useState('');
-  const [search, setSearch] = useState('');
+  const [docType, setDocType] = usePersistedState('docType', '');
+  const [search, setSearch] = usePersistedState('search', '');
   const [refresh, setRefresh] = useState(0);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
-  const f = useTableFilters(rows, DOC_FILTERS);
+  const f = useTableFilters(rows, DOC_FILTERS, { showReset: false });
   const fileRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [uploadType, setUploadType] = useState('MATERIAL');
@@ -217,6 +219,9 @@ export default function DocumentsPage() {
               />
             </div>
             {f.controls}
+            {(docType !== '' || search !== '' || f.activeCount > 0) && (
+              <ResetFiltersButton count={[(docType !== ''), (search !== '')].filter(Boolean).length + f.activeCount} onClick={() => { setDocType(''); setSearch(''); f.reset(); }} />
+            )}
           </>
         }
       />

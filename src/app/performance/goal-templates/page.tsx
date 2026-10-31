@@ -9,6 +9,7 @@
 'use client';
 
 import { Eye, Pencil } from 'lucide-react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Button, ConfirmDialog, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, StatusFilterTabs,
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import WeightageBuilder, { type BuilderKra, type MasterKpi, type MasterKra } from '@/components/performance/WeightageBuilder';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface TemplateKpi {
   id: number;
@@ -83,9 +85,9 @@ export default function GoalTemplatesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [filterDept, setFilterDept] = useState('');
-  const [filterDesig, setFilterDesig] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [filterDept, setFilterDept] = usePersistedState('filterDept', '');
+  const [filterDesig, setFilterDesig] = usePersistedState('filterDesig', '');
 
   const [mode, setMode] = useState<Mode>('list');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -373,6 +375,9 @@ export default function GoalTemplatesPage() {
                   placeholder="All designations"
                 />
               </div>
+              {(search !== '' || filterDept !== '' || filterDesig !== '') && (
+                <ResetFiltersButton count={[(search !== ''), (filterDept !== ''), (filterDesig !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setFilterDept(''); setFilterDesig(''); }} />
+              )}
             </>
           }
           renderRowActions={(row) => (

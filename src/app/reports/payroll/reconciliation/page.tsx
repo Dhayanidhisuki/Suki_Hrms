@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, KPICard, KPIGrid, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface MovementRow {
   id: number;
@@ -38,8 +39,8 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
 
 export default function SalaryReconciliationPage() {
   const toast = useToast();
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
   const [data, setData] = useState<MovementData | null>(null);
   const [loading, setLoading] = useState(false);
 

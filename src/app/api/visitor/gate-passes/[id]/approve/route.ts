@@ -87,8 +87,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // back to console logging; this is the same proven path the mini-pass and
   // checkout-reminder mails already take. The mail carries the QR as an
   // inline image so the visitor can present it at the gate.
+  // What happened to the visitor's mail, so the screen can say so instead of failing silently.
+  let mailStatus: 'sent' | 'no_email' | 'not_configured' | 'failed' = updated.email ? 'sent' : 'no_email';
   if (updated.email) {
     try {
+      const { isMailConfigured } = await import('@/lib/email/mailConfig');
+      if (!(await isMailConfigured())) mailStatus = 'not_configured';
       const { sendEmail } = await import('@/lib/email/sendEmail');
       const QRCode = (await import('qrcode')).default;
       const qrPng = await QRCode.toBuffer(updated.qrToken, { width: 320, margin: 2 });
@@ -123,11 +127,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         }),
         attachments: [{ filename: 'qr.png', content: qrPng, contentType: 'image/png', cid: 'qr' }],
       });
-      if (!result.ok) console.error('[visitor-qr] send failed for pass', updated.id, result.error);
+      if (!result.ok) {
+        mailStatus = 'failed';
+        console.error('[visitor-qr] send failed for pass', updated.id, result.error);
+      }
     } catch (err) {
+      mailStatus = 'failed';
       console.error('[visitor-qr] send failed for pass', updated.id, err);
     }
   }
 
-  return NextResponse.json(updated);
+  return NextResponse.json({ ...updated, mailStatus });
 }

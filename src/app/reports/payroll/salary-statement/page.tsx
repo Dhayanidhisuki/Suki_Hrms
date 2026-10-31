@@ -33,6 +33,7 @@ import {
 } from '@/components/ui';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface RegisterRow {
   employeeId: number;
@@ -202,9 +203,9 @@ const NOW = new Date();
 
 export default function SalaryRegisterPage() {
   const toast = useToast();
-  const [year, setYear] = useState(NOW.getUTCFullYear());
-  const [month, setMonth] = useState(NOW.getUTCMonth() + 1);
-  const [search, setSearch] = useState('');
+  const [year, setYear] = usePersistedState('year', NOW.getUTCFullYear());
+  const [month, setMonth] = usePersistedState('month', NOW.getUTCMonth() + 1);
+  const [search, setSearch] = usePersistedState('search', '');
   const [data, setData] = useState<RegisterData | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);

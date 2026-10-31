@@ -17,7 +17,7 @@ import { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
+import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
@@ -54,6 +54,20 @@ export async function POST(request: NextRequest) {
   const now = new Date();
   const wall = istWallClock(now);
   const today = utcMidnight(wall);
+
+  // Already checked in on the biometric device or the app: that check-in stands. Punch out from here when leaving.
+  const already = await loadEffectiveIn(employeeId, today);
+  if (already && already.source !== 'hrms') {
+    const at = already.inTime.toISOString().slice(11, 16);
+    return NextResponse.json(
+      {
+        error: `You are already checked in at ${at} (${SOURCE_LABEL[already.source] ?? already.source}). Use Punch Out when you leave.`,
+        inTime: fromIstWallClock(already.inTime),
+        outTime: null,
+      },
+      { status: 409 }
+    );
+  }
 
   // Atomic: the (employeeId, date, source) unique constraint is the lock —
   // a plain create() either wins outright or fails with P2002, so two

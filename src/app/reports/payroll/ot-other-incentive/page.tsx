@@ -33,6 +33,8 @@ import { ReportChartCard, ReportStackedBarChart } from '@/components/ui/ReportCh
 import Icon from '@/components/layout/NavIcons';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 type OcSource = 'payroll' | 'manual' | 'none';
 
@@ -315,11 +317,11 @@ function ExplainPanel({
 
 export default function OtOtherIncentiveReportPage() {
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
   const [view, setView] = useState<'register' | 'department' | 'trend'>('register');
-  const [department, setDepartment] = useState('');
-  const [search, setSearch] = useState('');
+  const [department, setDepartment] = usePersistedState('department', '');
+  const [search, setSearch] = usePersistedState('search', '');
 
   const [data, setData] = useState<RegisterData | null>(null);
   const [trend, setTrend] = useState<TrendData | null>(null);
@@ -545,14 +547,7 @@ export default function OtOtherIncentiveReportPage() {
                 extraFilters.activeCount > 0 ? 'the dropdown filters' : null,
               ].filter(Boolean).join(' and ')} excluded {totalCount === 1 ? 'it' : 'them'}.
             </p>
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={clearFilters}
-              className="mt-2"
-            >
-              Clear filters
-            </Button>
+            <ResetFiltersButton count={[(department !== ''), (search.trim() !== '')].filter(Boolean).length + extraFilters.activeCount} onClick={clearFilters} className="mt-2" />
           </>
         ) : (
           'No employees on this payroll run.'

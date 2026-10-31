@@ -8,6 +8,7 @@
 'use client';
 
 import { useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import SimpleMasterPage from '@/components/SimpleMasterPage';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { Tabs } from '@/components/ui';
@@ -15,7 +16,7 @@ import { Tabs } from '@/components/ui';
 type Tab = 'categories' | 'sub-categories';
 
 export default function CategoriesPage() {
-  const [tab, setTab] = useState<Tab>('categories');
+  const [tab, setTab] = usePersistedState<Tab>('tab', 'categories');
 
   return (
     <div className="space-y-4">

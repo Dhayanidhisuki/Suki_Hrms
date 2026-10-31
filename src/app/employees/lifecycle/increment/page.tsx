@@ -8,6 +8,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
@@ -42,7 +43,7 @@ export default function IncrementPage() {
   const router = useRouter();
   const [rows, setRows] = useState<RevisionRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const tabs = useStatusTabs(rows, getRevisionStatus, { statuses: STATUS_OPTIONS });
   const dir = useEmployeeDirectory();
   const filterDefs = useMemo<FilterDef<RevisionRow>[]>(() => {

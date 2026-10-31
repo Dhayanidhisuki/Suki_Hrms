@@ -20,6 +20,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 
 import OtDetail360, { OtDayTable, type OtDay, type OtPerson, type OtViewer } from '@/components/reports/OtDetail360';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface DailyOtRow {
   id: number;
@@ -133,14 +134,14 @@ const dayTypeColor: Record<string, string> = {
 };
 
 export default function AttendanceOtReportPage() {
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   // Per-employee table filters: approval status, and whether to list employees who are not OT-eligible.
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = usePersistedState('statusFilter', 'ALL');
   const [showIneligible, setShowIneligible] = useState(false);
   const matchesStatus = (d: { payableStatus: string }) => statusFilter === 'ALL' || d.payableStatus === statusFilter;
   const tableRows = useMemo(

@@ -13,6 +13,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import {
   Button,
   ConfirmDialog,
@@ -125,7 +126,7 @@ export default function RecruitmentMasterPage({
 
   const [records, setRecords] = useState<MasterRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [lk, setLk] = useState<LookupMap>(EMPTY_LOOKUPS);

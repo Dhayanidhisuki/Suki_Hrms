@@ -25,6 +25,7 @@ import type { DashboardSectionProps } from '@/components/dashboard/filters/Dashb
 import { CrossTabTable } from '@/components/ui/CrossTabTable';
 import { ReportAreaChart, ReportGroupedBarChart } from '@/components/ui/ReportCharts';
 import { inr, inrShort } from '@/lib/payrollSummaryTypes';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 type GroupBy = 'department' | 'unit' | 'employee';
 
@@ -105,8 +106,8 @@ export function FySummarySection({ filters }: DashboardSectionProps) {
   const [groupBy, setGroupBy] = useState<GroupBy>('department');
   const fetchGroup: GroupBy = needsEmployeeGrain ? 'employee' : groupBy;
   const [includeLeavers, setIncludeLeavers] = useState(false);
-  const [fromMonth, setFromMonth] = useState(0);
-  const [toMonth, setToMonth] = useState(11);
+  const [fromMonth, setFromMonth] = usePersistedState('fromMonth', 0);
+  const [toMonth, setToMonth] = usePersistedState('toMonth', 11);
   const [data, setData] = useState<FyCrossTab | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

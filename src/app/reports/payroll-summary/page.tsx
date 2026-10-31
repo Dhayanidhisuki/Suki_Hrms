@@ -14,6 +14,7 @@ import {
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface ReportData {
   run: { id: number; year: number; month: number; status: string };
@@ -74,8 +75,8 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => ({
 }));
 
 export default function PayrollSummaryReportPage() {
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

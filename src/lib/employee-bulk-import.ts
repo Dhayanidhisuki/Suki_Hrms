@@ -1047,17 +1047,41 @@ export function parseImportWorkbook(
     return r;
   };
 
-  function forEachRow(sheetName: string, fn: (code: string, row: Record<string, unknown>, rowNum: number) => void) {
+  // Emp ID rule, same as Add Employee: a NEW employee on the Basic sheet whose Device ID is blank gets
+  // the next Emp ID automatically (highest E-number so far + 1, counting existing employees and every
+  // Device ID in this file). Other sheets identify a person by Device ID, so a blank there still can't be joined.
+  let nextEmpNo = 0;
+  const noteCode = (c: string) => {
+    const m = /^E(\d+)$/i.exec(c.trim());
+    if (m) nextEmpNo = Math.max(nextEmpNo, Number(m[1]));
+  };
+  existingCodes.forEach(noteCode);
+  for (const name of wb.SheetNames) {
+    for (const r of sheetRows(wb, name) ?? []) noteCode(str(r[DEVICE_ID_COL]));
+  }
+  const autoCode = () => 'E' + String(++nextEmpNo).padStart(3, '0');
+
+  function forEachRow(
+    sheetName: string,
+    fn: (code: string, row: Record<string, unknown>, rowNum: number, auto: boolean) => void,
+    opts: { autoAssign?: boolean } = {}
+  ) {
     const rows = sheetRows(wb, sheetName);
     if (!rows) return;
     rows.forEach((row, i) => {
       const rowNum = i + 2;
-      const code = str(row[DEVICE_ID_COL]);
+      let code = str(row[DEVICE_ID_COL]);
+      let auto = false;
+      // Only a row that actually has data (a first name) gets an ID — never a stray blank line.
+      if (!code && opts.autoAssign && str(row['First Name'])) {
+        code = autoCode();
+        auto = true;
+      }
       if (!code) {
         blankCodeRows.push({ sheet: sheetName, row: rowNum });
         return;
       }
-      fn(code, row, rowNum);
+      fn(code, row, rowNum, auto);
     });
   }
 
@@ -1066,8 +1090,9 @@ export function parseImportWorkbook(
   // Device ID. A Device ID repeating across OTHER sheets (Job Profile, KYC,
   // ...) for the same person is normal and untouched by this.
   const basicRowsSeen = new Map<string, number>();
-  forEachRow('Basic', (code, row, rowNum) => {
+  forEachRow('Basic', (code, row, rowNum, auto) => {
     const entry = ensure(code);
+    if (auto) entry.warnings.push(`Emp ID ${code} was assigned automatically (the Device ID column was blank). Other sheets can only be linked by Device ID.`);
     const { payload, errors } = parseBasicRow(row, masters);
     const seenCount = (basicRowsSeen.get(code) ?? 0) + 1;
     basicRowsSeen.set(code, seenCount);
@@ -1076,7 +1101,7 @@ export function parseImportWorkbook(
       : errors;
     entry.basic = { present: true, payload, errors: allErrors };
     if (payload) entry.displayName = `${payload.firstName} ${payload.lastName}`.trim();
-  });
+  }, { autoAssign: true });
   forEachRow('Job Profile', (code, row) => {
     const { payload, errors } = parseJobProfileRow(row);
     ensure(code).jobProfile = { present: true, payload, errors };

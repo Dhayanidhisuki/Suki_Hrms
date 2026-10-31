@@ -16,6 +16,7 @@ import DocumentUploadModal from './DocumentUploadModal';
 import DocumentPreviewDrawer from './DocumentPreviewDrawer';
 import DocumentVersionHistory from './DocumentVersionHistory';
 import { STATUS_LABEL, STATUS_TONE, type PlatformDocument } from './types';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 // 'soon' isn't a status: it's the derived "expiring within 30 days" view (sent as expiry=soon).
 // Labels match the Status badges in the table; 'Superseded' keeps the old filter's "Previous versions" view.
@@ -37,8 +38,8 @@ export default function DocumentRepositoryPage({
 }: {
   lockedCategory?: DocumentBusinessCategory | null;
 }) {
-  const [q, setQ] = useState('');
-  const [searchInput, setSearchInput] = useState('');
+  const [q, setQ] = usePersistedState('q', '');
+  const [searchInput, setSearchInput] = usePersistedState('searchInput', '');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +49,7 @@ export default function DocumentRepositoryPage({
   const [historyOf, setHistoryOf] = useState<PlatformDocument | null>(null);
 
   // Document type is accepted by the search API (category is already the nav chips above the table).
-  const [typePick, setTypePick] = useState('');
+  const [typePick, setTypePick] = usePersistedState('typePick', '');
   const [typeOptions, setTypeOptions] = useState<{ code: string; name: string }[]>([]);
 
   const category = lockedCategory ?? null;

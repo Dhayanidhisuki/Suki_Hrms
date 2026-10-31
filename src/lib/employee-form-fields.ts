@@ -66,17 +66,21 @@ export interface EmployeeRef {
  * are folded into the option label so a native <select>'s browser typeahead
  * can jump to either.
  */
-export async function fetchEmployeeRefs(excludeId?: number): Promise<EmployeeRef[]> {
+export async function fetchEmployeeRefs(excludeId?: number, activeOnly = false): Promise<EmployeeRef[]> {
   const res = await fetch('/api/employees?limit=500');
   if (!res.ok) return [];
   const json = await res.json();
-  const list: EmployeeRef[] = (json.data ?? []).map((e: EmployeeRef) => ({
-    id: e.id,
-    firstName: e.firstName,
-    lastName: e.lastName,
-    employeeCode: e.employeeCode,
-    oldEmployeeCode: e.oldEmployeeCode,
-  }));
+  // A deactivated, terminated or resigned employee cannot be a reporting manager: `activeOnly` leaves them out.
+  const isActive = (e: { isActive?: boolean; status?: string }) => e.isActive !== false && !['terminated', 'resigned'].includes(e.status ?? '');
+  const list: EmployeeRef[] = (json.data ?? [])
+    .filter((e: { isActive?: boolean; status?: string }) => !activeOnly || isActive(e))
+    .map((e: EmployeeRef) => ({
+      id: e.id,
+      firstName: e.firstName,
+      lastName: e.lastName,
+      employeeCode: e.employeeCode,
+      oldEmployeeCode: e.oldEmployeeCode,
+    }));
   return excludeId ? list.filter((e) => e.id !== excludeId) : list;
 }
 
@@ -128,6 +132,7 @@ export function buildBasicFields(
       ],
     },
     { name: 'firstName', label: 'First Name', type: 'text', required: true },
+    { name: 'middleName', label: 'Middle Name', type: 'text' },
     { name: 'lastName', label: 'Last Name', type: 'text', required: true },
     { name: 'fatherName', label: "Father's Name", type: 'text' },
     { name: 'officeEmail', label: 'Office Email ID', type: 'email', helpText: 'Used for salary processed / payslip notifications. Falls back to personal email if empty.' },
@@ -138,7 +143,12 @@ export function buildBasicFields(
       disabled: true,
       helpText: 'Assigned automatically in sequence (e.g. EMP003) — not editable',
     },
-    { name: 'oldEmployeeCode', label: 'Emp ID (Biometric)', type: 'text' },
+    {
+      name: 'oldEmployeeCode',
+      label: 'Emp ID (Biometric)',
+      type: 'text',
+      helpText: 'The ID on the biometric device. Suggested as the next number when adding; use Import from Biometric above if this person is already enrolled.',
+    },
     { name: 'companyId', label: 'Company', type: 'select', required: true, options: toOptions(opts.companies) },
     { name: 'unitId', label: 'Unit / Branch / Site', type: 'select', options: toOptions(opts.units) },
     { name: 'departmentId', label: 'Department', type: 'select', required: true, options: toOptions(opts.departments) },

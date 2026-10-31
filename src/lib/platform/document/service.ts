@@ -12,6 +12,9 @@
  * expiry, and a simplified §17.3 access check (canAccessDocument).
  */
 
+import { documentApprovalBlocked, verifierRecipients } from '@/lib/platform/document/verificationFlow';
+import { activeJoiningCodes } from '@/lib/platform/document/joiningSync';
+import { loadEmployeeJobProfile, typeAppliesTo } from '@/lib/platform/document/applicability';
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -381,7 +384,10 @@ export async function uploadDocument(input: UploadDocumentInput): Promise<Platfo
   }
 
   // Step 10 — initial state.
-  const verificationRequired = type.verificationRequired;
+  // Masters > Approval Chain > "Document Verification" set to Blocked means no approval step for employee
+  // documents: what the employee uploads or updates is accepted and on their record straight away.
+  const verificationRequired =
+    type.verificationRequired && !(ownerEntityType === 'EMPLOYEE' && (await documentApprovalBlocked(companyId)));
   const initialStatus: DocStatus = verificationRequired ? DOC_STATUS.Uploaded : DOC_STATUS.Verified;
   const now = new Date();
   const originalFileName = sanitizeFileName(input.file.name);
@@ -468,9 +474,11 @@ export async function uploadDocument(input: UploadDocumentInput): Promise<Platfo
   }
 
   // Step 12 — notify.
+  // Approvers set on Masters > Approval Chain > Document Verification (empty = the type's own verifier role).
+  const flowRecipients = verificationRequired ? await verifierRecipients(companyId) : [];
   await emitPlatformEvent(companyId, 'DOCUMENT_UPLOADED', {
     ...eventContext(created, type),
-    ...(verificationRequired && type.verifierRole ? { recipients: [`ROLE:${type.verifierRole}`] } : {}),
+    ...(verificationRequired && flowRecipients.length > 0 ? { recipients: flowRecipients } : verificationRequired && type.verifierRole ? { recipients: [`ROLE:${type.verifierRole}`] } : {}),
   });
   if (!verificationRequired) {
     await emitPlatformEvent(companyId, 'DOCUMENT_VERIFIED', eventContext(created, type));
@@ -863,7 +871,10 @@ export async function completeness(
   const [types, docs] = await Promise.all([
     prisma.platformDocumentType.findMany({
       where: { companyId, appliesToEntity: ownerEntityType },
-      select: { id: true, code: true, appliesToEntity: true, mandatoryFlag: true, mandatoryFromStage: true, isActive: true },
+      select: {
+        id: true, code: true, appliesToEntity: true, mandatoryFlag: true, mandatoryFromStage: true, isActive: true,
+        applicableDepartment: true, applicableDesignation: true, applicableEmploymentType: true, uploadMode: true,
+      },
     }),
     prisma.platformDocument.findMany({
       where: { companyId, ownerEntityType, ownerEntityId: owner.ownerEntityId, deletedAt: null },
@@ -871,8 +882,14 @@ export async function completeness(
     }),
   ]);
   const codeById = new Map(types.map((t) => [t.id, t.code]));
+  // A type limited to certain departments / designations / employment types only counts for those people.
+  const profile = ownerEntityType === 'EMPLOYEE' ? await loadEmployeeJobProfile(owner.ownerEntityId) : null;
+  // For an employee, what has to be uploaded is the Joining Documents list (Masters); letters, payslips and
+  // other HR-filed types are not the employee's to provide.
+  const joining = ownerEntityType === 'EMPLOYEE' ? await activeJoiningCodes() : null;
   return computeCompleteness(
-    types,
+    // HR-only types (Form 16, F&F statement…) are filed by HR, so the employee is never "missing" them.
+    types.filter((t) => t.uploadMode !== 'HR_ONLY' && (!joining || joining.has(t.code)) && typeAppliesTo(t, profile)),
     docs
       .filter((d) => codeById.has(d.documentTypeId))
       .map((d) => ({ documentTypeCode: codeById.get(d.documentTypeId)!, verificationStatus: d.verificationStatus })),

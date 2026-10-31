@@ -13,6 +13,7 @@
 'use client';
 
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Button, ConfirmDialog, DataTable, FormModal, PageHeader, SectionCard, StatusBadge,
@@ -65,7 +66,7 @@ export default function PerformanceCyclesPage() {
   const [rows, setRows] = useState<Cycle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = usePersistedState('status', '');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialValues, setInitialValues] = useState<Record<string, string | number | boolean | undefined>>({});

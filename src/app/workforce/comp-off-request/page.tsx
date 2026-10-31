@@ -8,6 +8,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Icon from '@/components/layout/NavIcons';
@@ -64,7 +65,7 @@ function CompOffRequestInner() {
   const [showCreate, setShowCreate] = useState(false);
   const [formData, setFormData] = useState({ workedDate: '', requestedDate: '', reason: '' });
   const [submitting, setSubmitting] = useState(false);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = usePersistedState<Filter>('filter', 'all');
   const [rejectId, setRejectId] = useState<number | null>(null);
   // Scroll the row a notification linked to into view once per openId, the
   // same pattern DataTable's own highlightKey uses — this page predates

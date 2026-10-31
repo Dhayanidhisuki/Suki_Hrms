@@ -20,6 +20,8 @@ import { ReportShareBar } from '@/components/ui/ReportRanked';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -68,9 +70,9 @@ export default function FullAndFinalRegisterPage() {
   const [totals, setTotals] = useState<Totals>({ count: 0, totalPayable: 0, totalRecovery: 0, netPayable: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [status, setStatus] = useState('');
+  const [from, setFrom] = usePersistedState('from', '');
+  const [to, setTo] = usePersistedState('to', '');
+  const [status, setStatus] = usePersistedState('status', '');
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -238,6 +240,11 @@ export default function FullAndFinalRegisterPage() {
               placeholder="All statuses"
             />
           </div>
+        {(from !== '' || to !== '' || status !== '') && (
+        <div className="flex items-end">
+          <ResetFiltersButton count={[(from !== ''), (to !== ''), (status !== '')].filter(Boolean).length} onClick={() => { setFrom(''); setTo(''); setStatus(''); }} />
+        </div>
+        )}
         </div>
       </SectionCard>
 

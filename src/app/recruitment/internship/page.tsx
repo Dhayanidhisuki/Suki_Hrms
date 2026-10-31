@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Button, ConfirmDialog, DataTable, OverlayModal, PageHeader, SearchableSelect, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { empId } from '@/lib/employeeId';
@@ -79,7 +80,7 @@ export default function InternshipPage() {
   const tabs = useStatusTabs(records, getInternshipStatus, { statuses: STATUS_OPTIONS, tones: INTERNSHIP_TONES });
   const f = useTableFilters(tabs.filtered, INTERNSHIP_FILTERS);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [modalOpen, setModalOpen] = useState(false);
   const [statusEdit, setStatusEdit] = useState<{ id: number; status: string } | null>(null);
   const [statusRemarks, setStatusRemarks] = useState('');

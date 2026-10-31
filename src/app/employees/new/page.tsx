@@ -127,7 +127,7 @@ export default function NewEmployeePage() {
       fetchAllMaster('units'),
       fetchAllMaster('shift-masters'),
       fetchAllMaster('shift-rotation-plans'),
-      fetchEmployeeRefs(),
+      fetchEmployeeRefs(undefined, true),
       fetchAllMaster('sub-categories'),
     ]).then(([co, dept, subDept, desig, empType, cat, grade, level, unit, shiftM, shiftR, mgrs, subCat]) => {
       setCompanies(co);
@@ -157,6 +157,24 @@ export default function NewEmployeePage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((json: { nextCode?: string } | null) => {
         if (json?.nextCode) setValues((v) => ({ ...v, employeeCode: json.nextCode }));
+      })
+      .catch(() => {});
+
+    // Suggest the next Emp ID (Biometric): the highest existing E-number + 1, counting inactive
+    // employees too so an old ID is never reused. Only fills the box while it is still empty — an
+    // ID imported from the device, or one typed by hand, always wins.
+    fetch('/api/employees?limit=2000')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { data?: Array<{ oldEmployeeCode?: string | null }> } | null) => {
+        let max = 0;
+        for (const e of json?.data ?? []) {
+          const m = /^E(\d+)$/i.exec((e.oldEmployeeCode ?? '').trim());
+          if (m) max = Math.max(max, Number(m[1]));
+        }
+        if (max > 0) {
+          const next = 'E' + String(max + 1).padStart(3, '0');
+          setValues((v) => (v.oldEmployeeCode ? v : { ...v, oldEmployeeCode: next }));
+        }
       })
       .catch(() => {});
 

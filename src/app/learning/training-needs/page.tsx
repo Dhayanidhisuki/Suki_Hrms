@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Alert, Button, DataTable, FormModal, ConfirmDialog, KPICard, KPIGrid, PageHeader, StatusBadge, StatusPillTabs } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface TrainingNeed {
   id: number;
@@ -115,13 +117,13 @@ export default function TrainingNeedsPage() {
   const [records, setRecords] = useState<TrainingNeed[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const tabs = useStatusTabs<TrainingNeed>([], getNeedStatus, { statuses: NEED_STATUSES, hideCounts: true });
   const statusFilter = tabs.value.toUpperCase();
-  const [priorityFilter, setPriorityFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = usePersistedState('priorityFilter', '');
   const [sourceFilter, setSourceFilter] = useState('');
   const [programFilter, setProgramFilter] = useState('');
-  const [yearFilter, setYearFilter] = useState('');
+  const [yearFilter, setYearFilter] = usePersistedState('yearFilter', '');
   const [programs, setPrograms] = useState<{ value: string; label: string }[]>([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
@@ -312,6 +314,9 @@ export default function TrainingNeedsPage() {
             <div className="w-36">
               <SearchableSelect value={yearFilter} options={[{ value: '', label: 'All Years' }, ...YEAR_OPTIONS]} onChange={(v) => { setYearFilter(String(v)); setPage(1); }} placeholder="All Years" />
             </div>
+            {(search !== '' || priorityFilter !== '' || yearFilter !== '') && (
+              <ResetFiltersButton count={[(search !== ''), (priorityFilter !== ''), (yearFilter !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setPriorityFilter(''); setYearFilter(''); setPage(1); }} />
+            )}
           </>
         }
         emptyMessage={tabs.value ? `No ${tabs.value.replace(/_/g, ' ')} training needs.` : 'No training needs yet.'}

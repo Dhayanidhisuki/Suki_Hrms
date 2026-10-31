@@ -8,6 +8,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { DataTable, ConfirmDialog, FormModal, PageHeader, SectionCard, Alert, Button, StatusPillTabs, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 
@@ -231,8 +232,8 @@ export default function LeaveMastersPage() {
   const [records, setRecords] = useState<LeaveMaster[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<'' | 'active' | 'inactive'>('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [status, setStatus] = usePersistedState<'' | 'active' | 'inactive'>('status', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [fitsOnOnePage, setFitsOnOnePage] = useState<boolean | null>(null);

@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { downloadUrl } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface StatementRow {
   id: number;
@@ -31,7 +32,7 @@ const CURRENT_FY = (() => {
 
 export default function ComparisonStatementPage() {
   const toast = useToast();
-  const [fy, setFy] = useState(CURRENT_FY);
+  const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [rows, setRows] = useState<StatementRow[]>([]);
   const [loading, setLoading] = useState(false);
 

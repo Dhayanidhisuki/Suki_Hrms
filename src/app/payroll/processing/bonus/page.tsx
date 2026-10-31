@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface BonusRow {
   id: number;
@@ -309,7 +310,7 @@ function ApplyModal({
 export default function BonusPage() {
   const toast = useToast();
   const [acYear, setAcYear] = useState(defaultAcYear);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [records, setRecords] = useState<BonusRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

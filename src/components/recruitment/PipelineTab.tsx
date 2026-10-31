@@ -12,6 +12,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2, Eye, PauseCircle, XCircle } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
   type StageGroupKey,
 } from './pipelineSteps';
 import { useStageActions, type StatusOption } from './useStageActions';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface OrgOption { id: number; name: string; code: string; }
 
@@ -65,7 +67,7 @@ export default function PipelineTab() {
   const toast = useToast();
   const [records, setRecords] = useState<CandidateRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
@@ -78,11 +80,11 @@ export default function PipelineTab() {
   const [channels, setChannels] = useState<{ id: number; channelName: string }[]>([]);
 
   const [stage, setStage] = useState<StageFilter>('all');
-  const [filterDept, setFilterDept] = useState('');
-  const [filterDesig, setFilterDesig] = useState('');
-  const [filterPosting, setFilterPosting] = useState('');
-  const [filterSource, setFilterSource] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
+  const [filterDept, setFilterDept] = usePersistedState('filterDept', '');
+  const [filterDesig, setFilterDesig] = usePersistedState('filterDesig', '');
+  const [filterPosting, setFilterPosting] = usePersistedState('filterPosting', '');
+  const [filterSource, setFilterSource] = usePersistedState('filterSource', '');
+  const [filterStatus, setFilterStatus] = usePersistedState('filterStatus', '');
 
   const loadCounts = useCallback(() => {
     fetch('/api/recruitment/dashboard-stats')
@@ -349,14 +351,7 @@ export default function PipelineTab() {
               />
             </div>
             {anyFilter && (
-              <button
-                type="button"
-                onClick={() => { setFilterDept(''); setFilterDesig(''); setFilterPosting(''); setFilterSource(''); setFilterStatus(''); setPage(1); }}
-                className="rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-              >
-                Clear
-              </button>
+              <ResetFiltersButton count={[!!filterDept, !!filterDesig, !!filterPosting, !!filterSource, !!filterStatus].filter(Boolean).length} onClick={() => { setFilterDept(''); setFilterDesig(''); setFilterPosting(''); setFilterSource(''); setFilterStatus(''); setPage(1); }} />
             )}
           </>
         }

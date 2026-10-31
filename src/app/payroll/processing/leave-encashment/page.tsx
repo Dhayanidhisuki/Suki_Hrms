@@ -17,6 +17,7 @@ import { fetchEmployeeRefs, type EmployeeRef } from '@/lib/employee-form-fields'
 import { inr } from '@/lib/payrollSummaryTypes';
 import { formatDate } from '@/lib/format-date';
 import { EMP_ID_LABEL, empId } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface CalcResult {
   employeeId: number;
@@ -63,7 +64,7 @@ export default function LeaveEncashmentProcessingPage() {
   const [calc, setCalc] = useState<CalcResult | null>(null);
   const [calcLoading, setCalcLoading] = useState(false);
 
-  const [statusTab, setStatusTab] = useState('open');
+  const [statusTab, setStatusTab] = usePersistedState('statusTab', 'open');
   const [rows, setRows] = useState<EncashRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [approveTarget, setApproveTarget] = useState<EncashRequest | null>(null);

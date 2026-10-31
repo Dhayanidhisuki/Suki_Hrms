@@ -1887,170 +1887,6 @@ function EmployeeTrainingTab({ employeeId }: { employeeId: string }) {
   );
 }
 
-/**
- * Reveals the real PAN/Aadhaar values for the KYC tab (numbers only).
- * File scans live on the Documents tab (PlatformDocument) — this panel
- * may still list legacy EmployeeDocument rows as read-only.
- */
-
-interface EmployeeDoc {
-  id: number;
-  docType: string;
-  docNumber: string | null;
-  fileName: string | null;
-  filePath: string | null;
-  issuedDate: string | null;
-  expiryDate: string | null;
-  isExpired?: boolean;
-}
-
-const DOC_TYPE_LABELS: Record<string, string> = {
-  aadhaar: 'Aadhaar',
-  pan: 'PAN',
-  passport: 'Passport',
-  driving_license: 'Driving Licence',
-  kpi: 'KPI',
-  jd: 'Job Description',
-  signature: 'Signature',
-  government: 'Government Document',
-  other: 'Other',
-};
-
-function KycRevealPanel({ employeeId }: { employeeId: string }) {
-  const [docs, setDocs] = useState<EmployeeDoc[]>([]);
-  const [docsLoading, setDocsLoading] = useState(true);
-  const [docsError, setDocsError] = useState<string | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<EmployeeDoc | null>(null);
-
-  const fetchDocs = useCallback(async () => {
-    setDocsLoading(true);
-    setDocsError(null);
-    try {
-      const res = await fetch(`/api/employees/${employeeId}/documents`);
-      const json = (await res.json()) as { data: EmployeeDoc[] };
-      setDocs(json.data ?? []);
-    } catch (err) {
-      setDocsError(err instanceof Error ? err.message : 'Failed to load documents');
-    } finally {
-      setDocsLoading(false);
-    }
-  }, [employeeId]);
-
-  useEffect(() => {
-    fetchDocs();
-  }, [fetchDocs]);
-
-  return (
-    <SectionCard
-      title="Legacy file list"
-      icon={<SectionIcon.Shield />}
-      action={
-        <Link href="?tab=documents" className="text-sm font-medium" style={{ color: 'var(--primary)' }}>
-          Open Documents tab
-        </Link>
-      }
-    >
-      <div className="space-y-5">
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Upload identity scans (Aadhaar, PAN, passport) on the Documents tab. This list is older files only, if any remain.
-        </p>
-        <div className="space-y-3">
-          <h4 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-            Older files (read-only)
-          </h4>
-          {docsLoading ? (
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading documents...</p>
-          ) : docsError ? (
-            <div className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
-              {docsError}
-            </div>
-          ) : docs.length === 0 ? (
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No older files on this tab. Use Documents for new uploads.</p>
-          ) : (
-            <div className="divide-y rounded-lg border" style={{ borderColor: 'var(--border-main)' }}>
-              {docs.map((d) => (
-                <div key={d.id} className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {DOC_TYPE_LABELS[d.docType] ?? d.docType}
-                      </span>
-                      {d.isExpired && (
-                        <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
-                          Expired
-                        </span>
-                      )}
-                    </div>
-                    <div className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {d.fileName ?? '—'}
-                      {d.docNumber ? ` · ${d.docNumber}` : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {d.filePath && (
-                      <button
-                        onClick={() => setPreviewDoc(d)}
-                        className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
-                        style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-                      >
-                        View
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {previewDoc && previewDoc.filePath && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
-          onClick={() => setPreviewDoc(null)}
-        >
-          <div
-            className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl shadow-2xl"
-            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-main)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: 'var(--border-main)' }}>
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {previewDoc.fileName ?? DOC_TYPE_LABELS[previewDoc.docType] ?? 'Document'}
-              </h3>
-              <button
-                onClick={() => setPreviewDoc(null)}
-                className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-80"
-                style={{ borderColor: 'var(--border-main)', color: 'var(--text-primary)' }}
-              >
-                Close
-              </button>
-            </div>
-            <div className="flex-1 overflow-auto p-2">
-              {previewDoc.filePath.toLowerCase().endsWith('.pdf') ? (
-                <iframe
-                  src={previewDoc.filePath}
-                  title={previewDoc.fileName ?? 'Document'}
-                  className="h-[70vh] w-full rounded-lg"
-                  style={{ border: '1px solid var(--border-main)' }}
-                />
-              ) : (
-                <img
-                  src={previewDoc.filePath}
-                  alt={previewDoc.fileName ?? 'Document'}
-                  className="mx-auto max-h-[70vh] max-w-full rounded-lg"
-                  style={{ border: '1px solid var(--border-main)' }}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </SectionCard>
-  );
-}
-
 // ─── Lifecycle (BRD 01 §8) ───────────────────────────────────────────────────
 
 interface LifecycleInfo {
@@ -2498,7 +2334,7 @@ export default function EmployeeProfilePage() {
       fetchAllMaster('units'),
       fetchAllMaster('shift-masters'),
       fetchAllMaster('shift-rotation-plans'),
-      fetchEmployeeRefs(Number(employeeId)),
+      fetchEmployeeRefs(Number(employeeId), true),
       fetchAllMaster('asset-masters'),
       fetchAllMaster('sub-categories'),
       fetchAllMaster('projects'),
@@ -3012,7 +2848,6 @@ export default function EmployeeProfilePage() {
             fields={buildKycFields()}
             onDirtyChange={setActiveTabDirty}
           />
-          <KycRevealPanel employeeId={employeeId} />
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Identity file scans (Aadhaar, PAN, passport) should be uploaded on the Documents tab. This tab keeps the numbers on file.
           </p>

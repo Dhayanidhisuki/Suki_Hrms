@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useToast, StatusFilterTabs } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import FormModal from '@/components/ui/FormModal';
@@ -11,6 +12,7 @@ import GatePassFormModal from './GatePassFormModal';
 import VisitorRequestModal from './VisitorRequestModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { ReportChartCard, ReportLineChart, ReportDonutChart } from '@/components/ui/ReportCharts';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Pass {
   id: number;
@@ -72,8 +74,8 @@ interface GatePassListProps {
 
 const PAGE_SIZE = 15;
 
-// Pass lifecycle. COMPLETED / EXPIRED exist in the schema but nothing writes them, so they get no tab.
-const PASS_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'REJECTED', 'CANCELLED'];
+// Pass lifecycle. COMPLETED exists in the schema but nothing writes it, so it gets no tab. EXPIRED is written by the visitor expiry scan (visitorOverdue.ts).
+const PASS_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED', 'APPROVED', 'CHECKED_IN', 'CHECKED_OUT', 'REJECTED', 'CANCELLED', 'EXPIRED'];
 const PASS_TAB_TONES = { pending_approval: 'warning', approved: 'default', checked_in: 'success', checked_out: 'neutral', returned: 'warning' } as const;
 const getPassStatus = (p: Pass) => p.status;
 
@@ -127,12 +129,12 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
   const [passes, setPasses] = useState<Pass[]>([]);
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
-  const [search, setSearch] = useState('');
-  const [passType, setPassType] = useState('');
-  const [personToMeetId, setPersonToMeetId] = useState('');
-  const [gateFilter, setGateFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [passType, setPassType] = usePersistedState('passType', '');
+  const [personToMeetId, setPersonToMeetId] = usePersistedState('personToMeetId', '');
+  const [gateFilter, setGateFilter] = usePersistedState('gateFilter', '');
+  const [dateFrom, setDateFrom] = usePersistedState('dateFrom', '');
+  const [dateTo, setDateTo] = usePersistedState('dateTo', '');
   const [employees, setEmployees] = useState<{ label: string; value: string }[]>([]);
 
   // Server-paged, so no per-status counts; the selected tab is sent to the API as `status`.
@@ -328,6 +330,13 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
       toast.error(err.error ?? 'Action failed');
       return;
     }
+    if (action === 'approve') {
+      const done = await res.json().catch(() => null);
+      const mail = done?.mailStatus as string | undefined;
+      if (mail === 'not_configured') toast.warning('Pass approved, but no email was sent: the mail server is not set up (Admin → Email Configuration).');
+      else if (mail === 'failed') toast.warning('Pass approved, but the email to the visitor could not be sent.');
+      else if (mail === 'no_email') toast.warning('Pass approved. The visitor has no email address, so no pass was mailed.');
+    }
     fetchPasses();
   };
 
@@ -477,6 +486,9 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
               style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
               title="To date"
             />
+            {(search !== '' || passType !== '' || personToMeetId !== '' || gateFilter !== '' || dateFrom !== '' || dateTo !== '') && (
+              <ResetFiltersButton count={[(search !== ''), (passType !== ''), (personToMeetId !== ''), (gateFilter !== ''), (dateFrom !== ''), (dateTo !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setPassType(''); setPersonToMeetId(''); setGateFilter(''); setDateFrom(''); setDateTo(''); }} />
+            )}
           </>
         }
         onPageChange={(p) => setPagination((pg) => ({ ...pg, page: p }))}

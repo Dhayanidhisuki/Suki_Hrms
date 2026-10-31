@@ -10,12 +10,14 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 import type { EmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { useApprovalFilters } from '@/components/approvals/useApprovalFilters';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 const MODULES = [
   { value: 'leave', label: 'Leave' },
@@ -83,10 +85,10 @@ export default function ApprovalHistoryPage() {
   const [loading, setLoading] = useState(true);
   const toast = useToast();
 
-  const [modules, setModules] = useState<string[]>([]);
-  const [status, setStatus] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [modules, setModules] = usePersistedState<string[]>('modules', []);
+  const [status, setStatus] = usePersistedState('status', '');
+  const [from, setFrom] = usePersistedState('from', '');
+  const [to, setTo] = usePersistedState('to', '');
   const f = useApprovalFilters(rows, historyOrg);
 
   const fetchData = useCallback(async () => {
@@ -241,14 +243,7 @@ export default function ApprovalHistoryPage() {
           />
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-full"
-            onClick={() => { setModules([]); setStatus(''); setFrom(''); setTo(''); }}
-          >
-            Clear filters
-          </Button>
+          <ResetFiltersButton count={[(modules.length > 0), (status !== ''), (from !== ''), (to !== '')].filter(Boolean).length} onClick={() => { setModules([]); setStatus(''); setFrom(''); setTo(''); }} />
         </div>
 
         {!loading && rows.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2">{f.controls}</div>}

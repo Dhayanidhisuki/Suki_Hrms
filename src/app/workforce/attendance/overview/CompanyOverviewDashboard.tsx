@@ -27,6 +27,7 @@
  * the company endpoint do, so all three panels can never drift apart.
  */
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { AnimatedCountUp } from '@/components/ui/AnimatedCountUp';
@@ -349,10 +350,10 @@ export default function CompanyOverviewDashboard({
   const [shifts, setShifts] = useState<Map<number, ShiftLite>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [range, setRange] = useState<6 | 12>(12);
-  const [query, setQuery] = useState('');
-  const [dept, setDept] = useState('');
-  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'name', dir: 'asc' });
+  const [range, setRange] = usePersistedState<6 | 12>('range', 12);
+  const [query, setQuery] = usePersistedState('query', '');
+  const [dept, setDept] = usePersistedState('dept', '');
+  const [sort, setSort] = usePersistedState<{ key: SortKey; dir: 'asc' | 'desc' }>('sort', { key: 'name', dir: 'asc' });
   const [page, setPage] = useState(1);
 
   useEffect(() => {

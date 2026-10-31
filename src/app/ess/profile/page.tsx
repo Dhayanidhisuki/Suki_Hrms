@@ -1,16 +1,24 @@
 /**
- * Employee Self Service — Profile. View own basic/personal/bank/KYC (masked,
- * view-only) and self-edit address/contact + emergency contacts (applies
- * immediately, no HR approval).
+ * Employee Self Service — Profile. Tabbed. When HR has turned self-editing on
+ * (Company.essSelfEditEnabled) the employee edits personal, bank, ID/KYC,
+ * education, experience, family and skills here and each save lands in
+ * Employee Master at once; otherwise those tabs are read-only. Address/contact,
+ * emergency contacts and the photo stay self-editable regardless (older flow).
  */
 
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, statusTone, useToast } from '@/components/ui';
+import { Alert, Button, Checkbox, ConfirmDialog, PageHeader, SearchableSelect, SectionCard, Spinner, StatusBadge, Tabs, statusTone, useToast, type TabDef } from '@/components/ui';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
+import { FormSection, RecordsSection, essSend, type FieldSpec } from '@/components/ess/SelfEditForm';
+import ProfileDocumentsPanel from '@/components/ess/ProfileDocumentsPanel';
+import { AADHAAR_RE, IFSC_RE, PAN_RE } from '@/lib/essSelfEditFields';
 import { STATE_OPTIONS, districtOptions, districtsOf } from '@/lib/indiaRegions';
+import {
+  AssetsTab, BenefitsTab, EmergencyExtras, JobEmploymentTab, KraTab, MoreGate, PersonalHrFlags, ProjectsTab, SalaryTab, TrainingTab, useMoreProfile,
+} from '@/components/ess/ProfileReadOnlyTabs';
 import { empId, EMP_ID_LABEL, REFERENCE_ID_LABEL } from '@/lib/employeeId';
 
 interface ContactDetails {
@@ -77,6 +85,138 @@ const EMPTY_CONTACT: ContactDetails = {
 
 const EMPTY_EMERGENCY = { contactName: '', relationship: '', mobile: '', isPrimary: false };
 
+/** What GET /api/ess/my-profile returns (sections edited through the new tabs). */
+interface ExtraProfile {
+  selfEditEnabled: boolean;
+  names: Record<string, unknown>;
+  personal: Record<string, unknown> | null;
+  bank: Record<string, unknown> | null;
+  kyc: Record<string, unknown>;
+  passport: Record<string, unknown> | null;
+  education: Record<string, unknown>[];
+  experience: Record<string, unknown>[];
+  dependents: Record<string, unknown>[];
+  skills: Record<string, unknown>[];
+}
+
+type TabKey =
+  | 'overview' | 'job' | 'personal' | 'contact' | 'bank' | 'kyc' | 'education' | 'experience' | 'family' | 'skills' | 'emergency' | 'documents'
+  | 'salary' | 'benefits' | 'assets' | 'projects' | 'training' | 'kra';
+
+const TABS: TabDef<TabKey>[] = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'job', label: 'Job & Employment' },
+  { key: 'personal', label: 'Personal' },
+  { key: 'contact', label: 'Contact & Address' },
+  { key: 'bank', label: 'Bank' },
+  { key: 'kyc', label: 'ID & KYC' },
+  { key: 'education', label: 'Education' },
+  { key: 'experience', label: 'Experience' },
+  { key: 'family', label: 'Family' },
+  { key: 'skills', label: 'Skills' },
+  { key: 'emergency', label: 'Emergency' },
+  { key: 'documents', label: 'Documents' },
+  { key: 'salary', label: 'Salary' },
+  { key: 'benefits', label: 'Benefits' },
+  { key: 'assets', label: 'Assets' },
+  { key: 'projects', label: 'Projects' },
+  { key: 'training', label: 'Training' },
+  { key: 'kra', label: 'KPI / KRA' },
+];
+const EXTRA_TABS: TabKey[] = ['personal', 'bank', 'kyc', 'education', 'experience', 'family', 'skills'];
+// Tabs (and tab sections) fed by GET /api/ess/my-profile/more, loaded on first use.
+const MORE_TABS: TabKey[] = ['job', 'personal', 'emergency', 'salary', 'benefits', 'assets', 'projects', 'training', 'kra'];
+
+const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+const dateStr = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '');
+
+const PERSONAL_FIELDS: FieldSpec[] = [
+  { name: 'firstName', label: 'First Name', required: true, maxLength: 100 },
+  { name: 'middleName', label: 'Middle Name', maxLength: 100 },
+  { name: 'lastName', label: 'Last Name', required: true, maxLength: 100 },
+  { name: 'fatherName', label: "Father's Name", maxLength: 100 },
+  { name: 'dateOfBirth', label: 'Date of Birth', type: 'date' },
+  { name: 'gender', label: 'Gender', type: 'select', options: ['Male', 'Female', 'Other'] },
+  { name: 'bloodGroup', label: 'Blood Group', type: 'select', options: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] },
+  { name: 'maritalStatus', label: 'Marital Status', type: 'select', options: ['Single', 'Married', 'Divorced', 'Widowed'] },
+  { name: 'marriageDate', label: 'Marriage Date', type: 'date' },
+  { name: 'numberOfChildren', label: 'Children', type: 'number', validate: (v) => (/^\d+$/.test(v) ? null : 'Enter a whole number') },
+  { name: 'nationality', label: 'Nationality', maxLength: 50 },
+  { name: 'religion', label: 'Religion', maxLength: 50 },
+  { name: 'category', label: 'Category', maxLength: 50 },
+  { name: 'personalEmail', label: 'Personal Email', type: 'email', maxLength: 100 },
+  { name: 'heightCm', label: 'Height (cm)', type: 'number', validate: (v) => (+v > 0 && +v <= 300 ? null : 'Enter a height up to 300') },
+  { name: 'weightKg', label: 'Weight (kg)', type: 'number', validate: (v) => (+v > 0 && +v <= 500 ? null : 'Enter a weight up to 500') },
+  { name: 'shirtSize', label: 'Shirt Size', maxLength: 10 },
+  { name: 'pantSize', label: 'Pant Size', maxLength: 10 },
+  { name: 'shoeSize', label: 'Shoe Size', maxLength: 10 },
+  { name: 'physicallyChallenged', label: 'Physically challenged', type: 'checkbox' },
+  { name: 'physicallyChallengedCategory', label: 'Physically Challenged Category', maxLength: 50 },
+  { name: 'internationalWorker', label: 'International worker', type: 'checkbox' },
+];
+
+const BANK_FIELDS: FieldSpec[] = [
+  { name: 'bankName', label: 'Bank Name', maxLength: 100 },
+  { name: 'branchName', label: 'Branch', maxLength: 100 },
+  { name: 'accountNumber', label: 'Account Number', maskedFrom: 'accountNumberMasked', maxLength: 30, validate: (v) => (/^[0-9A-Za-z]{6,30}$/.test(v) ? null : 'Enter a valid account number') },
+  { name: 'ifscCode', label: 'IFSC', upper: true, maxLength: 11, validate: (v) => (IFSC_RE.test(v) ? null : 'Invalid IFSC (e.g. SBIN0001234)') },
+  { name: 'accountType', label: 'Account Type', type: 'select', options: ['savings', 'current', 'salary'] },
+];
+
+const KYC_FIELDS: FieldSpec[] = [
+  { name: 'panNumber', label: 'PAN', maskedFrom: 'panNumberMasked', upper: true, maxLength: 10, validate: (v) => (PAN_RE.test(v) ? null : 'Invalid PAN (e.g. ABCDE1234F)') },
+  { name: 'aadhaarNumber', label: 'Aadhaar', maskedFrom: 'aadhaarNumberMasked', maxLength: 12, validate: (v) => (AADHAAR_RE.test(v) ? null : 'Aadhaar must be 12 digits') },
+  { name: 'uanNumber', label: 'UAN', maxLength: 20 },
+  { name: 'pfNumber', label: 'PF Number', maxLength: 30 },
+  { name: 'esiNumber', label: 'ESI Number', maxLength: 20 },
+  { name: 'drivingLicenceNumber', label: 'Driving Licence No.', maxLength: 30 },
+  { name: 'drivingLicenceExpiry', label: 'Driving Licence Expiry', type: 'date' },
+  { name: 'electionCardNumber', label: 'Election Card No.', maxLength: 30 },
+  { name: 'rationCardNumber', label: 'Ration Card No.', maxLength: 30 },
+];
+
+const PASSPORT_FIELDS: FieldSpec[] = [
+  { name: 'passportNumber', label: 'Passport Number', maxLength: 30 },
+  { name: 'placeOfIssue', label: 'Place of Issue', maxLength: 100 },
+  { name: 'countryOfIssue', label: 'Country of Issue', maxLength: 50 },
+  { name: 'issueDate', label: 'Issue Date', type: 'date' },
+  { name: 'expiryDate', label: 'Expiry Date', type: 'date' },
+];
+
+const EDUCATION_FIELDS: FieldSpec[] = [
+  { name: 'qualification', label: 'Qualification', required: true, maxLength: 100 },
+  { name: 'institution', label: 'Institution', maxLength: 200 },
+  { name: 'university', label: 'University / Board', maxLength: 200 },
+  { name: 'yearOfPassing', label: 'Year of Passing', type: 'number', validate: (v) => (/^\d{4}$/.test(v) && +v >= 1900 && +v <= 2100 ? null : 'Enter a 4-digit year') },
+  { name: 'percentage', label: 'Percentage', type: 'number', validate: (v) => (+v >= 0 && +v <= 100 ? null : 'Must be 0-100') },
+];
+
+const EXPERIENCE_FIELDS: FieldSpec[] = [
+  { name: 'companyName', label: 'Company', required: true, maxLength: 100 },
+  { name: 'designation', label: 'Designation', required: true, maxLength: 100 },
+  { name: 'fromDate', label: 'From', type: 'date', required: true },
+  { name: 'toDate', label: 'To', type: 'date' },
+  { name: 'reasonForLeaving', label: 'Reason for Leaving', maxLength: 500 },
+  { name: 'lastDrawnSalary', label: 'Last Drawn Salary', type: 'number', validate: (v) => (+v >= 0 ? null : 'Cannot be negative') },
+];
+
+const DEPENDENT_FIELDS: FieldSpec[] = [
+  { name: 'name', label: 'Name', required: true, maxLength: 100 },
+  { name: 'relationship', label: 'Relationship', required: true, maxLength: 50 },
+  { name: 'dateOfBirth', label: 'Date of Birth', type: 'date' },
+  { name: 'isDependent', label: 'Financially dependent', type: 'checkbox' },
+];
+
+const SKILL_FIELDS: FieldSpec[] = [
+  { name: 'skillName', label: 'Skill', required: true, maxLength: 100 },
+  { name: 'skillCategory', label: 'Category', maxLength: 100 },
+  { name: 'proficiencyLevel', label: 'Proficiency', type: 'select', options: ['Beginner', 'Intermediate', 'Advanced', 'Expert'] },
+  { name: 'certified', label: 'Certified', type: 'checkbox' },
+  { name: 'certificateNumber', label: 'Certificate No.', maxLength: 50 },
+  { name: 'certifiedDate', label: 'Certified On', type: 'date' },
+  { name: 'expiryDate', label: 'Certificate Expiry', type: 'date' },
+];
+
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <div>
@@ -96,6 +236,28 @@ export default function EssProfilePage() {
   const [saving, setSaving] = useState(false);
   const [deleteContact, setDeleteContact] = useState<EmergencyContact | null>(null);
   const toast = useToast();
+
+  const [tab, setTab] = useState<TabKey>('overview');
+  const [extra, setExtra] = useState<ExtraProfile | null>(null);
+  // Bumped after each save so FormSections re-seed from the reloaded data.
+  const [version, setVersion] = useState(0);
+  const selfEdit = extra?.selfEditEnabled === true;
+  const more = useMoreProfile(MORE_TABS.includes(tab));
+
+  const refreshExtra = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ess/my-profile');
+      setExtra(res.ok ? ((await res.json()) as ExtraProfile) : null);
+      setVersion((v) => v + 1);
+    } catch {
+      setExtra(null);
+    }
+  }, []);
+
+  async function saveSection(section: 'personal' | 'bank' | 'kyc' | 'passport', payload: Record<string, unknown>) {
+    await essSend(`/api/ess/my-profile/${section}`, 'PUT', payload);
+    await refreshExtra();
+  }
 
   const [contactForm, setContactForm] = useState<ContactDetails>(EMPTY_CONTACT);
   const [newContact, setNewContact] = useState(EMPTY_EMERGENCY);
@@ -118,6 +280,7 @@ export default function EssProfilePage() {
       const json: Profile = await res.json();
       setProfile(json);
       setContactForm(json.contactDetails ?? EMPTY_CONTACT);
+      await refreshExtra();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load profile';
       setLoadError(message);
@@ -125,7 +288,7 @@ export default function EssProfilePage() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, refreshExtra]);
 
   useEffect(() => {
     // Initial load — the loader flips `loading` itself, which is the point.
@@ -262,72 +425,170 @@ export default function EssProfilePage() {
             </div>
           </SectionCard>
 
-          <SectionCard title="Basic Details">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Field label={EMP_ID_LABEL} value={empId(profile)} />
-              <Field label={REFERENCE_ID_LABEL} value={profile.employeeCode} />
-              <Field label="Name" value={[profile.firstName, profile.lastName].filter(Boolean).join(' ')} />
-              <Field label="Father's Name" value={profile.fatherName} />
-              <Field label="Status" value={profile.status} />
-              <Field label="Company" value={profile.companyName} />
-              <Field label="Department" value={profile.department} />
-              <Field label="Designation" value={profile.designation} />
-              <Field label="Join Date" value={profile.joinDate ? new Date(profile.joinDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : null} />
-            </div>
-          </SectionCard>
+          <Alert tone="info">
+            Changes you save here update your Employee Master record immediately.
+          </Alert>
+          {!selfEdit && (
+            <Alert tone="warning">
+              Profile editing is turned off by HR. Your details below are read-only
+              (address, contact and emergency contacts can still be updated).
+            </Alert>
+          )}
 
-          <SectionCard title="Bank &amp; Statutory" description="View only — contact HR to change these.">
-            {!profile.bank && !profile.pan && !profile.aadhaar ? (
-              // All five fields rendering as "—" reads like a failed load. Say
-              // plainly that nothing is on record, and who can add it.
-              <Alert tone="info">
-                No bank or statutory details are on record for you yet. Contact HR to have them added — they cannot be entered from Self Service.
-              </Alert>
-            ) : (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Field label="Bank Name" value={profile.bank?.bankName} />
-              <Field label="Account Number" value={profile.bank?.accountNumber} />
-              <Field label="IFSC" value={profile.bank?.ifscCode} />
-              <Field label="PAN" value={profile.pan} />
-              <Field label="Aadhaar" value={profile.aadhaar} />
-            </div>
-            )}
-          </SectionCard>
+          <Tabs tabs={TABS} active={tab} onChange={setTab} />
 
-          <SectionCard title="Personal Details" description="View only — contact HR to change these.">
-            {(() => {
-              const pd = profile.personalDetails;
-              const date = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : null);
-              const yn = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : null);
-              const str = (v: unknown) => (v != null && String(v).trim() !== '' ? String(v) : null);
-              const rows: [string, string | null][] = [
-                ['Date of Birth', date(pd?.dateOfBirth)],
-                ['Gender', str(pd?.gender)],
-                ['Blood Group', str(pd?.bloodGroup)],
-                ['Marital Status', str(pd?.maritalStatus)],
-                ['Marriage Date', date(pd?.marriageDate)],
-                ['Children', pd?.numberOfChildren != null ? String(pd.numberOfChildren) : null],
-                ['Nationality', str(pd?.nationality)],
-                ['Religion', str(pd?.religion)],
-                ['Category', str(pd?.category)],
-                ['Physically Challenged', yn(pd?.physicallyChallenged)],
-                ['International Worker', yn(pd?.internationalWorker)],
-              ];
-              const anyValue = rows.some(([, v]) => v !== null);
-              return !anyValue ? (
-                <Alert tone="info">
-                  No personal details are on record for you yet. Contact HR to have them added — they cannot be entered from Self Service.
-                </Alert>
-              ) : (
+          {tab === 'overview' && (
+            <>
+            <SectionCard title="Basic Details">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <Field label={EMP_ID_LABEL} value={empId(profile)} />
+                <Field label={REFERENCE_ID_LABEL} value={profile.employeeCode} />
+                <Field label="Name" value={[profile.firstName, profile.lastName].filter(Boolean).join(' ')} />
+                <Field label="Father's Name" value={profile.fatherName} />
+                <Field label="Status" value={profile.status} />
+                <Field label="Company" value={profile.companyName} />
+                <Field label="Department" value={profile.department} />
+                <Field label="Designation" value={profile.designation} />
+                <Field label="Join Date" value={profile.joinDate ? new Date(profile.joinDate).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : null} />
+              </div>
+            </SectionCard>
+            </>
+          )}
+
+          {tab === 'job' && <MoreGate state={more}>{(d) => <JobEmploymentTab job={d.job} />}</MoreGate>}
+          {tab === 'salary' && <MoreGate state={more}>{(d) => <SalaryTab salary={d.salary} />}</MoreGate>}
+          {tab === 'benefits' && <MoreGate state={more}>{(d) => <BenefitsTab benefits={d.benefits} />}</MoreGate>}
+          {tab === 'assets' && <MoreGate state={more}>{(d) => <AssetsTab assets={d.assets} />}</MoreGate>}
+          {tab === 'projects' && <MoreGate state={more}>{(d) => <ProjectsTab projects={d.projects} />}</MoreGate>}
+          {tab === 'training' && <MoreGate state={more}>{(d) => <TrainingTab training={d.training} />}</MoreGate>}
+          {tab === 'kra' && <MoreGate state={more}>{(d) => <KraTab sets={d.kra} />}</MoreGate>}
+
+          {tab === 'personal' && extra && (
+            <>
+              <FormSection
+                key={`personal-${version}`}
+                title="Personal Details"
+                description="Name, date of birth and other personal information."
+                fields={PERSONAL_FIELDS}
+                data={{ ...extra.names, ...(extra.personal ?? {}) }}
+                editable={selfEdit}
+                onSave={(payload) => saveSection('personal', payload)}
+              />
+              <PersonalHrFlags state={more} />
+            </>
+          )}
+
+          {tab === 'bank' && extra && (
+            <FormSection
+              key={`bank-${version}`}
+              title="Bank Account"
+              description="Where your salary is paid."
+              fields={BANK_FIELDS}
+              data={extra.bank}
+              editable={selfEdit}
+              editNote="Bank changes take effect now and are flagged for HR to review. Double-check the account number and IFSC."
+              onSave={(payload) => saveSection('bank', payload)}
+            />
+          )}
+
+          {tab === 'kyc' && extra && (
+            <>
+              <FormSection
+                key={`kyc-${version}`}
+                title="ID & Statutory Numbers"
+                description="PAN, Aadhaar, UAN and other IDs. Stored encrypted and shown masked."
+                fields={KYC_FIELDS}
+                data={extra.kyc}
+                editable={selfEdit}
+                editNote="Changing an ID resets its verification — HR will verify it again."
+                onSave={(payload) => saveSection('kyc', payload)}
+              />
+              <FormSection
+                key={`passport-${version}`}
+                title="Passport"
+                fields={PASSPORT_FIELDS}
+                data={extra.passport}
+                editable={selfEdit}
+                onSave={(payload) => saveSection('passport', payload)}
+              />
+              <SectionCard title="Verification Status" description="Set by HR once your documents are checked.">
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  {rows.map(([label, value]) => (
-                    <Field key={label} label={label} value={value} />
-                  ))}
+                  <Field label="KYC Verification Status" value={str(extra.kyc.verificationStatus)} />
+                  <Field label="Passport Verification Status" value={str(extra.passport?.verificationStatus)} />
                 </div>
-              );
-            })()}
-          </SectionCard>
+              </SectionCard>
+            </>
+          )}
 
+          {tab === 'education' && extra && (
+            <RecordsSection
+              kind="education" title="Education" singular="Qualification"
+              fields={EDUCATION_FIELDS} rows={extra.education} editable={selfEdit}
+              columns={[
+                { label: 'Qualification', render: (r) => str(r.qualification) },
+                { label: 'Institution', render: (r) => str(r.institution) },
+                { label: 'University', render: (r) => str(r.university) },
+                { label: 'Year', render: (r) => str(r.yearOfPassing) },
+                { label: '%', render: (r) => str(r.percentage) },
+              ]}
+              labelOf={(r) => str(r.qualification)} onChanged={refreshExtra}
+            />
+          )}
+
+          {tab === 'experience' && extra && (
+            <RecordsSection
+              kind="experience" title="Work Experience" singular="Experience"
+              fields={EXPERIENCE_FIELDS} rows={extra.experience} editable={selfEdit}
+              columns={[
+                { label: 'Company', render: (r) => str(r.companyName) },
+                { label: 'Designation', render: (r) => str(r.designation) },
+                { label: 'From', render: (r) => dateStr(r.fromDate) },
+                { label: 'To', render: (r) => dateStr(r.toDate) },
+                { label: 'Reason for leaving', render: (r) => str(r.reasonForLeaving) },
+              ]}
+              labelOf={(r) => str(r.companyName)} onChanged={refreshExtra}
+            />
+          )}
+
+          {tab === 'family' && extra && (
+            <RecordsSection
+              kind="dependents" title="Family & Dependents" singular="Family member"
+              fields={DEPENDENT_FIELDS} rows={extra.dependents} editable={selfEdit}
+              columns={[
+                { label: 'Name', render: (r) => str(r.name) },
+                { label: 'Relationship', render: (r) => str(r.relationship) },
+                { label: 'Date of birth', render: (r) => dateStr(r.dateOfBirth) },
+                { label: 'Dependent', render: (r) => (r.isDependent ? 'Yes' : 'No') },
+              ]}
+              labelOf={(r) => str(r.name)} onChanged={refreshExtra}
+            />
+          )}
+
+          {tab === 'skills' && extra && (
+            <RecordsSection
+              kind="skills" title="Skills" singular="Skill"
+              fields={SKILL_FIELDS} rows={extra.skills} editable={selfEdit}
+              columns={[
+                { label: 'Skill', render: (r) => str(r.skillName) },
+                { label: 'Category', render: (r) => str(r.skillCategory) },
+                { label: 'Level', render: (r) => str(r.proficiencyLevel) },
+                { label: 'Certified', render: (r) => (r.certified ? 'Yes' : 'No') },
+                { label: 'Expiry', render: (r) => dateStr(r.expiryDate) },
+                { label: 'Level %', render: (r) => str(r.levelPercentage) },
+                { label: 'Evaluated By', render: (r) => str(r.evaluatedBy) },
+                { label: 'Remarks', render: (r) => str(r.remarks) },
+              ]}
+              labelOf={(r) => str(r.skillName)} onChanged={refreshExtra}
+            />
+          )}
+
+          {tab === 'documents' && <ProfileDocumentsPanel />}
+
+          {EXTRA_TABS.includes(tab) && !extra && (
+            <Alert tone="danger">Could not load these details. Refresh the page to try again.</Alert>
+          )}
+
+          {tab === 'contact' && (
           <SectionCard title="Address &amp; Contact">
             <form onSubmit={saveContact}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -398,6 +659,9 @@ export default function EssProfilePage() {
             </form>
           </SectionCard>
 
+          )}
+
+          {tab === 'emergency' && (
           <SectionCard title="Emergency Contacts" count={profile.emergencyContacts.length}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -470,6 +734,9 @@ export default function EssProfilePage() {
               </div>
             </form>
           </SectionCard>
+          )}
+
+          {tab === 'emergency' && <EmergencyExtras state={more} />}
         </>
       )}
 

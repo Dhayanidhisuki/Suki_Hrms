@@ -12,6 +12,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, StatusBadge, useToast, type Column } from '@/components/ui';
+import { usePersistedState } from '@/hooks/usePersistedState';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Project { id: number; code: string; name: string }
 interface Option { id: number; name: string }
@@ -162,11 +164,11 @@ function AllocationModal({
 export default function ProjectAllocationsPage() {
   const toast = useToast();
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
+  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [departmentId, setDepartmentId] = usePersistedState('departmentId', '');
   const [departments, setDepartments] = useState<Option[]>([]);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<EmployeeRow[]>([]);
@@ -285,6 +287,11 @@ export default function ProjectAllocationsPage() {
             onChange={(v) => { setDepartmentId(v === '' ? '' : String(v)); setPage(1); }}
           />
         </div>
+        {(search !== '' || departmentId !== '') && (
+        <div className="flex items-end">
+          <ResetFiltersButton count={[(search !== ''), (departmentId !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setDepartmentId(''); setPage(1); }} />
+        </div>
+        )}
         <Button variant="secondary" onClick={copyPrev} disabled={copying}>
           {copying ? 'Copying…' : `Copy from ${MONTH_NAMES[month === 1 ? 12 : month - 1]} ${month === 1 ? year - 1 : year}`}
         </Button>

@@ -5,10 +5,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import { DataTable, PageHeader, SearchableSelect, SectionCard, useToast, type Column } from '@/components/ui';
 import { displayName } from '@/lib/displayName';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface ActivityItem {
   id: number;
@@ -32,11 +34,11 @@ export default function EmployeeActivityPage() {
   const toast = useToast();
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
-  const [moduleFilter, setModuleFilter] = useState('');
-  const [activityTypeFilter, setActivityTypeFilter] = useState('');
+  const [moduleFilter, setModuleFilter] = usePersistedState('moduleFilter', '');
+  const [activityTypeFilter, setActivityTypeFilter] = usePersistedState('activityTypeFilter', '');
   const [filterOptions, setFilterOptions] = useState<{ modules: string[]; activityTypes: string[] }>({ modules: [], activityTypes: [] });
 
   const fetchData = useCallback(async () => {
@@ -133,6 +135,9 @@ export default function EmployeeActivityPage() {
                   }}
                 />
               </div>
+              {(search !== '' || moduleFilter !== '' || activityTypeFilter !== '') && (
+                <ResetFiltersButton count={[(search !== ''), (moduleFilter !== ''), (activityTypeFilter !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setModuleFilter(''); setActivityTypeFilter(''); setPage(1); }} />
+              )}
             </>
           }
           onPageChange={setPage}

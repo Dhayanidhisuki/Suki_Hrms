@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { exportCsv } from '@/lib/downloadUrl';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface AsiMonth {
   id: number;
@@ -31,7 +32,7 @@ const CURRENT_FY = (() => {
 
 export default function AsiReturnPage() {
   const toast = useToast();
-  const [fy, setFy] = useState(CURRENT_FY);
+  const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [months, setMonths] = useState<AsiMonth[]>([]);
   const [loading, setLoading] = useState(false);
 

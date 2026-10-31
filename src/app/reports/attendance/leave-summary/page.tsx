@@ -22,6 +22,7 @@ import { downloadUrl } from '@/lib/downloadUrl';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface AppRow {
   id: number;
@@ -141,12 +142,12 @@ const statusLabel: Record<string, string> = {
 };
 
 export default function LeaveReportPage() {
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
-  const [toYear, setToYear] = useState(new Date().getFullYear());
-  const [toMonth, setToMonth] = useState(new Date().getMonth() + 1);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [year, setYear] = usePersistedState('year', new Date().getFullYear());
+  const [month, setMonth] = usePersistedState('month', new Date().getMonth() + 1);
+  const [toYear, setToYear] = usePersistedState('toYear', new Date().getFullYear());
+  const [toMonth, setToMonth] = usePersistedState('toMonth', new Date().getMonth() + 1);
+  const [dateFrom, setDateFrom] = usePersistedState('dateFrom', '');
+  const [dateTo, setDateTo] = usePersistedState('dateTo', '');
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();

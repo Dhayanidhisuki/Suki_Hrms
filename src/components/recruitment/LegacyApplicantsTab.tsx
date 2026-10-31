@@ -8,6 +8,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import Link from 'next/link';
 import { Eye, Download, Upload, X } from 'lucide-react';
 import { Button, DataTable, FormModal, OverlayModal, StatusBadge, StatusFilterTabs, useToast, type BadgeTone, type Column, type FieldDef } from '@/components/ui';
@@ -176,7 +177,7 @@ export default function LegacyApplicantsTab() {
   const tabs = useStatusTabs(rows, getApplicantStage, { statuses: PIPELINE, includeUnknown: false, hideCounts: true });
   // The hook lower-cases its value; the API wants the stage as stored.
   const status = PIPELINE.find((s) => s.toLowerCase() === tabs.value) ?? '';
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [open, setOpen] = useState(false);
   // Held locally — the create POST is JSON (no multipart body), so the
   // resume uploads separately right after the applicant row exists, same

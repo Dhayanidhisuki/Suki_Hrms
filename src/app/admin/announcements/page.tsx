@@ -10,6 +10,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import {
   Button,
   DataTable,
@@ -31,6 +32,7 @@ import { AnnouncementBadge, CategoryIcon } from '@/components/ess/AnnouncementBa
 import { ANNOUNCEMENT_CATEGORIES } from '@/lib/validations/platform-announcement';
 import FilePicker from '@/components/ui/FilePicker';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 interface Announcement {
   id: number;
@@ -118,9 +120,9 @@ export default function AdminAnnouncementsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [category, setCategory] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [status, setStatus] = usePersistedState('status', '');
+  const [category, setCategory] = usePersistedState('category', '');
   const [page, setPage] = useState(1);
 
   // Options for whichever audience scope type is currently selected in the form.
@@ -677,6 +679,9 @@ export default function AdminAnnouncementsPage() {
               placeholder="All categories"
               onChange={(v) => { setCategory(String(v)); setPage(1); }}
             />
+            {(search !== '' || status !== '' || category !== '') && (
+              <ResetFiltersButton count={[(search !== ''), (status !== ''), (category !== '')].filter(Boolean).length} onClick={() => { setSearch(''); setStatus(''); setCategory(''); setPage(1); }} />
+            )}
           </>
         }
         searchValue={search}

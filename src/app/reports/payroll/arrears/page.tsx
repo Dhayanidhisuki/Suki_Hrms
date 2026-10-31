@@ -16,6 +16,7 @@ import { inr } from '@/lib/payrollSummaryTypes';
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface ArrearRow {
   id: number;
@@ -42,7 +43,7 @@ export default function ArrearsReportPage() {
   const toast = useToast();
   const [rows, setRows] = useState<ArrearRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = usePersistedState('statusFilter', 'All');
 
   useEffect(() => {
     fetch('/api/payroll/arrears')

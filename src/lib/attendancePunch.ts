@@ -33,6 +33,35 @@ export function fromIstWallClock(stored: Date): Date {
   return new Date(stored.getTime() - IST_OFFSET_MS);
 }
 
+export const SOURCE_LABEL: Record<string, string> = { biometric: 'Biometric', app: 'App', hrms: 'Web', daily: 'Attendance record' };
+
+/** The earliest check-in among a day's per-source rows (biometric / app / hrms), and which source it came from. */
+export function earliestIn<T extends { source: string; inTime: Date | null }>(rows: T[]): { inTime: Date; source: string } | null {
+  let best: { inTime: Date; source: string } | null = null;
+  for (const r of rows) {
+    if (r.inTime && (!best || r.inTime.getTime() < best.inTime.getTime())) best = { inTime: r.inTime, source: r.source };
+  }
+  return best;
+}
+
+/**
+ * Today's check-in across every capture method. A person who checked in on the
+ * biometric device or the app is checked in as far as the web punch is
+ * concerned: it shows that time and lets them punch out here.
+ */
+export async function loadEffectiveIn(employeeId: number, date: Date): Promise<{ inTime: Date; source: string } | null> {
+  const rows = await prisma.attendanceSourceDay.findMany({
+    where: { employeeId, date },
+    select: { source: true, inTime: true },
+  });
+  const fromSources = earliestIn(rows);
+  if (fromSources) return fromSources;
+  // No capture row yet, but the day's merged attendance record already has a check-in (e.g. a regularised or
+  // imported day): that counts too — if the daily attendance shows an in time, the employee has started work.
+  const day = await prisma.dailyAttendance.findFirst({ where: { employeeId, date, inTime: { not: null } }, select: { inTime: true } });
+  return day?.inTime ? { inTime: day.inTime, source: 'daily' } : null;
+}
+
 /** Whether this company has opted in to the in-app punch feature. */
 export async function isHrmsPunchEnabledForCompany(companyId: number): Promise<boolean> {
   const company = await prisma.company.findUnique({

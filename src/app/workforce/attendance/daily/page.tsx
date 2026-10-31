@@ -6,6 +6,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Camera, ChevronLeft, ChevronRight, CircleHelp, CircleX, Clock, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
@@ -15,6 +16,7 @@ import { computeAttendanceMetrics, deriveAttendanceStatus } from '@/lib/attendan
 import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -291,7 +293,7 @@ const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-prima
 
 export default function DailyAttendancePage() {
   const toast = useToast();
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = usePersistedState('date', todayIso());
 
   // ?date=YYYY-MM-DD deep-links a specific day (the Attendance Overview page
   // links here per row); ?employeeId= narrows the table to that person and
@@ -711,8 +713,8 @@ export default function DailyAttendancePage() {
     fetchData();
   };
 
-  const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = usePersistedState('status', '');
+  const [search, setSearch] = usePersistedState('search', '');
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1201,9 +1203,7 @@ export default function DailyAttendancePage() {
               Status breakdown
             </strong>
             {filtering && (
-              <button type="button" onClick={clearFilters} className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
-                Clear filters
-              </button>
+              <ResetFiltersButton count={[!!statusFilter, !!search.trim()].filter(Boolean).length + tableFilters.activeCount} onClick={clearFilters} />
             )}
           </div>
           <div className="flex h-3 gap-[3px] overflow-hidden rounded-md" style={{ backgroundColor: 'var(--bg-subtle)' }} aria-hidden>

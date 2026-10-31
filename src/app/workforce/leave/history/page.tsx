@@ -5,6 +5,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback } from 'react';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
@@ -56,8 +57,8 @@ const APPLICATION_FILTERS: FilterDef<ApplicationRow>[] = [
 export default function LeaveHistoryPage() {
   const toast = useToast();
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [employeeId, setEmployeeId] = useState<number | null>(null);
-  const [year, setYear] = useState(now.getFullYear());
+  const [employeeId, setEmployeeId] = usePersistedState<number | null>('employee', null);
+  const [year, setYear] = usePersistedState('year', now.getFullYear());
   const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [applications, setApplications] = useState<ApplicationRow[]>([]);
   const [loading, setLoading] = useState(false);

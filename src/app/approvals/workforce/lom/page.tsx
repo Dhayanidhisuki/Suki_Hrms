@@ -12,6 +12,7 @@
 
 'use client';
 
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ApprovalActions, DataTable, ConfirmDialog, FormModal, PageHeader, StatusBadge, SectionCard, Tabs, Button, Checkbox, KPICard, KPIGrid, useToast, type Column, type FieldDef } from '@/components/ui';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -317,7 +318,7 @@ const TAB_META: Record<LomStatus, { label: string; description: string }> = {
 };
 
 export default function LomApprovalPage() {
-  const [tab, setTab] = useState<LomStatus>('pending');
+  const [tab, setTab] = usePersistedState<LomStatus>('tab', 'pending');
   const [rowsByStatus, setRowsByStatus] = useState<Record<LomStatus, LomRow[]>>({ pending: [], approved: [], rejected: [] });
   const onLoaded = useCallback((s: LomStatus, rows: LomRow[]) => {
     setRowsByStatus((prev) => (prev[s] === rows ? prev : { ...prev, [s]: rows }));

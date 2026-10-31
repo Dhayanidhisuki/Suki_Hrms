@@ -13,6 +13,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { KPIGrid, KPICard, PageHeader, Checkbox, ConfirmDialog, DataTable, useToast, type Column } from '@/components/ui';
 import { Briefcase, CircleCheck, Clock, Users } from 'lucide-react';
 import Icon from '@/components/layout/NavIcons';
@@ -96,10 +97,10 @@ export default function ReportingStructurePage() {
   });
 
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'MANAGERS' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
-  const [viewMode, setViewMode] = useState<'chart' | 'tree' | 'table'>('chart');
+  const [search, setSearch] = usePersistedState('search', '');
+  const [deptFilter, setDeptFilter] = usePersistedState('deptFilter', '');
+  const [statusFilter, setStatusFilter] = usePersistedState<'ALL' | 'MANAGERS' | 'ASSIGNED' | 'UNASSIGNED'>('statusFilter', 'ALL');
+  const [viewMode, setViewMode] = usePersistedState<'chart' | 'tree' | 'table'>('viewMode', 'chart');
   const [tablePage, setTablePage] = useState(1);
   const [expandedNodes, setExpandedNodes] = useState<Set<number>>(new Set());
   // Manager ids whose direct-report list has been expanded past the

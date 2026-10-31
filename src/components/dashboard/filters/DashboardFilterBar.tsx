@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Building2, CalendarDays, Check, ChevronDown, Clock, Info, Network, RotateCcw, User, X } from 'lucide-react';
+import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import { Building2, CalendarDays, Check, ChevronDown, Clock, Info, Network, User, X } from 'lucide-react';
 import { SearchableSelect } from '@/components/ui';
 import type { FieldOption } from '@/components/ui';
 import {
@@ -295,19 +296,7 @@ export function DashboardFilterBar({
         </Slot>
         <div className="flex items-center justify-end gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-1" data-export-skip>
           {activeCount > 0 && (
-            <button
-              type="button"
-              onClick={reset}
-              title="Back to this month, all units, departments, shifts and employees"
-              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
-              style={{ color: 'var(--primary)' }}
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              Reset
-              <span className="grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ backgroundColor: 'var(--primary)' }}>
-                {activeCount}
-              </span>
-            </button>
+            <ResetFiltersButton onClick={reset} count={activeCount} title="Back to this month, all units, departments, shifts and employees" />
           )}
           {actions}
         </div>

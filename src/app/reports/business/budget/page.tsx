@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, SectionCard, Spinner, useToast, type Column } from '@/components/ui';
 import { exportCsv } from '@/lib/downloadUrl';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface MonthRow {
   id: number;
@@ -23,7 +24,7 @@ const fmt = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-IN'
 
 export default function BudgetReportPage() {
   const toast = useToast();
-  const [fy, setFy] = useState(CURRENT_FY);
+  const [fy, setFy] = usePersistedState('fy', CURRENT_FY);
   const [months, setMonths] = useState<MonthRow[]>([]);
   const [grand, setGrand] = useState<{ budget: number; actual: number; variance: number; variancePct: number | null } | null>(null);
   const [loading, setLoading] = useState(false);

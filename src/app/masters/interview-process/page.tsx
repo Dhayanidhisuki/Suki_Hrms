@@ -6,6 +6,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import { Button, ConfirmDialog, DataTable, FormModal, PageHeader, StatusPillTabs, useToast, type Column, type FieldDef, type FieldValue, type RepeaterRow } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
@@ -58,7 +59,7 @@ export default function InterviewProcessPage() {
   const toast = useToast();
   const [records, setRecords] = useState<ProcessRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('search', '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [departments, setDepartments] = useState<OrgOption[]>([]);

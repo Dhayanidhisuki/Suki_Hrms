@@ -15,6 +15,7 @@ import Icon from '@/components/layout/NavIcons';
 import { downloadUrl, exportCsv } from '@/lib/downloadUrl';
 import { inr } from '@/lib/payrollSummaryTypes';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
+import { usePersistedState } from '@/hooks/usePersistedState';
 
 interface LwRow {
   id: number;
@@ -53,8 +54,8 @@ const tdN = `${td} text-right tabular-nums`;
 
 export default function Form15Page() {
   const toast = useToast();
-  const [year, setYear] = useState(YEAR);
-  const [month, setMonth] = useState<number | ''>('');
+  const [year, setYear] = usePersistedState('year', YEAR);
+  const [month, setMonth] = usePersistedState<number | ''>('month', '');
   const [rows, setRows] = useState<LwRow[]>([]);
   const [monthly, setMonthly] = useState<MonthlyData | null>(null);
   const [loading, setLoading] = useState(false);
