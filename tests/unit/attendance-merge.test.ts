@@ -148,11 +148,12 @@ describe('reconcileAttendanceDay — source selection', () => {
     const outcome = await reconcileAttendanceDay(fakeDb as never, 10, DAY, OPTS);
     expect(outcome).toBe('created');
     const w = lastWrite();
-    // App in is earlier BUT 08:55 is within the 2h early snap of a 09:00
-    // shift — deriveStatusAndMinutes snaps it to shift start, so the stored
-    // inTime is 09:00 while the attribution still says the app supplied it.
-    expect(w.data.inTime).toEqual(at('09:00'));
+    // First in, last out: the app's 08:55 is stored as the real first punch.
+    // It is within the 2h early snap of a 09:00 shift, so minutes still count
+    // from 09:00 (09:00–18:10 = 550).
+    expect(w.data.inTime).toEqual(at('08:55'));
     expect(w.data.outTime).toEqual(at('18:10'));
+    expect(w.data.workingMinutes).toBe(550);
     expect(w.data.inSource).toBe('app');
     expect(w.data.outSource).toBe('biometric');
     // Joined in SOURCE_PRIORITY order (app, hrms, biometric).
@@ -160,6 +161,38 @@ describe('reconcileAttendanceDay — source selection', () => {
     // GPS follows the app IN endpoint; the biometric OUT carries none.
     expect(w.data.inLatitude).toBeCloseTo(13.05);
     expect(w.data.outLatitude).toBeNull();
+  });
+
+  it('a web punch-out after the other sources is the out time', async () => {
+    const webDay = { source: 'hrms', inTime: null, outTime: at('18:50'), sourceRowId: null };
+    state.sourceDays = [bioDay('09:40', '18:40'), appDay('09:35', '18:45'), webDay];
+    await reconcileAttendanceDay(fakeDb as never, 10, DAY, OPTS);
+    const w = lastWrite();
+    // In from any source (earliest: app 09:35); out is the latest: web 18:50.
+    expect(w.data.inTime).toEqual(at('09:35'));
+    expect(w.data.inSource).toBe('app');
+    expect(w.data.outTime).toEqual(at('18:50'));
+    expect(w.data.outSource).toBe('hrms');
+  });
+
+  it('an earlier web punch-out loses to a later app out (last out)', async () => {
+    const webDay = { source: 'hrms', inTime: null, outTime: at('18:40'), sourceRowId: null };
+    state.sourceDays = [bioDay('09:40', '18:40'), appDay('09:35', '18:45'), webDay];
+    await reconcileAttendanceDay(fakeDb as never, 10, DAY, OPTS);
+    const w = lastWrite();
+    expect(w.data.outTime).toEqual(at('18:45'));
+    expect(w.data.outSource).toBe('app');
+  });
+
+  it('a web punch-in earlier than the others is the in time', async () => {
+    const webDay = { source: 'hrms', inTime: at('09:20'), outTime: null, sourceRowId: null };
+    state.sourceDays = [bioDay('09:40', '19:00'), appDay('09:35', '18:45'), webDay];
+    await reconcileAttendanceDay(fakeDb as never, 10, DAY, OPTS);
+    const w = lastWrite();
+    expect(w.data.inTime).toEqual(at('09:20'));
+    expect(w.data.inSource).toBe('hrms');
+    expect(w.data.outTime).toEqual(at('19:00'));
+    expect(w.data.outSource).toBe('biometric');
   });
 
   it('exact-tie endpoint prefers the app', async () => {

@@ -484,8 +484,9 @@ export async function convertImportToDailyAttendance(
       hours, inTime, outTime, dailyShift, shiftConfig.otThresholdMinutes, shiftConfig.maxOtMinutesPerDay, shiftConfig.overtimeAllowed
     );
 
-    // Use snapped inTime if early check-in was normalized
-    const effectiveInTime = snappedInTime ?? inTime;
+    // First in, last out: store the real first punch. The early-arrival snap only shapes the minutes above.
+    void snappedInTime;
+    const effectiveInTime = inTime;
 
     if (isHalfDayLeave) {
       // Half-day leave: the worked half's punches merge into the day; it
