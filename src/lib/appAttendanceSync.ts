@@ -144,8 +144,23 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
       isBiometricSyncEnabledForCompany(opts.companyId),
       isAppSyncEnabledForCompany(opts.companyId),
     ]);
-    const deviceDays = biometricEnabled ? await fetchDeviceDays(opts.biometricSource, rangeStart, rangeEnd) : [];
-    const appDays = appEnabled ? await fetchAppAttendance(rangeStart, rangeEnd) : [];
+    // Each feed is read on its own: the ERP database being unreachable must not also stop the device punches
+    // (and the reverse). Only when every enabled feed fails does the run fail outright.
+    const feedErrors: string[] = [];
+    const readFeed = async <T,>(label: string, enabled: boolean, read: () => Promise<T[]>): Promise<T[]> => {
+      if (!enabled) return [];
+      try {
+        return await read();
+      } catch (err) {
+        feedErrors.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+        return [];
+      }
+    };
+    const deviceDays = await readFeed('Biometric feed', biometricEnabled, () => fetchDeviceDays(opts.biometricSource, rangeStart, rangeEnd));
+    const appDays = await readFeed('App feed', appEnabled, () => fetchAppAttendance(rangeStart, rangeEnd));
+    if (feedErrors.length > 0 && feedErrors.length === Number(biometricEnabled) + Number(appEnabled)) {
+      throw new Error(feedErrors.join(' | '));
+    }
     counts.rowsFetched = deviceDays.length + appDays.length;
 
     const lookup = await buildEmployeeLookup(opts.companyId);
@@ -209,6 +224,17 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     }
 
     const unmatchedList = Array.from(unmatched.values()).sort((a, b) => b.days - a.days);
+    if (feedErrors.length > 0) {
+      // The other feed's punches are merged, but the run is logged as failed so the next scheduled window
+      // reaches back to the last fully successful run and picks up what the unreachable feed missed.
+      const message = `${feedErrors.join(' | ')} — the other feed was still merged (${counts.daysCreated} created, ${counts.daysUpdated} updated)`;
+      await prisma.attendanceSyncRun.update({
+        where: { id: run.id },
+        data: { ...counts, status: 'failed', error: message.slice(0, 2000), unmatchedUserIds: JSON.stringify(unmatchedList), finishedAt: new Date() },
+      });
+      console.warn('[app-sync] run partly failed', { runId: run.id, message });
+      return { runId: run.id, status: 'failed', ...counts, unmatched: unmatchedList, error: message };
+    }
     await prisma.attendanceSyncRun.update({
       where: { id: run.id },
       data: { ...counts, status: 'success', unmatchedUserIds: JSON.stringify(unmatchedList), finishedAt: new Date() },
