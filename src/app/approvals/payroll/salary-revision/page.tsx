@@ -189,6 +189,7 @@ export default function SalaryRevisionApprovalPage() {
         title="Approve Salary Revision"
         message="Approve this salary revision request? The new gross will be effective from the specified date."
         confirmLabel="Approve"
+        tone="success"
         isOpen={approveId !== null}
         onConfirm={() => {
           if (approveId) handleApprove(approveId);

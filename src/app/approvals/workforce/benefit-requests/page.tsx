@@ -237,6 +237,7 @@ export default function BenefitRequestApprovalPage() {
             : ''
         }
         confirmLabel="Approve & enrol"
+        tone="success"
         isOpen={approveRow !== null}
         onConfirm={() => {
           const row = approveRow;

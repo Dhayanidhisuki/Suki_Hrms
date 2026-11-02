@@ -159,6 +159,7 @@ export default function SalaryProcessingApprovalPage() {
           runs.find((r) => r.id === approveId)?.year
         }? This will process ${runs.find((r) => r.id === approveId)?._count.lines ?? 0} employees. Continue?`}
         confirmLabel="Approve"
+        tone="success"
         isOpen={approveId !== null}
         onConfirm={() => {
           if (approveId) handleApprove(approveId);

@@ -265,6 +265,7 @@ export default function LoanApprovalPage() {
         title="Approve Loan"
         message="Approve this loan request? It moves to Approved and can then be disbursed from Payroll > Loans."
         confirmLabel="Approve"
+        tone="success"
         onConfirm={() => { if (approveId !== null) void approve(approveId); setApproveId(null); }}
         onClose={() => setApproveId(null)}
       />

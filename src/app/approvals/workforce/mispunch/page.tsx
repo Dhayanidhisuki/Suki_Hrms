@@ -170,6 +170,7 @@ function MispunchQueueSection({ title, scope, description, highlightKey }: { tit
             : "This will update the employee's attendance for that day with the requested in/out times. Continue?"
         }
         confirmLabel="Approve"
+        tone="success"
         isOpen={approveId !== null}
         onConfirm={() => {
           if (approveId) handleApprove(approveId);

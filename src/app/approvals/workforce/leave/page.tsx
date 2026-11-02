@@ -211,6 +211,7 @@ function LeaveQueueSection({ title, scope, description, highlightKey }: { title:
             : "This will approve the leave and mark the requested dates as 'Leave' in attendance. Continue?"
         }
         confirmLabel="Approve"
+        tone="success"
         isOpen={approveId !== null}
         onConfirm={() => {
           if (approveId) handleApprove(approveId);

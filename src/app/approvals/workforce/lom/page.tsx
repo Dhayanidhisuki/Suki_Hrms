@@ -278,6 +278,7 @@ function LomQueueSection({ status, description, onLoaded }: { status: LomStatus;
         title={`Bulk Approve ${selectedCount} LOM Entries`}
         message={`Approve ${selectedCount} LOM entries? Approved minutes (late + early-out minus shift grace) will be deducted in payroll.`}
         confirmLabel="Approve All"
+        tone="success"
         isOpen={bulkApproveOpen}
         onConfirm={handleBulkApprove}
         onClose={() => setBulkApproveOpen(false)}

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ConfirmDialogProps {
   title: string;
@@ -28,9 +29,11 @@ export default function ConfirmDialog({
   onClose,
   layer = 'base',
 }: ConfirmDialogProps) {
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  // Rendered at the page root, like OverlayModal and FormModal. Left inside a section card, the card's own
+  // stacking context kept the overlay from covering the sections after it (they showed un-dimmed on top).
+  return createPortal(
     <div
       className={`fixed inset-0 ${layer === 'nested' ? 'z-[70]' : 'z-50'} flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm`}
       onClick={onClose}
@@ -70,6 +73,7 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

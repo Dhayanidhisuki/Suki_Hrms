@@ -242,6 +242,7 @@ export default function IncentiveApprovalPage() {
         title="Approve incentives"
         message={`Approve ${picked.length} row${picked.length === 1 ? '' : 's'} totalling ₹${money(pickedTotal)}? Payroll will pay them. If this month's payroll is already calculated, recalculate the run afterwards.`}
         confirmLabel="Approve"
+        tone="success"
         isOpen={confirm === 'approve'}
         onConfirm={() => void run('approve')}
         onClose={() => setConfirm(null)}
