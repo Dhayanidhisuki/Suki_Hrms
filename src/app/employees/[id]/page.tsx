@@ -432,7 +432,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
   // folded into the monthly number itself. CTC uses the projected formula,
   // not the real earned-history sum shown in Salary Details.
   const currentBonusPreview = computeBonusProjection(currentBasic, currentDeductionContext);
-  const annualCtc = round2(monthlyCtc * 12 + currentBonusPreview);
+  const annualCtc = round2(annualOf(monthlyCtc) + currentBonusPreview);
 
   // Only Effective From is actually asked — every other ctcSchema field is
   // auto-derived (Basic/Monthly/Annual from Salary Details + CTC-only
@@ -551,7 +551,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
         // it was missing from this total before, even though the employee
         // side (Deductions) was already accounted for.
         const monthlyCtc = round2(actualGross + currentNonPayrollTotal + monthlyBonus + d.employerTotal);
-        const annualCtc = round2(monthlyCtc * 12);
+        const annualCtc = annualOf(monthlyCtc);
 
         return (
           <OverlayModal
@@ -593,7 +593,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                           <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
                             <td className="px-3 py-1" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
                             <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(r.monthly)}</td>
-                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(round2(r.monthly * 12))}</td>
+                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(annualOf(r.monthly))}</td>
                           </tr>
                         ))
                       )}
@@ -624,7 +624,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                           <tr style={{ borderTop: '1px solid var(--border-main)' }}>
                             <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>Actual Gross</td>
                             <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(actualGross)}</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2(actualGross * 12))}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(annualOf(actualGross))}</td>
                           </tr>
 
                           <SectionRows
@@ -642,7 +642,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                           <tr style={{ borderTop: '1px solid var(--border-main)' }}>
                             <td className="px-3 py-1.5 font-medium" style={{ color: 'var(--text-primary)' }}>Net Pay</td>
                             <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2(actualGross - d.total))}</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2((actualGross - d.total) * 12))}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(annualOf(actualGross - d.total))}</td>
                           </tr>
 
                           <SectionRows
@@ -869,6 +869,15 @@ function computeBonusProjection(basic: number, deductionContext: DeductionContex
 
 function round2(n: number) {
   return Math.round(n * 100) / 100;
+}
+
+// Yearly figure from a monthly one. A yearly amount entered as ÷12 (e.g.
+// 5,00,000 Variable Pay → 41,666.67/month) comes back a few paise off when
+// multiplied up again; anything within that rounding error snaps to the rupee.
+function annualOf(monthly: number) {
+  const yearly = monthly * 12;
+  const rupees = Math.round(yearly);
+  return Math.abs(yearly - rupees) <= 0.12 ? rupees : round2(yearly);
 }
 
 /**
