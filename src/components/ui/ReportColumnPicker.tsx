@@ -8,13 +8,15 @@ import Button from '@/components/ui/Button';
 import Checkbox from '@/components/ui/Checkbox';
 
 interface TableInfo {
-  /** Stable label for the group in the picker. */
+  /** Stable key for saved selections — heading + column labels, not position. */
+  key: string;
+  /** Label for the group in the picker. */
   title: string;
   columns: string[];
 }
 
-/** Hidden column labels per table index. */
-type HiddenMap = Record<number, string[]>;
+/** Hidden column labels per table key. */
+type HiddenMap = Record<string, string[]>;
 
 const HIDE_ATTR = 'data-col-hidden';
 const MIN_COLUMNS = 3;
@@ -52,13 +54,26 @@ function tableTitle(table: HTMLTableElement, index: number): string {
 function scan(root: HTMLElement, hidden: HiddenMap): TableInfo[] {
   const infos: TableInfo[] = [];
   const tables = Array.from(root.querySelectorAll('table'));
+  const seenSigs = new Map<string, number>();
   let idx = 0;
   for (const table of tables) {
+    // Tables inside another table's cells are expanded-detail content —
+    // registering them would shift every later table's saved selection.
+    if (table.parentElement?.closest('table')) continue;
     const cells = headerCells(table);
     if (!cells) continue;
     const labels = labelsFor(cells);
     if (labels.filter(Boolean).length < MIN_COLUMNS) continue;
-    const hide = new Set(hidden[idx] || []);
+    // Signature = real heading (when found) + column labels — stable across
+    // expand/collapse and refetches, unlike the table's position in the page.
+    // Digits are stripped from the heading because card titles embed a live
+    // row count ("Per-Employee Payroll 33") that changes under filtering.
+    const heading = tableTitle(table, idx).replace(/^Table \d+$/, '').replace(/\d+/g, ' ');
+    const sigBase = `${heading}0000${labels.join(' ')}`;
+    const dup = (seenSigs.get(sigBase) || 0) + 1;
+    seenSigs.set(sigBase, dup);
+    const key = dup > 1 ? `${sigBase}#${dup}` : sigBase;
+    const hide = new Set(hidden[key] || []);
     const cols = cells.length;
     for (const tr of Array.from(table.rows)) {
       const row = Array.from(tr.cells);
@@ -71,7 +86,7 @@ function scan(root: HTMLElement, hidden: HiddenMap): TableInfo[] {
         } else if (cell.hasAttribute(HIDE_ATTR)) cell.removeAttribute(HIDE_ATTR);
       });
     }
-    infos.push({ title: tableTitle(table, idx), columns: labels.filter(Boolean) });
+    infos.push({ key, title: tableTitle(table, idx), columns: labels.filter(Boolean) });
     idx++;
   }
   return infos;
@@ -201,23 +216,25 @@ function Picker({ pathname, children }: { pathname: string; children: ReactNode 
     refresh();
   };
 
-  const toggle = (t: number, col: string, show: boolean) => {
-    const cur = new Set(hidden[t] || []);
+  const toggle = (key: string, col: string, show: boolean) => {
+    const table = tables.find((t) => t.key === key);
+    if (!table) return;
+    const cur = new Set(hidden[key] || []);
     if (show) cur.delete(col);
     else {
       // Always keep at least one column visible.
-      if (tables[t].columns.length - cur.size <= 1) return;
+      if (table.columns.length - cur.size <= 1) return;
       cur.add(col);
     }
-    commit({ ...hidden, [t]: Array.from(cur) });
+    commit({ ...hidden, [key]: Array.from(cur) });
   };
 
-  const setAll = (t: number, show: boolean) => {
-    const cols = tables[t].columns;
-    commit({ ...hidden, [t]: show ? [] : cols.slice(1) });
+  const setAll = (key: string, show: boolean) => {
+    const cols = tables.find((t) => t.key === key)?.columns ?? [];
+    commit({ ...hidden, [key]: show ? [] : cols.slice(1) });
   };
 
-  const hiddenCount = tables.reduce((n, t, i) => n + (hidden[i]?.filter((c) => t.columns.includes(c)).length || 0), 0);
+  const hiddenCount = tables.reduce((n, t) => n + (hidden[t.key]?.filter((c) => t.columns.includes(c)).length || 0), 0);
 
   // In the filter row when one exists, otherwise a right-aligned strip above the page.
   const slot = (inner: ReactNode) =>
@@ -263,17 +280,17 @@ function Picker({ pathname, children }: { pathname: string; children: ReactNode 
                 </button>
               </div>
               <div className="max-h-80 overflow-y-auto p-2">
-                {tables.map((t, ti) => {
-                  const hiddenHere = new Set(hidden[ti] || []);
+                {tables.map((t) => {
+                  const hiddenHere = new Set(hidden[t.key] || []);
                   return (
-                    <div key={ti} className="mb-2 last:mb-0">
+                    <div key={t.key} className="mb-2 last:mb-0">
                       <div className="flex items-center justify-between px-1 py-1">
                         <span className="truncate text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
                           {tables.length > 1 ? t.title : 'Columns'}
                         </span>
                         <span className="flex gap-2 text-[11px] font-semibold" style={{ color: 'var(--primary)' }}>
-                          <button type="button" onClick={() => setAll(ti, true)}>All</button>
-                          <button type="button" onClick={() => setAll(ti, false)}>None</button>
+                          <button type="button" onClick={() => setAll(t.key, true)}>All</button>
+                          <button type="button" onClick={() => setAll(t.key, false)}>None</button>
                         </span>
                       </div>
                       {t.columns.map((col) => (
@@ -282,7 +299,7 @@ function Picker({ pathname, children }: { pathname: string; children: ReactNode 
                             label={col}
                             className="w-full"
                             checked={!hiddenHere.has(col)}
-                            onChange={(v) => toggle(ti, col, v)}
+                            onChange={(v) => toggle(t.key, col, v)}
                           />
                         </div>
                       ))}
