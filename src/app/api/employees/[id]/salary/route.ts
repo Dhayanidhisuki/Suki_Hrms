@@ -56,7 +56,8 @@ export async function GET(
     // column — matches how payrollCalculation.ts already queries them);
     // only DeductionRate is.
     const [pfRate, esiRate, deductionRates, exclusions, bonusRate, ptSlabs, statePtConfigs] = await Promise.all([
-      prisma.pfRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
+      // Same pick as payrollCalculation.ts, so Salary Details and payroll use one PF rate.
+      prisma.pfRate.findFirst({ where: { isActive: true, effectiveTo: null }, orderBy: { effectiveFrom: 'desc' } }),
       prisma.esiRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
       prisma.deductionRate.findMany({ where: { companyId, isActive: true, effectiveTo: null } }),
       prisma.employeeDeductionExclusion.findMany({ where: { employeeId }, select: { deductionCode: true, excluded: true, overrideAmount: true } }),
@@ -80,9 +81,15 @@ export async function GET(
     // Components are attached to this PF Rate (Masters > PF Rates > + Add
     // Salary Component), not a per-component includeInPf flag and not the
     // whole Actual Gross.
-    const pfRateComponentIds = pfRate
-      ? (await prisma.pfRateComponent.findMany({ where: { pfRateId: pfRate.id }, select: { salaryComponentId: true } })).map((c) => c.salaryComponentId)
+    // Each attached component counts at the % (or fixed INR) set on the PF Rate, as in payroll.
+    const pfRateComponents = pfRate
+      ? (await prisma.pfRateComponent.findMany({ where: { pfRateId: pfRate.id }, select: { salaryComponentId: true, calculationType: true, value: true } })).map((c) => ({
+          salaryComponentId: c.salaryComponentId,
+          calculationType: c.calculationType,
+          value: Number(c.value),
+        }))
       : [];
+    const pfRateComponentIds = pfRateComponents.map((c) => c.salaryComponentId);
 
     // Bonus (report) — for each processed payroll month this financial year
     // (Apr–Mar), take that month's real attendance-prorated Basic pay
@@ -129,6 +136,7 @@ export async function GET(
           ? Number(employee.jobInfos[0].pfRestrictionAmount)
           : null,
       pfRateComponentIds,
+      pfRateComponents,
       pfRate: pfRate
         ? {
             employeeContributionRate: Number(pfRate.employeeContributionRate),
