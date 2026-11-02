@@ -11,8 +11,8 @@
  * reconcileAttendanceDay, which re-derives the final row from BOTH
  * sources' current contributions:
  *
- *   final inTime  = earliest valid in  (tie -> app, keeps its GPS)
- *   final outTime = latest  valid out  (tie -> app)
+ *   final inTime  = earliest valid in from any source (tie -> app, keeps its GPS)
+ *   final outTime = latest valid out from any source (tie -> app, then web)
  *
  * Because the merge recomputes from each source's stored contribution —
  * not from the previously saved final row — a source-side correction
@@ -240,6 +240,7 @@ export async function reconcileAttendanceDay(
     hrms: toCandidate('in', 'hrms', hrms),
     biometric: toCandidate('in', 'biometric', bio),
   });
+  // First in, last out: a web punch-out is one more candidate — the latest out across all three sources wins.
   const outPick = pickEndpoint('out', {
     app: toCandidate('out', 'app', app),
     hrms: toCandidate('out', 'hrms', hrms),
@@ -282,7 +283,9 @@ export async function reconcileAttendanceDay(
   // import days).
   const hasSinglePunch = Boolean(inPick.time) !== Boolean(outPick.time);
   const status = hasSinglePunch ? 'MissingPunch' : derived.status;
-  const effectiveInTime = derived.snappedInTime ?? inPick.time;
+  // First in, last out: the stored in time is the real earliest punch. An early arrival is still counted from
+  // the shift start — deriveStatusAndMinutes already snapped it for working minutes and OT.
+  const effectiveInTime = inPick.time;
 
   // Holiday / weekly-off worked flags — same rule as the import path:
   // any punch on a non-Absent day checks the calendar masters.
