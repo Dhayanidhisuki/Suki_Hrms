@@ -20,6 +20,8 @@ import { refreshMonthlySummary, resolveEmployeeShiftConfig, resolveDailyShiftWit
 import { dailyAttendanceSchema } from '@/lib/validations/workforce';
 import { computeLomMinutes, computeOtPayableMinutes, computeAttendanceMetrics, parseShiftTime } from '@/lib/attendanceCalc';
 import { getApprovedPermissionMinutes, excusedMinutesFor } from '@/lib/permissionExcuse';
+import { buildWeeklyOffResolver, buildHolidayLookup } from '@/lib/weeklyOff';
+import { istWallClock, utcMidnight } from '@/lib/attendancePunch';
 
 export async function GET(request: NextRequest) {
   const permErr = await checkSpecificPermission(request, 'workforce.attendance.view');
@@ -62,6 +64,20 @@ export async function GET(request: NextRequest) {
   });
   const byEmployeeId = new Map(existing.map((r) => [r.employeeId, r]));
 
+  // No punch at all on a working day up to today reads as Absent. A weekly off or holiday keeps its own label,
+  // and a future date stays "No record". Display only — nothing is written here.
+  const missingIds = employees.filter((e) => !byEmployeeId.has(e.id)).map((e) => e.id);
+  const [weeklyOff, holidays] = missingIds.length
+    ? await Promise.all([buildWeeklyOffResolver(scope.companyId, missingIds), buildHolidayLookup(scope.companyId, date, date)])
+    : [null, new Set<string>()];
+  const isFuture = date.getTime() > utcMidnight(istWallClock()).getTime();
+  const noPunchStatus = (employeeId: number) => {
+    if (isFuture) return 'NoRecord';
+    if (holidays.has(date.toISOString().slice(0, 10))) return 'Holiday';
+    if (weeklyOff?.isWeeklyOff(employeeId, date)) return 'WeeklyOff';
+    return 'Absent';
+  };
+
   const records = employees.map((emp) => {
     const r = byEmployeeId.get(emp.id);
     if (r) return { ...r, employee: emp };
@@ -73,7 +89,7 @@ export async function GET(request: NextRequest) {
       id: -emp.id,
       employeeId: emp.id,
       date,
-      status: 'NoRecord',
+      status: noPunchStatus(emp.id),
       inTime: null,
       outTime: null,
       workingMinutes: 0,

@@ -43,7 +43,7 @@ function fmtElapsed(fromIso: string, toMs: number): string {
   return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-type Status = { inTime: string | null; outTime: string | null; inSourceLabel?: string | null } | null;
+type Status = { inTime: string | null; outTime: string | null; inSourceLabel?: string | null; outSourceLabel?: string | null } | null;
 type CameraMode = 'in' | 'out' | null;
 
 export default function AttendancePunchCard() {
@@ -69,7 +69,7 @@ export default function AttendancePunchCard() {
       const res = await fetch('/api/ess/attendance/punch-status');
       if (!res.ok) { setStatusLoadError(true); return; }
       const json = await res.json();
-      setStatus({ inTime: json.inTime, outTime: json.outTime, inSourceLabel: json.inSourceLabel ?? null });
+      setStatus({ inTime: json.inTime, outTime: json.outTime, inSourceLabel: json.inSourceLabel ?? null, outSourceLabel: json.outSourceLabel ?? null });
       setStatusLoadError(false);
     } catch {
       setStatusLoadError(true);
@@ -195,7 +195,7 @@ export default function AttendancePunchCard() {
         {done && (
           <>
             <div className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--color-success)' }}>
-              <CheckCircle2 className="h-4 w-4" /> Punched out for now
+              <CheckCircle2 className="h-4 w-4" /> Punched out{status?.outSourceLabel ? ` on ${status.outSourceLabel}` : ''} at {fmtTime(status?.outTime ?? null)}
             </div>
             <Button variant="secondary" disabled={submitting} onClick={() => setCameraMode('out')} className="w-full">
               <LogOut className="mr-2 h-4 w-4" /> Punch out again
@@ -241,6 +241,9 @@ export default function AttendancePunchCard() {
             <LogOut className="h-3 w-3" /> Punched Out
           </span>
           <span className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{fmtTime(status?.outTime ?? null)}</span>
+          {status?.outTime && status.outSourceLabel && (
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>via {status.outSourceLabel}</span>
+          )}
         </div>
       </div>
     </div>

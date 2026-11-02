@@ -44,6 +44,30 @@ export function earliestIn<T extends { source: string; inTime: Date | null }>(ro
   return best;
 }
 
+/** The latest check-out among a day's per-source rows (biometric / app / hrms), and which source it came from. */
+export function latestOut<T extends { source: string; outTime: Date | null }>(rows: T[]): { outTime: Date; source: string } | null {
+  let best: { outTime: Date; source: string } | null = null;
+  for (const r of rows) {
+    if (r.outTime && (!best || r.outTime.getTime() > best.outTime.getTime())) best = { outTime: r.outTime, source: r.source };
+  }
+  return best;
+}
+
+/**
+ * Today's check-out across every capture method — last out wins, so a check-out on the biometric device or the
+ * app shows on the web card too. The employee can still punch out again on the web; a later punch becomes the out.
+ */
+export async function loadEffectiveOut(employeeId: number, date: Date): Promise<{ outTime: Date; source: string } | null> {
+  const rows = await prisma.attendanceSourceDay.findMany({
+    where: { employeeId, date },
+    select: { source: true, outTime: true },
+  });
+  const fromSources = latestOut(rows);
+  if (fromSources) return fromSources;
+  const day = await prisma.dailyAttendance.findFirst({ where: { employeeId, date, outTime: { not: null } }, select: { outTime: true } });
+  return day?.outTime ? { outTime: day.outTime, source: 'daily' } : null;
+}
+
 /**
  * Today's check-in across every capture method. A person who checked in on the
  * biometric device or the app is checked in as far as the web punch is

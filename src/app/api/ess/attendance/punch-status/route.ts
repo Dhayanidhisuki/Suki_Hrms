@@ -7,10 +7,10 @@
  * — the page hides the whole card in that case.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, ensureDbConnected } from '@/lib/prisma';
+import { ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
-import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight } from '@/lib/attendancePunch';
+import { SOURCE_LABEL, fromIstWallClock, isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, loadEffectiveOut, utcMidnight } from '@/lib/attendancePunch';
 
 export async function GET(request: NextRequest) {
   await ensureDbConnected();
@@ -31,12 +31,10 @@ export async function GET(request: NextRequest) {
   }
 
   const today = utcMidnight(istWallClock());
-  const row = await prisma.attendanceSourceDay.findUnique({
-    where: { employeeId_date_source: { employeeId, date: today, source: 'hrms' } },
-    select: { inTime: true, outTime: true },
-  });
   // Checked in on the biometric device or the app counts: show that time and let them punch out here.
   const effectiveIn = await loadEffectiveIn(employeeId, today);
+  // Likewise a check-out on the device or the app: show it (last out wins); they can still punch out again here.
+  const effectiveOut = await loadEffectiveOut(employeeId, today);
 
   // Stored as an IST wall clock; the page wants the real instant for its clock and timer.
   return NextResponse.json({
@@ -44,6 +42,8 @@ export async function GET(request: NextRequest) {
     inTime: effectiveIn ? fromIstWallClock(effectiveIn.inTime) : null,
     inSource: effectiveIn?.source ?? null,
     inSourceLabel: effectiveIn ? SOURCE_LABEL[effectiveIn.source] ?? effectiveIn.source : null,
-    outTime: row?.outTime ? fromIstWallClock(row.outTime) : null,
+    outTime: effectiveOut ? fromIstWallClock(effectiveOut.outTime) : null,
+    outSource: effectiveOut?.source ?? null,
+    outSourceLabel: effectiveOut ? SOURCE_LABEL[effectiveOut.source] ?? effectiveOut.source : null,
   });
 }

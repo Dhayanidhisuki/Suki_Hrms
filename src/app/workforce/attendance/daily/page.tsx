@@ -653,9 +653,9 @@ export default function DailyAttendancePage() {
     setInitialValues({
       employeeId: row.employeeId,
       shiftMasterId: row.shiftMaster?.id ?? '',
-      // 'NoRecord' isn't a real pickable status (see STATUS_OPTIONS) — default
-      // a placeholder row to 'Present' same as a brand-new mark.
-      status: healedStatus === 'NoRecord' ? 'Present' : healedStatus,
+      // A placeholder row (negative id — no record saved yet, shown as Absent /
+      // No record) opens on 'Present', same as a brand-new mark.
+      status: row.id < 0 || healedStatus === 'NoRecord' ? 'Present' : healedStatus,
       inTime: inT,
       outTime: outT,
       workingMinutes: fresh?.workingMinutes ?? row.workingMinutes,
