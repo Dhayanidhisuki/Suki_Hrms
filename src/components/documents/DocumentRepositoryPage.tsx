@@ -46,12 +46,28 @@ interface OwnerFolder {
   name: string;
   employeeId: number | null;
   docs: PlatformDocument[];
+  /** Files that count as uploaded — withdrawn and replaced versions do not. */
+  uploaded: number;
   types: number;
   pending: number;
   verified: number;
   attention: number;
   lastUploaded: string;
 }
+
+interface TypeOption {
+  code: string;
+  name: string;
+  category?: string;
+  mandatoryFlag?: boolean;
+  isActive?: boolean;
+}
+
+// Masters > Document Types categories, in the order the master lists them.
+const DOC_CATEGORY_ORDER = ['IDENTITY', 'EDUCATION', 'EMPLOYMENT', 'OTHER'];
+const categoryLabel = (c: string) => (c ? c.charAt(0) + c.slice(1).toLowerCase().replace(/_/g, ' ') : 'Other');
+
+const isUploaded = (d: PlatformDocument) => d.verificationStatus !== 'Withdrawn' && d.verificationStatus !== 'Superseded';
 
 const folderKey = (d: PlatformDocument) => `${d.ownerEntityType}:${d.ownerEntityId}`;
 
@@ -73,6 +89,7 @@ function buildFolders(docs: PlatformDocument[]): OwnerFolder[] {
         name: owner?.name ?? '',
         employeeId: owner?.id ?? null,
         docs: list,
+        uploaded: list.filter(isUploaded).length,
         types: new Set(list.map((d) => d.documentTypeCode)).size,
         pending: list.filter((d) => PENDING.has(d.verificationStatus)).length,
         verified: list.filter((d) => d.verificationStatus === 'Verified').length,
@@ -101,7 +118,7 @@ export default function DocumentRepositoryPage({
 
   // Document type is accepted by the search API (category is already the nav chips above the folders).
   const [typePick, setTypePick] = usePersistedState('typePick', '');
-  const [typeOptions, setTypeOptions] = useState<{ code: string; name: string }[]>([]);
+  const [typeOptions, setTypeOptions] = useState<TypeOption[]>([]);
 
   const category = lockedCategory ?? null;
 
@@ -114,7 +131,9 @@ export default function DocumentRepositoryPage({
     const qs = category ? `?businessCategory=${category}` : '';
     fetch(`/api/platform/document/types${qs}`)
       .then((r) => (r.ok ? r.json() : { data: [] }))
-      .then((j: { data?: { code: string; name: string }[] }) => setTypeOptions((j.data ?? []).map((t) => ({ code: t.code, name: t.name }))))
+      .then((j: { data?: TypeOption[] }) =>
+        setTypeOptions((j.data ?? []).map((t) => ({ code: t.code, name: t.name, category: t.category, mandatoryFlag: t.mandatoryFlag, isActive: t.isActive }))),
+      )
       .catch(() => setTypeOptions([]));
   }, [category]);
 
@@ -171,6 +190,18 @@ export default function DocumentRepositoryPage({
 
   const folders = useMemo(() => buildFolders(docs), [docs]);
   const openFolder = openKey ? folders.find((f) => f.key === openKey) ?? null : null;
+  // KPI cards count employees, not files.
+  const employeeKpis = useMemo(
+    () => ({
+      pending: folders.filter((f) => f.pending > 0).length,
+      pendingDocs: folders.reduce((n, f) => n + f.pending, 0),
+      allVerified: folders.filter((f) => f.verified > 0 && f.verified === f.uploaded).length,
+      verifiedDocs: folders.reduce((n, f) => n + f.verified, 0),
+      attention: folders.filter((f) => f.attention > 0).length,
+      attentionDocs: folders.reduce((n, f) => n + f.attention, 0),
+    }),
+    [folders],
+  );
   const pagedFolders = folders.slice((folderPage - 1) * FOLDERS_PER_PAGE, folderPage * FOLDERS_PER_PAGE);
 
   const title = category ? BUSINESS_CATEGORY_LABELS[category] : 'Document repository';
@@ -232,12 +263,21 @@ export default function DocumentRepositoryPage({
         })}
       </nav>
 
-      <KPIGrid columns={4}>
-        <KPICard label="In repository" value={counts.total} tone="info" />
-        <KPICard label="Pending verification" value={counts.pending} tone="warning" />
-        <KPICard label="Verified" value={counts.verified} tone="success" />
-        <KPICard label="Expired / resubmit" value={counts.expired + counts.reupload} tone="danger" />
-      </KPIGrid>
+      {openFolder ? (
+        <KPIGrid columns={4}>
+          <KPICard label="Documents uploaded" value={openFolder.uploaded} tone="info" subtitle={`${openFolder.code} · ${openFolder.types} document types`} />
+          <KPICard label="Pending verification" value={openFolder.pending} tone="warning" />
+          <KPICard label="Verified" value={openFolder.verified} tone="success" />
+          <KPICard label="Expired / resubmit" value={openFolder.attention} tone="danger" />
+        </KPIGrid>
+      ) : (
+        <KPIGrid columns={4}>
+          <KPICard label="Employees with documents" value={loading ? '—' : folders.length} tone="info" subtitle={loading ? undefined : `${docs.filter(isUploaded).length} documents uploaded`} />
+          <KPICard label="Pending verification" value={loading ? '—' : employeeKpis.pending} tone="warning" subtitle={loading ? undefined : `employees · ${employeeKpis.pendingDocs} documents waiting`} />
+          <KPICard label="Fully verified" value={loading ? '—' : employeeKpis.allVerified} tone="success" subtitle={loading ? undefined : `employees · ${employeeKpis.verifiedDocs} documents verified`} />
+          <KPICard label="Expired / resubmit" value={loading ? '—' : employeeKpis.attention} tone="danger" subtitle={loading ? undefined : `employees · ${employeeKpis.attentionDocs} documents`} />
+        </KPIGrid>
+      )}
 
       {error && <p className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
 
@@ -264,6 +304,7 @@ export default function DocumentRepositoryPage({
         <EmployeeFolderView
           folder={openFolder}
           typeOrder={typeOptions}
+          showMissing={!tabs.value && !typePick}
           onBack={() => setOpenKey(null)}
           onOpenDoc={setPreview}
         />
@@ -333,7 +374,7 @@ function FolderCard({ folder, onOpen }: { folder: OwnerFolder; onOpen: () => voi
         <span className="block text-sm font-semibold" style={{ color: 'var(--primary)' }}>{folder.code}</span>
         <span className="block truncate text-sm" style={{ color: 'var(--text-primary)' }}>{folder.name || '—'}</span>
         <span className="mt-1 block text-xs" style={{ color: 'var(--text-muted)' }}>
-          {folder.docs.length} {folder.docs.length === 1 ? 'file' : 'files'} · {folder.types} {folder.types === 1 ? 'type' : 'types'} · {formatDate(folder.lastUploaded)}
+          {folder.uploaded} uploaded · {folder.verified} verified · {formatDate(folder.lastUploaded)}
         </span>
         <span className="mt-2 flex flex-wrap gap-1">
           {folder.pending > 0 && <StatusBadge tone="warning">{folder.pending} pending</StatusBadge>}
@@ -349,16 +390,19 @@ function FolderCard({ folder, onOpen }: { folder: OwnerFolder; onOpen: () => voi
 function EmployeeFolderView({
   folder,
   typeOrder,
+  showMissing,
   onBack,
   onOpenDoc,
 }: {
   folder: OwnerFolder;
-  typeOrder: { code: string; name: string }[];
+  typeOrder: TypeOption[];
+  /** List mandatory types with no file yet — only when no status / type filter is hiding files. */
+  showMissing: boolean;
   onBack: () => void;
   onOpenDoc: (d: PlatformDocument) => void;
 }) {
-  // Files grouped by document type, in the order Document Types lists them.
-  const groups = useMemo(() => {
+  // Category (Masters > Document Types) → document type → files.
+  const sections = useMemo(() => {
     const rank = new Map(typeOrder.map((t, i) => [t.code, i]));
     const byType = new Map<string, PlatformDocument[]>();
     for (const d of folder.docs) {
@@ -366,14 +410,39 @@ function EmployeeFolderView({
       if (list) list.push(d);
       else byType.set(d.documentTypeCode, [d]);
     }
-    return [...byType.entries()]
-      .map(([code, list]) => ({
-        code,
-        name: list[0].documentTypeName,
-        docs: [...list].sort((a, b) => b.versionNo - a.versionNo || b.uploadedAt.localeCompare(a.uploadedAt)),
-      }))
-      .sort((a, b) => (rank.get(a.code) ?? 1e9) - (rank.get(b.code) ?? 1e9) || a.name.localeCompare(b.name));
-  }, [folder.docs, typeOrder]);
+    const types = [...byType.entries()].map(([code, list]) => ({
+      code,
+      name: list[0].documentTypeName,
+      category: list[0].category || 'OTHER',
+      docs: [...list].sort((a, b) => b.versionNo - a.versionNo || b.uploadedAt.localeCompare(a.uploadedAt)),
+    }));
+    const missing = showMissing
+      ? typeOrder
+          .filter((t) => t.mandatoryFlag && t.isActive !== false && !byType.has(t.code))
+          .map((t) => ({ code: t.code, name: t.name, category: t.category || 'OTHER', docs: [] as PlatformDocument[] }))
+      : [];
+    const byCategory = new Map<string, typeof types>();
+    for (const t of [...types, ...missing]) {
+      const list = byCategory.get(t.category);
+      if (list) list.push(t);
+      else byCategory.set(t.category, [t]);
+    }
+    const catRank = (c: string) => {
+      const i = DOC_CATEGORY_ORDER.indexOf(c);
+      return i < 0 ? DOC_CATEGORY_ORDER.length : i;
+    };
+    return [...byCategory.entries()]
+      .sort(([a], [b]) => catRank(a) - catRank(b) || a.localeCompare(b))
+      .map(([cat, list]) => {
+        const docs = list.flatMap((t) => t.docs);
+        return {
+          category: cat,
+          uploaded: docs.filter(isUploaded).length,
+          verified: docs.filter((d) => d.verificationStatus === 'Verified').length,
+          types: list.sort((a, b) => (rank.get(a.code) ?? 1e9) - (rank.get(b.code) ?? 1e9) || a.name.localeCompare(b.name)),
+        };
+      });
+  }, [folder.docs, typeOrder, showMissing]);
 
   return (
     <div className="space-y-3">
@@ -392,7 +461,7 @@ function EmployeeFolderView({
             {folder.code}{folder.name ? ` — ${folder.name}` : ''}
           </p>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            {folder.docs.length} {folder.docs.length === 1 ? 'file' : 'files'} in {groups.length} document {groups.length === 1 ? 'type' : 'types'}
+            {folder.uploaded} uploaded · {folder.verified} verified · {sections.length} {sections.length === 1 ? 'category' : 'categories'}
           </p>
         </div>
         {folder.employeeId != null && (
@@ -402,36 +471,46 @@ function EmployeeFolderView({
         )}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        {groups.map((g) => (
-          <section key={g.code} className="overflow-hidden rounded-2xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
-            <header className="flex items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
-              <Folder className="h-4 w-4" style={{ color: 'var(--primary)' }} />
-              <h3 className="min-w-0 flex-1 truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{g.name}</h3>
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{g.docs.length} {g.docs.length === 1 ? 'file' : 'files'}</span>
-            </header>
-            <ul>
-              {g.docs.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3 last:border-b-0" style={{ borderColor: 'var(--border-main)' }}>
+      {sections.map((sec) => (
+        <section key={sec.category} className="overflow-hidden rounded-2xl border" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-main)' }}>
+          <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)' }}>
+            <Folder className="h-4 w-4" style={{ color: 'var(--primary)' }} />
+            <h3 className="min-w-0 flex-1 truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{categoryLabel(sec.category)}</h3>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {sec.uploaded} uploaded · {sec.verified} verified
+            </span>
+          </header>
+          <div className="grid gap-px lg:grid-cols-2" style={{ backgroundColor: 'var(--border-main)' }}>
+            {sec.types.map((t) => (
+              <div key={t.code} style={{ backgroundColor: 'var(--bg-card)' }}>
+                <div className="flex items-center gap-2 px-4 pt-3 pb-1">
                   <FileText className="h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm" style={{ color: 'var(--text-primary)' }} title={d.originalFileName}>{d.originalFileName}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      v{d.versionNo} · Uploaded {formatDate(d.uploadedAt)}{d.expiryDate ? ` · Expires ${formatDate(d.expiryDate)}` : ''}
-                    </p>
-                  </div>
-                  <StatusBadge tone={STATUS_TONE[d.verificationStatus] ?? 'neutral'} dot>
-                    {STATUS_LABEL[d.verificationStatus] ?? d.verificationStatus}
-                  </StatusBadge>
-                  <button type="button" className="cursor-pointer text-xs font-medium" style={{ color: 'var(--primary)' }} onClick={() => onOpenDoc(d)}>
-                    Open
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+                  <p className="min-w-0 flex-1 truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{t.name}</p>
+                  {t.docs.length === 0 && <StatusBadge tone="danger">Not uploaded</StatusBadge>}
+                </div>
+                <ul className="pb-2">
+                  {t.docs.map((d) => (
+                    <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 pl-10">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm" style={{ color: 'var(--text-primary)' }} title={d.originalFileName}>{d.originalFileName}</p>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          v{d.versionNo} · Uploaded {formatDate(d.uploadedAt)}{d.expiryDate ? ` · Expires ${formatDate(d.expiryDate)}` : ''}
+                        </p>
+                      </div>
+                      <StatusBadge tone={STATUS_TONE[d.verificationStatus] ?? 'neutral'} dot>
+                        {STATUS_LABEL[d.verificationStatus] ?? d.verificationStatus}
+                      </StatusBadge>
+                      <button type="button" className="cursor-pointer text-xs font-medium" style={{ color: 'var(--primary)' }} onClick={() => onOpenDoc(d)}>
+                        Open
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
