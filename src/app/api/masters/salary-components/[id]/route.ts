@@ -2,8 +2,8 @@
  * GET    /api/masters/salary-components/[id]
  * PUT    /api/masters/salary-components/[id] — refused for isSystemDefined
  *        rows (Payroll/Arrear/Bonus depend on their code/type not changing).
- * DELETE /api/masters/salary-components/[id] — soft-delete; refused for
- *        isSystemDefined rows outright.
+ * DELETE /api/masters/salary-components/[id] — permanent delete, system rows
+ *        included; refused (409, naming where) while anything still uses it.
  *
  * Every operation is scoped to the caller's own company (getCompanyId()) —
  * a row belonging to a different company 404s, same cross-tenant convention
@@ -127,10 +127,30 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     where: { id: parseInt(id), companyId: scope.companyId, deletedAt: null },
   });
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (existing.isSystemDefined) {
-    return NextResponse.json({ error: 'This is a system-defined component required by Payroll/Arrear/Bonus and cannot be deleted.' }, { status: 409 });
+
+  // Permanent delete — only once nothing points at the component, so no
+  // salary structure, CTC or past payslip silently loses a line.
+  const salaryComponentId = existing.id;
+  const usage: [string, number][] = [
+    ['salary structures', await prisma.employeeSalaryComponent.count({ where: { salaryComponentId } })],
+    ['CTC records', await prisma.employeeCtcComponent.count({ where: { salaryComponentId } })],
+    ['payslip lines', await prisma.payrollLineComponent.count({ where: { salaryComponentId } })],
+    ['salary revision requests', await prisma.salaryRevisionComponent.count({ where: { salaryComponentId } })],
+    ['PF rate setups', await prisma.pfRateComponent.count({ where: { salaryComponentId } })],
+    ['ESI rate setups', await prisma.esiRateComponent.count({ where: { salaryComponentId } })],
+    ['benefit rates', await prisma.benefitRateByEmployeeType.count({ where: { salaryComponentId } })],
+    ['OT plans', await prisma.oTPlan.count({ where: { payComponentId: salaryComponentId } })],
+    ['incentive setups', await prisma.pmsIncentiveConfig.count({ where: { salaryComponentId } }) + (await prisma.pmsIncentive.count({ where: { salaryComponentId } }))],
+  ];
+  const inUse = usage.filter(([, n]) => n > 0).map(([label, n]) => `${n} ${label}`);
+  if (inUse.length > 0) {
+    return NextResponse.json({ error: `Can't delete "${existing.name}" — it is still used by ${inUse.join(', ')}. Remove it from those first.` }, { status: 409 });
   }
 
-  await prisma.salaryComponent.update({ where: { id: existing.id }, data: { deletedAt: new Date(), isActive: false } });
-  return NextResponse.json({ message: 'Soft-deleted' });
+  await prisma.$transaction([
+    // Its own % of Gross setting goes with it.
+    prisma.grossSplitRule.deleteMany({ where: { salaryComponentId } }),
+    prisma.salaryComponent.delete({ where: { id: salaryComponentId } }),
+  ]);
+  return NextResponse.json({ message: 'Deleted' });
 }
