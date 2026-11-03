@@ -273,15 +273,33 @@ function combineDateAndTime(date: Date, time: { hour: number; minute: number }):
 // arrival as excessive early attendance. 120 minutes = 2 hours.
 const EARLY_CHECKIN_SNAP_MINUTES = 120;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The shift occurrence a check-in belongs to: the start time nearest the
+ * check-in (within ±12 h). A 00:30 check-in on a 22:00–06:00 shift belongs to
+ * the shift that began at 22:00 the evening before — so late, early-out and OT
+ * are measured against that night's 22:00 start and 06:00 end, not the
+ * calendar date of the punch. Null when the day has no shift times (flat 8h).
+ */
+function shiftWindow(inTime: Date, shift: DailyShift): { start: number; end: number } | null {
+  if (shift.endMinutes === null || shift.startMinutes === null) return null;
+  const day = Date.UTC(inTime.getUTCFullYear(), inTime.getUTCMonth(), inTime.getUTCDate());
+  const at = inTime.getTime();
+  const start = [-1, 0, 1]
+    .map((d) => day + d * DAY_MS + shift.startMinutes! * 60000)
+    .reduce((best, c) => (Math.abs(c - at) < Math.abs(best - at) ? c : best));
+  const length = shift.endMinutes > shift.startMinutes ? shift.endMinutes - shift.startMinutes : shift.endMinutes + 1440 - shift.startMinutes;
+  return { start, end: start + length * 60000 };
+}
+
 /** Minutes the out punch sits past the shift end. Negative means they left early. Null when the day has no shift end (flat 8h fallback). */
 function minutesAfterShiftEnd(inTime: Date, outTime: Date, shift: DailyShift): number | null {
-  if (shift.endMinutes === null || shift.startMinutes === null) return null;
-  let outMin = outTime.getUTCHours() * 60 + outTime.getUTCMinutes();
-  const inDay = inTime.toISOString().slice(0, 10);
-  const outDay = outTime.toISOString().slice(0, 10);
-  if (outDay > inDay || outTime.getTime() < inTime.getTime()) outMin += 24 * 60;
-  const end = shift.endMinutes > shift.startMinutes ? shift.endMinutes : shift.endMinutes + 24 * 60;
-  return outMin - end;
+  const window = shiftWindow(inTime, shift);
+  if (!window) return null;
+  let out = outTime.getTime();
+  if (out < inTime.getTime()) out += DAY_MS; // an out stamped on the in's date but meant for the next morning
+  return Math.round((out - window.end) / 60000);
 }
 
 export function deriveStatusAndMinutes(
@@ -336,10 +354,12 @@ export function deriveStatusAndMinutes(
     // screens, the LOM approval routes, payroll's fallback) applies the
     // shift grace itself, and computeAttendanceMetrics (manual entry)
     // stores raw late too. Pre-graced storage double-applied it.
+    // Measured from the shift occurrence the check-in belongs to (shiftWindow), so a check-in after midnight on a
+    // night shift is late against the previous evening's start rather than "early" for the next one.
     let lateMinutes = 0;
-    if (shift.startMinutes !== null) {
-      const inTimeOfDay = effectiveInTime.getUTCHours() * 60 + effectiveInTime.getUTCMinutes();
-      lateMinutes = Math.max(0, inTimeOfDay - shift.startMinutes);
+    const window = shiftWindow(inTime, shift);
+    if (window) {
+      lateMinutes = Math.max(0, Math.round((effectiveInTime.getTime() - window.start) / 60000));
     }
 
     // ── Early checkout calculation ────────────────────────────────────

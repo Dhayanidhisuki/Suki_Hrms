@@ -48,3 +48,33 @@ describe('early-out minutes', () => {
     expect(early(shift('22:00', '06:00'), at(2, '22:00'), at(2, '23:00'))).toBe(420);
   });
 });
+
+describe('night shift 22:00–06:00 — late / early / OT on the shift that started the evening before', () => {
+  const night = shift('22:00', '06:00');
+
+  it('in 23:30, out 08:00 next morning: 90 late, 0 early, 120 OT, 510 worked', () => {
+    const r = deriveStatusAndMinutes(null, at(2, '23:30'), at(3, '08:00'), night, 0, null, true);
+    expect(r).toMatchObject({ lateMinutes: 90, earlyOutMinutes: 0, otMinutes: 120, workingMinutes: 510, status: 'Present' });
+  });
+
+  it('in 00:30 (after midnight), out 06:30: 150 late, 0 early, 30 OT, 360 worked', () => {
+    const r = deriveStatusAndMinutes(null, at(3, '00:30'), at(3, '06:30'), night, 0, null, true);
+    expect(r).toMatchObject({ lateMinutes: 150, earlyOutMinutes: 0, otMinutes: 30, workingMinutes: 360 });
+  });
+
+  it('in 00:30, out 05:00: 150 late and 60 early', () => {
+    const r = deriveStatusAndMinutes(null, at(3, '00:30'), at(3, '05:00'), night, 0, null, true);
+    expect(r).toMatchObject({ lateMinutes: 150, earlyOutMinutes: 60, otMinutes: 0 });
+  });
+
+  it('OT below the OT plan threshold is not counted', () => {
+    expect(deriveStatusAndMinutes(null, at(3, '00:30'), at(3, '06:30'), night, 60, null, true).otMinutes).toBe(0);
+  });
+});
+
+describe('day shift late is unchanged', () => {
+  it('09:00–17:30, in 09:10: 10 late; in 08:00 (early): 0 late', () => {
+    expect(deriveStatusAndMinutes(null, at(3, '09:10'), at(3, '17:30'), shift('09:00', '17:30'), 0, null, true).lateMinutes).toBe(10);
+    expect(deriveStatusAndMinutes(null, at(3, '08:00'), at(3, '17:30'), shift('09:00', '17:30'), 0, null, true).lateMinutes).toBe(0);
+  });
+});
