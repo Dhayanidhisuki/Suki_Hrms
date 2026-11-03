@@ -162,9 +162,10 @@ export default function SitesPage() {
       city: values.city || null,
       state: values.state || null,
       pinCode: values.pinCode || null,
-      latitude: values.latitude === '' ? null : values.latitude,
-      longitude: values.longitude === '' ? null : values.longitude,
-      radiusMeters: values.radiusMeters === '' ? null : values.radiusMeters,
+      // Inputs hand back text ("12.763352"); the API wants numbers.
+      latitude: values.latitude === '' || values.latitude == null ? null : Number(values.latitude),
+      longitude: values.longitude === '' || values.longitude == null ? null : Number(values.longitude),
+      radiusMeters: values.radiusMeters === '' || values.radiusMeters == null ? null : Math.round(Number(values.radiusMeters)),
     };
     const url = editingId ? `/api/masters/sites/${editingId}` : '/api/masters/sites';
     const method = editingId ? 'PUT' : 'POST';
