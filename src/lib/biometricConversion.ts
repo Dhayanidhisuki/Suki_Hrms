@@ -343,26 +343,12 @@ export function deriveStatusAndMinutes(
     }
 
     // ── Early checkout calculation ────────────────────────────────────
-    // Early-out = shift end minus punch-out time of day — only when the
-    // employee leaves BEFORE the shift end. For overnight shifts where
-    // endMinutes < startMinutes, the end is on the next day.
-    let earlyOutMinutes = 0;
-    if (shift.endMinutes !== null) {
-      const outTimeOfDay = outTime.getUTCHours() * 60 + outTime.getUTCMinutes();
-      if (shift.endMinutes > shift.startMinutes!) {
-        // Same-day shift (e.g. 09:00-17:30)
-        earlyOutMinutes = Math.max(0, shift.endMinutes - outTimeOfDay);
-      } else {
-        // Overnight shift (e.g. 22:00-06:00) — end is next morning
-        // If outTime is after midnight and before endMinutes, it's early
-        if (outTimeOfDay < shift.endMinutes) {
-          earlyOutMinutes = Math.max(0, shift.endMinutes - outTimeOfDay);
-        } else if (outTimeOfDay > shift.startMinutes!) {
-          // Out before midnight — left very early, count from shift end
-          earlyOutMinutes = Math.max(0, shift.endMinutes + (24 * 60 - outTimeOfDay));
-        }
-      }
-    }
+    // Early-out = minutes the punch-out falls BEFORE the shift end, on the real
+    // timeline: a check-out after midnight is the next day (minutesAfterShiftEnd
+    // handles that, for day and overnight shifts alike). Comparing time of day
+    // alone read a 2:28 am exit from a 14:00–22:00 shift as 1172 minutes early.
+    const afterShiftEnd = minutesAfterShiftEnd(inTime, outTime, shift);
+    const earlyOutMinutes = afterShiftEnd !== null ? Math.max(0, -afterShiftEnd) : 0;
 
     return {
       status: minutes >= HALF_DAY_THRESHOLD_HOURS * 60 ? 'Present' : minutes > 0 ? 'HalfDay' : 'Absent',
