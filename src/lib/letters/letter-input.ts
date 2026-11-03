@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { LETTER_TYPES, type LetterFields } from './generate-letter';
+import { employeeLetterSources } from './employee-letter-sources';
 
 export const letterInputSchema = z.object({
   letterType: z.enum(LETTER_TYPES),
@@ -51,6 +52,7 @@ export async function buildLetterFields(
   let designation: string | undefined;
   let department: string | undefined;
   let joinDate = input.joinDate;
+  let sourceValues: Record<string, string> | undefined;
 
   if (input.employeeId) {
     const emp = await prisma.employee.findFirst({
@@ -69,6 +71,7 @@ export async function buildLetterFields(
     designation = emp.jobInfos[0]?.designation?.name;
     department = emp.jobInfos[0]?.department?.name;
     joinDate = joinDate ?? emp.jobInfos[0]?.joinDate ?? undefined;
+    sourceValues = await employeeLetterSources(emp.id, { joinDate, asOf: input.effectiveDate });
   } else if (input.applicantId) {
     const app = await prisma.recruitmentApplicant.findFirst({ where: { id: input.applicantId, companyId } });
     if (!app) return { ok: false, status: 404, error: 'Applicant not found' };
@@ -112,6 +115,7 @@ export async function buildLetterFields(
       previousDepartment: input.previousDepartment,
       transferLocation: input.transferLocation,
       internshipPeriod: input.internshipPeriod,
+      sourceValues,
     },
   };
 }

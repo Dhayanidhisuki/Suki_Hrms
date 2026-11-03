@@ -23,6 +23,8 @@ import { stampDeterministicMetadata } from '@/lib/pdf-metadata';
 import { fillDocumentTemplate } from '@/lib/document-template-fill';
 
 export type NoDueClearanceRow = {
+  /** Clearance check code — MANAGER | IT | FINANCE | HR; fills that department's own template fields. */
+  code?: string;
   /** Department / authority that must clear — e.g. "Manager / HOD", "IT". */
   department: string;
   /** What is being handed over — e.g. "Company laptop, ID card, SIM". */
@@ -96,6 +98,14 @@ function infoRow(
 export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uint8Array> {
   if (fields.companyId) {
     const pending = fields.clearances.some((c) => c.status === 'PENDING');
+    // A design with one status/remark cell per department instead of the clearance table.
+    const perDepartment: Record<string, string> = {};
+    for (const [code, prefix] of [['MANAGER', 'manager'], ['IT', 'it'], ['FINANCE', 'finance'], ['HR', 'hr']] as const) {
+      const c = fields.clearances.find((r) => r.code === code);
+      if (!c) continue;
+      perDepartment[`nodue.${prefix}Status`] = c.status;
+      perDepartment[`nodue.${prefix}Remark`] = c.remark ?? '';
+    }
     const filled = await fillDocumentTemplate(
       fields.companyId,
       'NO_DUE_FORM',
@@ -110,6 +120,10 @@ export async function generateNoDueFormPdf(fields: NoDueFormFields): Promise<Uin
         'nodue.lastDay': fields.lastWorkingDay ?? '',
         'nodue.reason': fields.reason ?? '',
         'nodue.status': pending ? 'PENDING' : 'CLEARED',
+        ...perDepartment,
+        // The same values under the general sources a placeholder may have auto-matched.
+        'person.joinDate': fields.joinDate ?? '',
+        'letter.lastWorkingDay': fields.lastWorkingDay ?? '',
       },
       {
         tables: { 'nodue.clearances': fields.clearances.map((c) => [c.department, c.items, c.status, c.remark ?? '']) },
