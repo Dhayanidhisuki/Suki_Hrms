@@ -40,6 +40,7 @@ import {
   type DailyShift,
 } from './biometricConversion';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
+import { SYNC_CANCELLED, cancelWatcher } from './syncCancel';
 import { isBiometricSyncEnabledForCompany } from './attendanceSourceToggles';
 
 export interface SyncOptions {
@@ -58,7 +59,7 @@ export interface UnmatchedDeviceUser {
 
 export interface SyncOutcome {
   runId: number;
-  status: 'success' | 'failed';
+  status: 'success' | 'failed' | 'cancelled';
   rowsFetched: number;
   daysCreated: number;
   daysUpdated: number;
@@ -139,6 +140,9 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
   let skippedProtected = 0;
   const conflicts: LeaveConflictNotice[] = [];
   const unmatched = new Map<string, UnmatchedDeviceUser>();
+  // Cancel from the Biometric page sets the run to 'cancelling' — stop between days (see syncCancel.ts).
+  const isCancelled = cancelWatcher(async () => (await prisma.biometricSyncRun.findUnique({ where: { id: run.id }, select: { status: true } }))?.status);
+  let cancelled = false;
 
   try {
     const fetchedDays: ParsedDeviceDay[] = await fetchDeviceDailyAttendance(rangeStart, rangeEnd);
@@ -212,6 +216,10 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
     const carried = await carryOvernightPunches(days, lookup, shiftConfigs);
 
     for (const day of days) {
+      if (await isCancelled()) {
+        cancelled = true;
+        break;
+      }
       if (carried.consumed.has(day)) continue; // punch already closed the previous day
       const employeeId = resolveDeviceUser(lookup, day.userid);
       if (!employeeId) {
@@ -362,11 +370,12 @@ export async function runBiometricSync(opts: SyncOptions): Promise<SyncOutcome> 
     const unmatchedList = Array.from(unmatched.values()).sort((a, b) => b.days - a.days);
     // BiometricSyncRun has no needsReview column — strip it before the update.
     const { needsReview: _needsReview, ...runCounts } = counts;
+    const finalStatus = cancelled ? SYNC_CANCELLED : 'success';
     await prisma.biometricSyncRun.update({
       where: { id: run.id },
-      data: { ...runCounts, status: 'success', unmatchedUserIds: JSON.stringify(unmatchedList), finishedAt: new Date() },
+      data: { ...runCounts, status: finalStatus, error: cancelled ? 'Cancelled by user — days synced before the cancel are kept; the next sync picks up the rest.' : null, unmatchedUserIds: JSON.stringify(unmatchedList), finishedAt: new Date() },
     });
-    return { runId: run.id, status: 'success', ...counts, skippedProtected, unmatched: unmatchedList };
+    return { runId: run.id, status: finalStatus, ...counts, skippedProtected, unmatched: unmatchedList };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const unmatchedList = Array.from(unmatched.values());

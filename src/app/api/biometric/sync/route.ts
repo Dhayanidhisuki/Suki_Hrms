@@ -26,6 +26,7 @@ import { runBiometricSync } from '@/lib/biometricSync';
 import { getSchedulerState } from '@/lib/biometricScheduler';
 import { appSyncEnabled } from '@/lib/appAttendanceDb';
 import { runAppSync } from '@/lib/appAttendanceSync';
+import { IN_PROGRESS_STATUSES } from '@/lib/syncCancel';
 
 const RUNNING_STALE_MS = 30 * 60 * 1000;
 
@@ -111,8 +112,8 @@ export async function POST(request: NextRequest) {
   // One sync at a time per company. A run older than RUNNING_STALE_MS was cut short (server restart) and no longer counts.
   const since = new Date(Date.now() - RUNNING_STALE_MS);
   const running =
-    (await prisma.attendanceSyncRun.findFirst({ where: { companyId: scope.companyId, status: 'running', startedAt: { gte: since } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } })) ??
-    (await prisma.biometricSyncRun.findFirst({ where: { companyId: scope.companyId, status: 'running', startedAt: { gte: since } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } }));
+    (await prisma.attendanceSyncRun.findFirst({ where: { companyId: scope.companyId, status: { in: IN_PROGRESS_STATUSES }, startedAt: { gte: since } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } })) ??
+    (await prisma.biometricSyncRun.findFirst({ where: { companyId: scope.companyId, status: { in: IN_PROGRESS_STATUSES }, startedAt: { gte: since } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } }));
   if (running) {
     return NextResponse.json({ error: `A sync is already running (started ${running.startedAt.toISOString()}). Wait for it to finish.`, startedAt: running.startedAt }, { status: 409 });
   }

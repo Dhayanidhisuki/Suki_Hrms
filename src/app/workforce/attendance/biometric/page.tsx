@@ -24,8 +24,8 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
+import { useState, useEffect, useCallback, useMemo, type ReactNode, useRef } from 'react';
+import { ConfirmDialog, DataTable, FormModal, KPICard, KPIGrid, PageHeader, SectionCard, StatusBadge, StatusFilterTabs, Button, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
 import FilePicker from '@/components/ui/FilePicker';
 import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
@@ -514,7 +514,12 @@ export default function BiometricAttendancePage() {
         const status = (await statusRes.json()) as SyncStatus;
         setSync(status);
         const run = status.runs.find((r) => r.trigger === 'manual' && new Date(r.startedAt).getTime() >= startedMs);
-        if (!run || run.status === 'running') continue;
+        if (!run || run.status === 'running' || run.status === 'cancelling') continue;
+        if (run.status === 'cancelled') {
+          toast.info('Sync cancelled. Days synced before the cancel are kept.');
+          fetchViewer();
+          return;
+        }
         if (run.status === 'success') {
           toast.success(`Synced ${run.rowsFetched} ${what} → ${run.daysCreated} new, ${run.daysUpdated} updated, ${run.daysUnchanged} unchanged, ${run.skippedFrozen} locked-skipped.`);
         } else if (run.error?.includes('other feed was still merged')) {
@@ -552,9 +557,49 @@ export default function BiometricAttendancePage() {
   const anyFailedRun = !!sync?.runs.some((r) => r.status === 'failed');
   const historyShown = historyOpen ?? anyFailedRun;
   const uploadShown = uploadOpen ?? (!!uploadedFile || !!importResult);
-  const syncState = sync === null ? 'Loading…' : !sync.configured ? 'Not configured' : sync.scheduler?.running ? 'In progress' : latestRun ? (latestRun.status === 'success' ? 'Successful' : 'Failed') : 'Never run';
-  const syncWhen = latestRun ? new Date(latestRun.finishedAt ?? latestRun.startedAt).toLocaleString() : undefined;
+  // A sync still running — automatic or someone's Sync Now. Older than 30 min = cut short by a restart, not running.
+  const inProgress = (status: string) => status === 'running' || status === 'cancelling';
+  const activeRun = sync?.runs.find((r) => inProgress(r.status) && Date.now() - new Date(r.startedAt).getTime() < 30 * 60 * 1000) ?? null;
+  const lastFinished = sync?.runs.find((r) => !inProgress(r.status)) ?? null;
+  const syncState = sync === null ? 'Loading…' : !sync.configured ? 'Not configured' : activeRun || sync.scheduler?.running ? 'In progress' : lastFinished ? (lastFinished.status === 'success' ? 'Successful' : lastFinished.status === 'cancelled' ? 'Cancelled' : 'Failed') : 'Never run';
+  const syncWhen = activeRun
+    ? `Started ${new Date(activeRun.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    : lastFinished
+      ? new Date(lastFinished.finishedAt ?? lastFinished.startedAt).toLocaleString()
+      : undefined;
   const unmatchedCount = sync?.unmatched.length ?? 0;
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const cancelSync = async () => {
+    if (!activeRun) return;
+    setCancelBusy(true);
+    try {
+      const res = await fetch('/api/biometric/sync/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId: activeRun.id, source: activeRun.source ?? 'biometric' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not cancel the sync');
+      toast.info(json.status === 'cancelled' ? 'Sync closed as cancelled.' : 'Cancelling — the sync stops within a few seconds. Days already synced are kept.');
+      await loadSync();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not cancel the sync');
+    } finally {
+      setCancelBusy(false);
+    }
+  };
+  const activeRunKey = activeRun ? `${activeRun.source ?? 'biometric'}-${activeRun.id}` : null;
+  const wasRunning = useRef<string | null>(null);
+  useEffect(() => {
+    if (wasRunning.current && !activeRunKey) fetchViewer(); // a sync just finished — show its data
+    wasRunning.current = activeRunKey;
+    if (syncBusy) return; // Sync Now polls on its own
+    // Every 10 s while a sync runs; every 30 s otherwise, so a sync started elsewhere (the scheduler, another
+    // user) shows up without a reload. Skipped while the tab is hidden.
+    const t = setInterval(() => { if (!document.hidden) void loadSync(); }, activeRunKey ? 10000 : 30000);
+    return () => clearInterval(t);
+  }, [activeRunKey, syncBusy, loadSync, fetchViewer]);
   const th = 'whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium';
   const td = 'px-3 py-2.5 text-sm';
 
@@ -616,11 +661,11 @@ export default function BiometricAttendancePage() {
               variant="primary"
               size="sm"
               onClick={runSyncNow}
-              loading={syncBusy}
-              disabled={sync?.configured === false}
+              loading={syncBusy || !!activeRun}
+              disabled={sync?.configured === false || !!activeRun}
               leftIcon={<Icon name="refresh" size={14} />}
             >
-              Sync Now
+              {syncBusy || activeRun ? 'Syncing…' : 'Sync Now'}
             </Button>
             {monthStatus === 'FROZEN' && (
               <Button variant="secondary" size="sm" onClick={() => setReopenModalOpen(true)}>
@@ -631,9 +676,46 @@ export default function BiometricAttendancePage() {
         }
       />
 
+      {activeRun && (
+        <div
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-4 py-3 text-sm"
+          style={{ borderColor: 'var(--color-info)', backgroundColor: 'var(--color-info-bg)', color: 'var(--text-primary)' }}
+          role="status"
+        >
+          <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2" style={{ borderColor: 'var(--color-info)', borderTopColor: 'transparent' }} />
+          <span className="font-semibold">Sync in progress</span>
+          <span style={{ color: 'var(--text-secondary)' }}>
+            {activeRun.trigger === 'manual' ? 'Sync Now' : 'Automatic sync'}
+            {activeRun.source === 'bio+app' ? ' (Bio + App)' : ''} for {dmy(activeRun.rangeStart)} → {dmy(activeRun.rangeEnd)}, started{' '}
+            {new Date(activeRun.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. This page updates by itself when it finishes.
+          </span>
+          {activeRun.trigger === 'manual' && (
+            <span className="ml-auto">
+              {activeRun.status === 'cancelling' ? (
+                <StatusBadge tone="warning">Cancelling…</StatusBadge>
+              ) : (
+                <Button size="sm" variant="secondary" loading={cancelBusy} onClick={() => setCancelOpen(true)}>
+                  Cancel sync
+                </Button>
+              )}
+            </span>
+          )}
+        </div>
+      )}
+      <ConfirmDialog
+        isOpen={cancelOpen}
+        title="Cancel this sync?"
+        message="The sync stops within a few seconds. Days already synced are kept; the rest of the range is not synced — run Sync Now again later, or let the automatic sync pick it up."
+        confirmLabel="Cancel sync"
+        cancelLabel="Keep running"
+        tone="danger"
+        onConfirm={() => void cancelSync()}
+        onClose={() => setCancelOpen(false)}
+      />
+
       {/* ── Status strip ────────────────────────────────────────────────── */}
       <KPIGrid columns={4}>
-        <KPICard label="Last Sync" value={syncState} tone={syncState === 'Failed' ? 'danger' : syncState === 'Successful' ? 'success' : 'info'} subtitle={syncWhen} />
+        <KPICard label="Last Sync" value={syncState} tone={syncState === 'Failed' ? 'danger' : syncState === 'Successful' ? 'success' : syncState === 'Cancelled' ? 'warning' : 'info'} subtitle={syncWhen} />
         <KPICard label="Next Sync" value={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} tone="info" subtitle={sync?.scheduler?.nextRunAt ? new Date(sync.scheduler.nextRunAt).toLocaleDateString() : 'Scheduler not running'} />
         <KPICard label="Records" value={rows.length} tone="accent" subtitle={`for ${dmy(date)}`} />
         <KPICard label="Unmatched IDs" value={unmatchedCount} tone={unmatchedCount > 0 ? 'danger' : 'success'} subtitle={unmatchedCount > 0 ? 'Need an Emp ID mapping' : 'All device users matched'} />
@@ -779,7 +861,9 @@ export default function BiometricAttendancePage() {
                           ) : r.status === 'failed' ? (
                             <StatusBadge tone="danger"><Icon name="close" size={11} /> Failed</StatusBadge>
                           ) : (
-                            <StatusBadge tone="warning">{r.status}</StatusBadge>
+                            <StatusBadge tone={r.status === 'cancelled' ? 'neutral' : 'warning'}>
+                              {r.status === 'running' ? 'Running…' : r.status === 'cancelling' ? 'Cancelling…' : r.status === 'cancelled' ? 'Cancelled' : r.status}
+                            </StatusBadge>
                           )}
                         </td>
                         <td className={`${td} tabular-nums`}>{r.rowsFetched}</td>
