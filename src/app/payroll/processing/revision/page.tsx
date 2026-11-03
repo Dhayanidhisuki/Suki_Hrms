@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
+import DateInput from '@/components/ui/DateInput';
 
 interface EmployeeOption {
   id: number;
@@ -381,8 +382,7 @@ function AddRevisionModal({
               )}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Effective Date <span className="text-red-500">*</span></label>
-                <input
-                  type="date"
+                <DateInput
                   value={effectiveFrom}
                   onChange={(e) => setEffectiveFrom(e.target.value)}
                   className="form-control"

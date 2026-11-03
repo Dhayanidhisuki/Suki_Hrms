@@ -19,6 +19,7 @@ import { useMemo } from 'react';
 import { Alert, Button, Checkbox, StatusBadge } from '@/components/ui';
 import { validateWeightages } from '@/lib/performance/weightage';
 import { MEASUREMENT_FREQUENCIES, MEASUREMENT_TYPE_OPTIONS, type MeasurementType } from '@/lib/performance/measurement';
+import DateInput from '@/components/ui/DateInput';
 
 export interface MasterKra { id: number; code: string; name: string; defaultWeightage: string | null }
 export interface MasterKpi {
@@ -234,8 +235,7 @@ export default function WeightageBuilder({
                         <>
                           <label className="text-[11px]">
                             <span style={{ color: 'var(--text-muted)' }}>Start</span>
-                            <input
-                              type="date" disabled={readOnly}
+                            <DateInput disabled={readOnly}
                               min={cycleWindow?.startDate.slice(0, 10)} max={cycleWindow?.endDate.slice(0, 10)}
                               className={inputCls} style={{ ...inputStyle, width: '9rem' }}
                               value={kpi.startDate ?? ''}
@@ -244,8 +244,7 @@ export default function WeightageBuilder({
                           </label>
                           <label className="text-[11px]">
                             <span style={{ color: 'var(--text-muted)' }}>End</span>
-                            <input
-                              type="date" disabled={readOnly}
+                            <DateInput disabled={readOnly}
                               min={cycleWindow?.startDate.slice(0, 10)} max={cycleWindow?.endDate.slice(0, 10)}
                               className={inputCls} style={{ ...inputStyle, width: '9rem' }}
                               value={kpi.endDate ?? ''}

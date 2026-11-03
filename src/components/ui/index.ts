@@ -8,6 +8,7 @@ export type { FieldDef, FieldOption, FieldType, FieldValue, RepeaterRow } from '
 export { default as Stepper } from './Stepper';
 export type { StepDef } from './Stepper';
 export { default as SearchableSelect } from './SearchableSelect';
+export { default as DateInput } from './DateInput';
 export { default as CameraCapture } from './CameraCapture';
 export { default as MultiSelect } from './MultiSelect';
 export type { MultiSelectOption } from './MultiSelect';

@@ -33,6 +33,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import Icon from '@/components/layout/NavIcons';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
+import DateInput from '@/components/ui/DateInput';
 
 /** Distinguishes the automated 8-hourly job from a person clicking "Sync Now" — same icon language as the rest of the page, no new visual system. */
 const TRIGGER_ICON: Record<string, ReactNode> = {
@@ -554,8 +555,7 @@ export default function BiometricAttendancePage() {
               className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
               style={inputStyle}
             >
-              <input
-                type="date"
+              <DateInput
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 className="bg-transparent outline-none"
@@ -577,11 +577,11 @@ export default function BiometricAttendancePage() {
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Dates the next Sync Now pulls from the device. Defaults to everything since the last successful sync.</p>
                   <label className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
                     From
-                    <input type="date" value={syncRange.start} onChange={(e) => setSyncRange((r) => ({ ...r, start: e.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
+                    <DateInput value={syncRange.start} onChange={(e) => setSyncRange((r) => ({ ...r, start: e.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
                   </label>
                   <label className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
                     To
-                    <input type="date" value={syncRange.end} onChange={(e) => setSyncRange((r) => ({ ...r, end: e.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
+                    <DateInput value={syncRange.end} onChange={(e) => setSyncRange((r) => ({ ...r, end: e.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
                   </label>
                   <Button variant="primary" size="sm" className="w-full" onClick={() => setRangeOpen(false)}>Done</Button>
                 </div>

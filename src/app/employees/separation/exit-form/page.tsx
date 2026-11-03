@@ -29,6 +29,7 @@ import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
+import DateInput from '@/components/ui/DateInput';
 
 interface EmployeeOption {
   id: number;
@@ -302,7 +303,7 @@ export default function ExitFormPage() {
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel required>Exit Date</FieldLabel>
-            <input type="date" value={exitDate} onChange={(e) => setExitDate(e.target.value)} className="form-control" />
+            <DateInput value={exitDate} onChange={(e) => setExitDate(e.target.value)} className="form-control" />
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel required>Exit Type</FieldLabel>
@@ -314,7 +315,7 @@ export default function ExitFormPage() {
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Resignation date</FieldLabel>
-            <input type="date" value={resignationDate} onChange={(e) => setResignationDate(e.target.value)} className="form-control" />
+            <DateInput value={resignationDate} onChange={(e) => setResignationDate(e.target.value)} className="form-control" />
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Notice period (days)</FieldLabel>
@@ -330,7 +331,7 @@ export default function ExitFormPage() {
           </label>
           <label className="flex flex-col gap-1">
             <FieldLabel>Approved last working day</FieldLabel>
-            <input type="date" value={approvedLastWorkingDay} onChange={(e) => setApprovedLastWorkingDay(e.target.value)} className="form-control" />
+            <DateInput value={approvedLastWorkingDay} onChange={(e) => setApprovedLastWorkingDay(e.target.value)} className="form-control" />
           </label>
           <Checkbox
             checked={rehireEligible}

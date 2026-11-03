@@ -51,6 +51,7 @@ import {
   type OptionList,
   type EmployeeRef,
 } from '@/lib/employee-form-fields';
+import DateInput from '@/components/ui/DateInput';
 
 interface EducationRow { id: number; qualification: string; institution: string | null; university: string | null; yearOfPassing: number | null; percentage: string | null; }
 interface ExperienceRow { id: number; companyName: string; designation: string; fromDate: string; toDate: string | null; lastDrawnSalary: string | null; }
@@ -1371,7 +1372,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
             </div>
             <div>
               <label className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Effective From *</label>
-              <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+              <DateInput value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }} />
             </div>
           </div>
 

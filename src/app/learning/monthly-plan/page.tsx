@@ -6,6 +6,7 @@ import { Alert, Button, DataTable, FormModal, KPICard, KPIGrid, OverlayModal, Pa
 import type { BadgeTone, ButtonVariant, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 interface PlanLine {
   id: number;
@@ -412,7 +413,7 @@ export default function MonthlyPlanPage() {
                     onChange={(v) => setLineForm((f) => ({ ...f, trainingProgramId: String(v) }))}
                     placeholder="Program…"
                   />
-                  <input type="date" value={lineForm.plannedDate} onChange={(e) => setLineForm((f) => ({ ...f, plannedDate: e.target.value }))} className="form-control" />
+                  <DateInput value={lineForm.plannedDate} onChange={(e) => setLineForm((f) => ({ ...f, plannedDate: e.target.value }))} className="form-control" />
                   <SearchableSelect
                     value={lineForm.trainerId}
                     options={trainers.map((t) => ({ value: t.id, label: t.name }))}

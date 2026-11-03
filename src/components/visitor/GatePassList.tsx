@@ -13,6 +13,7 @@ import VisitorRequestModal from './VisitorRequestModal';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { ReportChartCard, ReportLineChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 interface Pass {
   id: number;
@@ -470,16 +471,14 @@ export default function GatePassList({ title, subtitle, defaultStatus = '', prim
             {gateOptions.length > 1 && (
               <FilterSelect label="Gate" value={gateFilter} options={gateOptions.map((g) => ({ label: g.label, value: String(g.value) }))} onChange={withReset(setGateFilter)} />
             )}
-            <input
-              type="date"
+            <DateInput
               value={dateFrom}
               onChange={(e) => withReset(setDateFrom)(e.target.value)}
               className="rounded-lg border px-3 py-2 text-sm"
               style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
               title="From date"
             />
-            <input
-              type="date"
+            <DateInput
               value={dateTo}
               onChange={(e) => withReset(setDateTo)(e.target.value)}
               className="rounded-lg border px-3 py-2 text-sm"

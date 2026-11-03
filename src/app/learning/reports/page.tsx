@@ -14,6 +14,7 @@ import { exportCsv } from '@/lib/exportCsv';
 import { exportXlsx } from '@/lib/exportXlsx';
 import { ReportChartCard, ReportLineChart, ReportBulletChart, ReportDonutChart } from '@/components/ui/ReportCharts';
 import { ReportRankedList, ReportShareBar } from '@/components/ui/ReportRanked';
+import DateInput from '@/components/ui/DateInput';
 
 type Cell = string | number | null;
 interface ReportData { type: string; columns: string[]; rows: Cell[][] }
@@ -152,11 +153,11 @@ export default function TrainingReportsPage() {
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>From</label>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="form-control" />
+            <DateInput value={from} onChange={(e) => setFrom(e.target.value)} className="form-control" />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To</label>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="form-control" />
+            <DateInput value={to} onChange={(e) => setTo(e.target.value)} className="form-control" />
           </div>
           <Button variant="primary" onClick={run} loading={loading}>
             {loading ? 'Running…' : 'Run Report'}

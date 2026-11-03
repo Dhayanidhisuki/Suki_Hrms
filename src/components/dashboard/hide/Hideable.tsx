@@ -13,72 +13,13 @@
  * (HideScope), so the same chart title on two sections stays independent.
  */
 
-import { createContext, isValidElement, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
-import { Minus, Plus, EyeOff, Table2 } from 'lucide-react';
+import { createContext, isValidElement, useContext, useState, type ComponentProps, type ReactNode } from 'react';
+import { Table2 } from 'lucide-react';
 import { DrillDialog, type DrillColumn, type DrillState } from '@/components/dashboard/drill/DrillDialog';
 import { KPICard } from '@/components/ui';
 import { ModuleKpiRow, type ModuleKpiItem } from '@/components/ui/ModuleKpiRow';
 import { ReportChartCard } from '@/components/ui/ReportCharts';
-
-interface HiddenEntry {
-  id: string;
-  title: string;
-}
-
-const STORAGE_KEY = 'hrms.dashboard.hidden.v1';
-const EVENT = 'hrms-dashboard-hidden';
-const EMPTY: HiddenEntry[] = [];
-
-let cacheRaw: string | null | undefined;
-let cacheVal: HiddenEntry[] = EMPTY;
-
-function read(): HiddenEntry[] {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return EMPTY;
-  }
-  if (raw === cacheRaw) return cacheVal;
-  cacheRaw = raw;
-  try {
-    const parsed = raw ? JSON.parse(raw) : [];
-    cacheVal = Array.isArray(parsed) ? parsed.filter((e) => e && typeof e.id === 'string') : EMPTY;
-  } catch {
-    cacheVal = EMPTY;
-  }
-  return cacheVal;
-}
-
-function write(next: HiddenEntry[]) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* storage blocked — the change just won't persist */
-  }
-  window.dispatchEvent(new Event(EVENT));
-}
-
-function subscribe(cb: () => void) {
-  window.addEventListener('storage', cb);
-  window.addEventListener(EVENT, cb);
-  return () => {
-    window.removeEventListener('storage', cb);
-    window.removeEventListener(EVENT, cb);
-  };
-}
-
-export function useHiddenPanels() {
-  const hidden = useSyncExternalStore(subscribe, read, () => EMPTY);
-  const ids = useMemo(() => new Set(hidden.map((e) => e.id)), [hidden]);
-  const hide = useCallback((id: string, title: string) => {
-    const cur = read();
-    if (!cur.some((e) => e.id === id)) write([...cur, { id, title }]);
-  }, []);
-  const show = useCallback((id: string) => write(read().filter((e) => e.id !== id)), []);
-  const showAll = useCallback((prefix: string) => write(read().filter((e) => !e.id.startsWith(prefix))), []);
-  return { hidden, isHidden: (id: string) => ids.has(id), hide, show, showAll };
-}
+import { HiddenTray, MinusButton, useHiddenPanels } from '@/components/ui/HiddenPanels';
 
 const ScopeContext = createContext('dashboard');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows differ per card
@@ -165,60 +106,6 @@ function Clickable({ drill, title, children }: { drill?: AnyDrill | null; title:
 function useScopedId(title: string) {
   const scope = useContext(ScopeContext);
   return `${scope}:${title}`;
-}
-
-/** "Hidden: [Card +] [Chart +] · Show all" — renders nothing when nothing is hidden. */
-function HiddenTray({ scope }: { scope: string }) {
-  const { hidden, show, showAll } = useHiddenPanels();
-  const mine = hidden.filter((e) => e.id.startsWith(`${scope}:`));
-  if (!mine.length) return null;
-  return (
-    <div
-      data-export-skip
-      className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs"
-      style={{ borderColor: 'var(--border-main)', color: 'var(--text-muted)' }}
-    >
-      <EyeOff size={13} aria-hidden="true" />
-      <span className="font-semibold">Hidden</span>
-      {mine.map((e) => (
-        <button
-          key={e.id}
-          type="button"
-          onClick={() => show(e.id)}
-          className="flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition hover:bg-[var(--bg-hover)]"
-          style={{ borderColor: 'var(--border-main)', color: 'var(--text-secondary)' }}
-          title={`Show ${e.title}`}
-        >
-          {e.title}
-          <Plus size={12} aria-hidden="true" />
-        </button>
-      ))}
-      {mine.length > 1 && (
-        <button type="button" onClick={() => showAll(`${scope}:`)} className="ml-1 cursor-pointer font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
-          Show all
-        </button>
-      )}
-    </div>
-  );
-}
-
-function MinusButton({ title, onClick, className = '' }: { title: string; onClick: () => void; className?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      data-export-skip
-      aria-label={`Hide ${title}`}
-      title={`Hide ${title}`}
-      className={`grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-full border transition hover:bg-[var(--bg-hover)] ${className}`}
-      style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
-    >
-      <Minus size={13} aria-hidden="true" />
-    </button>
-  );
 }
 
 /**

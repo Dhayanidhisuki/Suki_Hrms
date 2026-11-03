@@ -9,6 +9,7 @@ import { empId } from '@/lib/employeeId';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import LetterTemplateEditor, { type EditorField, type TemplateEdits } from './LetterTemplateEditor';
+import DateInput from '@/components/ui/DateInput';
 
 type LetterRow = {
   id: number;
@@ -353,13 +354,21 @@ function LetterIssuePageInner({
             {extraFields.map((fld) => (
               <div key={fld.name}>
                 <label htmlFor={`letter-${fld.name}`} className="form-label">{fld.label}</label>
-                <input
-                  id={`letter-${fld.name}`}
-                  type={fld.type ?? 'text'}
-                  className="form-control"
-                  value={extra[fld.name] ?? ''}
-                  onChange={(e) => setExtra((x) => ({ ...x, [fld.name]: e.target.value }))}
-                />
+                {fld.type === 'date' ? (
+                  <DateInput
+                    id={`letter-${fld.name}`}
+                    value={extra[fld.name] ?? ''}
+                    onChange={(e) => setExtra((x) => ({ ...x, [fld.name]: e.target.value }))}
+                  />
+                ) : (
+                  <input
+                    id={`letter-${fld.name}`}
+                    type={fld.type ?? 'text'}
+                    className="form-control"
+                    value={extra[fld.name] ?? ''}
+                    onChange={(e) => setExtra((x) => ({ ...x, [fld.name]: e.target.value }))}
+                  />
+                )}
               </div>
             ))}
           </div>

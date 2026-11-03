@@ -23,6 +23,7 @@ import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hoo
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId, EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import DateInput from '@/components/ui/DateInput';
 
 interface AppRow {
   id: number;
@@ -499,11 +500,11 @@ export default function LeaveReportPage() {
                   <>
                     <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
                       From date
-                      <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="form-control" />
+                      <DateInput value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="form-control" />
                     </label>
                     <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
                       To date
-                      <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="form-control" />
+                      <DateInput value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="form-control" />
                     </label>
                     {appFilters.controls}
                   </>

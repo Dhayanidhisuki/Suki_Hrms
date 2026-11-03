@@ -17,6 +17,7 @@ import Icon from '@/components/layout/NavIcons';
 import { buildPmsTemplateWorkbook, parsePmsWorkbookRows, monthName, type PmsImportRow } from '@/lib/pms-bulk-import';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 interface UserAccess {
   canViewAll: boolean;
@@ -1223,13 +1224,17 @@ function Field({
       <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
         {label}
       </label>
-      <input
-        type={type}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
-        className="form-control"
-      />
+      {type === 'date' ? (
+        <DateInput value={String(value)} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <input
+          type={type}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
+          className="form-control"
+        />
+      )}
       {help && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{help}</span>}
     </div>
   );

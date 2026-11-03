@@ -18,6 +18,7 @@ import { AttendanceGauge, type GaugeSegment } from '@/components/ui/AttendanceGa
 import { Panel, PanelEmpty, Row } from './Panel';
 import type { OverviewData } from './types';
 import { empId } from '@/lib/employeeId';
+import DateInput from '@/components/ui/DateInput';
 
 const nf = new Intl.NumberFormat('en-IN');
 
@@ -352,8 +353,7 @@ export function AttendanceTodayPanel({
               Today
             </button>
           )}
-          <input
-            type="date"
+          <DateInput
             value={date}
             max={todayIso}
             onChange={(e) => {

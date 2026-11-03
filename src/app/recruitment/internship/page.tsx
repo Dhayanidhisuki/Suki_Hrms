@@ -7,6 +7,7 @@ import { formatDate } from '@/lib/format-date';
 import { empId } from '@/lib/employeeId';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
+import DateInput from '@/components/ui/DateInput';
 
 interface InternshipRow {
   id: number;
@@ -398,13 +399,13 @@ function CreateInternshipModal({ onClose, onSaved }: { onClose: () => void; onSa
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
               Training Start <span style={{ color: 'var(--color-danger)' }}>*</span>
             </label>
-            <input type="date" className="form-control" value={trainingStart} onChange={(e) => setTrainingStart(e.target.value)} />
+            <DateInput className="form-control" value={trainingStart} onChange={(e) => setTrainingStart(e.target.value)} />
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
               Training End <span style={{ color: 'var(--color-danger)' }}>*</span>
             </label>
-            <input type="date" className="form-control" value={trainingEnd} onChange={(e) => setTrainingEnd(e.target.value)} />
+            <DateInput className="form-control" value={trainingEnd} onChange={(e) => setTrainingEnd(e.target.value)} />
           </div>
         </div>
 

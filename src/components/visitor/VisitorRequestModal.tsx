@@ -14,6 +14,7 @@ import { addMinutes, defaultVisitTimes, localDateIso, localHHMM } from '@/lib/lo
 import { fetchVisitorOptions } from '@/lib/visitor-form-fields';
 import { fetchEmployeeRefs, toReportingManagerOptions } from '@/lib/employee-form-fields';
 import type { FieldOption } from '@/components/ui/Field';
+import DateInput from '@/components/ui/DateInput';
 
 interface Props {
   isOpen: boolean;
@@ -242,11 +243,11 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
             <>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Valid From <span className="text-red-500">*</span></label>
-                <input type="date" className={inputCls} style={base} value={v.validFrom} min={todayIso} onChange={(e) => set('validFrom', e.target.value)} />
+                <DateInput className={inputCls} style={base} value={v.validFrom} min={todayIso} onChange={(e) => set('validFrom', e.target.value)} />
               </div>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Valid To <span className="text-red-500">*</span></label>
-                <input type="date" className={inputCls} style={base} value={v.validTo} min={v.validFrom || todayIso} onChange={(e) => set('validTo', e.target.value)} />
+                <DateInput className={inputCls} style={base} value={v.validTo} min={v.validFrom || todayIso} onChange={(e) => set('validTo', e.target.value)} />
                 {errTxt('visitDate')}
               </div>
             </>
@@ -254,7 +255,7 @@ export default function VisitorRequestModal({ isOpen, onClose, onSubmit, title =
             <>
               <div>
                 <label className={labelCls} style={{ color: 'var(--text-secondary)' }}>Visit Date <span className="text-red-500">*</span></label>
-                <input type="date" className={inputCls} style={base} value={v.visitDate} min={todayIso} onChange={(e) => set('visitDate', e.target.value)} />
+                <DateInput className={inputCls} style={base} value={v.visitDate} min={todayIso} onChange={(e) => set('visitDate', e.target.value)} />
                 {errTxt('visitDate')}
               </div>
               <div>
