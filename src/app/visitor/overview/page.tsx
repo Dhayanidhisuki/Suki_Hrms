@@ -19,6 +19,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { localDateIso } from '@/lib/localTime';
 import { fetchCurrentUser } from '@/lib/currentUser';
+import DateInput from '@/components/ui/DateInput';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
@@ -289,9 +290,9 @@ export default function VisitorOverviewPage() {
           <CalendarDays className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
           {period === 'weekly' ? (
             <>
-              <input type="date" aria-label="From" value={fromDate} max={toDate} onChange={(e) => e.target.value && setFromDate(e.target.value)} className={inputCls} style={inputStyle} />
+              <DateInput aria-label="From" value={fromDate} max={toDate} onChange={(e) => e.target.value && setFromDate(e.target.value)} className={inputCls} style={inputStyle} />
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>to</span>
-              <input type="date" aria-label="To" value={toDate} min={fromDate} onChange={(e) => e.target.value && setToDate(e.target.value)} className={inputCls} style={inputStyle} />
+              <DateInput aria-label="To" value={toDate} min={fromDate} onChange={(e) => e.target.value && setToDate(e.target.value)} className={inputCls} style={inputStyle} />
             </>
           ) : period === 'monthly' ? (
             <input type="month" aria-label="Month" value={date.slice(0, 7)} onChange={(e) => e.target.value && setDate(`${e.target.value}-01`)} className={inputCls} style={inputStyle} />
@@ -300,7 +301,7 @@ export default function VisitorOverviewPage() {
               {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           ) : (
-            <input type="date" aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={inputCls} style={inputStyle} />
+            <DateInput aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={inputCls} style={inputStyle} />
           )}
         </div>
 

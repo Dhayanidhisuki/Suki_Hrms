@@ -7,6 +7,7 @@ import { Alert, Button, PageHeader, SearchableSelect, SectionCard, Spinner } fro
 import DocumentUploadModal from '@/components/documents/DocumentUploadModal';
 import DocumentPreviewDrawer from '@/components/documents/DocumentPreviewDrawer';
 import { type PlatformDocument } from '@/components/documents/types';
+import DateInput from '@/components/ui/DateInput';
 
 const PIPELINE = ['REGISTERED', 'SCREENING', 'INTERVIEW', 'DOC_VERIFICATION', 'SELECTED', 'OFFERED', 'JOINED', 'REJECTED'];
 
@@ -205,12 +206,19 @@ export default function Applicant360Page() {
                 <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
                   {label}
                 </label>
-                <input
-                  type={type ?? 'text'}
-                  className="form-control"
-                  value={(convert as Record<string, string>)[key]}
-                  onChange={(e) => setConvert((c) => ({ ...c, [key]: e.target.value }))}
-                />
+                {type === 'date' ? (
+                  <DateInput
+                    value={(convert as Record<string, string>)[key]}
+                    onChange={(e) => setConvert((c) => ({ ...c, [key]: e.target.value }))}
+                  />
+                ) : (
+                  <input
+                    type={type ?? 'text'}
+                    className="form-control"
+                    value={(convert as Record<string, string>)[key]}
+                    onChange={(e) => setConvert((c) => ({ ...c, [key]: e.target.value }))}
+                  />
+                )}
               </div>
             ))}
             <div>

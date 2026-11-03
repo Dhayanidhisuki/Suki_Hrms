@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { ReportDonutChart } from './ReportCharts';
+import { AutoHide } from './HiddenPanels';
 
 /** Slice colours for donuts and chips, in order; matches the by-type look on the report summaries. */
 export const BREAKDOWN_PALETTE = ['#7c8ae6', '#e8956a', '#8fd0f0', '#f2cf4f', '#b565d0', '#9aa5b1', '#34c38f', '#f46a6a'];
@@ -138,67 +139,69 @@ export function ReportBreakdownCard({
   const thStyle = { color: 'var(--text-secondary)' } as const;
 
   return (
-    <div className={cardCls}>
-      <CardHeader title={title} subtitle={subtitle} action={switcher} />
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-        {segments.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
-            {s.label}
-          </span>
-        ))}
-      </div>
-      {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-[var(--text-muted)]">No data for this period.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
-                <th className={`${th} text-left`} style={thStyle}>{dimensions.length > 1 ? dim?.label : typeLabel}</th>
-                <th className={`${th} text-right`} style={thStyle}>{totalLabel}</th>
-                {segments.map((s) => (
-                  <th key={s.key} className={`${th} text-right`} style={thStyle}>{s.label}</th>
-                ))}
-                <th className={`${th} min-w-[160px] text-left`} style={thStyle}>Status Mix</th>
-                <th className={`${th} text-right`} style={thStyle}>{footHead}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const sum = segments.reduce((a, s) => a + (r.parts[s.key] ?? 0), 0);
-                return (
-                  <tr key={r.label} style={{ borderTop: '1px solid var(--border-main)' }}>
-                    <td className="px-3 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{format(r.total)}</td>
-                    {segments.map((s) => {
-                      const v = r.parts[s.key] ?? 0;
-                      return (
-                        <td key={s.key} className="px-3 py-2.5 text-right tabular-nums" style={{ color: v ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-                          {format(v)}
-                        </td>
-                      );
-                    })}
-                    <td className="px-3 py-2.5">
-                      <div className="flex h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                        {sum > 0 &&
-                          segments.map((s) => {
-                            const v = r.parts[s.key] ?? 0;
-                            return v > 0 ? (
-                              <div key={s.key} title={`${s.label}: ${format(v)}`} style={{ width: `${(v / sum) * 100}%`, backgroundColor: s.color }} />
-                            ) : null;
-                          })}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{footFn(r)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+    <AutoHide title={title}>
+      <div className={cardCls}>
+        <CardHeader title={title} subtitle={subtitle} action={switcher} />
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          {segments.map((s) => (
+            <span key={s.key} className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+              {s.label}
+            </span>
+          ))}
         </div>
-      )}
-    </div>
+        {rows.length === 0 ? (
+          <p className="py-6 text-center text-sm text-[var(--text-muted)]">No data for this period.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-main)' }}>
+                  <th className={`${th} text-left`} style={thStyle}>{dimensions.length > 1 ? dim?.label : typeLabel}</th>
+                  <th className={`${th} text-right`} style={thStyle}>{totalLabel}</th>
+                  {segments.map((s) => (
+                    <th key={s.key} className={`${th} text-right`} style={thStyle}>{s.label}</th>
+                  ))}
+                  <th className={`${th} min-w-[160px] text-left`} style={thStyle}>Status Mix</th>
+                  <th className={`${th} text-right`} style={thStyle}>{footHead}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const sum = segments.reduce((a, s) => a + (r.parts[s.key] ?? 0), 0);
+                  return (
+                    <tr key={r.label} style={{ borderTop: '1px solid var(--border-main)' }}>
+                      <td className="px-3 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{format(r.total)}</td>
+                      {segments.map((s) => {
+                        const v = r.parts[s.key] ?? 0;
+                        return (
+                          <td key={s.key} className="px-3 py-2.5 text-right tabular-nums" style={{ color: v ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                            {format(v)}
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2.5">
+                        <div className="flex h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                          {sum > 0 &&
+                            segments.map((s) => {
+                              const v = r.parts[s.key] ?? 0;
+                              return v > 0 ? (
+                                <div key={s.key} title={`${s.label}: ${format(v)}`} style={{ width: `${(v / sum) * 100}%`, backgroundColor: s.color }} />
+                              ) : null;
+                            })}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: 'var(--text-secondary)' }}>{footFn(r)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </AutoHide>
   );
 }
 
@@ -240,24 +243,26 @@ export function ReportDonutCard({
   }, [data, maxSlices]);
 
   return (
-    <div className={`${cardCls} ${className}`}>
-      <CardHeader title={title} subtitle={subtitle} />
-      <div className="w-full shrink-0" style={{ height }}>
-        <ReportDonutChart data={slices} centerSubtext={centerSubtext} showLegend={false} />
+    <AutoHide title={title}>
+      <div className={`${cardCls} ${className}`}>
+        <CardHeader title={title} subtitle={subtitle} />
+        <div className="w-full shrink-0" style={{ height }}>
+          <ReportDonutChart data={slices} centerSubtext={centerSubtext} showLegend={false} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {slices.map((s) => (
+            <span
+              key={s.name}
+              className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs"
+              style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+              {s.name}
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{s.value.toLocaleString('en-IN')}</span>
+            </span>
+          ))}
+        </div>
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {slices.map((s) => (
-          <span
-            key={s.name}
-            className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs"
-            style={{ borderColor: 'var(--border-main)', backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
-          >
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
-            {s.name}
-            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{s.value.toLocaleString('en-IN')}</span>
-          </span>
-        ))}
-      </div>
-    </div>
+    </AutoHide>
   );
 }

@@ -2,6 +2,7 @@
 
 import Checkbox from './Checkbox';
 import SearchableSelect from './SearchableSelect';
+import DateInput from './DateInput';
 
 export type FieldType = 'text' | 'number' | 'email' | 'password' | 'date' | 'time' | 'select' | 'checkbox' | 'textarea' | 'file' | 'repeater' | 'color' | 'stepper';
 
@@ -257,6 +258,18 @@ export default function Field({ def, value, error, onChange }: FieldProps) {
           </button>
           {def.unit && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{def.unit}</span>}
         </div>
+      ) : def.type === 'date' ? (
+        <DateInput
+          value={value === undefined || value === null ? '' : String(value)}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={def.placeholder}
+          required={def.required}
+          disabled={def.disabled || Boolean(def.compute)}
+          min={typeof def.min === 'string' ? def.min : undefined}
+          max={typeof def.max === 'string' ? def.max : undefined}
+          className={inputClass}
+          style={baseStyle}
+        />
       ) : (
         <input
           type={def.type}

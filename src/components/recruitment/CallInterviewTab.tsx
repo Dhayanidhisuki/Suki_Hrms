@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Checkbox, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
+import DateInput from '@/components/ui/DateInput';
 
 const inputClass = 'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]';
 const inputStyle = { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderColor: 'var(--border-main)' } as const;
@@ -97,7 +98,7 @@ export default function CallInterviewTab() {
         <div className="grid grid-cols-3 gap-3">
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Call Date *</label>
-            <input type="date" className={inputClass} style={inputStyle} value={form.callDate} onChange={(e) => setForm({ ...form, callDate: e.target.value })} />
+            <DateInput className={inputClass} style={inputStyle} value={form.callDate} onChange={(e) => setForm({ ...form, callDate: e.target.value })} />
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Call Time</label>
@@ -122,7 +123,7 @@ export default function CallInterviewTab() {
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Available Joining Date</label>
-            <input type="date" className={inputClass} style={inputStyle} value={form.availableJoiningDate} onChange={(e) => setForm({ ...form, availableJoiningDate: e.target.value })} />
+            <DateInput className={inputClass} style={inputStyle} value={form.availableJoiningDate} onChange={(e) => setForm({ ...form, availableJoiningDate: e.target.value })} />
           </div>
         </div>
         <Checkbox

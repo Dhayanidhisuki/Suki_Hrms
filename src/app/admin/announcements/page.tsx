@@ -33,6 +33,7 @@ import { ANNOUNCEMENT_CATEGORIES } from '@/lib/validations/platform-announcement
 import FilePicker from '@/components/ui/FilePicker';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 interface Announcement {
   id: number;
@@ -518,8 +519,7 @@ export default function AdminAnnouncementsPage() {
                 <span className={labelClass} style={{ color: 'var(--text-secondary)' }}>
                   Valid until (optional)
                 </span>
-                <input
-                  type="date"
+                <DateInput
                   value={form.expiresAt}
                   onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
                   className="form-control"

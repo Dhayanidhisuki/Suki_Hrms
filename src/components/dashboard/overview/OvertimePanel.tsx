@@ -15,6 +15,7 @@ import { OverlayModal } from '@/components/ui/OverlayModal';
 import { ReportDonutChart, useAccent } from '@/components/ui/ReportCharts';
 import { Panel, PanelEmpty } from './Panel';
 import { empId } from '@/lib/employeeId';
+import DateInput from '@/components/ui/DateInput';
 
 const nf = new Intl.NumberFormat('en-IN');
 const ALL = 'All';
@@ -339,8 +340,7 @@ export function OvertimePanel({
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
-        <input
-          type="date"
+        <DateInput
           value={from}
           max={to}
           onChange={(e) => e.target.value && setFrom(e.target.value)}
@@ -348,8 +348,7 @@ export function OvertimePanel({
           className="h-8 cursor-pointer rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2 text-[11px] font-semibold text-[var(--text-secondary)] outline-none focus:border-[var(--primary)]"
         />
         <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>to</span>
-        <input
-          type="date"
+        <DateInput
           value={to}
           min={from}
           max={todayIso}

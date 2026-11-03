@@ -20,6 +20,7 @@ import {
   visibleEssDocuments,
   type RequiredDocState,
 } from '@/lib/essDocuments';
+import DateInput from '@/components/ui/DateInput';
 
 interface DocType {
   code: string;
@@ -156,8 +157,7 @@ export default function ProfileDocumentsPanel() {
       <div className="flex flex-wrap items-center gap-2">
         {state && <StatusBadge tone={REQUIRED_STATE_TONE[state]}>{REQUIRED_STATE_LABEL[state]}</StatusBadge>}
         {t.expiryRequired && state !== 'done' && state !== 'review' && (
-          <input
-            type="date"
+          <DateInput
             aria-label={`Expiry date for ${t.name}`}
             value={expiry[t.code] ?? ''}
             onChange={(e) => setExpiry((x) => ({ ...x, [t.code]: e.target.value }))}

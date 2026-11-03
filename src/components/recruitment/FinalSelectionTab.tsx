@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import { empId } from '@/lib/employeeId';
+import DateInput from '@/components/ui/DateInput';
 
 interface ManagerOption { id: number; firstName: string; lastName: string; employeeCode: string; oldEmployeeCode: string | null; }
 interface SiteOption { id: number; name: string; }
@@ -124,7 +125,7 @@ export default function FinalSelectionTab() {
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Joining Date *</label>
-            <input type="date" className={inputClass} style={inputStyle} value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} />
+            <DateInput className={inputClass} style={inputStyle} value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">

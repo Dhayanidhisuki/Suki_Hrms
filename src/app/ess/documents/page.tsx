@@ -14,6 +14,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import Icon from '@/components/layout/NavIcons';
 import { downloadFile } from '@/lib/downloadUrl';
 import { ESS_SUPERSEDED_LABEL, essStatusLabel, isIssuedByHr, visibleEssDocuments } from '@/lib/essDocuments';
+import DateInput from '@/components/ui/DateInput';
 
 interface DocType {
   code: string;
@@ -387,7 +388,7 @@ export default function EssDocumentsPage() {
             {selectedTypeDef?.expiryRequired && (
               <div>
                 <label className="mb-1 block text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Expiry date</label>
-                <input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className="form-control" />
+                <DateInput value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className="form-control" />
               </div>
             )}
           </div>

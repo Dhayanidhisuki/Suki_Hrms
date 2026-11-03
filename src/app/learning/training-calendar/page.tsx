@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Alert, Button, Checkbox, DataTable, EmptyState, FormModal, KPICard, KPIGrid, OverlayModal, PageHeader, SearchableSelect, Spinner, StatusBadge, StatusPillTabs, Tabs, toneColors } from '@/components/ui';
 import type { BadgeTone, Column, FieldDef } from '@/components/ui';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
+import DateInput from '@/components/ui/DateInput';
 
 interface TrainingSchedule {
   id: number;
@@ -813,8 +814,7 @@ export default function TrainingCalendarPage() {
         >
           <div className="mb-4 flex items-center gap-3">
             <div className="w-44">
-              <input
-                type="date"
+              <DateInput
                 value={availDate}
                 onChange={(e) => { setAvailDate(e.target.value); void loadAvailability(e.target.value); }}
                 className="form-control"
@@ -1068,7 +1068,7 @@ function DayView({
       <div className="flex items-center gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
         <Button size="xs" variant="secondary" onClick={() => shift(-1)}>‹ Prev</Button>
         <div className="w-36">
-          <input type="date" value={anchor} onChange={(e) => onAnchor(e.target.value)} className="form-control h-7 text-xs" />
+          <DateInput value={anchor} onChange={(e) => onAnchor(e.target.value)} className="form-control h-7 text-xs" />
         </div>
         <Button size="xs" variant="secondary" onClick={() => shift(1)}>Next ›</Button>
         <Button size="xs" variant="secondary" className="ml-auto" onClick={() => onAnchor(today)}>Today</Button>

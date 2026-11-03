@@ -9,6 +9,7 @@
 
 import { useState } from 'react';
 import { Alert, Button, Checkbox, ConfirmDialog, SectionCard, useToast } from '@/components/ui';
+import DateInput from '@/components/ui/DateInput';
 
 export interface FieldSpec {
   name: string;
@@ -157,10 +158,16 @@ function Inputs({
                 <option value="">Select…</option>
                 {opts?.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
+            ) : f.type === 'date' ? (
+              <DateInput
+                value={val}
+                placeholder={current ? `Current: ${current}` : f.placeholder}
+                onChange={(e) => onChange(f.name, e.target.value)}
+              />
             ) : (
               <input
                 className="form-control"
-                type={f.type === 'email' ? 'email' : f.type === 'date' ? 'date' : 'text'}
+                type={f.type === 'email' ? 'email' : 'text'}
                 inputMode={f.type === 'number' ? 'decimal' : undefined}
                 maxLength={f.maxLength}
                 value={val}

@@ -308,12 +308,13 @@ export default function GoalCoverageReportPage() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
+          </div>
+          {/* Its own item after Employee, so showing it never shifts the field row. */}
           {(departmentId !== '' || status !== '' || q !== '') && (
-          <div className="flex items-end">
-            <ResetFiltersButton count={[(departmentId !== ''), (status !== ''), (q !== '')].filter(Boolean).length} onClick={() => { setDepartmentId(''); setStatus(''); setQ(''); }} />
-          </div>
+            <div className="flex h-10 items-center">
+              <ResetFiltersButton count={[(departmentId !== ''), (status !== ''), (q !== '')].filter(Boolean).length} onClick={() => { setDepartmentId(''); setStatus(''); setQ(''); }} />
+            </div>
           )}
-          </div>
         </div>
       </SectionCard>
 

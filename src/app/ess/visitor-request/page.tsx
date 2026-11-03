@@ -6,6 +6,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import TimeSelect from '@/components/ui/TimeSelect';
 import { addMinutes, defaultVisitTimes, localDateIso, localHHMM } from '@/lib/localTime';
+import DateInput from '@/components/ui/DateInput';
 
 interface VisitorPass {
   id: number;
@@ -374,8 +375,7 @@ export default function VisitorPassRequestPage() {
                     <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Visit Date <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="date"
+                    <DateInput
                       required
                       min={todayIso}
                       value={formData.visitDate}
@@ -425,8 +425,7 @@ export default function VisitorPassRequestPage() {
                     <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Valid From <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="date"
+                    <DateInput
                       required
                       min={todayIso}
                       value={formData.validFrom}
@@ -438,8 +437,7 @@ export default function VisitorPassRequestPage() {
                     <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Valid To <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="date"
+                    <DateInput
                       required
                       min={formData.validFrom || todayIso}
                       value={formData.validTo}

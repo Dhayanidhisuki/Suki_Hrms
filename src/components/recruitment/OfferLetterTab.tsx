@@ -11,6 +11,7 @@ import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hoo
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import LetterPdfActions from './LetterPdfActions';
 import ActionChip from './ActionChip';
+import DateInput from '@/components/ui/DateInput';
 
 const OFFER_BADGE_TONES: Record<string, BadgeTone> = {
   Draft: 'info', 'Pending Offer': 'warning', Generated: 'info', Sent: 'warning',
@@ -284,7 +285,7 @@ export default function OfferLetterTab() {
                 </div>
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Joining Date *</label>
-                  <input type="date" className={inputClass} style={inputStyle} value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} />
+                  <DateInput className={inputClass} style={inputStyle} value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">

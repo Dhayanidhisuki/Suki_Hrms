@@ -10,6 +10,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import ActionChip from './ActionChip';
 import FileActions from './FileActions';
+import DateInput from '@/components/ui/DateInput';
 
 interface ChecklistItem {
   id: number;
@@ -307,7 +308,7 @@ function JoiningInner() {
             <div className="space-y-4 p-5">
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Planned Joining Date</label>
-                <input type="date" className={inputClass} style={inputStyle} value={joinForm.joiningDate} onChange={(e) => setJoinForm({ ...joinForm, joiningDate: e.target.value })} />
+                <DateInput className={inputClass} style={inputStyle} value={joinForm.joiningDate} onChange={(e) => setJoinForm({ ...joinForm, joiningDate: e.target.value })} />
               </div>
               <div>
                 <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Remarks</label>

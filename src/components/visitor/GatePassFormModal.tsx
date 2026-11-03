@@ -13,6 +13,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect';
 import TimeSelect from '@/components/ui/TimeSelect';
 import { addMinutes, localDateIso } from '@/lib/localTime';
 import { type FieldOption } from '@/components/ui/Field';
+import DateInput from '@/components/ui/DateInput';
 
 interface GatePassFormModalProps {
   isOpen: boolean;
@@ -293,8 +294,7 @@ export default function GatePassFormModal({
 
               <div>
                 <label className={labelClass}>Gate Pass Date *</label>
-                <input
-                  type="date"
+                <DateInput
                   min={todayIso}
                   value={values.visitDate as string | undefined}
                   onChange={(e) => handleChange('visitDate', e.target.value)}

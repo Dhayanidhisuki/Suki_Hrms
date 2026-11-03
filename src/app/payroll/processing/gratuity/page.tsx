@@ -14,6 +14,7 @@ import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { orgFilterDefs } from '@/components/payroll/orgFilterDefs';
+import DateInput from '@/components/ui/DateInput';
 
 interface GratuityRow {
   id: number;
@@ -201,8 +202,7 @@ function MarkPaidModal({
         </p>
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Payment Date <span className="text-red-500">*</span></label>
-          <input
-            type="date"
+          <DateInput
             value={paymentDate}
             onChange={(e) => setPaymentDate(e.target.value)}
             className="rounded-lg border px-3 py-2 text-sm"

@@ -22,6 +22,7 @@ import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 interface Row {
   // DataTable keys rows by `id`; the register's identity is the settlement.
@@ -225,11 +226,11 @@ export default function FullAndFinalRegisterPage() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Last working day from</label>
-            <input type="date" className="form-control" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <DateInput className="form-control" value={from} onChange={(e) => setFrom(e.target.value)} />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To</label>
-            <input type="date" className="form-control" value={to} onChange={(e) => setTo(e.target.value)} />
+            <DateInput className="form-control" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
           <div className="flex w-52 flex-col gap-1.5">
             <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Status</label>

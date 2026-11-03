@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { Checkbox, useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import DateInput from '@/components/ui/DateInput';
 
 interface CandidateOption { id: number; applicationNo: string; firstName: string; lastName: string; }
 interface Nominee { nomineeName: string; relationship: string; age?: number | null; proportion?: number | null; }
@@ -101,7 +102,11 @@ function Field({ label, value, onChange, type = 'text', placeholder }: { label: 
   return (
     <div>
       <label className={labelClass} style={{ color: 'var(--text-primary)' }}>{label}</label>
-      <input type={type} className={inputClass} style={inputStyle} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      {type === 'date' ? (
+        <DateInput className={inputClass} style={inputStyle} value={value == null ? '' : String(value)} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      ) : (
+        <input type={type} className={inputClass} style={inputStyle} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      )}
     </div>
   );
 }

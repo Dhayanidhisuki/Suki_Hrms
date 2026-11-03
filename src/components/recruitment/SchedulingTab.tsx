@@ -10,6 +10,7 @@ import { DataTable, SearchableSelect, StatusFilterTabs, useToast, type Column } 
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import { empId } from '@/lib/employeeId';
+import DateInput from '@/components/ui/DateInput';
 
 interface LevelOption { id: number; levelName: string; levelCode: string; }
 interface TypeOption { id: number; typeName: string; typeCode: string; }
@@ -331,7 +332,7 @@ export default function SchedulingTab() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Date *</label>
-                  <input type="date" className={inputClass} style={inputStyle} value={form.scheduledDate} onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })} />
+                  <DateInput className={inputClass} style={inputStyle} value={form.scheduledDate} onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })} />
                 </div>
                 <div>
                   <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Start *</label>

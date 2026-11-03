@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Checkbox, useToast } from '@/components/ui';
+import DateInput from '@/components/ui/DateInput';
 
 interface LineItemInput {
   materialDescription: string;
@@ -120,7 +121,7 @@ export default function GNRFormModal({ isOpen, onClose, onSubmit, initialValues,
             </div>
             <div>
               <label className={labelClass}>DC Date</label>
-              <input type="date" value={(values.dcDate as string) ?? ''} onChange={(e) => handleChange('dcDate', e.target.value)} className={inputClass} style={baseStyle} />
+              <DateInput value={(values.dcDate as string) ?? ''} onChange={(e) => handleChange('dcDate', e.target.value)} className={inputClass} style={baseStyle} />
             </div>
             <div>
               <label className={labelClass}>Movement Type *</label>

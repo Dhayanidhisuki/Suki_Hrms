@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useDepartmentDesignations } from './useDepartmentDesignations';
+import DateInput from '@/components/ui/DateInput';
 
 interface OrgOption { id: number; name: string; code: string; }
 interface JobPostingOption { id: number; title: string; }
@@ -152,7 +153,7 @@ export default function NewApplicantTab() {
           </div>
           <div>
             <label className={labelClass} style={{ color: 'var(--text-primary)' }}>Date of Birth</label>
-            <input type="date" className={inputClass} style={inputStyle} value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} />
+            <DateInput className={inputClass} style={inputStyle} value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} />
           </div>
         </div>
         <div>

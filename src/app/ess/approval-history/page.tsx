@@ -18,6 +18,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Button, DataTable, PageHeader, SearchableSelect, StatusBadge, useToast, type BadgeTone, type Column } from '@/components/ui';
 import { handleExport } from '@/lib/export-utils';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 const MODULES = [
   { value: 'leave', label: 'Leave' },
@@ -231,8 +232,8 @@ export default function MyApprovalHistoryPage() {
             onChange={(v) => setStatus(String(v))}
             placeholder="All statuses"
           />
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
+          <DateInput value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
+          <DateInput value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" style={inputStyle} />
           <ResetFiltersButton count={[(modules.length > 0), (status !== ''), (from !== ''), (to !== '')].filter(Boolean).length} onClick={() => { setModules([]); setStatus(''); setFrom(''); setTo(''); }} />
         </div>
       </div>

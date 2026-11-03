@@ -12,6 +12,7 @@ import { useSearchParams } from 'next/navigation';
 import { useStatusTabs } from '@/hooks/useStatusTabs';
 import { useTableFilters, monthKey, formatMonthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { Alert, Button, DataTable, KPICard, KPIGrid, OverlayModal, PageHeader, StatusBadge, StatusFilterTabs, statusTone, useToast, type Column } from '@/components/ui';
+import DateInput from '@/components/ui/DateInput';
 
 interface PermissionRow {
   id: number;
@@ -293,8 +294,7 @@ function PermissionModal({
           <label className={labelClass} style={{ color: 'var(--text-secondary)' }}>
             Date <span style={{ color: 'var(--color-danger)' }}>*</span>
           </label>
-          <input
-            type="date"
+          <DateInput
             value={form.date}
             onChange={(e) => setForm({ ...form, date: e.target.value })}
             max={new Date().toISOString().slice(0, 10)}

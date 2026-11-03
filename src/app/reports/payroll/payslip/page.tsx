@@ -9,7 +9,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, DataTable, PageHeader, SearchableSelect, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
+import { Alert, Button, DataTable, PageHeader, SectionCard, StatusBadge, useToast, type Column } from '@/components/ui';
 import { ReportDonutCard, BREAKDOWN_GOOD, BREAKDOWN_MUTED } from '@/components/ui/ReportBreakdown';
 import Icon from '@/components/layout/NavIcons';
 import { downloadUrl } from '@/lib/downloadUrl';
@@ -17,6 +17,9 @@ import { useTableFilters, formatMonthKey, type FilterDef } from '@/hooks/useTabl
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { EMP_ID_LABEL } from '@/lib/employeeId';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { DateRangePicker, Slot } from '@/components/dashboard/filters/DashboardFilterBar';
+import { datePresets, isoDate, monthsInRange } from '@/components/dashboard/filters/useDashboardFilters';
+import { CalendarDays, Search } from 'lucide-react';
 
 interface PayslipSummaryRow {
   employeeId: number;
@@ -32,29 +35,23 @@ interface PayslipSummaryRow {
 
 const MAX_RANGE_MONTHS = 12;
 
-const MONTH_OPTIONS = [
-  { value: 1, label: 'January' }, { value: 2, label: 'February' }, { value: 3, label: 'March' },
-  { value: 4, label: 'April' }, { value: 5, label: 'May' }, { value: 6, label: 'June' },
-  { value: 7, label: 'July' }, { value: 8, label: 'August' }, { value: 9, label: 'September' },
-  { value: 10, label: 'October' }, { value: 11, label: 'November' }, { value: 12, label: 'December' },
-];
-
 export default function PayslipReportPage() {
+  // Same Date control as the Dashboard (quick picks + From / To). The payslip
+  // API is monthly, so every calendar month the range touches is fetched.
   const now = new Date();
-  const [year, setYear] = usePersistedState('year', now.getFullYear());
-  const [month, setMonth] = usePersistedState('month', now.getMonth() + 1);
-  const [toYear, setToYear] = usePersistedState('toYear', now.getFullYear());
-  const [toMonth, setToMonth] = usePersistedState('toMonth', now.getMonth() + 1);
+  const [from, setFrom] = usePersistedState('from', isoDate(new Date(now.getFullYear(), now.getMonth(), 1)));
+  const [to, setTo] = usePersistedState('to', isoDate(now));
   const [search, setSearch] = usePersistedState('search', '');
   const [rows, setRows] = useState<PayslipSummaryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
-  const yearOptions = (() => {
-    const y = now.getFullYear();
-    return [y - 2, y - 1, y, y + 1];
-  })();
+  const presets = datePresets();
+  const presetKey = presets.find((p) => p.from === from && p.to === to)?.key ?? 'custom';
+  const thisMonth = presets.find((p) => p.key === 'month')!;
+  const dateActive = presetKey !== 'month';
+  const periods = useMemo(() => monthsInRange(from, to).slice(0, MAX_RANGE_MONTHS), [from, to]);
 
   // Discards a stale response rather than letting it clobber a later one —
   // React dev-mode's StrictMode double-invoke otherwise fires two real
@@ -65,15 +62,8 @@ export default function PayslipReportPage() {
     setLoading(true);
     setError(null);
     try {
-      // From / To month → every month in between (capped), one request each.
-      const start = year * 12 + (month - 1);
-      const end = Math.max(start, Math.min(toYear * 12 + (toMonth - 1), start + MAX_RANGE_MONTHS - 1));
-      const periods = Array.from({ length: end - start + 1 }, (_, i) => {
-        const idx = start + i;
-        return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
-      });
       const results = await Promise.all(
-        periods.map(async ({ y, m }) => {
+        periods.map(async ({ year: y, month: m }) => {
           const qs = new URLSearchParams({ year: String(y), month: String(m) });
           const res = await fetch(`/api/reports/payroll/payslip?${qs.toString()}`);
           const json = await res.json().catch(() => null);
@@ -93,7 +83,7 @@ export default function PayslipReportPage() {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [year, month, toYear, toMonth, toast]);
+  }, [periods, toast]);
 
   useEffect(() => {
     loadData();
@@ -166,10 +156,7 @@ export default function PayslipReportPage() {
     };
   }, [displayRows, directory]);
 
-  const rangeCount = (() => {
-    const start = year * 12 + (month - 1);
-    return Math.min(Math.max(toYear * 12 + (toMonth - 1) - start + 1, 1), MAX_RANGE_MONTHS);
-  })();
+  const rangeCount = periods.length;
 
   const columns = useMemo<Column<PayslipSummaryRow>[]>(() => [
     { key: 'period', label: 'Month', sortable: true, render: (r) => formatMonthKey(r.period) },
@@ -213,52 +200,30 @@ export default function PayslipReportPage() {
         description="Every active employee for the selected month — download each FORM-25B payslip as a PDF."
       />
 
-      <SectionCard>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>From Month</label>
-            <SearchableSelect
-              value={month}
-              options={MONTH_OPTIONS}
-              onChange={(v) => { if (v !== '') setMonth(Number(v)); }}
+      {/* z-20: the Date popover must open over the cards below, as on the Dashboard's sticky filter bar. */}
+      <SectionCard className="relative z-20">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(22rem,1.7fr)_minmax(0,1fr)]">
+          <Slot icon={CalendarDays} label="Date" active={dateActive} onClear={() => { setFrom(thisMonth.from); setTo(thisMonth.to); }}>
+            <DateRangePicker
+              from={from}
+              to={to}
+              presetKey={presetKey}
+              presets={presets}
+              maxDate={null}
+              onChange={(f, t) => { setFrom(f); setTo(t); }}
             />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>From Year</label>
-            <SearchableSelect
-              value={year}
-              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-              onChange={(v) => { if (v !== '') setYear(Number(v)); }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To Month</label>
-            <SearchableSelect
-              value={toMonth}
-              options={MONTH_OPTIONS}
-              onChange={(v) => { if (v !== '') setToMonth(Number(v)); }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To Year</label>
-            <SearchableSelect
-              value={toYear}
-              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-              onChange={(v) => { if (v !== '') setToYear(Number(v)); }}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Search</label>
+          </Slot>
+          <Slot icon={Search} label="Search">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`${EMP_ID_LABEL} / Name`}
-              className="form-control"
+              className="form-control h-9"
             />
-          </div>
+          </Slot>
         </div>
         <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-          Showing {rangeCount} month{rangeCount === 1 ? '' : 's'} (up to {MAX_RANGE_MONTHS}). Set To equal to From for a single month.
+          Payslips are monthly — showing {rangeCount} month{rangeCount === 1 ? '' : 's'} the range touches (up to {MAX_RANGE_MONTHS}).
         </p>
       </SectionCard>
 

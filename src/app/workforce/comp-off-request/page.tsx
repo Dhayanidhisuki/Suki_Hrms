@@ -17,6 +17,7 @@ import MasterGroupTabs from '@/components/masters/MasterGroupTabs';
 import { useTableFilters, formatMonthKey, monthKey, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
+import DateInput from '@/components/ui/DateInput';
 
 interface CompOffRequest {
   id: number;
@@ -294,12 +295,12 @@ function CompOffRequestInner() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Worked date</label>
-                <input type="date" value={formData.workedDate} onChange={(e) => setFormData({ ...formData, workedDate: e.target.value })} className={inputCls} style={inputStyle} />
+                <DateInput value={formData.workedDate} onChange={(e) => setFormData({ ...formData, workedDate: e.target.value })} className={inputCls} style={inputStyle} />
                 {formData.workedDate && <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{fmtDate(formData.workedDate)}</span>}
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Comp-off date</label>
-                <input type="date" value={formData.requestedDate} onChange={(e) => setFormData({ ...formData, requestedDate: e.target.value })} className={inputCls} style={inputStyle} />
+                <DateInput value={formData.requestedDate} onChange={(e) => setFormData({ ...formData, requestedDate: e.target.value })} className={inputCls} style={inputStyle} />
                 {formData.requestedDate && <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{fmtDate(formData.requestedDate)}</span>}
               </div>
             </div>

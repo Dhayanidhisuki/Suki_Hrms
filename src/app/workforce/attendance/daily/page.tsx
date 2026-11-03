@@ -17,6 +17,7 @@ import { useTableFilters, type FilterDef } from '@/hooks/useTableFilters';
 import { useEmployeeDirectory } from '@/hooks/useEmployeeDirectory';
 import { empId } from '@/lib/employeeId';
 import ResetFiltersButton from '@/components/ui/ResetFiltersButton';
+import DateInput from '@/components/ui/DateInput';
 
 /** Left edge of the Late/Early/OT/LOM cluster — separates it from the In/Out/Work cluster with a subtle rule. */
 const CLUSTER_DIVIDER = 'border-l border-[var(--border-main)]';
@@ -1106,8 +1107,7 @@ export default function DailyAttendancePage() {
               >
                 <ChevronLeft size={16} />
               </button>
-              <input
-                type="date"
+              <DateInput
                 aria-label="Date"
                 value={date}
                 max={today}

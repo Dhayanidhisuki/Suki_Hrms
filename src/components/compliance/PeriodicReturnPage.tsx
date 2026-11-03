@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Alert, Button, PageHeader, SectionCard, Spinner, useToast } from '@/components/ui';
 import Icon from '@/components/layout/NavIcons';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import DateInput from '@/components/ui/DateInput';
 
 interface ReturnData {
   period: { from: string; to: string };
@@ -167,11 +168,11 @@ export default function PeriodicReturnPage({ halfYearly }: { halfYearly: boolean
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>From</div>
-            <input type="date" className="form-control" value={from} onChange={(e: { target: { value: string } }) => setFrom(e.target.value)} />
+            <DateInput className="form-control" value={from} onChange={(e: { target: { value: string } }) => setFrom(e.target.value)} />
           </div>
           <div>
             <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>To</div>
-            <input type="date" className="form-control" value={to} onChange={(e: { target: { value: string } }) => setTo(e.target.value)} />
+            <DateInput className="form-control" value={to} onChange={(e: { target: { value: string } }) => setTo(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-2">
             {(halfYearly

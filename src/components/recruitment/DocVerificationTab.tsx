@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, DataTable, FormModal, SearchableSelect, useToast, type Column, type FieldDef } from '@/components/ui';
 import { useCandidateIdParam, useCandidateOptions } from './useCandidateOptions';
 import FileActions from './FileActions';
+import DateInput from '@/components/ui/DateInput';
 
 interface ChecklistRow {
   documentTypeId: number;
@@ -228,7 +229,7 @@ export default function DocVerificationTab() {
               </div>
               <div>
                 <label className="text-xs" style={{ color: 'var(--text-muted)' }}>Expiry date{picked?.expiryRequired ? ' *' : ''}</label>
-                <input type="date" className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} value={uploadExpiry} onChange={(e) => setUploadExpiry(e.target.value)} />
+                <DateInput className="w-full rounded-lg border px-3 py-2 text-sm" style={inputStyle} value={uploadExpiry} onChange={(e) => setUploadExpiry(e.target.value)} />
               </div>
               <div>
                 <label className="text-xs" style={{ color: 'var(--text-muted)' }}>Remarks</label>

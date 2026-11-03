@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import Icon, { type IconName } from '@/components/layout/NavIcons';
 import { AnimatedCountUp } from './AnimatedCountUp';
+import { AutoHide } from './HiddenPanels';
 
 export type KPITone = 'success' | 'warning' | 'danger' | 'info' | 'accent';
 
@@ -90,7 +91,7 @@ interface KPICardProps {
   wrapFooter?: boolean;
 }
 
-export default function KPICard({
+function KPICardBody({
   label,
   value,
   subtitle,
@@ -245,5 +246,14 @@ export default function KPICard({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A KPI tile. Inside the Reports module it also carries the corner "−" (see HiddenPanels). */
+export default function KPICard(props: KPICardProps) {
+  return (
+    <AutoHide title={props.label}>
+      <KPICardBody {...props} />
+    </AutoHide>
   );
 }

@@ -12,6 +12,7 @@
  */
 
 import { ReactNode, useMemo, useState } from "react";
+import { AutoHide } from "./HiddenPanels";
 import {
   Area,
   AreaChart,
@@ -217,20 +218,22 @@ export function ReportChartCard({
   bodyClassName?: string;
 }) {
   return (
-    <div
-      className={`mb-6 flex flex-col card p-5 ${className}`}
-    >
-      <div className="mb-4 flex shrink-0 items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>}
+    <AutoHide title={title}>
+      <div
+        className={`mb-6 flex flex-col card p-5 ${className}`}
+      >
+        <div className="mb-4 flex shrink-0 items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>}
+          </div>
+          {action && <div className="shrink-0">{action}</div>}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        <div className={`w-full shrink-0 ${bodyClassName}`} style={{ height }}>
+          {children}
+        </div>
       </div>
-      <div className={`w-full shrink-0 ${bodyClassName}`} style={{ height }}>
-        {children}
-      </div>
-    </div>
+    </AutoHide>
   );
 }
 

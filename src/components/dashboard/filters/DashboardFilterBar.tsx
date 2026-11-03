@@ -13,6 +13,7 @@ import {
   type DashboardFilters,
   type GlobalFilterKey,
 } from './useDashboardFilters';
+import DateInput from '@/components/ui/DateInput';
 
 interface ShiftOption {
   id: number;
@@ -53,7 +54,7 @@ const FILTER_LABEL: Record<GlobalFilterKey, string> = {
 /** Ring around a slicer that is narrowed from its default. */
 const ACTIVE_RING = '0 0 0 2px color-mix(in srgb, var(--primary) 38%, transparent)';
 
-function Slot({ icon: Icon, label, active = false, onClear, children }: {
+export function Slot({ icon: Icon, label, active = false, onClear, children }: {
   icon: typeof Building2;
   label: string;
   /** Narrowed from the default — tinted label, ring and a clear (✕) button. */
@@ -104,12 +105,14 @@ function rangeLabel(from: string, to: string) {
  * 01 Oct – 26 Oct", and opens quick picks beside a From / To pair for a
  * custom range. Every change applies at once, as the old inputs did.
  */
-function DateRangePicker({ from, to, presetKey, presets, onChange }: {
+export function DateRangePicker({ from, to, presetKey, presets, onChange, maxDate }: {
   from: string;
   to: string;
   presetKey: string;
   presets: ReturnType<typeof datePresets>;
   onChange: (from: string, to: string) => void;
+  /** Latest pickable day for "To"; today by default, null for no limit. */
+  maxDate?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -183,22 +186,24 @@ function DateRangePicker({ from, to, presetKey, presets, onChange }: {
             </p>
             <label className="block space-y-1">
               <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>From</span>
-              <input
-                type="date"
+              <DateInput
                 className="form-control h-9 w-full"
                 value={from}
                 max={to}
+                required
+                highlightRange={[from, to]}
                 onChange={(e) => { if (e.target.value) onChange(e.target.value, to); }}
               />
             </label>
             <label className="block space-y-1">
               <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>To</span>
-              <input
-                type="date"
+              <DateInput
                 className="form-control h-9 w-full"
                 value={to}
                 min={from}
-                max={today}
+                required
+                highlightRange={[from, to]}
+                max={maxDate === undefined ? today : maxDate ?? undefined}
                 onChange={(e) => { if (e.target.value) onChange(from, e.target.value); }}
               />
             </label>
