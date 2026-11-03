@@ -55,7 +55,8 @@ function apiDayToRow(d: ParsedDeviceDay): AppDayRow {
     empCd: d.userid,
     date: d.date,
     inTime: d.firstIn?.at ?? null,
-    outTime: d.lastOut?.at ?? null,
+    // A lastOut equal to firstIn is the one punch reported twice, not a check-out — same rule as biometricSync.
+    outTime: d.lastOut && d.firstIn && d.lastOut.at.getTime() === d.firstIn.at.getTime() ? null : d.lastOut?.at ?? null,
     inLatitude: null,
     inLongitude: null,
     outLatitude: null,

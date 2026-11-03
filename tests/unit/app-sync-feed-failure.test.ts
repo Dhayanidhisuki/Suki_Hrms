@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
   runUpdates: [] as Array<{ status: string; error?: string; daysCreated: number }>,
-  merged: [] as Array<{ employeeId: number; source: string }>,
+  merged: [] as Array<{ employeeId: number; source: string; outTime?: Date | null }>,
   deviceDays: vi.fn(),
   appDays: vi.fn(),
 }));
@@ -41,8 +41,8 @@ vi.mock('@/lib/biometricSync', () => ({
 }));
 vi.mock('@/lib/attendanceMerge', () => ({
   appMergeEnabled: () => true,
-  recordSourceContribution: vi.fn(async (_db: unknown, employeeId: number, _date: Date, source: string) => {
-    h.merged.push({ employeeId, source });
+  recordSourceContribution: vi.fn(async (_db: unknown, employeeId: number, _date: Date, source: string, data?: { outTime: Date | null }) => {
+    h.merged.push({ employeeId, source, ...(data && data.outTime !== undefined ? { outTime: data.outTime } : {}) });
   }),
   reconcileAttendanceDay: vi.fn(async () => 'created'),
 }));
@@ -76,7 +76,7 @@ describe('runAppSync — one feed down', () => {
 
     const outcome = await runAppSync(OPTS);
 
-    expect(h.merged).toEqual([{ employeeId: 22, source: 'biometric' }]);
+    expect(h.merged).toEqual([{ employeeId: 22, source: 'biometric', outTime: null }]);
     expect(outcome.daysCreated).toBe(1);
     expect(outcome.status).toBe('failed');
     expect(outcome.error).toContain('App feed: Failed to connect to 192.168.1.150');
@@ -103,5 +103,15 @@ describe('runAppSync — one feed down', () => {
 
     expect(outcome.status).toBe('success');
     expect(h.runUpdates.at(-1)?.status).toBe('success');
+  });
+
+  it("a device day whose lastOut equals firstIn is one punch, not a check-out", async () => {
+    const at = new Date(Date.UTC(2026, 10, 3, 9, 36));
+    h.deviceDays.mockResolvedValue([{ ...deviceDay, firstIn: { at }, lastOut: { at } }]);
+    h.appDays.mockResolvedValue([]);
+
+    await runAppSync(OPTS);
+
+    expect(h.merged).toEqual([{ employeeId: 22, source: "biometric", outTime: null }]);
   });
 });
