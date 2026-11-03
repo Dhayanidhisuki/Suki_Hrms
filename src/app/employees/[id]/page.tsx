@@ -26,6 +26,7 @@ import EmployeeDocumentsTab from '@/components/employees/EmployeeDocumentsTab';
 import EmployeeKraTab from '@/components/employees/EmployeeKraTab';
 import EmployeeAvatarUpload from '@/components/employees/EmployeeAvatarUpload';
 import { SectionCard, DetailGrid, EditButton, SectionIcon } from '@/components/employees/SectionCard';
+import EmployeeAttendanceSites from '@/components/employees/EmployeeAttendanceSites';
 import { formatDate } from '@/lib/format-date';
 import { EMP_ID_LABEL, REFERENCE_ID_LABEL, empId } from '@/lib/employeeId';
 import {
@@ -2698,6 +2699,7 @@ export default function EmployeeProfilePage() {
             employeeId={employeeId}
             masters={{ departments, subDepartments, designations, grades, levels, employeeTypes, categories, units, reportingManagers }}
           />
+          <EmployeeAttendanceSites employeeId={employeeId} />
         </div>
       )}
       {activeTab === 'salary' && (

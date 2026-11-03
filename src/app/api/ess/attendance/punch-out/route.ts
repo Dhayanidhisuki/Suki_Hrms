@@ -11,7 +11,7 @@ import { prisma, ensureDbConnected } from '@/lib/prisma';
 import { getCompanyId } from '@/lib/companyScope';
 import { resolveOwnEmployeeId } from '@/lib/reportingManager';
 import { Prisma } from '@prisma/client';
-import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, validatePunchBody } from '@/lib/attendancePunch';
+import { isHrmsPunchEnabledForCompany, istWallClock, loadEffectiveIn, utcMidnight, checkPunchGeofence, validatePunchBody } from '@/lib/attendancePunch';
 import { reconcileAttendanceDay } from '@/lib/attendanceMerge';
 import { refreshMonthlySummary, resolveEmployeeShiftConfig } from '@/lib/biometricConversion';
 
@@ -44,6 +44,10 @@ export async function POST(request: NextRequest) {
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
   const { photo, latitude, longitude } = body as { photo: string; latitude: number; longitude: number };
+
+  // Employees with assigned attendance sites may punch only from within one of them.
+  const outsideSite = await checkPunchGeofence(employeeId, latitude, longitude);
+  if (outsideSite) return NextResponse.json({ error: outsideSite }, { status: 403 });
   // Date and time are the Indian wall clock, like every other attendance source (see istWallClock).
   const now = new Date();
   const wall = istWallClock(now);

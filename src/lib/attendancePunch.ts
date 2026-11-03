@@ -9,6 +9,7 @@
  */
 
 import { prisma } from './prisma';
+import { distanceMeters } from './haversine';
 
 /** Midnight UTC for the calendar date `d` falls on — matches AttendanceSourceDay/DailyAttendance's @db.Date columns. */
 export function utcMidnight(d: Date): Date {
@@ -84,6 +85,33 @@ export async function loadEffectiveIn(employeeId: number, date: Date): Promise<{
   // imported day): that counts too — if the daily attendance shows an in time, the employee has started work.
   const day = await prisma.dailyAttendance.findFirst({ where: { employeeId, date, inTime: { not: null } }, select: { inTime: true } });
   return day?.inTime ? { inTime: day.inTime, source: 'daily' } : null;
+}
+
+const DEFAULT_SITE_RADIUS_M = 200;
+
+/**
+ * Web punch geofence. An employee with no attendance sites (Employees > Job Profile)
+ * may punch from anywhere; with one or more, the punch must be within a site's
+ * radiusMeters (default 200 m). Sites without coordinates are skipped. Returns the
+ * reason when the punch is outside every site, otherwise null.
+ */
+export async function checkPunchGeofence(employeeId: number, latitude: number, longitude: number): Promise<string | null> {
+  const links = await prisma.employeeAttendanceSite.findMany({
+    where: { employeeId, site: { isActive: true, deletedAt: null } },
+    select: { site: { select: { name: true, latitude: true, longitude: true, radiusMeters: true } } },
+  });
+  const sites = links
+    .map((l) => l.site)
+    .filter((s) => s.latitude != null && s.longitude != null)
+    .map((s) => {
+      const radius = s.radiusMeters ?? DEFAULT_SITE_RADIUS_M;
+      return { name: s.name, radius, distance: distanceMeters(latitude, longitude, Number(s.latitude), Number(s.longitude)) };
+    });
+  if (sites.length === 0) return null;
+  if (sites.some((s) => s.distance <= s.radius)) return null;
+  const nearest = sites.reduce((a, b) => (b.distance - b.radius < a.distance - a.radius ? b : a));
+  const away = nearest.distance >= 1000 ? `${(nearest.distance / 1000).toFixed(1)} km` : `${Math.round(nearest.distance)} m`;
+  return `You are ${away} from ${nearest.name}. Web punch is allowed only within ${nearest.radius} m of your assigned site${sites.length > 1 ? 's' : ''}.`;
 }
 
 /** Whether this company has opted in to the in-app punch feature. */

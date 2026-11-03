@@ -240,6 +240,7 @@ model Site {
   jobPostings    JobPosting[]     @relation("JobPostingLocation")
   requisitions   ManpowerRequisition[] @relation("RequisitionLocation")
   siteVisitLogs  SiteVisitLog[]
+  attendanceEmployees EmployeeAttendanceSite[]
 
   @@index([companyId])
   @@index([unitId])
@@ -1284,6 +1285,7 @@ model Employee {
   projectAllocations         EmployeeProjectAllocation[]
   projectAssignments         ProjectAssignment[]
   siteVisitLogs              SiteVisitLog[]
+  attendanceSites            EmployeeAttendanceSite[]
 
   @@unique([companyId, employeeCode])
   @@index([reportingManagerId])
@@ -9384,6 +9386,24 @@ model SiteVisitLog {
   @@index([siteId])
   @@index([companyId])
   @@map("SiteVisitLog")
+}
+
+// Web attendance geofence (migration 20261103100000): the Sites an employee may
+// punch in / out from on the web. None = no location check; one or more = the
+// punch is accepted only within Site.radiusMeters (default 200 m) of one of them.
+model EmployeeAttendanceSite {
+  id              Int      @id @default(autoincrement())
+  employeeId      Int
+  siteId          Int
+  createdByUserId Int?
+  createdAt       DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  site     Site     @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([employeeId, siteId])
+  @@index([siteId])
+  @@map("EmployeeAttendanceSite")
 }
 
 // ── ESS > Chat (migration 20261017170000) ────────────────────────────────
