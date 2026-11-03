@@ -67,6 +67,8 @@ interface SyncRun {
   error: string | null;
   startedAt: string;
   finishedAt: string | null;
+  /** 'bio+app' = the combined run (device + app punches, merged with web); 'biometric' = device only. */
+  source?: string;
 }
 
 interface SyncStatus {
@@ -498,8 +500,12 @@ export default function BiometricAttendancePage() {
       });
       const json = await res.json();
       if (!res.ok && !json.runId) throw new Error(json.error ?? 'Sync failed');
+      const what = json.combined ? 'Bio + App punches (merged with Web, first in / last out)' : 'device rows';
       if (json.status === 'success') {
-        toast.success(`Synced: ${json.rowsFetched} device rows → ${json.daysCreated} new, ${json.daysUpdated} updated, ${json.daysUnchanged} unchanged, ${json.skippedFrozen} locked-skipped, ${json.skippedProtected ?? 0} kept as corrected by HR, ${json.unmatched.length} unmatched IDs.`);
+        toast.success(`Synced ${json.rowsFetched} ${what} → ${json.daysCreated} new, ${json.daysUpdated} updated, ${json.daysUnchanged} unchanged, ${json.skippedFrozen} locked-skipped, ${json.skippedProtected ?? 0} kept as corrected by HR, ${json.unmatched.length} unmatched IDs.`);
+      } else if (json.combined && typeof json.error === 'string' && json.error.includes('other feed was still merged')) {
+        // One feed down (usually the app database): the other one still went in.
+        toast.warning(`Partly synced — ${json.error}`);
       } else {
         toast.error(`Sync failed: ${json.error}`);
       }
@@ -737,13 +743,16 @@ export default function BiometricAttendancePage() {
                     </tr>
                   ) : (
                     sync.runs.map((r, i) => (
-                      <tr key={r.id} style={{ borderTop: '1px solid var(--border-main)', color: 'var(--text-primary)' }} title={r.error ?? undefined}>
+                      <tr key={`${r.source ?? 'biometric'}-${r.id}`} style={{ borderTop: '1px solid var(--border-main)', color: 'var(--text-primary)' }} title={r.error ?? undefined}>
                         <td className={td}>{i + 1}</td>
                         <td className={`${td} whitespace-nowrap`}>{new Date(r.startedAt).toLocaleString()}</td>
                         <td className={`${td} capitalize`}>
                           <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
                             {TRIGGER_ICON[r.trigger] ?? null}
                             <span style={{ color: 'var(--text-primary)' }}>{r.trigger}</span>
+                            {r.source === 'bio+app' && (
+                              <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium normal-case" style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}>Bio + App</span>
+                            )}
                           </span>
                         </td>
                         <td className={`${td} whitespace-nowrap`}>

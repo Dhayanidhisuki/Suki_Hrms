@@ -7,8 +7,11 @@
  *      — one probe request to the device API; returns ok/httpStatus/ms and
  *        a human-readable reason on failure (ECONNREFUSED, timeout, ...).
  * POST /api/biometric/sync  { startDate: 'YYYY-MM-DD', endDate: 'YYYY-MM-DD' }
- *      — run the device sync now for that range (max 366 days), e.g. a
- *        month catch-up before payroll. Same code path as the 8-hourly job.
+ *      — run the sync now for that range (max 366 days), e.g. a month
+ *        catch-up before payroll. Same code path as the scheduled job: with
+ *        app sync on (ESSL_SYNC_ENABLED) that is the combined run — device +
+ *        app punches, merged with web punches as first in / last out;
+ *        otherwise the device-only sync.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -19,6 +22,8 @@ import { getCompanyId } from '@/lib/companyScope';
 import { biometricApiConfigured, testDeviceConnection } from '@/lib/biometricApi';
 import { runBiometricSync } from '@/lib/biometricSync';
 import { getSchedulerState } from '@/lib/biometricScheduler';
+import { appSyncEnabled } from '@/lib/appAttendanceDb';
+import { runAppSync } from '@/lib/appAttendanceSync';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD expected');
 const syncSchema = z.object({ startDate: isoDate, endDate: isoDate });
@@ -40,11 +45,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(await testDeviceConnection());
   }
 
-  const runs = await prisma.biometricSyncRun.findMany({
-    where: { companyId: scope.companyId },
-    orderBy: { startedAt: 'desc' },
-    take: 10,
-  });
+  // With app sync on, the scheduled and manual runs are the combined Bio + App runs (AttendanceSyncRun),
+  // so they belong in the history and the Last Sync card alongside any device-only runs.
+  const [bioRuns, combinedRuns] = await Promise.all([
+    prisma.biometricSyncRun.findMany({ where: { companyId: scope.companyId }, orderBy: { startedAt: 'desc' }, take: 10 }),
+    appSyncEnabled()
+      ? prisma.attendanceSyncRun.findMany({ where: { companyId: scope.companyId }, orderBy: { startedAt: 'desc' }, take: 10 })
+      : Promise.resolve([]),
+  ]);
+  const runs = [
+    ...bioRuns.map((r) => ({ ...r, source: 'biometric' })),
+    ...combinedRuns.map((r) => ({ ...r, source: 'bio+app' })),
+  ]
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+    .slice(0, 10);
   const latestSuccess = runs.find((r) => r.status === 'success');
   const scheduler = getSchedulerState();
 
@@ -71,7 +85,8 @@ export async function POST(request: NextRequest) {
   const scope = getCompanyId(request);
   if ('error' in scope) return scope.error;
 
-  if (!biometricApiConfigured()) {
+  const combined = appSyncEnabled();
+  if (!combined && !biometricApiConfigured()) {
     return NextResponse.json({ error: 'Biometric device API is not configured on the server (BIOMETRIC_API_URL / BIOMETRIC_API_KEY).' }, { status: 503 });
   }
 
@@ -90,7 +105,9 @@ export async function POST(request: NextRequest) {
   }
 
   const userId = Number(request.headers.get('x-user-id')) || null;
-  const outcome = await runBiometricSync({ companyId: scope.companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId });
+  const outcome = combined
+    ? await runAppSync({ companyId: scope.companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId, biometricSource: 'auto' })
+    : await runBiometricSync({ companyId: scope.companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId });
 
-  return NextResponse.json(outcome, { status: outcome.status === 'success' ? 200 : 502 });
+  return NextResponse.json({ ...outcome, combined }, { status: outcome.status === 'success' ? 200 : 502 });
 }
