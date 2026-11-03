@@ -499,19 +499,34 @@ export default function BiometricAttendancePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ startDate: syncRange.start, endDate: syncRange.end }),
       });
-      const json = await res.json();
-      if (!res.ok && !json.runId) throw new Error(json.error ?? 'Sync failed');
-      const what = json.combined ? 'Bio + App punches (merged with Web, first in / last out)' : 'device rows';
-      if (json.status === 'success') {
-        toast.success(`Synced ${json.rowsFetched} ${what} → ${json.daysCreated} new, ${json.daysUpdated} updated, ${json.daysUnchanged} unchanged, ${json.skippedFrozen} locked-skipped, ${json.skippedProtected ?? 0} kept as corrected by HR, ${json.unmatched.length} unmatched IDs.`);
-      } else if (json.combined && typeof json.error === 'string' && json.error.includes('other feed was still merged')) {
-        // One feed down (usually the app database): the other one still went in.
-        toast.warning(`Partly synced — ${json.error}`);
-      } else {
-        toast.error(`Sync failed: ${json.error}`);
-      }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Sync failed to start');
+      const what = json.combined ? 'Bio + App punches (merged with Web, first in / last out)' : 'device punches';
+      toast.info(`Sync started for ${dmy(syncRange.start)} → ${dmy(syncRange.end)}. It runs on the server; this page shows the result when it finishes.`);
       await loadSync();
-      fetchViewer();
+
+      // The run happens in the background on the server — follow it in the sync history.
+      const startedMs = new Date(json.startedAt ?? Date.now()).getTime() - 5000;
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        const statusRes = await fetch('/api/biometric/sync');
+        if (!statusRes.ok) continue;
+        const status = (await statusRes.json()) as SyncStatus;
+        setSync(status);
+        const run = status.runs.find((r) => r.trigger === 'manual' && new Date(r.startedAt).getTime() >= startedMs);
+        if (!run || run.status === 'running') continue;
+        if (run.status === 'success') {
+          toast.success(`Synced ${run.rowsFetched} ${what} → ${run.daysCreated} new, ${run.daysUpdated} updated, ${run.daysUnchanged} unchanged, ${run.skippedFrozen} locked-skipped.`);
+        } else if (run.error?.includes('other feed was still merged')) {
+          // One feed down (usually the app database): the other one still went in.
+          toast.warning(`Partly synced — ${run.error}`);
+        } else {
+          toast.error(`Sync failed: ${run.error ?? 'unknown error'}`);
+        }
+        fetchViewer();
+        return;
+      }
+      toast.info('The sync is still running on the server. Its result will appear in Sync History.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Sync failed');
     } finally {
