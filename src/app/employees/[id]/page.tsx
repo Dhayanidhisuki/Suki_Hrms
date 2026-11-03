@@ -405,6 +405,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
           amount: c.amount,
           source: (c.salaryComponent.grossTier === 'FIXED' ? 'fixed' : 'manual') as 'fixed' | 'manual',
           type: c.salaryComponent.type,
+          name: c.salaryComponent.name,
         }));
         const d = computeDeductionsShared(String(fixedGross), rowRows, salaryJson.deductionContext ?? null);
         setCurrentEmployerPf(d.pfEmployer);
@@ -432,7 +433,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
   // folded into the monthly number itself. CTC uses the projected formula,
   // not the real earned-history sum shown in Salary Details.
   const currentBonusPreview = computeBonusProjection(currentBasic, currentDeductionContext);
-  const annualCtc = round2(monthlyCtc * 12 + currentBonusPreview);
+  const annualCtc = round2(annualOf(monthlyCtc) + currentBonusPreview);
 
   // Only Effective From is actually asked — every other ctcSchema field is
   // auto-derived (Basic/Monthly/Annual from Salary Details + CTC-only
@@ -540,6 +541,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
               amount: c.amount,
               source: (c.salaryComponent.grossTier === 'FIXED' ? 'fixed' : 'manual') as 'fixed' | 'manual',
               type: c.salaryComponent.type,
+              name: c.salaryComponent.name,
             }))
           : [];
         const d = computeDeductionsShared(String(fixedGross), revCompRows, currentDeductionContext);
@@ -550,7 +552,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
         // it was missing from this total before, even though the employee
         // side (Deductions) was already accounted for.
         const monthlyCtc = round2(actualGross + currentNonPayrollTotal + monthlyBonus + d.employerTotal);
-        const annualCtc = round2(monthlyCtc * 12);
+        const annualCtc = annualOf(monthlyCtc);
 
         return (
           <OverlayModal
@@ -592,7 +594,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                           <tr key={r.key} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
                             <td className="px-3 py-1" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
                             <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(r.monthly)}</td>
-                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(round2(r.monthly * 12))}</td>
+                            <td className="px-3 py-1 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(annualOf(r.monthly))}</td>
                           </tr>
                         ))
                       )}
@@ -623,7 +625,7 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                           <tr style={{ borderTop: '1px solid var(--border-main)' }}>
                             <td className="px-3 py-1.5" style={{ color: 'var(--text-primary)' }}>Actual Gross</td>
                             <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(actualGross)}</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2(actualGross * 12))}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(annualOf(actualGross))}</td>
                           </tr>
 
                           <SectionRows
@@ -634,13 +636,14 @@ function EmployeeCtcTab({ employeeId }: { employeeId: string }) {
                               ...(d.esiEmployee > 0 ? [{ key: 'esi', label: d.esiOverCeiling ? 'ESI (conditional — over wage ceiling)' : 'ESI', monthly: d.esiEmployee }] : []),
                               ...(d.ptEligible ? [{ key: 'pt', label: 'Professional Tax', monthly: d.ptEmployee }] : []),
                               ...d.otherDeductions.filter((o) => o.amount > 0).map((o) => ({ key: o.code, label: o.name, monthly: o.amount })),
+                              ...d.componentDeductions.map((o) => ({ key: o.key, label: o.name, monthly: o.amount })),
                             ]}
                           />
 
                           <tr style={{ borderTop: '1px solid var(--border-main)' }}>
                             <td className="px-3 py-1.5 font-medium" style={{ color: 'var(--text-primary)' }}>Net Pay</td>
                             <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2(actualGross - d.total))}</td>
-                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(round2((actualGross - d.total) * 12))}</td>
+                            <td className="px-3 py-1.5 text-right tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>{fmt(annualOf(actualGross - d.total))}</td>
                           </tr>
 
                           <SectionRows
@@ -827,6 +830,7 @@ interface DeductionContext {
   bonusApplicable: boolean;
   pfRestrictionAmount: number | null;
   pfRateComponentIds: number[];
+  pfRateComponents?: { salaryComponentId: number; calculationType: string; value: number }[];
   pfRate: { employeeContributionRate: number; employerContributionRate: number; wageCeilingMonthly: number } | null;
   esiRate: { employeeContributionRate: number; employerContributionRate: number; wageCeilingMonthly: number } | null;
   professionalTaxApplicable: boolean;
@@ -868,6 +872,15 @@ function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
 
+// Yearly figure from a monthly one. A yearly amount entered as ÷12 (e.g.
+// 5,00,000 Variable Pay → 41,666.67/month) comes back a few paise off when
+// multiplied up again; anything within that rounding error snaps to the rupee.
+function annualOf(monthly: number) {
+  const yearly = monthly * 12;
+  const rupees = Math.round(yearly);
+  return Math.abs(yearly - rupees) <= 0.12 ? rupees : round2(yearly);
+}
+
 /**
  * Shared by the Salary Details "Deductions" preview/View and the CTC View
  * dialog — same PF/ESI/Deduction-Rate formula both places, so the two tabs
@@ -877,7 +890,7 @@ function round2(n: number) {
  */
 function computeDeductionsShared(
   gross: string,
-  rowsIn: { salaryComponentId: string; amount: string; source: 'fixed' | 'manual'; type: string }[],
+  rowsIn: { salaryComponentId: string; amount: string; source: 'fixed' | 'manual'; type: string; name?: string }[],
   deductionContext: DeductionContext | null
 ) {
   const additionalEarnings = rowsIn.reduce((sum, r) => {
@@ -892,21 +905,29 @@ function computeDeductionsShared(
   // the employee's own PF Restriction Amount. Restriction is a cap, not a
   // fixed base — components below it are used as-is, above it they're cut.
   // 0 means "no cap" for both, matching the engine's convention.
+  // Each attached component counts at the % (or fixed INR) set on Masters > PF Rates.
   const pfComponentIds = new Set((deductionContext?.pfRateComponentIds ?? []).map(String));
-  const pfComponentSum = rowsIn.reduce((sum, r) => (pfComponentIds.has(r.salaryComponentId) ? sum + (Number(r.amount) || 0) : sum), 0);
+  const pfRuleById = new Map((deductionContext?.pfRateComponents ?? []).map((c) => [String(c.salaryComponentId), c]));
+  const pfComponentSum = rowsIn.reduce((sum, r) => {
+    if (!pfComponentIds.has(r.salaryComponentId) || r.type !== 'earning') return sum;
+    const rule = pfRuleById.get(r.salaryComponentId);
+    if (!rule) return sum + (Number(r.amount) || 0);
+    return sum + (rule.calculationType === 'inr' ? rule.value : (Number(r.amount) || 0) * (rule.value / 100));
+  }, 0);
   const pfCaps = [deductionContext?.pfRate?.wageCeilingMonthly ?? 0, deductionContext?.pfRestrictionAmount ?? 0].filter((v) => v > 0);
   const pfWageCap = pfCaps.length > 0 ? Math.min(...pfCaps) : Number.POSITIVE_INFINITY;
   const pfWage = Math.min(pfComponentIds.size > 0 ? pfComponentSum : actual, pfWageCap);
   const pfApplies = Boolean(deductionContext?.pfApplicable && deductionContext?.pfRate && pfWage > 0);
+  // Rounded to the rupee, as payroll rounds PF.
   const pfEmployee = pfApplies
-    ? round2(pfWage * (deductionContext!.pfRate!.employeeContributionRate / 100))
+    ? Math.round(pfWage * (deductionContext!.pfRate!.employeeContributionRate / 100))
     : 0;
   // Employer's PF cost — same wage base as the employee side above, so the
   // two always agree on what "PF wage" means for this employee. This is a
   // cost line, not a deduction — it's never subtracted from Net Pay, only
   // added into Total CTC.
   const pfEmployer = pfApplies
-    ? round2(pfWage * (deductionContext!.pfRate!.employerContributionRate / 100))
+    ? Math.round(pfWage * (deductionContext!.pfRate!.employerContributionRate / 100))
     : 0;
 
   // ESI eligibility here is driven by the employee's ESI Applicable flag +
@@ -942,9 +963,15 @@ function computeDeductionsShared(
     overrideAmount: dr.overrideAmount,
   }));
 
-  const total = round2(pfEmployee + esiEmployee + ptEmployee + otherDeductions.reduce((s, d) => s + d.amount, 0));
+  // Deduction components on the revision itself (e.g. Medical Insurance) —
+  // payroll deducts these every month as recurring deductions, so Net does too.
+  const componentDeductions = rowsIn
+    .filter((r) => r.type === 'deduction' && (Number(r.amount) || 0) > 0)
+    .map((r) => ({ key: `comp-${r.salaryComponentId}`, name: r.name ?? 'Deduction', amount: round2(Number(r.amount) || 0) }));
+
+  const total = round2(pfEmployee + esiEmployee + ptEmployee + otherDeductions.reduce((s, d) => s + d.amount, 0) + componentDeductions.reduce((s, d) => s + d.amount, 0));
   const employerTotal = round2(pfEmployer + esiEmployer);
-  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, esiOverCeiling, ptEmployee, ptEligible, otherDeductions, total, pfEmployer, esiEmployer, employerTotal };
+  return { actual: round2(actual), pfEmployee, esiEmployee, esiEligible, esiOverCeiling, ptEmployee, ptEligible, otherDeductions, componentDeductions, total, pfEmployer, esiEmployer, employerTotal };
 }
 
 function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; onDirtyChange?: (dirty: boolean) => void }) {
@@ -1016,7 +1043,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
   const computeDeductions = (gross: string, rowsIn: typeof compRows) =>
     computeDeductionsShared(
       gross,
-      rowsIn.map((r) => ({ ...r, type: componentById.get(r.salaryComponentId)?.type ?? '' })),
+      rowsIn.map((r) => ({ ...r, type: componentById.get(r.salaryComponentId)?.type ?? '', name: componentById.get(r.salaryComponentId)?.name })),
       deductionContext
     );
 
@@ -1200,6 +1227,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
           amount: c.amount,
           source: (c.salaryComponent.grossTier === 'FIXED' ? 'fixed' : 'manual') as 'fixed' | 'manual',
           type: c.salaryComponent.type,
+          name: c.salaryComponent.name,
         }));
         const d = computeDeductionsShared(String(fixedGross), rowRows, deductionContext);
         return String(round2(d.actual - d.total));
@@ -1438,7 +1466,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
           {(() => {
             const d = computeDeductions(grossSalary, compRows);
             const visibleOther = d.otherDeductions.filter((o) => o.amount > 0 || o.excluded);
-            const hasAny = d.pfEmployee > 0 || d.esiEmployee > 0 || d.ptEligible || visibleOther.length > 0;
+            const hasAny = d.pfEmployee > 0 || d.esiEmployee > 0 || d.ptEligible || visibleOther.length > 0 || d.componentDeductions.length > 0;
             return (
               <div className="space-y-2">
                 <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Deductions</span>
@@ -1547,6 +1575,13 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                           </td>
                         </tr>
                       ))}
+                      {d.componentDeductions.map((o) => (
+                        <tr key={o.key} className="border-b" style={{ borderColor: 'var(--border-main)' }}>
+                          <td className="py-1.5" style={{ color: 'var(--text-primary)' }}>{o.name}</td>
+                          <td className="py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>{o.amount}</td>
+                          <td className="py-1.5" />
+                        </tr>
+                      ))}
                       <tr>
                         <td className="py-1.5 font-semibold" style={{ color: 'var(--text-primary)' }}>Total Deductions</td>
                         <td className="py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{d.total}</td>
@@ -1591,7 +1626,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
         const d = computeDeductions(String(fixedGross), revCompRows);
 
         const netSalary = round2(actualGross - d.total);
-        const hasDeductions = d.pfEmployee > 0 || d.esiEmployee > 0 || d.ptEligible || d.otherDeductions.some((o) => o.amount > 0);
+        const hasDeductions = d.pfEmployee > 0 || d.esiEmployee > 0 || d.ptEligible || d.otherDeductions.some((o) => o.amount > 0) || d.componentDeductions.length > 0;
 
         const fmt = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
@@ -1688,6 +1723,7 @@ function EmployeeSalaryTab({ employeeId, onDirtyChange }: { employeeId: string; 
                           ...(d.esiEmployee > 0 ? [{ key: 'esi', label: d.esiOverCeiling ? 'ESI (conditional — over wage ceiling)' : 'ESI', amount: d.esiEmployee }] : []),
                           ...(d.ptEligible ? [{ key: 'pt', label: 'Professional Tax', amount: d.ptEmployee }] : []),
                           ...d.otherDeductions.filter((o) => o.amount > 0).map((o) => ({ key: o.code, label: o.name, amount: o.amount })),
+                          ...d.componentDeductions.map((o) => ({ key: o.key, label: o.name, amount: o.amount })),
                         ]
                       : []
                   }

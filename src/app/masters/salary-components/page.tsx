@@ -6,7 +6,7 @@
  * no `description` column — same DataTable/FormModal/ConfirmDialog shape,
  * hand-built. System-defined rows (BASIC/PF/ESI/ARREAR_GROSS/ARREAR_PF/
  * ARREAR_ESI/BONUS — the codes Payroll/Arrear/Bonus depend on) show a
- * badge and have no Edit/Delete.
+ * badge and have no Edit (Delete still allowed).
  */
 
 'use client';
@@ -425,7 +425,14 @@ export default function SalaryComponentsPage() {
       label: 'Actions',
       className: 'text-right',
       render: (r) =>
-        r.isSystemDefined ? null : (
+        r.isSystemDefined ? (
+          // System rows stay locked for edits but can be deleted like any other.
+          <div className="flex items-center gap-3 justify-end">
+            <button onClick={() => setDeleteId(r.id)} className="text-xs font-medium hover:underline text-red-500">
+              Delete
+            </button>
+          </div>
+        ) : (
           <div className="flex items-center gap-3 justify-end">
             <button
               onClick={() => toggleActive(r)}
@@ -497,7 +504,11 @@ export default function SalaryComponentsPage() {
 
       <ConfirmDialog
         title="Delete Salary Component"
-        message="Are you sure you want to soft-delete this component? It will be marked inactive and hidden from lists."
+        message={
+          records.find((r) => r.id === deleteId)?.isSystemDefined
+            ? 'This is a system component — payroll looks it up by code, so anything that relies on it stops working until it is added back. Delete it permanently? It cannot be deleted while a salary structure, CTC or payslip still uses it.'
+            : 'Delete this component permanently? This cannot be undone. It cannot be deleted while a salary structure, CTC or payslip still uses it.'
+        }
         isOpen={deleteId !== null}
         onConfirm={() => deleteId && handleDelete(deleteId)}
         onClose={() => setDeleteId(null)}
