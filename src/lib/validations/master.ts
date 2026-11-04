@@ -64,9 +64,9 @@ export const siteSchema = z.object({
   companyId: z.number().int().positive(),
   // Geofence for mobile check-in/check-out — all optional, a site without
   // them simply isn't geofenced.
-  latitude: optionalNumber(z.number().min(-90).max(90)),
-  longitude: optionalNumber(z.number().min(-180).max(180)),
-  radiusMeters: optionalNumber(z.number().int().positive()),
+  latitude: optionalNumber(z.coerce.number().min(-90).max(90)),
+  longitude: optionalNumber(z.coerce.number().min(-180).max(180)),
+  radiusMeters: optionalNumber(z.coerce.number().int().positive()),
   isActive: z.boolean().default(true),
 });
 // Code is server-generated for these two (ET001.../CAT001...) — the admin

@@ -1,0 +1,185 @@
+/**
+ * Template values for an employee letter that come from the employee master
+ * rather than the letter screen: address / mobile (Contact Details), Aadhaar
+ * (KYC), years of service, and the salary breakdown of the current Salary
+ * Details revision — the `person.*` / `salary.*` placeholder sources.
+ *
+ * The salary figures follow the employee page's CTC tab: Actual Gross +
+ * CTC-only components + employer PF/ESI (PF wage from the components attached
+ * on Masters > PF Rates, capped by the ceiling / PF restriction), and the
+ * annual CTC adds the projected bonus.
+ */
+
+import { prisma } from '@/lib/prisma';
+import { tryDecryptField } from '@/lib/crypto';
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Same snap as the employee page: a ÷12 monthly figure × 12 comes back to the rupee.
+function annualOf(monthly: number) {
+  const yearly = monthly * 12;
+  const rupees = Math.round(yearly);
+  return Math.abs(yearly - rupees) <= 0.12 ? rupees : round2(yearly);
+}
+
+const money = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+type RevisionComponent = { salaryComponentId: number; amount: unknown; salaryComponent: { code: string; name: string; type: string } };
+
+type PfContext = {
+  pfApplicable: boolean;
+  esiApplicable: boolean;
+  pfRestrictionAmount: number | null;
+  pfRate: { employerContributionRate: number; wageCeilingMonthly: number } | null;
+  pfRules: Map<number, { calculationType: string; value: number }>;
+  esiRate: { employerContributionRate: number } | null;
+};
+
+/** Employer PF + ESI for one revision — computeDeductionsShared() on the employee page. */
+function employerCost(components: RevisionComponent[], ctx: PfContext) {
+  const earnings = components.filter((c) => c.salaryComponent.type === 'earning');
+  const actual = earnings.reduce((s, c) => s + Number(c.amount), 0);
+  const pfComponentSum = earnings.reduce((s, c) => {
+    const rule = ctx.pfRules.get(c.salaryComponentId);
+    if (!rule) return s;
+    return s + (rule.calculationType === 'inr' ? rule.value : Number(c.amount) * (rule.value / 100));
+  }, 0);
+  const caps = [ctx.pfRate?.wageCeilingMonthly ?? 0, ctx.pfRestrictionAmount ?? 0].filter((v) => v > 0);
+  const pfWage = Math.min(ctx.pfRules.size > 0 ? pfComponentSum : actual, caps.length ? Math.min(...caps) : Number.POSITIVE_INFINITY);
+  const pfEmployer = ctx.pfApplicable && ctx.pfRate && pfWage > 0 ? Math.round(pfWage * (ctx.pfRate.employerContributionRate / 100)) : 0;
+  const esiEmployer = ctx.esiApplicable && ctx.esiRate && actual > 0 ? round2(actual * (ctx.esiRate.employerContributionRate / 100)) : 0;
+  return { actual: round2(actual), pfEmployer, esiEmployer };
+}
+
+const formatAadhaar = (v: string | null) => {
+  const digits = v?.replace(/\D/g, '') ?? '';
+  return digits.length === 12 ? digits.replace(/(\d{4})(?=\d)/g, '$1 ') : (v ?? '');
+};
+
+/** "Health Insurance (Employer) - Cover 3,00,000" → "3,00,000" */
+const coverOf = (name: string) => name.match(/cover(?:age)?\s*[-:]?\s*(?:rs\.?\s*)?([\d,]+)/i)?.[1] ?? '';
+
+function wholeYearsBetween(from: Date, to: Date) {
+  let years = to.getUTCFullYear() - from.getUTCFullYear();
+  if (to.getUTCMonth() < from.getUTCMonth() || (to.getUTCMonth() === from.getUTCMonth() && to.getUTCDate() < from.getUTCDate())) years -= 1;
+  return Math.max(0, years);
+}
+
+/** Values keyed by placeholder source code; missing data stays out (prints blank). */
+export async function employeeLetterSources(
+  employeeId: number,
+  opts: { joinDate?: Date; asOf?: Date } = {}
+): Promise<Record<string, string>> {
+  const [emp, revisions, ctc, pfRate, esiRate] = await Promise.all([
+    prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: {
+        companyId: true,
+        contactDetails: true,
+        kyc: { select: { aadhaarNumberEnc: true } },
+        jobInfos: { where: { effectiveTo: null }, take: 1, select: { pfApplicable: true, esiApplicable: true, bonusApplicable: true, pfRestrictionAmount: true } },
+      },
+    }),
+    prisma.employeeSalaryRevision.findMany({
+      where: { employeeId },
+      include: { components: { include: { salaryComponent: { select: { code: true, name: true, type: true } } } } },
+      orderBy: { effectiveFrom: 'desc' },
+      take: 2,
+    }),
+    prisma.employeeCtc.findFirst({
+      where: { employeeId, effectiveTo: null },
+      include: { components: { include: { salaryComponent: { select: { code: true, name: true } } } } },
+    }),
+    // Same picks as the Salary Details API / payroll.
+    prisma.pfRate.findFirst({ where: { isActive: true, effectiveTo: null }, orderBy: { effectiveFrom: 'desc' } }),
+    prisma.esiRate.findFirst({ where: { isActive: true, effectiveTo: null } }),
+  ]);
+  if (!emp) return {};
+  const out: Record<string, string> = {};
+
+  const c = emp.contactDetails;
+  if (c) {
+    // The present address, unless it is marked the same as the permanent one or left empty.
+    const usePresent = !c.sameAsPermanent && Boolean(c.presentAddressLine1 || c.presentCity);
+    const addr = usePresent
+      ? { line1: c.presentAddressLine1, line2: c.presentAddressLine2, city: c.presentCity, state: c.presentState, pin: c.presentPincode }
+      : { line1: c.permanentAddressLine1, line2: c.permanentAddressLine2, city: c.permanentCity, state: c.permanentState, pin: c.permanentPincode };
+    out['person.addressLine1'] = addr.line1 ?? '';
+    out['person.addressLine2'] = addr.line2 ?? '';
+    out['person.city'] = addr.city ?? '';
+    out['person.state'] = addr.state ?? '';
+    out['person.postalCode'] = addr.pin ?? '';
+    // No country column — every address in the master is Indian.
+    out['person.country'] = addr.line1 || addr.city || addr.state ? 'India' : '';
+    out['person.phone'] = (usePresent ? c.presentMobile : null) ?? c.permanentMobile ?? c.presentMobile ?? '';
+  }
+  out['person.aadhaar'] = formatAadhaar(tryDecryptField(emp.kyc?.aadhaarNumberEnc));
+  if (opts.joinDate) out['person.completedYears'] = String(wholeYearsBetween(opts.joinDate, opts.asOf ?? new Date()));
+
+  const [current, previous] = revisions;
+  if (!current) return out;
+
+  const job = emp.jobInfos[0];
+  const restriction = job?.pfRestrictionAmount != null && Number(job.pfRestrictionAmount) > 0 ? Number(job.pfRestrictionAmount) : null;
+  const pfRules = pfRate
+    ? new Map(
+        (await prisma.pfRateComponent.findMany({ where: { pfRateId: pfRate.id }, select: { salaryComponentId: true, calculationType: true, value: true } })).map(
+          (r) => [r.salaryComponentId, { calculationType: r.calculationType, value: Number(r.value) }] as const
+        )
+      )
+    : new Map<number, { calculationType: string; value: number }>();
+  const ctx: PfContext = {
+    pfApplicable: job?.pfApplicable ?? true,
+    esiApplicable: job?.esiApplicable ?? false,
+    pfRestrictionAmount: restriction,
+    pfRate: pfRate ? { employerContributionRate: Number(pfRate.employerContributionRate), wageCeilingMonthly: Number(pfRate.wageCeilingMonthly) } : null,
+    pfRules,
+    esiRate: esiRate ? { employerContributionRate: Number(esiRate.employerContributionRate) } : null,
+  };
+  const bonusRate = job?.bonusApplicable
+    ? await prisma.bonusRate.findFirst({ where: { companyId: emp.companyId, isActive: true, effectiveTo: null } })
+    : null;
+  const ctcOnly = (ctc?.components ?? []).map((r) => ({ code: r.salaryComponent.code, name: r.salaryComponent.name, amount: Number(r.amount) }));
+  const ctcOnlyTotal = ctcOnly.reduce((s, r) => s + r.amount, 0);
+
+  const annualCtcOf = (components: RevisionComponent[]) => {
+    const cost = employerCost(components, ctx);
+    const monthly = round2(cost.actual + ctcOnlyTotal + cost.pfEmployer + cost.esiEmployer);
+    const basic = Number(components.find((r) => r.salaryComponent.code === 'BASIC')?.amount ?? 0);
+    const bonus = bonusRate ? round2(basic * 12 * (Number(bonusRate.ratePercent) / 100)) : 0;
+    return { monthly, annual: round2(annualOf(monthly) + bonus), pfEmployer: cost.pfEmployer };
+  };
+
+  const now = annualCtcOf(current.components);
+  const earning = (test: (code: string, name: string) => boolean) =>
+    current.components
+      .filter((r) => r.salaryComponent.type === 'earning' && test(r.salaryComponent.code, r.salaryComponent.name))
+      .reduce((s, r) => s + Number(r.amount), 0);
+  const ctcOnlyOf = (test: RegExp) => ctcOnly.filter((r) => test.test(`${r.code} ${r.name}`));
+  const health = ctcOnlyOf(/health|medical/i);
+  const term = ctcOnlyOf(/term/i);
+
+  const pair = (key: string, monthly: number) => {
+    out[`salary.${key}Monthly`] = monthly ? money(round2(monthly)) : '-';
+    out[`salary.${key}Yearly`] = monthly ? money(annualOf(monthly)) : '-';
+  };
+  out['salary.currency'] = 'Rs. ';
+  pair('basic', earning((code, name) => code === 'BASIC' || /^basic/i.test(name)));
+  pair('hra', earning((_, name) => /\bhra\b|house rent/i.test(name)));
+  pair('special', earning((_, name) => /special/i.test(name)));
+  pair('conveyance', earning((_, name) => /conveyance/i.test(name)));
+  pair('other', earning((_, name) => /other/i.test(name)));
+  pair('employerPf', now.pfEmployer);
+  pair('healthInsurance', health.reduce((s, r) => s + r.amount, 0));
+  pair('termInsurance', term.reduce((s, r) => s + r.amount, 0));
+  out['salary.healthInsuranceCover'] = health.map((r) => coverOf(r.name)).find(Boolean) ?? '';
+  out['salary.termInsuranceCover'] = term.map((r) => coverOf(r.name)).find(Boolean) ?? '';
+  out['salary.monthlyCtc'] = money(now.monthly);
+  out['salary.annualCtc'] = money(now.annual);
+  // Today's CTC-only components on both sides, so the increase is the Salary Details change.
+  // A previous revision with no earnings left (its components deleted) has nothing to compare.
+  if (previous?.components.some((r) => r.salaryComponent.type === 'earning')) {
+    out['salary.annualIncrease'] = money(round2(now.annual - annualCtcOf(previous.components).annual));
+  }
+  return out;
+}

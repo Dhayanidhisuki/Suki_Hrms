@@ -82,6 +82,12 @@ export async function renderFnfStatementPdf(stmt: KunFnfStatement): Promise<Uint
         'fnf.netActual': money(stmt.netSalaryActual),
         'fnf.netEarned': money(stmt.netSalaryEarned),
         'fnf.netPayable': [money(stmt.netPayable), stmt.netStatus].filter(Boolean).join(' · '),
+        // For a design that prints the amount and its status in separate cells.
+        'fnf.netAmount': money(stmt.netPayable),
+        'fnf.paymentStatus': stmt.netStatus,
+        'fnf.salaryStatus': stmt.salaryStatus,
+        'fnf.gratuityStatus': stmt.gratuityRemark,
+        'fnf.incentiveStatus': stmt.incentiveRemark,
         'fnf.netWords': stmt.amountInWords,
         'fnf.ackDate': '',
       },

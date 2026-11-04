@@ -53,7 +53,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const job = emp.jobInfos[0];
   const clearances: NoDueClearanceRow[] = ORDER.map((code) => {
     const c = checks.find((r) => r.checkCode === code);
-    return { ...CHECKS[code], status: c?.status === 'CLEARED' ? 'CLEARED' : 'PENDING', remark: c?.remark ?? null };
+    return { code, ...CHECKS[code], status: c?.status === 'CLEARED' ? 'CLEARED' : 'PENDING', remark: c?.remark ?? null };
   });
   const lastDay = exit.approvedLastWorkingDay ?? exit.exitDate;
 

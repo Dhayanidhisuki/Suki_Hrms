@@ -187,6 +187,7 @@ export async function prefillValues(
     'letter.workLocation': letter.workLocation ?? '',
     'letter.validUntil': d(letter.offerValidUntil),
     'letter.body': opts.body ?? '',
+    ...letter.sourceValues,
   };
   const out: Record<string, string> = {};
   for (const f of fields) {

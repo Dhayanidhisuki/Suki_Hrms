@@ -25,6 +25,7 @@ import { fetchAppAttendance, fetchDeviceAttendance, type AppDayRow } from './app
 import { biometricApiConfigured, fetchDeviceDailyAttendance, type ParsedDeviceDay } from './biometricApi';
 import { buildEmployeeLookup, resolveDeviceUser } from './biometricSync';
 import { appMergeEnabled, recordSourceContribution, reconcileAttendanceDay } from './attendanceMerge';
+import { SYNC_CANCELLED, cancelWatcher } from './syncCancel';
 import { refreshMonthlySummary, type EmployeeShiftConfig, resolveEmployeeShiftConfig } from './biometricConversion';
 import { isBiometricSyncEnabledForCompany, isAppSyncEnabledForCompany } from './attendanceSourceToggles';
 import type { SyncOutcome, UnmatchedDeviceUser } from './biometricSync';
@@ -168,6 +169,9 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     const shiftConfigs = new Map<number, EmployeeShiftConfig>();
     const touchedDays = new Map<string, { employeeId: number; date: Date }>();
     const touchedMonths = new Set<string>();
+    // Cancel from the Biometric page sets the run to 'cancelling' — stop between records (see syncCancel.ts).
+    const isCancelled = cancelWatcher(async () => (await prisma.attendanceSyncRun.findUnique({ where: { id: run.id }, select: { status: true } }))?.status);
+    let cancelled = false;
 
     const feeds: Array<{ day: AppDayRow; source: 'biometric' | 'app' }> = [
       ...deviceDays.map((day) => ({ day, source: 'biometric' as const })),
@@ -175,6 +179,10 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     ];
 
     for (const { day, source } of feeds) {
+      if (await isCancelled()) {
+        cancelled = true;
+        break;
+      }
       const employeeId = resolveDeviceUser(lookup, day.empCd);
       if (!employeeId) {
         const u = unmatched.get(day.empCd) ?? { userid: day.empCd, username: day.username ?? '', days: 0 };
@@ -198,7 +206,13 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     }
 
     // Merge each touched day once — the final row reflects BOTH feeds.
+    // A cancel during the reading above still merges what was recorded; one arriving during the merge stops it
+    // (recorded-but-unmerged days are merged by the next sync).
     for (const { employeeId, date } of touchedDays.values()) {
+      if (!cancelled && (await isCancelled())) {
+        cancelled = true;
+        break;
+      }
       let config = shiftConfigs.get(employeeId);
       if (!config) {
         config = await resolveEmployeeShiftConfig(employeeId);
@@ -225,6 +239,13 @@ export async function runAppSync(opts: AppSyncOptions): Promise<SyncOutcome & { 
     }
 
     const unmatchedList = Array.from(unmatched.values()).sort((a, b) => b.days - a.days);
+    if (cancelled) {
+      await prisma.attendanceSyncRun.update({
+        where: { id: run.id },
+        data: { ...counts, status: SYNC_CANCELLED, error: 'Cancelled by user — days synced before the cancel are kept; the next sync picks up the rest.', unmatchedUserIds: JSON.stringify(unmatchedList), finishedAt: new Date() },
+      });
+      return { runId: run.id, status: SYNC_CANCELLED, ...counts, unmatched: unmatchedList };
+    }
     if (feedErrors.length > 0) {
       // The other feed's punches are merged, but the run is logged as failed so the next scheduled window
       // reaches back to the last fully successful run and picks up what the unreachable feed missed.

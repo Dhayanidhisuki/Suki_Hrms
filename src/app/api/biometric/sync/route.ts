@@ -11,10 +11,12 @@
  *        catch-up before payroll. Same code path as the scheduled job: with
  *        app sync on (ESSL_SYNC_ENABLED) that is the combined run — device +
  *        app punches, merged with web punches as first in / last out;
- *        otherwise the device-only sync.
+ *        otherwise the device-only sync. Answers 202 at once and runs in the
+ *        background (the result appears in GET's runs); 409 while a sync is
+ *        already running.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { checkSpecificPermission } from '@/lib/rbac-employee';
@@ -24,6 +26,9 @@ import { runBiometricSync } from '@/lib/biometricSync';
 import { getSchedulerState } from '@/lib/biometricScheduler';
 import { appSyncEnabled } from '@/lib/appAttendanceDb';
 import { runAppSync } from '@/lib/appAttendanceSync';
+import { IN_PROGRESS_STATUSES } from '@/lib/syncCancel';
+
+const RUNNING_STALE_MS = 30 * 60 * 1000;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD expected');
 const syncSchema = z.object({ startDate: isoDate, endDate: isoDate });
@@ -104,10 +109,30 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Sync at most 366 days at a time' }, { status: 400 });
   }
 
-  const userId = Number(request.headers.get('x-user-id')) || null;
-  const outcome = combined
-    ? await runAppSync({ companyId: scope.companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId, biometricSource: 'auto' })
-    : await runBiometricSync({ companyId: scope.companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId });
+  // One sync at a time per company. A run older than RUNNING_STALE_MS was cut short (server restart) and no longer counts.
+  const since = new Date(Date.now() - RUNNING_STALE_MS);
+  const running =
+    (await prisma.attendanceSyncRun.findFirst({ where: { companyId: scope.companyId, status: { in: IN_PROGRESS_STATUSES }, startedAt: { gte: since } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } })) ??
+    (await prisma.biometricSyncRun.findFirst({ where: { companyId: scope.companyId, status: { in: IN_PROGRESS_STATUSES }, startedAt: { gte: since } }, orderBy: { startedAt: 'desc' }, select: { startedAt: true } }));
+  if (running) {
+    return NextResponse.json({ error: `A sync is already running (started ${running.startedAt.toISOString()}). Wait for it to finish.`, startedAt: running.startedAt }, { status: 409 });
+  }
 
-  return NextResponse.json({ ...outcome, combined }, { status: outcome.status === 'success' ? 200 : 502 });
+  // A multi-week range takes longer than the reverse proxy waits for a response (the page then got an HTML
+  // error page, "Unexpected token '<'"). Run it after the response; the page polls GET for the result.
+  const userId = Number(request.headers.get('x-user-id')) || null;
+  const companyId = scope.companyId;
+  after(async () => {
+    try {
+      if (combined) {
+        await runAppSync({ companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId, biometricSource: 'auto' });
+      } else {
+        await runBiometricSync({ companyId, rangeStart, rangeEnd, trigger: 'manual', triggeredByUserId: userId });
+      }
+    } catch (err) {
+      console.error('[sync-now] background run crashed', err);
+    }
+  });
+
+  return NextResponse.json({ started: true, combined, startedAt: new Date(), rangeStart, rangeEnd }, { status: 202 });
 }

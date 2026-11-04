@@ -91,6 +91,8 @@ export type LetterFields = {
   workLocation?: string;
   offerValidUntil?: Date;
   extraLines?: string[];
+  /** Employee-master values for the person.* / salary.* template sources (employee-letter-sources.ts). */
+  sourceValues?: Record<string, string>;
 };
 
 /** "six months" — the offer's own probation, not a fixed six. */
